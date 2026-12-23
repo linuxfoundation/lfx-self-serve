@@ -5,12 +5,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PollStatus } from '../enums';
+import { PollStatus, PollType } from '../enums';
 import type { PollCommentResponse } from '../interfaces/poll.interface';
 import {
+  buildVoteGroupFilterClauses,
   countVotesByStatus,
   getVoteEndedEarlyDetailTooltip,
+  matchesVoteGroupFilter,
+  matchesVotePollTypeFilter,
   normalizePollStatus,
+  normalizeVoteGroupNames,
+  normalizeVotePollType,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
 } from './poll.utils';
@@ -39,6 +44,101 @@ describe('normalizePollStatus', () => {
   it('returns undefined for a value that is not a real PollStatus member', () => {
     expect(normalizePollStatus('archived')).toBeUndefined();
     expect(normalizePollStatus('')).toBeUndefined();
+  });
+});
+
+describe('normalizeVotePollType', () => {
+  it.each(Object.values(PollType))('returns the recognized method %s unchanged', (pollType) => {
+    expect(normalizeVotePollType(pollType)).toBe(pollType);
+  });
+
+  it.each([
+    ['  CONDORCET_IRV ', PollType.CONDORCET_IRV],
+    ['Meek_STV', PollType.MEEK_STV],
+    ['Generic', PollType.GENERIC],
+  ])('trims and lowercases %j to its recognized method', (raw, expected) => {
+    expect(normalizeVotePollType(raw)).toBe(expected);
+  });
+
+  it.each([null, undefined, '', '   '])('reads a legacy missing or blank method %j as Plurality', (raw) => {
+    expect(normalizeVotePollType(raw)).toBe(PollType.GENERIC);
+  });
+
+  it.each(['approval', 'ranked choice'])('returns undefined for the unknown non-empty method %j', (raw) => {
+    expect(normalizeVotePollType(raw)).toBeUndefined();
+  });
+});
+
+describe('matchesVotePollTypeFilter', () => {
+  it.each([null, undefined])('keeps every vote, including unknown methods, when the filter is %j', (filter) => {
+    expect(matchesVotePollTypeFilter({ poll_type: 'approval' }, filter)).toBe(true);
+    expect(matchesVotePollTypeFilter({}, filter)).toBe(true);
+  });
+
+  it('matches legacy missing-method votes under Plurality only', () => {
+    expect(matchesVotePollTypeFilter({}, PollType.GENERIC)).toBe(true);
+    expect(matchesVotePollTypeFilter({ poll_type: null }, PollType.GENERIC)).toBe(true);
+    expect(matchesVotePollTypeFilter({}, PollType.CONDORCET_IRV)).toBe(false);
+  });
+
+  it('excludes unknown methods from every specific Voting Type', () => {
+    for (const pollType of Object.values(PollType)) {
+      expect(matchesVotePollTypeFilter({ poll_type: 'approval' }, pollType)).toBe(false);
+    }
+  });
+
+  it('matches a recognized method only to its own Voting Type', () => {
+    expect(matchesVotePollTypeFilter({ poll_type: 'INSTANT_RUNOFF_VOTE' }, PollType.INSTANT_RUNOFF_VOTE)).toBe(true);
+    expect(matchesVotePollTypeFilter({ poll_type: PollType.INSTANT_RUNOFF_VOTE }, PollType.MEEK_STV)).toBe(false);
+  });
+});
+
+describe('normalizeVoteGroupNames', () => {
+  it.each([
+    { value: undefined, expected: [] },
+    { value: null, expected: [] },
+    { value: '', expected: [] },
+    { value: '  ', expected: [] },
+    { value: ' Synthetic Board ', expected: ['Synthetic Board'] },
+    { value: [], expected: [] },
+    { value: ['Synthetic TSC', ' Synthetic Board', 'Synthetic TSC ', ' '], expected: ['Synthetic TSC', 'Synthetic Board'] },
+    { value: ['Synthetic: Board', 'Synthetic: Board'], expected: ['Synthetic: Board'] },
+  ])('normalizes $value to $expected', ({ value, expected }) => {
+    expect(normalizeVoteGroupNames(value)).toEqual(expected);
+  });
+});
+
+describe('buildVoteGroupFilterClauses', () => {
+  it.each([
+    { groups: [], expected: {} },
+    { groups: [' '], expected: {} },
+    { groups: ['Synthetic Board'], expected: { filters: ['committee_name:Synthetic Board'] } },
+    { groups: ['Synthetic Board', ' Synthetic Board '], expected: { filters: ['committee_name:Synthetic Board'] } },
+    { groups: ['Synthetic: Board'], expected: { filters: ['committee_name:Synthetic: Board'] } },
+    {
+      groups: ['Synthetic Board', 'Synthetic TSC'],
+      expected: { filtersOr: ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC'] },
+    },
+  ])('maps $groups to $expected', ({ groups, expected }) => {
+    expect(buildVoteGroupFilterClauses(groups)).toEqual(expected);
+  });
+});
+
+describe('matchesVoteGroupFilter', () => {
+  it.each([undefined, null, '', [], [' ']])('keeps every vote when the selection is %j', (groups) => {
+    expect(matchesVoteGroupFilter({ committee_name: 'Synthetic Board' }, groups)).toBe(true);
+    expect(matchesVoteGroupFilter({}, groups)).toBe(true);
+  });
+
+  it.each([
+    { vote: { committee_name: 'Synthetic Board' }, groups: 'Synthetic Board', expected: true },
+    { vote: { committee_name: 'Synthetic Board' }, groups: ['Synthetic TSC', 'Synthetic Board'], expected: true },
+    { vote: { committee_name: 'Synthetic WG' }, groups: ['Synthetic TSC', 'Synthetic Board'], expected: false },
+    { vote: { committee_name: 'synthetic board' }, groups: ['Synthetic Board'], expected: false },
+    { vote: { committee_name: null }, groups: ['Synthetic Board'], expected: false },
+    { vote: {}, groups: ['Synthetic Board'], expected: false },
+  ])('matches $vote against $groups → $expected', ({ vote, groups, expected }) => {
+    expect(matchesVoteGroupFilter(vote, groups)).toBe(expected);
   });
 });
 

@@ -23,8 +23,16 @@ const {
   getTrainees,
   readEventAttendeesSummary,
   assertOrgLensRead,
+  resolveOrgLensRollUp,
+  familyScope,
+  getFamilyAllEmployees,
+  getFamilyFormerEmployees,
   logger,
 } = vi.hoisted(() => ({
+  resolveOrgLensRollUp: vi.fn(),
+  familyScope: vi.fn(),
+  getFamilyAllEmployees: vi.fn(),
+  getFamilyFormerEmployees: vi.fn(),
   getAllEmployees: vi.fn(),
   getFormerEmployees: vi.fn(),
   getLive: vi.fn(),
@@ -53,6 +61,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-commit-filters.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-employment.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/org-maintainers.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-team-members.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-key-contact.utils')),
@@ -103,6 +112,14 @@ vi.mock('../services/org-people-trainees.service', () => ({
   },
 }));
 vi.mock('../helpers/org-lens-read-access.helper', () => ({ assertOrgLensRead }));
+vi.mock('../helpers/org-lens-roll-up.helper', () => ({ resolveOrgLensRollUp }));
+vi.mock('../services/org-people-family.service', () => ({
+  OrgPeopleFamilyService: class {
+    public familyScope = familyScope;
+    public getAllEmployees = getFamilyAllEmployees;
+    public getFormerEmployees = getFamilyFormerEmployees;
+  },
+}));
 
 import { ORG_TRAINEE_OUTSIDE_KEY_PREFIX } from '@lfx-one/shared/constants';
 
@@ -160,7 +177,7 @@ describe('OrgLensPeopleController All Employees time range (lfx-self-serve#4163)
     expect(getLive).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'all', DEFAULT_FILTERS, 'exclude', 'insights');
     expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '90d', DEFAULT_FILTERS, 'exclude', 'insights');
     expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'exclude', 'insights');
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('reads the legacy 12mo, still sent by tabs opened before the new ranges, as 365d', async () => {
@@ -170,7 +187,7 @@ describe('OrgLensPeopleController All Employees time range (lfx-self-serve#4163)
 
     expect(getAllEmployees).toHaveBeenCalledWith(ORG_UID, '365d', DEFAULT_FILTERS, 'exclude', 'insights');
     expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '365d', DEFAULT_FILTERS, 'exclude', 'insights');
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '365d', DEFAULT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '365d', DEFAULT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('rejects an unknown range with a 400 before any read', async () => {
@@ -268,26 +285,39 @@ describe('OrgLensPeopleController commit filters (lfx-self-serve#4164)', () => {
     expect(getAllEmployees).toHaveBeenCalledWith(ORG_UID, '30d', picked, 'exclude', 'insights');
     expect(getLive).toHaveBeenCalledWith(expect.anything(), ORG_UID, '30d', picked, 'exclude', 'insights');
     expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '730d', picked, 'exclude', 'insights');
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '90d', picked, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '90d', picked, 'all', 'exclude', 'insights', 'all');
   });
 
   it('defaults missing params on the Contributors read to the past 2 years, LF and non-LF projects and everyone, former employees included', async () => {
     await controller.getContributors(buildRosterReq({}), buildRes(), vi.fn());
 
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('reads projectScope=lf as LF projects only', async () => {
     await controller.getContributors(buildRosterReq({ projectScope: 'lf' }), buildRes(), vi.fn());
 
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', { ...DEFAULT_FILTERS, projectScope: 'lf' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', { ...DEFAULT_FILTERS, projectScope: 'lf' }, 'all', 'exclude', 'insights', 'all');
   });
 
   // lfx-self-serve#4627
   it.each(['current', 'former', 'all'])('forwards employment=%s to the Contributors read', async (employment) => {
     await controller.getContributors(buildRosterReq({ timeRange: '90d', employment }), buildRes(), vi.fn());
 
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '90d', DEFAULT_FILTERS, employment, 'exclude', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '90d', DEFAULT_FILTERS, employment, 'exclude', 'insights', 'all');
+  });
+
+  // lfx-self-serve#7359
+  it('forwards maintainers=only to the Contributors read and rejects an unknown value with a 400', async () => {
+    await controller.getContributors(buildRosterReq({ maintainers: 'only' }), buildRes(), vi.fn());
+    expect(getContributors).toHaveBeenLastCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', 'insights', 'only');
+
+    getContributors.mockClear();
+    const next = vi.fn();
+    await controller.getContributors(buildRosterReq({ maintainers: 'bogus' }), buildRes(), next);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    expect((next.mock.calls[0][0] as Error).message).toContain('maintainers');
+    expect(getContributors).not.toHaveBeenCalled();
   });
 
   it.each(['Current', 'everyone', 'ex'])('rejects employment=%s with a 400 naming the field before any read', async (employment) => {
@@ -345,7 +375,7 @@ describe('OrgLensPeopleController team members filter (lfx-self-serve#4685)', ()
     expect(getAllEmployees).toHaveBeenCalledWith(ORG_UID, '30d', DEFAULT_FILTERS, 'include', 'insights');
     expect(getLive).toHaveBeenCalledWith(expect.anything(), ORG_UID, '30d', DEFAULT_FILTERS, 'include', 'insights');
     expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'include', 'insights');
-    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'include', 'insights');
+    expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'include', 'insights', 'all');
   });
 
   it.each(['Exclude', 'true', 'none'])('rejects teamMembers=%s with a 400 naming the field before any read', async (teamMembers) => {
@@ -910,7 +940,7 @@ describe('OrgLensPeopleController organization scope (lfx-self-serve-ops#1219)',
       expect(getAllEmployees).toHaveBeenCalledWith(ORG_UID, '30d', DEFAULT_FILTERS, 'exclude', orgScope);
       expect(getLive).toHaveBeenCalledWith(expect.anything(), ORG_UID, '30d', DEFAULT_FILTERS, 'exclude', orgScope);
       expect(getFormerEmployees).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'exclude', orgScope);
-      expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', orgScope);
+      expect(getContributors).toHaveBeenCalledWith(ORG_UID, '730d', DEFAULT_FILTERS, 'all', 'exclude', orgScope, 'all');
       expect(getEmployeeDetail).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'person-one', '730d', expect.any(Object), 'exclude', orgScope);
       expect(getEmployeeDetailByUsername).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'jdoe', '730d', expect.any(Object), 'exclude', orgScope);
     }
@@ -978,7 +1008,7 @@ describe('OrgLensPeopleController Trainees outside-learner keys (lfx-self-serve#
 
 describe('OrgLensPeopleController trainees access qualification', () => {
   const controller = new OrgLensPeopleController();
-  const EMPTY_TRAINEES = { accountId: ORG_UID, timeRange: '730d', trainees: [], details: [], outsideLearners: [], asOf: null };
+  const EMPTY_TRAINEES = { accountId: ORG_UID, timeRange: '730d', trainees: [], pairs: [], details: [], outsideLearners: [], asOf: null };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1005,5 +1035,122 @@ describe('OrgLensPeopleController trainees access qualification', () => {
 
     expect(next).toHaveBeenCalledWith(denied);
     expect(getTrainees).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgLensPeopleController family roll-up key', () => {
+  const controller = new OrgLensPeopleController();
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const ACME = { uid: '001410000000000TOP', accountId: '001410000000000TOP', name: 'Acme', logoUrl: null };
+  const LABS = { uid: '001410000000000LAB', accountId: '001410000000000LAB', name: 'Acme Labs', logoUrl: null };
+  const ROLL_UP = { rollUpKey: ROLL_UP_KEY, rootUid: ACME.uid, members: [ACME, LABS], complete: false, excludedCount: 2 };
+  const FAMILY_ROSTER = { ...EMPTY_ROSTER, accountId: ROLL_UP_KEY, rollUp: { complete: false, excludedCount: 2 } };
+
+  function familyReq(query: Record<string, string | string[]> = {}): Request {
+    return { params: { orgUid: ROLL_UP_KEY, personKey: 'lfid-1', username: 'jdoe' }, query, path: '/test' } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveOrgLensRollUp.mockResolvedValue(ROLL_UP);
+    familyScope.mockImplementation((rollUp: typeof ROLL_UP, company?: string) => ({
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? rollUp.members.filter((member) => member.accountId === company) : rollUp.members,
+      organizations: rollUp.members,
+      coverage: { complete: rollUp.complete, excludedCount: rollUp.excludedCount },
+    }));
+    getFamilyAllEmployees.mockResolvedValue(FAMILY_ROSTER);
+    getFamilyFormerEmployees.mockResolvedValue(FAMILY_ROSTER);
+  });
+
+  it('serves the roster and former reads from the family, with the query applied to each company', async () => {
+    const res = buildRes();
+    await controller.getAllEmployees(familyReq({ live: 'true', range: '90d', teamMembers: 'include', orgScope: 'all' }), res, vi.fn());
+    await controller.getFormerEmployees(familyReq({}), buildRes(), vi.fn());
+
+    expect(resolveOrgLensRollUp).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, 'get_org_lens_people_all');
+    expect(getFamilyAllEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [ACME, LABS] }), true, {
+      range: '90d',
+      filters: DEFAULT_FILTERS,
+      teamMembers: 'include',
+      orgScope: 'all',
+    });
+    expect(getFamilyFormerEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [ACME, LABS] }), {
+      range: '730d',
+      filters: DEFAULT_FILTERS,
+      teamMembers: 'exclude',
+      orgScope: 'insights',
+    });
+    expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual(FAMILY_ROSTER);
+    expect(getAllEmployees).not.toHaveBeenCalled();
+    expect(getLive).not.toHaveBeenCalled();
+    expect(getFormerEmployees).not.toHaveBeenCalled();
+  });
+
+  it('narrows the family to the Company filter organization', async () => {
+    await controller.getAllEmployees(familyReq({ company: LABS.accountId }), buildRes(), vi.fn());
+
+    expect(getFamilyAllEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [LABS] }), false, expect.anything());
+  });
+
+  it.each([
+    ['outside the roll-up', { company: '001410000000000OUT' }],
+    ['repeated', { company: [ACME.accountId, LABS.accountId] }],
+    ['empty', { company: '' }],
+  ])('refuses a Company filter %s with a 400 before any read', async (_label, query) => {
+    const next = vi.fn();
+    await controller.getAllEmployees(familyReq(query), buildRes(), next);
+    await controller.getFormerEmployees(familyReq(query), buildRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    for (const [error] of next.mock.calls) expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(getFamilyAllEmployees).not.toHaveBeenCalled();
+    expect(getFamilyFormerEmployees).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing when the roll-up gate refuses the caller', async () => {
+    const denied = new Error('forbidden');
+    resolveOrgLensRollUp.mockRejectedValue(denied);
+    const next = vi.fn();
+
+    await controller.getAllEmployees(familyReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(denied);
+    expect(getFamilyAllEmployees).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed company read on as the error, never a partial response', async () => {
+    const failed = new Error('warehouse down');
+    getFamilyAllEmployees.mockRejectedValue(failed);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getAllEmployees(familyReq(), res, next);
+
+    expect(next).toHaveBeenCalledWith(failed);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'getEmployeeDetail',
+    'getEmployeeDetailByUsername',
+    'getCompanyEmails',
+    'getCompanyEmailsByUsername',
+    'getCompanyEmailsByKeyContacts',
+    'getPersonKeyContacts',
+    'getPersonKeyContactsByUsername',
+    'getKeyContacts',
+    'getCommitteeMembers',
+    'getBoardMembers',
+    'getTrainees',
+    'getEventAttendees',
+    'getContributors',
+  ] as const)('refuses a roll-up key on %s with a 400', async (handler) => {
+    const next = vi.fn();
+
+    await controller[handler](familyReq({ ids: 'a0B000000000001AAA' }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
   });
 });

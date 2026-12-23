@@ -12,10 +12,13 @@ import {
   redditImageField,
   redditImageFileDescribedBy,
   redditImageFileRefusal,
+  redditImageSizeHint,
+  redditImageSizeRefusal,
   redditImageUploadHoldsCreate,
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
   redditNoAdWarning,
+  settleImageProbe,
 } from './campaign-reddit-image.utils';
 
 describe('redditImageCapabilities', () => {
@@ -197,8 +200,8 @@ describe('the upload control labels', () => {
 describe('redditNoAdWarning', () => {
   const base: RedditNoAdWarningInput = { showRedditSection: true, postUrl: '', image: {}, creativeAvailable: true };
   const tail =
-    ', so this campaign is created with no ad: the campaign and its ad group are made and the create reports success, ' +
-    'but nothing serves. Activating it from LFX will not change that, so either supply a post above or build and launch the campaign in Reddit Ads Manager.';
+    ', so this campaign would be created with no ad: the campaign and its ad group would be made, ' +
+    'but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.';
 
   it.each([
     [{}, `No post URL and no image URL${tail}`],
@@ -211,5 +214,56 @@ describe('redditNoAdWarning', () => {
     [{ showRedditSection: false }, null],
   ] as const)('%j warns %j', (overrides, expected) => {
     expect(redditNoAdWarning({ ...base, ...overrides })).toBe(expected);
+  });
+});
+
+describe('redditImageSizeRefusal (#7304)', () => {
+  const loaded = (width: number, height: number) => ({ state: 'loaded' as const, width, height });
+  const sizes = 'portrait 4:5, square 1:1, landscape 16:9 or landscape 1.91:1';
+  const vertical = (size: string) => `This image is ${size}, a vertical image. Reddit offers vertical placements, but they do not perform: use ${sizes}.`;
+  const other = (size: string) => `This image is ${size}, which is not a size Reddit image ads work in: use ${sizes}.`;
+
+  it.each<[string, Parameters<typeof redditImageSizeRefusal>[0], string | null]>([
+    ['portrait 1080×1350', loaded(1080, 1350), null],
+    ['square 1080×1080', loaded(1080, 1080), null],
+    ['landscape 1920×1080', loaded(1920, 1080), null],
+    ['landscape 1200×628', loaded(1200, 628), null],
+    ['a smaller 4:5 image, judged by shape', loaded(400, 500), null],
+    ['within 1% of square', loaded(1000, 1009), null],
+    // Exactly at the 1% limit: accepted, with no rounding past it.
+    ['exactly 1% wider than square', loaded(1010, 1000), null],
+    ['just past 1% wider than square', loaded(1011, 1000), other('1011×1000')],
+    ['vertical 1080×1920', loaded(1080, 1920), vertical('1080×1920')],
+    ['taller than 4:5', loaded(1000, 1300), vertical('1000×1300')],
+    ['between square and 4:5', loaded(1000, 1150), other('1000×1150')],
+    ['wider than 1.91:1', loaded(3000, 1000), other('3000×1000')],
+    ['a first check still loading, which holds Create', { state: 'checking' }, 'the image size is still being checked.'],
+    ['a recheck of a fitting image', { state: 'loaded', width: 1080, height: 1080, rechecking: true }, null],
+    ['not loadable here', { state: 'failed' }, null],
+    ['never checked', undefined, null],
+  ])('%s', (_label, probe, expected) => {
+    expect(redditImageSizeRefusal(probe)).toBe(expected);
+  });
+
+  it('lists the sizes and rules out vertical in the hint', () => {
+    expect(redditImageSizeHint()).toBe('Use 1080×1350 (4:5), 1080×1080 (1:1), 1920×1080 (16:9) or 1200×628 (1.91:1). Vertical images are not accepted.');
+  });
+});
+
+describe('settleImageProbe (#7304)', () => {
+  const measured = { state: 'loaded' as const, width: 1080, height: 1920 };
+
+  it.each<[string, Parameters<typeof settleImageProbe>[0], Parameters<typeof settleImageProbe>[1], ReturnType<typeof settleImageProbe>]>([
+    ['a failed recheck keeps the measured size', { ...measured, rechecking: true }, { state: 'failed' }, measured],
+    [
+      'a loaded recheck replaces it',
+      { ...measured, rechecking: true },
+      { state: 'loaded', width: 1080, height: 1350 },
+      { state: 'loaded', width: 1080, height: 1350 },
+    ],
+    ['a first check that fails records the failure', { state: 'checking' }, { state: 'failed' }, { state: 'failed' }],
+    ['a failure with nothing before it records the failure', undefined, { state: 'failed' }, { state: 'failed' }],
+  ])('%s', (_label, previous, next, expected) => {
+    expect(settleImageProbe(previous, next)).toEqual(expected);
   });
 });

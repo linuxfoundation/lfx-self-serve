@@ -9,6 +9,8 @@ const { logger } = vi.hoisted(() => ({
 }));
 
 vi.mock('./logger.service', () => ({ logger }));
+// The keyword-history collaborator pulls the shared utils barrel (and Angular) into this plain-Node spec.
+vi.mock('./project.service', () => ({ ProjectService: class {} }));
 vi.mock('./linkedin-ads.service', () => ({ executeLinkedInCampaignCreation: vi.fn(), resolveGeoTargets: vi.fn() }));
 vi.mock('./meta-ads.service', () => ({ executeMetaCampaignCreation: vi.fn(), updateMetaCampaignStatus: vi.fn() }));
 vi.mock('./reddit-ads.service', () => ({ executeRedditCampaignCreation: vi.fn(), updateRedditCampaignStatus: vi.fn() }));

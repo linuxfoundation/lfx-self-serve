@@ -9,6 +9,7 @@ import { Meeting, MeetingAttendeePreviewPerson, MeetingOccurrence, MeetingRegist
 import { buildAttendeePreviewFromRegistrants, isMeetingInviteResponsesEnabled, resolveRsvpOccurrenceId } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, combineLatest, filter, finalize, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 /**
@@ -23,7 +24,7 @@ import { catchError, combineLatest, filter, finalize, Observable, of, startWith,
  */
 @Component({
   selector: 'lfx-meeting-invitee-attendees',
-  imports: [MeetingAttendeePreviewComponent, MeetingRegistrantsDisplayComponent, DrawerModule],
+  imports: [MeetingAttendeePreviewComponent, MeetingRegistrantsDisplayComponent, DrawerModule, DrawerOverlayDirective],
   templateUrl: './meeting-invitee-attendees.component.html',
 })
 export class MeetingInviteeAttendeesComponent {

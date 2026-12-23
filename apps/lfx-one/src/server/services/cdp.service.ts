@@ -21,6 +21,7 @@ import { Request } from 'express';
 
 import { CDP_PLATFORM_ICONS } from '@lfx-one/shared/constants';
 import { MicroserviceError, ServiceValidationError } from '../errors';
+import { encodePathSegment } from '../helpers/url-validation';
 import { getEffectiveName } from '../utils/auth-helper';
 import { logger } from './logger.service';
 
@@ -238,7 +239,7 @@ export class CdpService {
    */
   public async rejectIdentity(req: Request | undefined, memberId: string, identityId: string, verifiedBy: string): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_IDENTITIES(memberId)}/${encodeURIComponent(identityId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_IDENTITIES(memberId)}/${encodePathSegment(identityId)}`;
     const requestId = randomUUID();
 
     logger.debug(req, 'reject_cdp_identity', 'Rejecting CDP identity', { member_id: memberId, identity_id: identityId });
@@ -278,7 +279,7 @@ export class CdpService {
    */
   public async verifyIdentity(req: Request | undefined, memberId: string, identityId: string, verifiedBy = 'lfxOne'): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_IDENTITIES(memberId)}/${encodeURIComponent(identityId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_IDENTITIES(memberId)}/${encodePathSegment(identityId)}`;
     const requestId = randomUUID();
 
     logger.debug(req, 'verify_cdp_identity', 'Verifying CDP identity', { member_id: memberId, identity_id: identityId, verified_by: verifiedBy });
@@ -560,7 +561,7 @@ export class CdpService {
    */
   public async confirmWorkExperience(req: Request | undefined, memberId: string, workExperienceId: string, verifiedBy: string): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodeURIComponent(workExperienceId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodePathSegment(workExperienceId)}`;
     const requestId = randomUUID();
 
     logger.debug(req, 'confirm_cdp_work_experience', 'Confirming CDP work experience', {
@@ -603,7 +604,7 @@ export class CdpService {
    */
   public async deleteWorkExperience(req: Request | undefined, memberId: string, workExperienceId: string, deletedBy: string): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodeURIComponent(workExperienceId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodePathSegment(workExperienceId)}`;
     const requestId = randomUUID();
 
     logger.debug(req, 'delete_cdp_work_experience', 'Deleting CDP work experience', {
@@ -646,7 +647,7 @@ export class CdpService {
    */
   public async updateWorkExperience(req: Request | undefined, memberId: string, workExperienceId: string, body: CdpWorkExperienceRequest): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodeURIComponent(workExperienceId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}/${encodePathSegment(workExperienceId)}`;
     const requestId = randomUUID();
 
     logger.debug(req, 'update_cdp_work_experience', 'Updating CDP work experience', {
@@ -792,7 +793,7 @@ export class CdpService {
    */
   public async patchProjectAffiliation(req: Request | undefined, memberId: string, projectId: string, body: ProjectAffiliationPatchBody): Promise<void> {
     const token = await this.generateToken(req);
-    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_PROJECT_AFFILIATION(memberId, projectId)}`;
+    const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_PROJECT_AFFILIATION(memberId, encodePathSegment(projectId))}`;
     const requestId = randomUUID();
 
     const cdpBody = {

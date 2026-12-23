@@ -16,7 +16,7 @@ import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../meeting-composer-form.service';
@@ -690,5 +690,79 @@ describe('ComposerDateScheduleComponent — Start date hydration and minDate (GH
     yesterday.setHours(0, 0, 0, 0);
 
     expect((fixture.componentInstance as any).minDate().getTime()).toBe(yesterday.getTime());
+  });
+});
+
+/**
+ * Covers the GH-6472 follow-up: a hydration patch that lands while this section is already mounted
+ * (`MeetingComposerContext.section` routing straight to `'date-schedule'`) must still flip `isRecurring`
+ * — and the derived cadence/timezone/custom-recurrence signals behind it — because `isRecurring` is a
+ * plain signal set from `formService.meeting()`, not a `controlValueSignal` the patch's `{ emitEvent:
+ * false }` would leave stale.
+ */
+describe('ComposerDateScheduleComponent — recurring UI re-sync on hydration while mounted (GH-6472)', () => {
+  let fixture: ComponentFixture<ComposerDateScheduleComponent>;
+  let component: ComposerDateScheduleComponent;
+  let formService: MeetingComposerFormService;
+
+  const mountThenHydrate = async (meeting: Partial<Meeting>): Promise<void> => {
+    const meeting$ = new Subject<Meeting>();
+    const getMeeting = vi.fn().mockReturnValue(meeting$);
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    TestBed.overrideComponent(ComposerDateScheduleComponent, { set: { template: '', imports: [] } });
+
+    formService = TestBed.inject(MeetingComposerFormService);
+    formService.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Mount while the meeting is still unresolved, the "already mounted" case the bug report hit.
+    fixture = TestBed.createComponent(ComposerDateScheduleComponent);
+    fixture.componentRef.setInput('form', formService.form());
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component['isRecurring']()).toBe(false);
+
+    meeting$.next({
+      id: 'meeting-1',
+      organizer: true,
+      timezone: 'America/New_York',
+      duration: 30,
+      ...meeting,
+    } as Meeting);
+    meeting$.complete();
+    await fixture.whenStable();
+  };
+
+  it('flips isRecurring to true once a recurring meeting hydrates into an already-mounted section', async () => {
+    await mountThenHydrate({
+      start_time: '2026-12-07T20:00:00Z',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '2' },
+    });
+
+    expect(component['isRecurring']()).toBe(true);
+    expect(component['cadenceOptions']().length).toBeGreaterThan(0);
+  });
+
+  it('keeps isRecurring false for a non-recurring meeting hydrating into an already-mounted section', async () => {
+    await mountThenHydrate({ start_time: '2026-12-07T20:00:00Z', recurrence: undefined });
+
+    expect(component['isRecurring']()).toBe(false);
   });
 });

@@ -27,6 +27,8 @@ vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
+import { CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS, CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES } from '@lfx-one/shared/constants';
+
 import { ServiceValidationError } from '../errors';
 import { CrowdfundingService } from '../services/crowdfunding.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -575,5 +577,64 @@ describe('CrowdfundingController initiative attribution (lfx-crowdfunding#342)',
     const { res } = await getDetail('my-fund');
 
     expect(res.json.mock.calls[0][0].isOwner).toBe(false);
+  });
+});
+
+describe('CrowdfundingController announcement size limits', () => {
+  const INITIATIVE_ID = '00000000-0000-4000-8000-000000000004';
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const announcementReq = (body: Record<string, unknown>) => ({ ...buildReq(), params: { id: INITIATIVE_ID, announcementId: 'a1' }, body }) as any;
+  const create = async (body: Record<string, unknown>) => {
+    const next = vi.fn();
+    await new CrowdfundingController().createAnnouncement(announcementReq(body), buildRes(), next);
+    return next;
+  };
+  const update = async (body: Record<string, unknown>) => {
+    const next = vi.fn();
+    await new CrowdfundingController().updateAnnouncement(announcementReq(body), buildRes(), next);
+    return next;
+  };
+
+  beforeEach(() => {
+    vi.stubEnv('CROWDFUNDING_API_BASE_URL', 'https://cf.example');
+    fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'a1' }), text: async () => '' });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['create', create],
+    ['update', update],
+  ])('%s rejects a description over the limit without calling upstream', async (_name, call) => {
+    const next = await call({ title: 'Update', description: `<p>${'x'.repeat(CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS)}</p>` });
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['create', create],
+    ['update', update],
+  ])('%s rejects a title over the upstream byte limit without calling upstream', async (_name, call) => {
+    // 128 two-byte characters: under 255 characters, over 255 bytes.
+    const next = await call({ title: 'é'.repeat(128), description: '<p>Body</p>' });
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('passes a description at the limit through to upstream', async () => {
+    const description = 'x'.repeat(CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS);
+    const next = await create({ title: 't'.repeat(CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES), description });
+
+    expect(next).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({ description });
   });
 });

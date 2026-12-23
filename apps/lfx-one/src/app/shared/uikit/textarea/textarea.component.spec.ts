@@ -65,6 +65,10 @@ describe('UiTextareaComponent', () => {
     expect(field().getAttribute('aria-label')).toBe('Release notes');
   });
 
+  it('greys the placeholder with neutral-400', () => {
+    expect(field().classList).toContain('placeholder:text-ui-neutral-400');
+  });
+
   it('writes typed text to the value model', async () => {
     await type('Weekly sync');
 

@@ -401,6 +401,33 @@
                       >{{ row.negativeKeywordsUnavailableReason }}</span
                     >
                   }
+                  <!-- Why a LinkedIn row's targeting cannot be changed (not on LinkedIn yet, adopted, or removed). -->
+                  @if (row.linkedInTargetingOffered && row.linkedInTargetingUnavailableReason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-li-targeting-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-li-targeting-unavailable-' + row.campaign.id"
+                      >{{ row.linkedInTargetingUnavailableReason }}</span
+                    >
+                  }
+                  <!-- Why a Reddit row's targeting cannot be changed (not on Reddit yet, adopted, or removed), #7525. -->
+                  @if (redditTargetingReasons()[row.campaign.id]; as reason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-rd-targeting-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-rd-targeting-unavailable-' + row.campaign.id"
+                      >{{ reason }}</span
+                    >
+                  }
+                  <!-- Why a LinkedIn or Reddit row's end date cannot be changed (not on the platform yet, adopted, or removed). -->
+                  @if (row.schedulePlatform !== null && row.scheduleUnavailableReason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id"
+                      >{{ row.scheduleUnavailableReason }}</span
+                    >
+                  }
                   <!-- Why a Meta row's ad-set panel cannot be opened (never created on Meta, or removed). -->
                   @if (row.adSetsOffered && !row.adSetsAvailable) {
                     <span
@@ -408,6 +435,15 @@
                       [id]="'campaign-ad-sets-unavailable-' + row.campaign.id"
                       [attr.data-testid]="'optimization-campaign-ad-sets-unavailable-' + row.campaign.id"
                       >{{ row.adSetsUnavailableReason }}</span
+                    >
+                  }
+                  <!-- Why a Reddit row's ad-group panel cannot be opened (not on Reddit yet, adopted, or removed). -->
+                  @if (row.redditEntitiesOffered && row.redditEntitiesUnavailableReason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      >{{ row.redditEntitiesUnavailableReason }}</span
                     >
                   }
                 </div>
@@ -461,6 +497,70 @@
                     [attr.data-testid]="'optimization-campaign-bid-edit-' + row.campaign.id">
                     Change bid
                   </button>
+                  <!-- LinkedIn rows only (#7404): replace the campaign's whole targeting and locations. -->
+                  @if (row.linkedInTargetingOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleLinkedInTargetingEditor(row)"
+                      [id]="'campaign-li-targeting-edit-' + row.campaign.id"
+                      [disabled]="row.linkedInTargetingUnavailableReason !== '' || linkedInTargetingPending()[row.campaign.id]"
+                      [attr.aria-expanded]="row.linkedInTargetingUnavailableReason === '' ? !!linkedInTargetingEditorOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="linkedInTargetingEditorOpen()[row.campaign.id] ? 'campaign-li-targeting-panel-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.linkedInTargetingUnavailableReason === '' ? null : 'campaign-li-targeting-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-li-targeting-edit-' + row.campaign.id">
+                      Change targeting
+                    </button>
+                  }
+                  <!-- Reddit rows only (#7525): replace the communities, interests or locations the campaign targets. -->
+                  @if (redditTargetingReasons()[row.campaign.id] !== undefined) {
+                    <button
+                      type="button"
+                      (click)="toggleRedditTargetingEditor(row.campaign.id)"
+                      [id]="'campaign-rd-targeting-edit-' + row.campaign.id"
+                      [disabled]="!!redditTargetingPending()[row.campaign.id]"
+                      [attr.aria-disabled]="redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id] ? 'true' : null"
+                      [attr.aria-expanded]="
+                        redditTargetingReasons()[row.campaign.id] === '' || redditTargetingEditorOpen()[row.campaign.id]
+                          ? !!redditTargetingEditorOpen()[row.campaign.id]
+                          : null
+                      "
+                      [attr.aria-controls]="redditTargetingEditorOpen()[row.campaign.id] ? 'campaign-rd-targeting-panel-' + row.campaign.id : null"
+                      [attr.aria-describedby]="redditTargetingReasons()[row.campaign.id] ? 'campaign-rd-targeting-unavailable-' + row.campaign.id : null"
+                      [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-rd-targeting-edit-' + row.campaign.id">
+                      Change targeting
+                    </button>
+                  }
+                  <!--
+                    LinkedIn (#7462) and Reddit (#7515) rows: move the campaign's end date. Like the budget disclosure,
+                    `aria-disabled` (not `disabled`) for an unavailable row, so a panel left open when a refresh
+                    makes the row unavailable can hand focus back here on Cancel.
+                  -->
+                  @if (row.schedulePlatform !== null) {
+                    <button
+                      type="button"
+                      (click)="toggleScheduleEditor(row)"
+                      [id]="'campaign-' + row.scheduleDomKey + '-end-date-edit-' + row.campaign.id"
+                      [disabled]="schedulePending()[row.campaign.id]"
+                      [attr.aria-disabled]="row.scheduleUnavailableReason !== '' && !scheduleEditorOpen()[row.campaign.id] ? 'true' : null"
+                      [attr.aria-expanded]="
+                        row.scheduleUnavailableReason === '' || scheduleEditorOpen()[row.campaign.id] ? !!scheduleEditorOpen()[row.campaign.id] : null
+                      "
+                      [attr.aria-controls]="
+                        scheduleEditorOpen()[row.campaign.id] ? 'campaign-' + row.scheduleDomKey + '-end-date-panel-' + row.campaign.id : null
+                      "
+                      [attr.aria-describedby]="
+                        row.scheduleUnavailableReason === '' ? null : 'campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id
+                      "
+                      [attr.aria-label]="'Change end date for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-' + row.scheduleDomKey + '-end-date-edit-' + row.campaign.id">
+                      Change end date
+                    </button>
+                  }
                   <!-- Reddit and X rows only: the keyword targeting, which can be read and removed from (not paused). -->
                   @if (row.keywordTargetingOffered) {
                     <button
@@ -491,6 +591,49 @@
                       Negative keywords
                     </button>
                   }
+                  <!-- Google Search rows only (G28): add keywords to one of the campaign's ad groups. -->
+                  @if (row.googleKeywordAddOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleKeywordAdd(row)"
+                      [disabled]="!row.negativeKeywordsAvailable"
+                      [attr.aria-expanded]="row.negativeKeywordsAvailable ? !!googleKeywordAddOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="googleKeywordAddOpen()[row.campaign.id] ? 'campaign-google-keyword-add-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.negativeKeywordsAvailable ? null : 'campaign-negatives-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Add keywords to ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-google-keyword-add-' + row.campaign.id">
+                      Add keywords
+                    </button>
+                  }
+                  <!-- Google Search rows only (G29): remove negative keywords, attach or detach shared negative keyword lists. -->
+                  @if (row.googleNegativesOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleNegatives(row)"
+                      [disabled]="!row.negativeKeywordsAvailable"
+                      [attr.aria-expanded]="row.negativeKeywordsAvailable ? !!googleNegativesOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="googleNegativesOpen()[row.campaign.id] ? 'campaign-google-negatives-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.negativeKeywordsAvailable ? null : 'campaign-negatives-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Edit the negatives of ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-google-negatives-' + row.campaign.id">
+                      Negatives
+                    </button>
+                  }
+                  <!-- Google Ads rows only (G27): the campaign's bid strategy and target. -->
+                  @if (row.googleBidStrategyOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleBidStrategy(row.campaign.id)"
+                      [attr.aria-expanded]="!!googleBidStrategyOpen()[row.campaign.id]"
+                      [attr.aria-controls]="googleBidStrategyOpen()[row.campaign.id] ? 'campaign-google-bid-strategy-' + row.campaign.id : null"
+                      [attr.aria-label]="'Bid strategy for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                      [attr.data-testid]="'optimization-campaign-google-bid-strategy-' + row.campaign.id">
+                      Bid strategy
+                    </button>
+                  }
                   <!-- Meta rows only: the campaign's ad sets, each with its own pause/resume. -->
                   @if (row.adSetsOffered) {
                     <button
@@ -505,6 +648,25 @@
                       class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                       [attr.data-testid]="'optimization-campaign-ad-sets-' + row.campaign.id">
                       Ad sets
+                    </button>
+                  }
+                  <!-- Reddit rows only, where the deployment allows it (#7524): pause or resume one ad group or ad. -->
+                  @if (row.redditEntitiesOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleRedditEntitiesPanel(row)"
+                      [id]="'campaign-reddit-entities-edit-' + row.campaign.id"
+                      [disabled]="
+                        (row.redditEntitiesUnavailableReason !== '' && !redditEntitiesPanelOpen()[row.campaign.id]) ||
+                        (!!redditEntityPending()[row.campaign.id] && !!redditEntitiesPanelOpen()[row.campaign.id])
+                      "
+                      [attr.aria-expanded]="row.redditEntitiesUnavailableReason === '' ? !!redditEntitiesPanelOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="redditEntitiesPanelOpen()[row.campaign.id] ? 'campaign-reddit-entities-panel-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.redditEntitiesUnavailableReason === '' ? null : 'campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Ad groups of ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-reddit-entities-' + row.campaign.id">
+                      Ad groups
                     </button>
                   }
                   <!--
@@ -529,6 +691,10 @@
                       budgetPending()[row.campaign.id] ||
                       bidPending()[row.campaign.id] ||
                       !!adSetPending()[row.campaign.id] ||
+                      !!redditEntityPending()[row.campaign.id] ||
+                      !!linkedInTargetingPending()[row.campaign.id] ||
+                      !!redditTargetingPending()[row.campaign.id] ||
+                      !!schedulePending()[row.campaign.id] ||
                       row.action === 'unavailable' ||
                       row.conflicted
                     "
@@ -565,6 +731,21 @@
                 [campaignName]="row.campaign.campaign_name"
                 [platform]="row.campaign.platform"
                 [briefRow]="briefMetricsRowsById()[row.campaign.id] ?? null" />
+              @if (row.campaign.platform === 'google-ads') {
+                <!-- Google Ads only (#7555): the campaign's search terms, read on their own and only when asked. -->
+                <lfx-campaign-google-search-terms-panel
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [negativesAvailable]="row.negativeKeywordsAvailable" />
+                <!-- Google Ads only (#7570): conversions by conversion action, beside the search terms and read the same way. -->
+                <lfx-campaign-google-conversions-by-action-panel
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name" />
+              }
               @if (budgetEditorOpen()[row.campaign.id]) {
                 <lfx-campaign-budget-form
                   [id]="'campaign-budget-panel-' + row.campaign.id"
@@ -591,6 +772,51 @@
                   (submitBid)="changeCampaignBid(row, $event)"
                   (cancelEdit)="cancelBidEditor(row.campaign.id)" />
               }
+              @if (linkedInTargetingEditorOpen()[row.campaign.id]) {
+                <lfx-linkedin-targeting-update-form
+                  [id]="'campaign-li-targeting-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [rowEtag]="row.latestEtag"
+                  [pending]="!!linkedInTargetingPending()[row.campaign.id]"
+                  [blockedReason]="row.linkedInTargetingBlockedReason"
+                  [outcome]="linkedInTargetingOutcome()[row.campaign.id] ?? null"
+                  (submitTargeting)="changeLinkedInTargeting(row, $event)"
+                  (cancelEdit)="cancelLinkedInTargetingEditor(row.campaign.id)" />
+              }
+              @if (redditTargetingEditorOpen()[row.campaign.id]) {
+                <lfx-reddit-targeting-update-form
+                  [id]="'campaign-rd-targeting-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [lookupEnabled]="redditTargetingLookupEnabled()"
+                  [rowEtag]="row.latestEtag"
+                  [pending]="!!redditTargetingPending()[row.campaign.id]"
+                  [blockedReason]="redditTargetingBlockedReasons()[row.campaign.id] ?? ''"
+                  [outcome]="redditTargetingOutcome()[row.campaign.id] ?? null"
+                  [savedCount]="redditTargetingSaves()[row.campaign.id] ?? 0"
+                  (submitTargeting)="changeRedditTargeting(row, $event)"
+                  (dismissOutcome)="dismissRedditTargetingOutcome(row.campaign.id)"
+                  (cancelEdit)="cancelRedditTargetingEditor(row.campaign.id)" />
+              }
+              @if (scheduleEditorOpen()[row.campaign.id] && row.schedulePlatform; as schedulePlatform) {
+                <lfx-linkedin-end-date-form
+                  [id]="'campaign-' + row.scheduleDomKey + '-end-date-panel-' + row.campaign.id"
+                  [platform]="schedulePlatform"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [pending]="!!schedulePending()[row.campaign.id]"
+                  [blockedReason]="row.scheduleUnavailableReason || row.scheduleBlockedReason"
+                  [outcome]="scheduleOutcome()[row.campaign.id] ?? null"
+                  [retryEndDate]="scheduleRetryDate()[row.campaign.id] ?? null"
+                  [retryStartDate]="scheduleRetryStartDate()[row.campaign.id] ?? null"
+                  (submitEndDate)="changeSchedule(row, $event)"
+                  (cancelEdit)="cancelScheduleEditor(row)" />
+              }
               @if (negativesEditorOpen()[row.campaign.id] && row.negativeKeywordsPlatform; as negativesPlatform) {
                 <lfx-campaign-negative-keywords-form
                   [id]="'campaign-negatives-panel-' + row.campaign.id"
@@ -602,6 +828,37 @@
                   [suggestedKeywords]="suggestedNegativeKeywords()"
                   (cancelEdit)="closeNegativesEditor(row.campaign.id)" />
               }
+              @if (googleKeywordAddOpen()[row.campaign.id]) {
+                <lfx-google-keyword-add
+                  [id]="'campaign-google-keyword-add-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [adGroups]="googleKeywordAddAdGroupsByCampaign()[row.campaign.platform_campaign_id ?? ''] ?? []"
+                  [platformCampaignId]="row.campaign.platform_campaign_id ?? undefined"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
+                  (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
+              }
+              @if (googleNegativesOpen()[row.campaign.id]) {
+                <lfx-google-negatives-panel
+                  [id]="'campaign-google-negatives-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
+                  (closePanel)="closeGoogleNegatives(row.campaign.id)" />
+              }
+              @if (googleBidStrategyOpen()[row.campaign.id]) {
+                <lfx-google-bid-strategy-card
+                  [id]="'campaign-google-bid-strategy-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  (closePanel)="closeGoogleBidStrategy(row.campaign.id)" />
+              }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
                 <lfx-campaign-keyword-targeting-panel
                   [id]="'campaign-targeting-panel-' + row.campaign.id"
@@ -610,6 +867,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [platform]="targetingPlatform"
+                  [addEnabled]="redditKeywordAddEnabled()"
                   (closePanel)="closeTargetingPanel(row.campaign.id)" />
               }
               @if (adSetsPanelOpen()[row.campaign.id]) {
@@ -627,6 +885,23 @@
                   (toggleAdSet)="changeMetaAdSetStatus(row, $event)"
                   (closePanel)="cancelAdSetsPanel(row.campaign.id)" />
               }
+              @if (redditEntitiesPanelOpen()[row.campaign.id]) {
+                <lfx-reddit-entities-panel
+                  [id]="'campaign-reddit-entities-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [blockedReason]="row.redditEntitiesBlockedReason"
+                  [eligibility]="row.redditEntityEligibility"
+                  [pending]="redditEntityPending()[row.campaign.id] ?? null"
+                  [outcome]="redditEntityOutcome()[row.campaign.id] ?? null"
+                  [reloadToken]="redditEntitiesReload()[row.campaign.id] ?? 0"
+                  [creativeEnabled]="redditAdCreativeUpdateEnabled()"
+                  [creativeAssetsEnabled]="redditAssetUploadEnabled()"
+                  (changeRequested)="changeRedditEntityStatus(row, $event)"
+                  (closePanel)="cancelRedditEntitiesPanel(row.campaign.id)" />
+              }
             </li>
           }
         </ul>
@@ -641,6 +916,25 @@
     [briefId]="briefId()"
     data-testid="optimization-settings-drawer" />
 
+  <!-- The Google Ads account picker (#7076): the action items below are the picked account's, account-wide. -->
+  @if (googleAccountOptions().length > 0) {
+    <div class="flex items-center justify-between" data-testid="optimization-google-account-picker">
+      <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-800">
+        <i class="fa-brands fa-google" [style.color]="platformColors['google-ads']" aria-hidden="true"></i>
+        Google Ads Optimization
+      </h3>
+      <select
+        [value]="selectedGoogleAccountKey()"
+        (change)="onGoogleAccountChange($event)"
+        aria-label="Google Ads account"
+        class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        data-testid="google-account-select-opt">
+        @for (acct of googleAccountOptions(); track acct.key) {
+          <option [value]="acct.key">{{ acct.key && acct.label !== acct.key ? acct.label + ' (' + acct.key + ')' : acct.label }}</option>
+        }
+      </select>
+    </div>
+  }
   @if (loading() && !monitorData()) {
     <div class="flex items-center justify-center rounded-lg border border-gray-200 bg-white p-12" data-testid="optimization-loading">
       <div class="flex items-center gap-2 text-sm text-gray-500">
@@ -735,7 +1029,16 @@
                       <p class="font-medium text-gray-900">{{ item.eventName || item.campaigns[0] }}</p>
                     </td>
                     <td class="px-4 py-3 text-gray-700">{{ item.issue }}</td>
-                    <td class="px-4 py-3 text-gray-700">{{ item.action }}</td>
+                    <td class="px-4 py-3 text-gray-700">
+                      @if (item.managedUnder) {
+                        <!-- Another project manages these campaigns (#7076): the action is taken there, not here. -->
+                        <span class="text-gray-500" data-testid="optimization-action-managed-elsewhere"
+                          >Managed under {{ item.managedUnder }}. Act on it from that project.</span
+                        >
+                      } @else {
+                        {{ item.action }}
+                      }
+                    </td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ item.metrics.spend | adsCurrency: googleAmountsInAccountCurrency() }}</td>
                     <td class="px-4 py-3 text-right">
                       @if (item.metrics.pacingUnknown) {
@@ -808,6 +1111,9 @@
                     <td class="px-4 py-2.5">
                       <p class="font-medium text-gray-900">{{ c.eventName || c.name }}</p>
                       <p class="text-xs text-gray-400">{{ c.targeting }}</p>
+                      @if (c.provenance) {
+                        <p class="text-xs text-gray-500" data-testid="optimization-display-provenance">{{ c.provenance }}</p>
+                      }
                     </td>
                     <td class="px-4 py-2.5">
                       <span class="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700">
@@ -915,7 +1221,14 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
@@ -968,7 +1281,14 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
@@ -1021,13 +1341,93 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
         </div>
       }
     </div>
+  }
+
+  <!-- Microsoft Ads and X Optimization (#7076): only with the monitor cutover on and a connected account to pick. -->
+  @for (panel of reportBackedPanelList; track panel.key) {
+    @if (reportBackedPanels()[panel.key]; as state) {
+      @if (state.options.length > 0) {
+        <div class="mt-2 flex flex-col gap-3" [attr.data-testid]="panel.key + '-optimization'">
+          <div class="flex items-center justify-between">
+            <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-800">
+              <i [class]="panel.icon" [style.color]="panel.color" aria-hidden="true"></i>
+              {{ panel.label }} Optimization
+            </h3>
+            <select
+              [value]="state.selected"
+              (change)="onReportBackedAccountChange(panel.key, $event)"
+              [attr.aria-label]="panel.label + ' ad account'"
+              class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              [attr.data-testid]="panel.key + '-account-select-opt'">
+              @for (acct of state.options; track acct.key) {
+                <option [value]="acct.key">{{ acct.label }}</option>
+              }
+            </select>
+          </div>
+
+          @if (state.loading) {
+            <div
+              class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-500"
+              [attr.data-testid]="panel.key + '-opt-loading'">
+              <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+              Loading {{ panel.label }} optimization data...
+            </div>
+          } @else if (state.error) {
+            <div class="rounded-lg border border-dashed border-red-300 bg-red-50 p-4 text-xs text-red-600" [attr.data-testid]="panel.key + '-opt-error'">
+              {{ state.error }}
+            </div>
+          } @else if (reportBackedActionItems()[panel.key].length === 0 && reportBackedUnchecked()[panel.key]) {
+            <!-- A report still building, or unread campaigns, raise no action items: not an all-clear. -->
+            <div
+              class="rounded-lg border border-dashed border-amber-300 bg-amber-50 p-4 text-xs text-amber-800"
+              [attr.data-testid]="panel.key + '-opt-unchecked'">
+              Some {{ panel.label }} campaigns could not be checked yet, because their report is still building or could not be read. Refresh in a few minutes.
+            </div>
+          } @else if (reportBackedActionItems()[panel.key].length === 0) {
+            <div class="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-6 text-center" [attr.data-testid]="panel.key + '-opt-empty'">
+              <i class="fa-light fa-circle-check mb-2 text-2xl text-green-400" aria-hidden="true"></i>
+              <p class="text-sm text-gray-500">No {{ panel.label }} optimization actions needed.</p>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2" [attr.data-testid]="panel.key + '-action-items'">
+              @for (item of reportBackedActionItems()[panel.key]; track item.campaignName + item.issue) {
+                <div class="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3" [attr.data-testid]="panel.key + '-action-item'">
+                  <span [class]="'mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ' + (item.priority | priorityClass)">
+                    {{ item.priority }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
+                    <p class="text-xs text-gray-500">{{ item.issue }}</p>
+                    @if (item.managedUnder) {
+                      <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                      <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                        Managed under {{ item.managedUnder }}. Act on it from that project.
+                      </p>
+                    } @else {
+                      <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    }
   }
 
   <!--
@@ -1107,7 +1507,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(wastedKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+            [disabled]="wastedKeywordsHeld()"
+            [attr.title]="wastedKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-wasted">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ wastedKeywords().length }})
@@ -1172,6 +1574,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button
@@ -1213,7 +1617,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(lowQualityKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100"
+            [disabled]="lowQualityKeywordsHeld()"
+            [attr.title]="lowQualityKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-low-qs">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ lowQualityKeywords().length }})
@@ -1270,6 +1676,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button

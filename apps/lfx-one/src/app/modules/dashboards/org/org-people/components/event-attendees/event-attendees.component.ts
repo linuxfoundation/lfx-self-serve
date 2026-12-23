@@ -38,7 +38,7 @@ import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, of,
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
-import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { avatarColorClass, foldForSearch } from '@lfx-one/shared/utils';
 import { formatLongDateUtc } from '@shared/utils/date-format.util';
@@ -57,7 +57,8 @@ import { eventDateOf } from './event-attendees.util';
   templateUrl: './event-attendees.component.html',
 })
 export class EventAttendeesComponent {
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly dataService = inject(EventAttendeesService);
   private readonly drawer = inject(PersonDetailDrawerService);
   private readonly route = inject(ActivatedRoute);
@@ -98,8 +99,8 @@ export class EventAttendeesComponent {
     initialValue: this.filterForm.getRawValue(),
   });
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 

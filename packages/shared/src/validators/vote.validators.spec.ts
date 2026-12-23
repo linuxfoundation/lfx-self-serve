@@ -4,7 +4,8 @@
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
+import { PollType } from '../enums/poll.enum';
+import { majorityRulesValidator, meekStvSeatsValidator, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
 
 // The validator reads close_date/close_time/timezone off a FormGroup-shaped object via
 // `.get(name)?.value` — a minimal stub covers it (same pattern as newsletter.validators.spec.ts).
@@ -107,5 +108,98 @@ describe('voteExtendDeadlineValidator', () => {
     expect(validateExtend({ close_date: null, close_time: '11:59 PM', timezone: 'UTC' })).toBeNull();
     expect(validateExtend({ close_date: new Date(2026, 7, 20), close_time: '', timezone: 'UTC' })).toBeNull();
     expect(validateExtend({ close_date: new Date(2026, 7, 20), close_time: '11:59 PM', timezone: '' })).toBeNull();
+  });
+});
+
+describe('majorityRulesValidator (#6303)', () => {
+  type RulesValue = {
+    poll_type?: PollType;
+    quorum_percentage?: number | 'custom' | null;
+    quorum_percentage_custom?: unknown;
+    winning_threshold_percentage?: number | 'custom' | null;
+    winning_threshold_percentage_custom?: unknown;
+  };
+  const rulesGroup = (value: RulesValue): AbstractControl =>
+    ({ get: (name: string) => ({ value: (value as Record<string, unknown>)[name] }) }) as AbstractControl;
+  const validateRules = (value: RulesValue): ValidationErrors | null => majorityRulesValidator()(rulesGroup(value));
+  const majority = (overrides: RulesValue = {}): RulesValue => ({
+    poll_type: PollType.MAJORITY,
+    quorum_percentage: null,
+    quorum_percentage_custom: null,
+    winning_threshold_percentage: 50,
+    winning_threshold_percentage_custom: null,
+    ...overrides,
+  });
+
+  it('ignores a non-Majority vote even with an invalid custom value', () => {
+    expect(validateRules(majority({ poll_type: PollType.GENERIC, quorum_percentage: 'custom', quorum_percentage_custom: 0 }))).toBeNull();
+  });
+
+  it.each([
+    [null, null],
+    [25, 50],
+    [75, 75],
+    [50, null],
+  ])('accepts presets (quorum %s, threshold %s)', (quorum, threshold) => {
+    expect(validateRules(majority({ quorum_percentage: quorum, winning_threshold_percentage: threshold }))).toBeNull();
+  });
+
+  it.each([0, 101, 50.5, null, '', 'abc'])('flags a custom quorum of %j', (custom) => {
+    expect(validateRules(majority({ quorum_percentage: 'custom', quorum_percentage_custom: custom }))).toEqual({ majorityRules: { quorum: true } });
+  });
+
+  it.each([0, 101, 50.5, null])('flags a custom threshold of %j', (custom) => {
+    expect(validateRules(majority({ winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: custom }))).toEqual({
+      majorityRules: { threshold: true },
+    });
+  });
+
+  it('flags both rules together', () => {
+    expect(
+      validateRules(
+        majority({ quorum_percentage: 'custom', quorum_percentage_custom: 0, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 101 })
+      )
+    ).toEqual({ majorityRules: { quorum: true, threshold: true } });
+  });
+
+  it.each([1, 100, '60'])('accepts a custom value of %j', (custom) => {
+    expect(
+      validateRules(
+        majority({
+          quorum_percentage: 'custom',
+          quorum_percentage_custom: custom,
+          winning_threshold_percentage: 'custom',
+          winning_threshold_percentage_custom: custom,
+        })
+      )
+    ).toBeNull();
+  });
+});
+
+describe('meekStvSeatsValidator (#6630)', () => {
+  type SeatsValue = { poll_type?: PollType; num_winners?: unknown; questions?: { question: string; response_type: 'single'; options: string[] }[] };
+  const seatsGroup = (value: SeatsValue): AbstractControl =>
+    ({ get: (name: string) => ({ value: (value as Record<string, unknown>)[name] }) }) as AbstractControl;
+  const q = (...options: string[]) => ({ question: 'Q', response_type: 'single' as const, options });
+  const validateSeats = (value: SeatsValue): ValidationErrors | null => meekStvSeatsValidator()(seatsGroup(value));
+  const meek = (overrides: SeatsValue = {}): SeatsValue => ({ poll_type: PollType.MEEK_STV, num_winners: 2, questions: [q('A', 'B', 'C')], ...overrides });
+
+  it.each([PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('ignores %s even with a bad seat value', (pollType) => {
+    expect(validateSeats(meek({ poll_type: pollType, num_winners: 51, questions: [q('A')] }))).toBeNull();
+  });
+
+  it.each([1, 51, 2.5, null, ''])('flags a seat count of %j as out of range', (numWinners) => {
+    expect(validateSeats(meek({ num_winners: numWinners }))).toEqual({ meekStvSeats: { range: true } });
+  });
+
+  it('lists every question without more options than seats', () => {
+    expect(validateSeats(meek({ num_winners: 3, questions: [q('A', 'B', 'C', 'D'), q('A', 'B', 'C'), q('A', 'B')] }))).toEqual({
+      meekStvSeats: { options: [2, 3] },
+    });
+  });
+
+  it.each([2, 50, '3'])('accepts a valid seat count of %j when every question has more options', (numWinners) => {
+    const options = Array.from({ length: 51 }, (_, index) => `Option ${index}`);
+    expect(validateSeats(meek({ num_winners: numWinners, questions: [q(...options)] }))).toBeNull();
   });
 });

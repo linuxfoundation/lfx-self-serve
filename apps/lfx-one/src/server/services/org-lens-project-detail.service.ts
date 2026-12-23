@@ -2363,7 +2363,11 @@ export class OrgLensProjectDetailService {
         'event-speakers',
         'Event Speakers',
         foundation,
-        this.pctCaption(cards?.ECO_EVENT_SPEAKERS_PCT, 'Employees with a company email represented ', ` of all speakers at ${foundation} events.`),
+        this.pctCaption(
+          cards?.ECO_EVENT_SPEAKERS_PCT,
+          'Employees whose speaker record uses a company email represented ',
+          ` of all speakers at ${foundation} events.`
+        ),
         index,
         axis
       ),

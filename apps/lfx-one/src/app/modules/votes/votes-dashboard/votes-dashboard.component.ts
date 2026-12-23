@@ -1,36 +1,74 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
-import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, input, linkedSignal, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
-import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
-import { PollType, VoteResponseStatus } from '@lfx-one/shared/enums';
+import {
+  MY_VOTES_STATS_WINDOW_DAYS,
+  VOTE_INVITATION_COUNT_REFRESH_MS,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_MANAGER_SORT_OPTIONS,
+  VOTE_NEXT_STEP_EXTEND_SETTLE_MS,
+  VOTE_NEXT_STEP_KIND,
+  VOTE_NEXT_STEP_NAMED_RESULTS,
+  VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
+  VOTE_PENDING_CHANGES_EMPTY,
+  VOTE_SORT_DEFAULT_BY_TAB,
+  VOTE_STATUS_COUNT_TRACK_MAX,
+  VOTES_MANAGEMENT_LIST_TABS,
+  VOTES_ME_LIST_TABS,
+  VOTES_STATS_WINDOW_DAYS,
+} from '@lfx-one/shared/constants';
+import { PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import {
   Committee,
   MyVotesQuickFilter,
   ProjectContext,
   StatCardItem,
+  UiTabItem,
+  ValidationError,
   Vote,
+  VoteAwaitingVotesSummary,
   VoteFilterState,
+  VoteListOutcomeEntry,
   VoteListResponse,
+  VoteNextStep,
+  VotePendingChanges,
+  VotesListEmptyState,
+  VotesListTab,
   VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildVoteGroupFilterClauses,
+  buildVoteManagerNextStep,
+  buildVoteMeNextStep,
+  countVotesByMyResponse,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
   isVoteAwaitingMyBallot,
   isVoteBallotReviewable,
   matchesMyVotesQuickFilter,
+  matchesVoteGroupFilter,
+  matchesVotePollTypeFilter,
+  normalizeVoteGroupNames,
   recordPageToken,
+  recordVoteClosed,
+  recordVoteExtended,
   resolveCursorWalkOutcome,
+  settleVotePendingChanges,
+  sortVotesBySort,
+  toVoteRecentlyClosedSummary,
 } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -47,11 +85,13 @@ import {
   expand,
   filter,
   finalize,
+  interval,
   last,
   map,
   Observable,
   of,
   startWith,
+  Subject,
   switchMap,
   take,
   tap,
@@ -60,8 +100,14 @@ import {
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
+import { VotesNextStepBannerComponent } from '../components/votes-next-step-banner/votes-next-step-banner.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
+import { VotesPageHeaderComponent } from '../components/votes-page-header/votes-page-header.component';
+import { VotesToolbarComponent } from '../components/votes-toolbar/votes-toolbar.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
+import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 
 @Component({
   selector: 'lfx-votes-dashboard',
@@ -75,6 +121,12 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
     SkeletonModule,
     StatCardGridComponent,
     PageHeaderComponent,
+    VotesPageHeaderComponent,
+    VotesToolbarComponent,
+    VotesNextStepBannerComponent,
+    UiButtonComponent,
+    UiEmptyStateComponent,
+    UiSkeletonComponent,
   ],
   templateUrl: './votes-dashboard.component.html',
   styleUrl: './votes-dashboard.component.scss',
@@ -88,11 +140,18 @@ export class VotesDashboardComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly router = inject(Router);
+  private readonly liveAnnouncer = inject(LiveAnnouncer);
+
+  // === Inputs ===
+  /** Renders the redesigned shell (#6219, `VOTES_REDESIGN_FLAG`): header, status tabs, toolbar and chips over the same list pipelines. */
+  public readonly redesign = input(false);
 
   // === Constants ===
   protected readonly voteLabel = VOTE_LABEL.singular;
   protected readonly voteLabelPlural = VOTE_LABEL.plural;
-  private readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
+  protected readonly defaultSort = VoteSort.CLOSING_SOONEST;
+  protected readonly skeletonRows = [0, 1, 2, 3, 4];
+  protected readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
   // === Subjects ===
   // refresh$ triggers count re-fetch (manual refresh, project change)
@@ -100,6 +159,8 @@ export class VotesDashboardComponent {
   // fetch$ triggers votes list re-fetch (pagination, manual refresh)
   private readonly fetch$ = new BehaviorSubject<void>(undefined);
   private readonly managementSummaryRefresh$ = new BehaviorSubject<void>(undefined);
+  /** An extend here (#6223): schedules the silent votes summary re-read that settles it. */
+  private readonly extendSettle$ = new Subject<void>();
   // True only while the invitation-count poll fires fetch$/refresh$ (GH-4078). Both subjects emit
   // synchronously, so each pipeline reads it in the same call and runs a silent refresh: no loading
   // state, and a failed request keeps the last rows/counts instead of clearing them.
@@ -111,6 +172,7 @@ export class VotesDashboardComponent {
   protected readonly rowsPerPage = signal<number>(10);
   protected readonly currentFirst = signal<number>(0);
   protected readonly totalRecords = signal<number>(0);
+  protected readonly managementSortNowMs = signal<number | null>(null);
   protected readonly totalCountReady = signal(false);
   protected readonly myVotesLoading = signal<boolean>(true);
   protected readonly foundationFilter = signal<string | null>(null);
@@ -120,39 +182,94 @@ export class VotesDashboardComponent {
   protected readonly myVotesStatusTab = signal<string>(PollStatus.ACTIVE);
   protected readonly myVotesNowMs = signal(Date.now());
   protected readonly myVotesError = signal(false);
+  protected readonly managementListError = signal(false);
   protected readonly myVotesComplete = signal(false);
   protected readonly managementClosingOnly = signal(false);
   protected readonly managementSummaryLoading = signal(true);
   protected readonly managementSummaryError = signal(false);
   protected readonly managementStatusCountsLoading = signal(true);
   protected readonly managementStatusCountsError = signal(false);
+  private readonly closedVotesByManagementScope = signal(new Map<string, readonly Vote[]>());
   // Me-lens cast drawer (#4330): opened in place for an active vote still awaiting the viewer's ballot.
   protected readonly castDrawerVisible = signal<boolean>(false);
   protected readonly castDrawerVoteId = signal<string | null>(null);
   // Capture the mode per open session; a missing/refreshed list row must never turn review into a first submission.
   protected readonly castDrawerReviewMode = signal<boolean>(false);
+  /** Selected redesign tab; keep it in the visible set when the lens or management access changes. */
+  protected readonly redesignTab = linkedSignal<{ me: boolean; manage: boolean }, VotesListTab>({
+    source: () => ({ me: this.isMeLens(), manage: this.canManageVotes() }),
+    computation: ({ me, manage }, previous) => {
+      if (!previous || previous.source.me !== me) return me ? 'needs-vote' : 'active';
+      if (previous.value === 'disabled' && !manage) return 'active';
+      return previous.value;
+    },
+  });
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
+  /** Extends and closes made here that the index may not show yet, and the last votes summary read (#7445); pruned only when a summary lands. */
+  private readonly pendingChanges = signal<VotePendingChanges>(VOTE_PENDING_CHANGES_EMPTY);
+  /** Outcomes of the recently closed votes the next-step banner names (#7445), by uid; a final one is never asked for again. */
+  protected readonly nextStepOutcomes = signal<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
+  /** The redesigned toolbar, whose typed search text the banner's tab links reset. */
+  private readonly votesToolbar = viewChild(VotesToolbarComponent);
+  /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
+  private readonly votesTable = viewChild(VotesTableComponent);
 
   // === Lens ===
   protected readonly isMeLens: Signal<boolean> = computed(() => this.lensService.activeLens() === 'me');
+  protected readonly project: Signal<ProjectContext | null> = this.initProject();
+  private readonly managementCommittees: Signal<Committee[]> = this.initManagementCommittees();
+  /** Drafts and Create vote: project and foundation lenses only, for writers (same gate as the existing header). */
+  protected readonly canManageVotes: Signal<boolean> = computed(() => !this.isMeLens() && this.canWrite());
+  /** Writers of the project in scope; canWrite still reflects the previous project while the destination is loading. */
+  private readonly writesProjectInScope: Signal<boolean> = computed(() => {
+    const uid = this.project()?.uid;
+    return !!uid && this.canManageVotes() && this.projectContextService.activeProject()?.uid === uid;
+  });
+  /**
+   * Vote managers in scope (#6223): project writers, or writers of any group in scope, in the project and foundation lenses.
+   * @description Scoped group writer flags are independent of the current list page and do not grant Create or Draft access.
+   */
+  protected readonly managesVotesInScope = computed(() => {
+    if (this.isMeLens()) return false;
+    return this.writesProjectInScope() || this.managementCommittees().some((committee) => committee.writer === true);
+  });
+  /** Lowest turnout sort: vote managers in scope, on the Open and All tabs. */
+  protected readonly canSortByLowestTurnout = computed(() => {
+    const tab = this.redesignTab();
+    return (tab === 'active' || tab === 'all') && this.managesVotesInScope();
+  });
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
 
   // === Filter State ===
-  // Starts on Active so the first management list/count requests match the selected tab.
-  protected readonly filters = signal<VoteFilterState>(
-    { search: '', status: PollStatus.ACTIVE, group: null },
-    { equal: (a, b) => a.search === b.search && a.status === b.status && a.group === b.group }
-  );
+  // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
+  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab; lowestTurnout: boolean }, VoteFilterState>({
+    source: () => ({ redesign: this.redesign(), tab: this.redesignTab(), lowestTurnout: this.canSortByLowestTurnout() }),
+    computation: ({ redesign, tab, lowestTurnout }, previous) => {
+      const state = previous?.value ?? { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST };
+      if (!redesign) return state;
+      const statusTab = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
+      const next = this.withStatusTab(state, statusTab);
+      // Open → Needs your vote keeps Active status, so reset Lowest turnout explicitly when it is no longer offered.
+      if (!lowestTurnout && next.sort === VoteSort.LOWEST_TURNOUT) return { ...next, sort: VOTE_SORT_DEFAULT_BY_TAB[statusTab] ?? VoteSort.CLOSING_SOONEST };
+      return next;
+    },
+    equal: (a, b) =>
+      a.search === b.search &&
+      a.status === b.status &&
+      a.group === b.group &&
+      this.groupsKey(a) === this.groupsKey(b) &&
+      (a.pollType ?? null) === (b.pollType ?? null) &&
+      a.sort === b.sort,
+  });
 
   // === Page Tokens ===
   // Sequential token array: index 0 = token for page 2, index 1 = token for page 3, etc.
   private pageTokens: string[] = [];
 
   // === Computed Signals ===
-  protected readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly searchQuery: Signal<string> = this.initSearchQuery();
   protected readonly groupOptions: Signal<{ label: string; value: string | null }[]> = this.initGroupOptions();
   protected readonly isManagementVotesLens = computed(() => ['project', 'foundation'].includes(this.lensService.activeLens()) && !!this.project()?.uid);
@@ -160,7 +277,7 @@ export class VotesDashboardComponent {
   protected readonly managementSummary = this.initManagementSummary();
   protected readonly managementVoteStatCards = this.initManagementVoteStatCards();
   protected readonly managementStatusCountsScope = this.initManagementStatusCountsScope();
-  protected readonly managementStatusCounts: Signal<VoteStatusCounts | null> = this.initManagementStatusCounts();
+  protected readonly managementStatusCounts: Signal<VoteStatusCountsResponse | null> = this.initManagementStatusCounts();
   private readonly voteRequestScope = this.initVoteRequestScope();
   protected readonly votes: Signal<Vote[]> = this.initVotes();
   protected readonly myVotes: Signal<Vote[]> = this.initMyVotes();
@@ -172,6 +289,8 @@ export class VotesDashboardComponent {
   protected readonly filteredMyVotes: Signal<Vote[]> = this.initFilteredMyVotes();
   protected readonly myVotesSummaryScope: Signal<Vote[]> = this.initMyVotesSummaryScope();
   protected readonly myVoteStatCards: Signal<StatCardItem[]> = this.initMyVoteStatCards();
+  /** Me lens votes after the list's search, Group and Voting Type filters; the status tab and quick filters never narrow it. */
+  private readonly myVotesCountScope: Signal<Vote[]> = this.initMyVotesCountScope();
   protected readonly myVotesStatusCounts: Signal<VoteStatusCounts | null> = this.initMyVotesStatusCounts();
   /** Status-tab counts for the active lens; null while loading or after a failure, so tabs never show a false zero. */
   protected readonly tabStatusCounts: Signal<VoteStatusCounts | null> = this.initTabStatusCounts();
@@ -179,14 +298,56 @@ export class VotesDashboardComponent {
   // Trims `search` so whitespace-only input doesn't count as an active filter.
   protected readonly hasActiveFilters: Signal<boolean> = computed(() => {
     const f = this.filters();
-    return !!(f.search?.trim() || f.status || f.group || this.managementClosingOnly());
+    return !!(f.search?.trim() || f.status || f.group || f.pollType || this.managementClosingOnly());
   });
   // Summary shortcut forwarded to the table: the personal shortcut in Me, Closing Soon in management closing-only mode.
   // Lazy tables never filter rows client-side, so in management this only tells the empty state a shortcut is applied.
   protected readonly tableQuickFilter: Signal<MyVotesQuickFilter | null> = computed(() => {
+    if (this.redesign()) return this.isMeLens() && this.redesignTab() === 'needs-vote' ? 'needs-vote' : null;
     if (this.isMeLens()) return this.myVotesQuickFilter();
     return this.managementClosingOnly() ? 'closing-soon' : null;
   });
+
+  // === Redesigned shell (#6219) ===
+  /** The table's status tab for the selected redesign tab: Needs your vote is Active narrowed by the needs-vote quick filter. */
+  protected readonly redesignStatusTab: Signal<string> = computed(() => (this.redesignTab() === 'needs-vote' ? PollStatus.ACTIVE : this.redesignTab()));
+  /** Me lens rows for the selected tab, filtered with the same predicates as its count, so the tab count always equals the list. */
+  protected readonly redesignMeRows: Signal<Vote[]> = computed(() =>
+    this.filterMyVotesForTab(this.myVotesCountScope(), this.redesignTab(), this.myVotesNowMs())
+  );
+  protected readonly redesignTabs: Signal<UiTabItem[]> = this.initRedesignTabs();
+  /** Minute clock for the redesigned rows' groups and deadline labels (#7101); separate from `myVotesNowMs`, which drives tab counts and Me filtering. */
+  protected readonly listNowMs: Signal<number> = this.initListClock();
+  protected readonly redesignLoading: Signal<boolean> = computed(() => (this.isMeLens() ? this.myVotesLoading() : this.loading()));
+  /** Management tab counts still loading: an empty list cannot yet tell "no votes" from "an empty tab", so the skeleton stays. */
+  private readonly redesignAwaitingCounts: Signal<boolean> = computed(() => !this.isMeLens() && this.managementStatusCountsLoading());
+  /** Search, Group or Voting Type narrows the redesigned list; the status tab and sort are not filters. */
+  protected readonly redesignFiltersActive: Signal<boolean> = computed(() => {
+    const f = this.filters();
+    return !!f.search.trim() || this.groupsKey(f) !== '[]' || !!f.pollType;
+  });
+  protected readonly redesignEmptyState: Signal<VotesListEmptyState | null> = this.initRedesignEmptyState();
+  /** Skeleton rows only before the first rows arrive; a reload over shown rows keeps the table and its own loading state. */
+  protected readonly redesignShowSkeleton: Signal<boolean> = computed(
+    () => (this.redesignLoading() || this.redesignAwaitingCounts()) && (this.isMeLens() ? this.redesignMeRows().length : this.votes().length) === 0
+  );
+  protected readonly noVotesDescription: Signal<string> = computed(() => {
+    if (this.isMeLens()) return `${this.voteLabelPlural} you are invited to will appear here.`;
+    return this.canManageVotes()
+      ? `Create a ${this.voteLabel.toLowerCase()} to gather decisions from your groups.`
+      : `${this.voteLabelPlural} for this project or foundation will appear here.`;
+  });
+  protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
+  /**
+   * Indexed deadlines of closes made here that the status counts have not confirmed as ended yet (#6223), in the votes summary's scope
+   * (project and Group; the summary ignores Voting Type): the manager banner treats a summary next close equal to one of them as stale.
+   * Retired with the tracked close.
+   */
+  private readonly unconfirmedClosedDeadlines: Signal<readonly string[]> = this.initUnconfirmedClosedDeadlines();
+  /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
+  private readonly extendedEndTimes: Signal<ReadonlyMap<string, string>> = computed(() => this.pendingChanges().extendedEndTimes);
+  /** The redesign's next-step banner state (#6223), or null for no banner. */
+  protected readonly nextStep: Signal<VoteNextStep | null> = this.initNextStep();
 
   public constructor() {
     // A management cancellation can finish after the same dashboard has switched to the personal Me lens.
@@ -208,10 +369,13 @@ export class VotesDashboardComponent {
         this.myVotesQuickFilter.set(null);
         // Keep the selected tab and the server filter in step so the list never shows Active while requesting All.
         this.myVotesStatusTab.set(PollStatus.ACTIVE);
-        this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+        this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
       });
 
     this.initInvitationCountRefresh();
+    this.initNextStepSummaryRefresh();
+    this.initExtendSettleRefresh();
+    this.initNextStepOutcomes();
   }
 
   protected onManagementVoteStatClick(action: string): void {
@@ -220,7 +384,7 @@ export class VotesDashboardComponent {
     const scopeChanged = action === 'closing-soon' || this.managementClosingOnly() || this.filters().status !== PollStatus.ACTIVE;
     this.managementClosingOnly.set(action === 'closing-soon' && !this.managementClosingOnly());
     this.myVotesStatusTab.set(PollStatus.ACTIVE);
-    this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+    this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
     this.pageTokens = [];
     this.currentFirst.set(0);
     if (!scopeChanged) this.fetch$.next();
@@ -229,6 +393,32 @@ export class VotesDashboardComponent {
 
   protected retryManagementSummary(): void {
     this.managementSummaryRefresh$.next();
+  }
+
+  /** Next-step banner (#6223): Start voting opens the cast drawer for the vote, like its row. */
+  protected onNextStepStartVoting(voteId: string): void {
+    this.onViewVote(voteId);
+  }
+
+  /** Next-step banner (#6223): the table's own reminder dialog, which asks the manager to confirm before anything is sent. */
+  protected onNextStepRemind(voteId: string): void {
+    this.votesTable()?.openReminderDialog({ uid: voteId });
+  }
+
+  /** Next-step banner (#6223): the table's own extend dialog, so its row overlay, `voteExtended` output and toasts apply. */
+  protected onNextStepExtend(vote: VoteAwaitingVotesSummary): void {
+    this.votesTable()?.onExtendDeadline(vote);
+  }
+
+  /** Next-step banner (#7445): Review drafts opens the Drafts tab. */
+  protected onNextStepReviewDrafts(): void {
+    this.openTabFromNextStep('disabled');
+  }
+
+  /** Next-step banner (#7445): See results opens the one recently closed vote's results, or the Closed tab for several. */
+  protected onNextStepSeeResults(voteId: string | null): void {
+    if (voteId) this.onViewResults(voteId);
+    else this.openTabFromNextStep('ended');
   }
 
   protected onMyVoteStatClick(action: string): void {
@@ -244,7 +434,7 @@ export class VotesDashboardComponent {
     this.myVotesQuickFilter.set(null);
     if (this.managementClosingOnly()) {
       this.managementClosingOnly.set(false);
-      this.filters.update((state) => ({ ...state, status: tab === 'all' ? null : (tab as PollStatus) }));
+      this.filters.update((state) => this.withStatusTab(state, tab));
       this.pageTokens = [];
       this.currentFirst.set(0);
     }
@@ -258,6 +448,10 @@ export class VotesDashboardComponent {
     this.managementClosingOnly.set(false);
     this.pageTokens = [];
     this.currentFirst.set(0);
+    // The table resets its sort without a sortSelected event; table filter updates no longer carry sort on their own.
+    if (!this.isMeLens()) {
+      this.filters.update((state) => ({ ...this.withStatusTab(state, 'all'), sort: VOTE_SORT_DEFAULT_BY_TAB['all'] ?? VoteSort.CLOSING_SOONEST }));
+    }
   }
 
   /**
@@ -312,7 +506,13 @@ export class VotesDashboardComponent {
    *  @copilot-pull-request-reviewer, GH-3823 review): the table no longer emits `refresh` on extend (that reset
    *  pagination, per @cursor), so this handler re-triggers the summary count and current-page fetch itself —
    *  fetch$/refresh$ refetch the page/list in place without touching pageTokens or currentFirst, unlike refreshVotes(). */
-  protected onVoteExtended(): void {
+  protected onVoteExtended(vote?: Vote): void {
+    // Keep an extended vote out of the next-step banner while the index still reports its old deadline (#6223).
+    if (vote?.uid && vote.end_time) {
+      const settlesAtMs = this.isMeLens() ? null : Date.now() + VOTE_NEXT_STEP_EXTEND_SETTLE_MS;
+      this.pendingChanges.update((pending) => recordVoteExtended(pending, vote.uid, vote.end_time, settlesAtMs));
+      if (settlesAtMs !== null) this.extendSettle$.next();
+    }
     if (this.isMeLens()) {
       this.refresh$.next();
     } else {
@@ -323,7 +523,23 @@ export class VotesDashboardComponent {
 
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
-  protected onVoteClosed(): void {
+  protected onVoteClosed(vote?: Vote): void {
+    const summaryScope = this.managementSummaryScope();
+    if (vote?.uid) {
+      const inSummaryScope = !!summaryScope && this.isInSummaryScope(vote, summaryScope);
+      this.pendingChanges.update((pending) => recordVoteClosed(pending, vote, inSummaryScope));
+    }
+    const scope = this.managementStatusCountsScope();
+    // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
+    // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
+    if (this.redesign() && scope && vote?.project_uid) {
+      const key = `${scope.lens}:${vote.project_uid}`;
+      this.closedVotesByManagementScope.update((scopes) => {
+        const votes = new Map((scopes.get(key) ?? []).map((closed) => [closed.uid, closed]));
+        if (votes.size <= VOTE_STATUS_COUNT_TRACK_MAX) votes.set(vote.uid, { ...vote });
+        return new Map(scopes).set(key, [...votes.values()]);
+      });
+    }
     this.onVoteExtended();
     if (!this.isMeLens()) this.refresh$.next();
   }
@@ -354,22 +570,110 @@ export class VotesDashboardComponent {
     this.projectFilter.set(value);
   }
 
+  protected onSortSelected(sort: VoteSort): void {
+    if (this.isMeLens()) return;
+    this.onFiltersChange({ ...this.withStatusTab(this.filters(), this.myVotesStatusTab()), sort });
+  }
+
+  /**
+   * The table's filter stream carries its own copy of the sort, which lags the host's selection until the next render.
+   * A pending search or Group update could otherwise undo a newer selection or the legacy-server fallback, so outside
+   * the Me lens only a tab change takes the table's sort.
+   */
+  protected onTableFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    this.onFiltersChange(this.isMeLens() || state.status !== current.status ? state : { ...state, sort: current.sort });
+  }
+
   protected onFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    // The table's later filter emission echoes an already-applied synchronous sort selection.
+    if (
+      current.search === state.search &&
+      current.status === state.status &&
+      current.group === state.group &&
+      current.pollType === state.pollType &&
+      current.sort === state.sort
+    )
+      return;
     this.pageTokens = [];
     this.currentFirst.set(0);
     this.filters.set(state);
   }
 
-  private buildFilters(): string[] {
+  /** A redesign tab moves the list's status in step with the tab, resetting the sort to the tab's default like the table does. */
+  protected onRedesignTabChange(tab: string): void {
+    const next = tab as VotesListTab;
+    this.redesignTab.set(next);
+    this.myVotesNowMs.set(Date.now());
+    this.pageTokens = [];
+    this.currentFirst.set(0);
+    this.filters.update((state) => this.withStatusTab(state, next === 'needs-vote' ? PollStatus.ACTIVE : next));
+  }
+
+  /** The redesign toolbar's search, Group, Voting Type and Sort; the dashboard owns the filter state in the redesign. */
+  protected onRedesignFiltersChange(patch: Partial<Pick<VoteFilterState, 'search' | 'groups' | 'pollType' | 'sort'>>): void {
+    if (patch.sort === VoteSort.LOWEST_TURNOUT && !this.canSortByLowestTurnout()) return;
+    this.pageTokens = [];
+    this.currentFirst.set(0);
+    this.filters.update((state) => ({ ...state, ...patch, search: (patch.search ?? state.search).trim() }));
+  }
+
+  /** Clear all / Clear filters: drops search, Group and Voting Type; keeps the tab and sort. */
+  protected clearRedesignFilters(): void {
+    this.onRedesignFiltersChange({ search: '', groups: [], pollType: null });
+  }
+
+  /** Opens a tab on the votes the banner counted (#7445): search and Voting Type, which the votes summary ignores, are cleared; Group stays. */
+  private openTabFromNextStep(tab: VotesListTab): void {
+    const wasPastFirstPage = this.currentFirst() > 0;
+    const previousFilters = this.filters();
+    this.votesToolbar()?.resetSearch();
+    this.onRedesignTabChange(tab);
+    this.onRedesignFiltersChange({ search: '', pollType: null });
+    // With the tab already open and nothing to clear, the filters keep their value and the list would keep the later page's rows.
+    if (wasPastFirstPage && this.filters() === previousFilters) this.fetch$.next();
+  }
+
+  /** Query clauses for the list and its total. Several redesign groups go out as `filtersOr` clauses (#6971); one stays a `filters` clause. */
+  private buildFilters(): { filters: string[]; filtersOr?: string[] } {
     const queryFilters: string[] = [];
-    const { status, group } = this.filters();
+    const state = this.filters();
+    const { status, group, pollType } = state;
+    let filtersOr: string[] | undefined;
     if (status) {
       queryFilters.push(`status:${status}`);
     }
-    if (group) {
+    if (state.groups?.length) {
+      const clauses = buildVoteGroupFilterClauses(state.groups);
+      queryFilters.push(...(clauses.filters ?? []));
+      filtersOr = clauses.filtersOr;
+    } else if (group) {
       queryFilters.push(`committee_name:${group}`);
     }
-    return queryFilters;
+    // The BFF drains and normalizes this clause, so legacy votes with no stored type still match Plurality (#6361).
+    if (pollType) {
+      queryFilters.push(`poll_type:${pollType}`);
+    }
+    return { filters: queryFilters, filtersOr };
+  }
+
+  /** The Group filter to match or send: the redesign's groups when any are picked, else the single Group of the existing table. */
+  private groupFilter(state: VoteFilterState): string | readonly string[] | null {
+    return state.groups?.length ? state.groups : state.group;
+  }
+
+  /** Order-insensitive identity of the redesign's group selection, for signal equality; `[]` when none is picked. */
+  private groupsKey(state: VoteFilterState): string {
+    return JSON.stringify([...normalizeVoteGroupNames(state.groups)].sort());
+  }
+
+  /** Whether a vote belongs to the votes summary's own project and Group; unknown membership is not proof of exclusion. */
+  private isInSummaryScope(vote: Vote, scope: { uid: string; group: string | null; groups: readonly string[] }): boolean {
+    return (
+      (!vote.project_uid || vote.project_uid === scope.uid) &&
+      (!vote.committee_name || matchesVoteGroupFilter(vote, scope.groups.length ? scope.groups : scope.group))
+    );
   }
 
   // === Private Initializers ===
@@ -379,9 +683,13 @@ export class VotesDashboardComponent {
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        return { uid, lens, group: this.filters().group };
+        const state = this.filters();
+        if (!this.redesign()) return { uid, lens, group: state.group, groups: [] as readonly string[], groupsKey: '[]' };
+        // The redesigned shell's next-step banner (#6223) asks only for vote managers, scoped by its Group selection.
+        if (!this.managesVotesInScope()) return null;
+        return { uid, lens, group: null, groups: state.groups ?? [], groupsKey: this.groupsKey(state) };
       },
-      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.group === b?.group }
+      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.group === b?.group && a?.groupsKey === b?.groupsKey }
     );
   }
 
@@ -395,10 +703,13 @@ export class VotesDashboardComponent {
             this.managementSummaryError.set(false);
           }
           if (!scope) return of(null);
-          const summary$ = this.voteService.getVotesSummaryByProject(scope.uid, scope.group || undefined).pipe(
+          const requestedAtMs = Date.now();
+          const summary$ = this.voteService.getVotesSummaryByProject(scope.uid, scope.groups.length ? scope.groups : scope.group || undefined).pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
-            tap(() => {
+            tap((summary) => {
               if (this.managementSummaryScope() === scope) this.managementSummaryError.set(false);
+              // switchMap drops earlier reads, so this summary was requested after every close recorded so far.
+              this.pendingChanges.update((pending) => settleVotePendingChanges(pending, { scope, summary, requestedAtMs, nowMs: Date.now() }));
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -416,17 +727,33 @@ export class VotesDashboardComponent {
     );
   }
 
-  /** Status-tab counts follow scope, search and Group only — never the status tab, closing-only toggle or pagination. */
+  /** Status-tab counts follow scope, search, Group and Voting Type only — never the status tab, closing-only toggle or pagination. */
   private initManagementStatusCountsScope() {
     return computed(
       () => {
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        const { search, group } = this.filters();
-        return { uid, lens, search: search.trim(), group };
+        const state = this.filters();
+        return {
+          uid,
+          lens,
+          search: state.search.trim(),
+          group: state.group,
+          groups: state.groups,
+          groupsKey: this.groupsKey(state),
+          pollType: state.pollType ?? null,
+        };
       },
-      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group }
+      {
+        equal: (a, b) =>
+          a?.uid === b?.uid &&
+          a?.lens === b?.lens &&
+          a?.search === b?.search &&
+          a?.group === b?.group &&
+          a?.groupsKey === b?.groupsKey &&
+          a?.pollType === b?.pollType,
+      }
     );
   }
 
@@ -436,7 +763,7 @@ export class VotesDashboardComponent {
    * `mergeRecentlyOpenedVotes` overlay can show a just-opened vote as Active while these counts
    * still read it as Draft; they converge on the next refresh once the index catches up (GH-2730).
    */
-  private initManagementStatusCounts(): Signal<VoteStatusCounts | null> {
+  private initManagementStatusCounts(): Signal<VoteStatusCountsResponse | null> {
     return toSignal(
       combineLatest([toObservable(this.managementStatusCountsScope), this.refresh$]).pipe(
         switchMap(([scope]) => {
@@ -446,10 +773,21 @@ export class VotesDashboardComponent {
             this.managementStatusCountsError.set(false);
           }
           if (!scope) return of(null);
-          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined).pipe(
+          const scopeKey = `${scope.lens}:${scope.uid}`;
+          const closedVoteUids = this.redesign() ? this.closedVoteUidsForFilters(scopeKey, scope) : [];
+          if (closedVoteUids.length > VOTE_STATUS_COUNT_TRACK_MAX) {
+            this.managementStatusCountsLoading.set(false);
+            return of(null);
+          }
+          const args = [scope.uid, scope.search || undefined, scope.groups?.length ? scope.groups : scope.group || undefined, scope.pollType] as const;
+          const request$ = closedVoteUids.length
+            ? this.voteService.getVoteStatusCountsByProject(...args, closedVoteUids)
+            : this.voteService.getVoteStatusCountsByProject(...args);
+          const counts$ = request$.pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
-            tap(() => {
+            tap((counts) => {
               if (this.managementStatusCountsScope() === scope) this.managementStatusCountsError.set(false);
+              this.retireIndexedClosedVotes(scopeKey, counts);
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -502,31 +840,34 @@ export class VotesDashboardComponent {
     return computed(() => this.filters().search.trim());
   }
 
-  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
-    const project$ = toObservable(this.project);
-    const lens$ = toObservable(this.lensService.activeLens);
-
-    const managementOptions = toSignal(
-      combineLatest([project$, lens$]).pipe(
-        switchMap(([project, lens]) => {
-          if (lens === 'me' || !project?.uid) {
-            return of([]);
-          }
-          return this.committeeService.getCommitteesByProject(project.uid).pipe(catchError(() => of([])));
-        }),
-        map((committees: Committee[]) => {
-          const options: { label: string; value: string | null }[] = [{ label: 'All Groups', value: null }];
-          const sorted = [...committees].sort((a, b) => a.name.localeCompare(b.name));
-          for (const committee of sorted) {
-            options.push({ label: committee.name, value: committee.name });
-          }
-          return options;
+  private initManagementCommittees(): Signal<Committee[]> {
+    const projectUid = computed(() => (this.isMeLens() ? null : (this.project()?.uid ?? null)));
+    const result = toSignal(
+      toObservable(projectUid).pipe(
+        switchMap((uid) => {
+          if (!uid) return of(null);
+          return this.committeeService.getCommitteesByProject(uid).pipe(
+            map((committees) => ({ uid, committees })),
+            catchError(() => of(null)),
+            startWith(null)
+          );
         })
       ),
-      { initialValue: [{ label: 'All Groups', value: null }] }
+      { initialValue: null }
     );
+    // Don't use a previous scope's writer flags before the replacement request starts or completes.
     return computed(() => {
-      if (!this.isMeLens()) return managementOptions();
+      const snapshot = result();
+      return snapshot?.uid === projectUid() ? snapshot.committees : [];
+    });
+  }
+
+  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
+    return computed(() => {
+      if (!this.isMeLens()) {
+        const sorted = [...this.managementCommittees()].sort((a, b) => a.name.localeCompare(b.name));
+        return [{ label: 'All Groups', value: null }, ...sorted.map(({ name }) => ({ label: name, value: name }))];
+      }
       const names = new Set<string>();
       for (const vote of this.filteredMyVotes()) {
         if (vote.committee_name?.trim()) names.add(vote.committee_name);
@@ -546,7 +887,19 @@ export class VotesDashboardComponent {
   }
 
   private initTotalCount(): Signal<number> {
-    const scope$ = toObservable(this.voteRequestScope);
+    // Ordering does not change membership; avoid draining the index again for a sort-only change.
+    const countScope = computed(() => this.voteRequestScope(), {
+      equal: (a, b) =>
+        a.project === b.project &&
+        a.lens === b.lens &&
+        a.closingOnly === b.closingOnly &&
+        a.filters.search === b.filters.search &&
+        a.filters.status === b.filters.status &&
+        a.filters.group === b.filters.group &&
+        this.groupsKey(a.filters) === this.groupsKey(b.filters) &&
+        (a.filters.pollType ?? null) === (b.filters.pollType ?? null),
+    });
+    const scope$ = toObservable(countScope);
 
     return toSignal(
       combineLatest([scope$, this.refresh$]).pipe(
@@ -560,8 +913,8 @@ export class VotesDashboardComponent {
             return of(0);
           }
           const searchName = this.searchQuery();
-          const queryFilters = this.buildFilters();
-          return this.voteService.getVotesCountByProject(project.uid, searchName || undefined, queryFilters.length ? queryFilters : undefined).pipe(
+          const { filters: queryFilters, filtersOr } = this.buildFilters();
+          return this.voteService.getVotesCountByProject(project.uid, searchName || undefined, queryFilters.length ? queryFilters : undefined, filtersOr).pipe(
             // A failed foreground count still settles the footer on zero; a failed silent poll keeps the last total (GH-4078).
             catchError(() => (silent ? EMPTY : of(0))),
             tap((count) => {
@@ -606,6 +959,50 @@ export class VotesDashboardComponent {
       });
   }
 
+  /**
+   * Silently re-reads the votes summary behind a vote manager's next-step banner (#6223) every VOTE_NEXT_STEP_SUMMARY_REFRESH_MS, so a
+   * vote that enters the closing-soon window while the page stays open reaches the banner. Browser only; skipped while a read is in flight.
+   */
+  private initNextStepSummaryRefresh(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(this.managementSummaryScope)
+      .pipe(
+        switchMap((scope) => (scope && this.redesign() ? interval(VOTE_NEXT_STEP_SUMMARY_REFRESH_MS) : EMPTY)),
+        filter(() => !this.managementSummaryLoading()),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        this.backgroundRefresh = true;
+        try {
+          this.managementSummaryRefresh$.next();
+        } finally {
+          this.backgroundRefresh = false;
+        }
+      });
+  }
+
+  /**
+   * After an extend here (#6223), silently re-reads the votes summary once VOTE_NEXT_STEP_EXTEND_SETTLE_MS later; a later extend restarts the
+   * wait. A foreground summary load still running then (a project or Group change) finishes first: a silent read would replace it and hide
+   * its failure.
+   */
+  private initExtendSettleRefresh(): void {
+    const summaryIdle$ = toObservable(this.managementSummaryLoading).pipe(filter((loading) => !loading));
+    this.extendSettle$
+      .pipe(
+        switchMap(() => timer(VOTE_NEXT_STEP_EXTEND_SETTLE_MS).pipe(switchMap(() => summaryIdle$.pipe(take(1))))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        this.backgroundRefresh = true;
+        try {
+          this.managementSummaryRefresh$.next();
+        } finally {
+          this.backgroundRefresh = false;
+        }
+      });
+  }
+
   private initVotes(): Signal<Vote[]> {
     const scope$ = toObservable(this.voteRequestScope);
 
@@ -615,11 +1012,15 @@ export class VotesDashboardComponent {
     // in-flight first fetch and re-issued it; observed in the network log as duplicate aborted
     // GET /api/votes requests on arrival, GH-2826).
     let previousScope: string | undefined;
+    let previousFilters: VoteFilterState | undefined;
 
     return toSignal(
       combineLatest([scope$, this.fetch$]).pipe(
         tap(() => {
-          if (!this.backgroundRefresh) this.loading.set(true);
+          if (!this.backgroundRefresh) {
+            this.loading.set(true);
+            this.managementListError.set(false);
+          }
         }),
         tap(([{ project, lens }]) => {
           const scope = `${lens}:${project?.uid ?? ''}`;
@@ -629,6 +1030,16 @@ export class VotesDashboardComponent {
             this.pageTokens = [];
             this.currentFirst.set(0);
           }
+        }),
+        // A tab or sort reset without a click (e.g. after access changes) must not reuse
+        // the old order's cursor or offset. Keep this apart from the scope reset above
+        // so it does not clear the closing-only shortcut that sets the status.
+        tap(([{ filters: filterState }]) => {
+          if (previousFilters && (filterState.status !== previousFilters.status || filterState.sort !== previousFilters.sort)) {
+            this.pageTokens = [];
+            this.currentFirst.set(0);
+          }
+          previousFilters = filterState;
         }),
         switchMap(([{ project, filters: filterState, lens }]) => {
           const silent = this.backgroundRefresh;
@@ -640,14 +1051,24 @@ export class VotesDashboardComponent {
           const rows = this.rowsPerPage();
           const pageIndex = this.currentFirst() / rows;
           const searchName = this.searchQuery();
-          const queryFilters = this.buildFilters();
+          const { filters: queryFilters, filtersOr } = this.buildFilters();
 
-          return this.fetchVotePage(project.uid, rows, pageIndex, searchName || undefined, queryFilters.length ? queryFilters : undefined).pipe(
+          return this.fetchVotePage(
+            project.uid,
+            rows,
+            pageIndex,
+            searchName || undefined,
+            queryFilters.length ? queryFilters : undefined,
+            filterState.sort,
+            filtersOr
+          ).pipe(
             tap(() => this.loading.set(false)),
+            tap(() => {
+              if (!silent) this.managementListError.set(false);
+            }),
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
             }),
-            map((response: VoteListResponse) => response.data),
             // Optimistic merge (GH-2730): overlay just-opened votes' known-active status over stale
             // index rows. Skipped under a server-side `status:` filter — the filtered response can't
             // contain the just-opened row (Active tab: absent until convergence) and mustn't re-badge
@@ -662,28 +1083,74 @@ export class VotesDashboardComponent {
             // `closingOnly`/`nowMs` additionally gate insertion under the Closing Soon quick filter —
             // the lazy table doesn't locally re-filter returned rows, so a newly created vote outside
             // the rolling seven-day window must never be inserted while that filter is active.
-            // `searchName`/`group` likewise gate insertion under the free-text search box and the
-            // Group dropdown — same reasoning, the lazy table never locally re-filters inserted rows.
+            // `searchName`/`group`/`pollType` likewise gate insertion under the free-text search box and
+            // the Group and Voting Type dropdowns — same reasoning, the lazy table never locally re-filters inserted rows.
             //
             // Runs on the RAW fetched rows, before the opened-overlay above (Copilot/dealako, GH-4007
             // round 4): the created-carrier's eviction check reads `vote.status`, and if the opened
             // overlay ran first it would see an already-rebadged Active row and evict the carrier
             // while the index is still actually lagging — losing the new vote again on the next tab
             // that skips the overlay (e.g. the server-filtered Active tab).
-            map((votes) =>
-              this.voteService.mergeRecentlyCreatedVotes(votes, {
+            map((response: VoteListResponse) => {
+              const original = response.data;
+              const cutoff = response.sort_as_of ?? null;
+              this.managementSortNowMs.set(cutoff);
+              const created = this.voteService.mergeRecentlyCreatedVotes(original, {
                 projectUid: project.uid,
                 statusFilter: filterState.status,
                 closingOnly: this.managementClosingOnly(),
-                nowMs: Date.now(),
+                nowMs: cutoff ?? Date.now(),
                 searchName: searchName || undefined,
-                group: filterState.group || undefined,
+                group: this.groupFilter(filterState) || undefined,
+                pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
-              })
-            ),
-            map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
-            catchError(() => {
+              });
+              const votes = filterState.status ? created : this.voteService.mergeRecentlyOpenedVotes(created);
+              const sort = filterState.sort;
+              // Carrier helpers may return a new array even when no row on this page changed.
+              const changed =
+                votes.length !== original.length ||
+                votes.some((vote, index) => {
+                  const before = original[index];
+                  return (
+                    !before ||
+                    vote.uid !== before.uid ||
+                    vote.status !== before.status ||
+                    vote.end_time !== before.end_time ||
+                    vote.early_end_time !== before.early_end_time ||
+                    vote.creation_time !== before.creation_time
+                  );
+                });
+              if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
+              // Preserve page membership, using exactly the BFF cutoff rather than the browser clock.
+              return sortVotesBySort(votes, sort, cutoff ?? Date.now());
+            }),
+            catchError((error: unknown) => {
+              // Tab and sort selections are synchronous while switchMap may still hold the old request.
+              const selectedTab = this.redesign() ? this.redesignStatusTab() : this.myVotesStatusTab();
+              if (selectedTab !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
+              // Project and lens switches likewise land before toObservable cancels this request.
+              if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
+              // Mixed-version rollouts can route a new browser to a server without this sort (Recently closed, #6939;
+              // Lowest turnout, #6781). Change the visible selection too; never label a page by a sort it was not given.
+              const fallbackSort = this.rolloutFallbackSort(filterState.sort);
+              if (
+                fallbackSort &&
+                error instanceof HttpErrorResponse &&
+                error.status === 400 &&
+                error.error?.code === 'VALIDATION_ERROR' &&
+                Array.isArray(error.error.errors) &&
+                error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
+              ) {
+                this.onFiltersChange({ ...this.filters(), sort: fallbackSort });
+                void this.liveAnnouncer.announce(
+                  `${this.sortLabel(filterState.sort)} is unavailable. Votes sorted by ${this.sortLabel(fallbackSort)}.`,
+                  'polite'
+                );
+                return EMPTY;
+              }
               this.loading.set(false);
+              if (!silent) this.managementListError.set(true);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
               // retries while the carrier window is still live (GH-4078).
               return of(silent ? [...this.votes()] : []);
@@ -695,6 +1162,28 @@ export class VotesDashboardComponent {
     );
   }
 
+  /** The sort an older server falls back to when it rejects a newer sort key: Closing latest for Recently closed, Closing soonest for Lowest turnout. */
+  private rolloutFallbackSort(sort: VoteSort | undefined): VoteSort | null {
+    if (sort === VoteSort.RECENTLY_CLOSED) return VoteSort.CLOSING_LATEST;
+    if (sort === VoteSort.LOWEST_TURNOUT) return VoteSort.CLOSING_SOONEST;
+    return null;
+  }
+
+  /** A sort's Sort menu label, e.g. "Lowest turnout". */
+  private sortLabel(sort: VoteSort | undefined): string {
+    return VOTE_MANAGER_SORT_OPTIONS.find((option) => option.value === sort)?.label ?? '';
+  }
+
+  /**
+   * Moves the list filter to `tab` in step with the table, whose sort resets to the tab's default only when the tab
+   * changes (#6568). Applying the same rule here keeps one request per tab change instead of a second with the old sort.
+   */
+  private withStatusTab(state: VoteFilterState, tab: string): VoteFilterState {
+    const status = tab === 'all' ? null : (tab as PollStatus);
+    if (status === state.status) return state;
+    return { ...state, status, sort: VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST };
+  }
+
   /**
    * Fetches one page of votes. Cursor pagination only returns the *next* page's token, so a direct jump to a page whose
    * token hasn't been collected yet walks forward from the nearest cached token, caching intermediate tokens along the way.
@@ -702,7 +1191,15 @@ export class VotesDashboardComponent {
    * clamps to the last reached page; on cursor exhaustion (data shrank after tokens were cached) it restarts from page 1
    * with a fresh token chain. HTTP errors propagate to the caller so a failed request is never mistaken for exhaustion.
    */
-  private fetchVotePage(projectUid: string, rows: number, pageIndex: number, searchName?: string, filters?: string[]): Observable<VoteListResponse> {
+  private fetchVotePage(
+    projectUid: string,
+    rows: number,
+    pageIndex: number,
+    searchName?: string,
+    filters?: string[],
+    sort?: VoteSort,
+    filtersOr?: readonly string[]
+  ): Observable<VoteListResponse> {
     const closingOnly = this.managementClosingOnly();
     const startIndex = findCursorWalkStartIndex(this.pageTokens, pageIndex);
 
@@ -711,7 +1208,16 @@ export class VotesDashboardComponent {
 
     const fetchSingle = (index: number): Observable<VoteListResponse> =>
       this.voteService
-        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined)
+        .getVotesByProjectPaginated(
+          projectUid,
+          rows,
+          index > 0 ? this.pageTokens[index - 1] : undefined,
+          searchName,
+          filters,
+          closingOnly || undefined,
+          sort,
+          filtersOr
+        )
         .pipe(
           tap((response: VoteListResponse) => {
             fetchedIndex = index;
@@ -820,20 +1326,197 @@ export class VotesDashboardComponent {
 
   private initMyVotesSummaryScope(): Signal<Vote[]> {
     return computed(() => {
-      const group = this.filters().group;
+      const state = this.filters();
       const votes = this.filteredMyVotes();
-      return group ? votes.filter((vote) => vote.committee_name === group) : votes;
+      if (state.groups?.length) return votes.filter((vote) => matchesVoteGroupFilter(vote, state.groups));
+      return state.group ? votes.filter((vote) => vote.committee_name === state.group) : votes;
     });
   }
 
-  /** Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them. */
+  /**
+   * Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them.
+   * The Voted / Not Voted counts (#6940) bucket the same set with the table's response-tab rule.
+   * Voting Type narrows these counts but not `myVotesSummaryScope`, so the summary tiles keep their contextual totals (#6361).
+   */
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
     return computed(() => {
       if (this.myVotesLoading() || this.myVotesError() || !this.myVotesComplete()) return null;
-      // Mirrors the table's client-side name search (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
-      const term = this.filters().search.toLowerCase();
-      const votes = this.myVotesSummaryScope();
-      return countVotesByStatus(term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes);
+      const votes = this.myVotesCountScope();
+      return { ...countVotesByStatus(votes), ...countVotesByMyResponse(votes) };
+    });
+  }
+
+  /** Mirrors the table's client-side name search and Voting Type (votes-table `initDisplayedVotes`) so each count equals its tab's rows. */
+  private initMyVotesCountScope(): Signal<Vote[]> {
+    return computed(() => {
+      const { search, pollType } = this.filters();
+      const term = search.toLowerCase();
+      const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
+      return term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
+    });
+  }
+
+  /** Ticks every minute in the browser so groups and deadline labels move on without a reload; the server renders one instant. */
+  private initListClock(): Signal<number> {
+    if (!isPlatformBrowser(this.platformId)) return signal(Date.now());
+    return toSignal(interval(60_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
+  }
+
+  /** The redesign's tabs with their counts; a count is left off while it is loading or unavailable, so a tab never shows a false zero. */
+  private initRedesignTabs(): Signal<UiTabItem[]> {
+    return computed(() => {
+      const me = this.isMeLens();
+      const definitions = me ? VOTES_ME_LIST_TABS : VOTES_MANAGEMENT_LIST_TABS.filter((tab) => tab.value !== 'disabled' || this.canManageVotes());
+      const counts = this.tabStatusCounts();
+      return definitions.map(({ value, label }): UiTabItem => {
+        if (!counts) return { value, label };
+        const count = value === 'needs-vote' ? this.filterMyVotesForTab(this.myVotesCountScope(), 'needs-vote', this.myVotesNowMs()).length : counts[value];
+        const countLabel = `${count} ${(count === 1 ? this.voteLabel : this.voteLabelPlural).toLowerCase()}`;
+        return { value, label, count, countLabel, highlightCount: value === 'needs-vote' && count > 0 };
+      });
+    });
+  }
+
+  /** Which empty state the redesign shows, or null while it has rows, is loading or shows its load error. */
+  private initRedesignEmptyState(): Signal<VotesListEmptyState | null> {
+    return computed(() => {
+      const me = this.isMeLens();
+      if (this.redesignLoading() || this.redesignAwaitingCounts() || (me ? this.myVotesError() : this.managementListError())) return null;
+      if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
+      if (me && !this.myVotesComplete()) return 'incomplete';
+      // Without counts (failed), an empty All tab still means no votes; other tabs cannot claim the rest exist.
+      let total = this.tabStatusCounts()?.all;
+      if (me) total = this.myVotesCountScope().length;
+      else if (total === undefined && this.redesignTab() === 'all') total = 0;
+      if (this.redesignFiltersActive() && total === 0) return 'no-matches';
+      if (total === 0) return 'no-votes';
+      if (me && this.redesignTab() === 'needs-vote') {
+        const openVotes = this.filterMyVotesForTab(this.myVotesCountScope(), PollStatus.ACTIVE, this.myVotesNowMs());
+        if (openVotes.length === 0) return this.redesignFiltersActive() ? 'tab-empty' : 'caught-up';
+        // A complete feed confirms enumeration, not submission: unknown responses must not imply a cast ballot.
+        return openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
+      }
+      return 'tab-empty';
+    });
+  }
+
+  /** Copy for a tab with no rows; it points to the other tabs only when the counts are known. */
+  private initTabEmptyCopy(): Signal<{ heading: string; description: string }> {
+    return computed(() => {
+      const plural = this.voteLabelPlural;
+      const lowerPlural = plural.toLowerCase();
+      const seeTheRest = this.tabStatusCounts() ? ' Select All to see the rest.' : '';
+      switch (this.redesignTab()) {
+        case 'needs-vote':
+          return {
+            heading: 'No confirmed votes awaiting your ballot',
+            description: "We couldn't confirm your response to every open vote in this view. Select Open to inspect those votes.",
+          };
+        case 'disabled':
+          return { heading: 'No drafts', description: `${plural} saved as drafts appear here before they open.` };
+        case 'ended':
+          return { heading: `No closed ${lowerPlural}`, description: `${plural} appear here after voting closes.` };
+        case 'all':
+          return { heading: `No ${lowerPlural} yet`, description: `${plural} will appear here.` };
+        default:
+          return { heading: `No open ${lowerPlural}`, description: `${plural} open for voting appear here.${seeTheRest}` };
+      }
+    });
+  }
+
+  /** The Me lens rows of one redesign tab, with the table's own status and needs-vote predicates. */
+  private filterMyVotesForTab(votes: Vote[], tab: VotesListTab, nowMs: number): Vote[] {
+    const status = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
+    const rows = status === 'all' ? votes : votes.filter((vote) => (vote.status as string).toLowerCase() === status);
+    return tab === 'needs-vote' ? rows.filter((vote) => matchesMyVotesQuickFilter(vote, 'needs-vote', nowMs)) : rows;
+  }
+
+  /**
+   * Next-step banner state (#6223), redesigned shell only.
+   * @description Me lens: hidden until the tab counts are known, then N and M are the Needs your vote and Open counts, from the same
+   * rows; never caught up while a filter is active. Project and Foundation lenses: vote managers in scope only; hidden until the summary of the current scope first loads (a same-scope reload keeps the last one), a retry when it failed, otherwise
+   * the most urgent manager state, with extended deadlines and votes closed here applied and evaluated on the list's minute clock. Drafts
+   * are for writers of the project in scope only, who see the Drafts tab (#7445).
+   */
+  private initNextStep(): Signal<VoteNextStep | null> {
+    return computed(() => {
+      if (!this.redesign()) return null;
+      if (this.isMeLens()) {
+        const counts = this.tabStatusCounts();
+        if (!counts) return null;
+        const scope = this.myVotesCountScope();
+        const nowMs = this.myVotesNowMs();
+        const needsVote = this.filterMyVotesForTab(scope, 'needs-vote', nowMs);
+        const openVotes = this.filterMyVotesForTab(scope, PollStatus.ACTIVE, nowMs);
+        // Filters can hide an open vote that still needs the ballot, so a filtered view never claims the viewer is caught up.
+        if (needsVote.length === 0 && this.redesignFiltersActive()) return null;
+        return buildVoteMeNextStep({ needsVote, openVotes, openCount: counts.active });
+      }
+      if (!this.isManagementVotesLens() || !this.managesVotesInScope()) return null;
+      if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
+      // A same-scope reload keeps the last summary, so only a scope's first read hides the banner.
+      const pending = this.pendingChanges();
+      const last = pending.lastSummary;
+      const scope = this.managementSummaryScope();
+      if (!last || !scope || last.scope !== scope) return null;
+      const nowMs = this.listNowMs();
+      const step = buildVoteManagerNextStep({
+        summary: last.summary,
+        nowMs,
+        extendedEndTimes: this.extendedEndTimes(),
+        closedVoteUids: new Set(pending.closedVotes.keys()),
+        unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...pending.closedDeadlinesSinceSummary],
+        includeDrafts: this.writesProjectInScope(),
+        openedVoteUids: this.voteService.openedVoteUids(),
+        // Naming a vote needs a known Group match, unlike the deadline checks above, where an unknown Group still counts.
+        closedHere: [...pending.closedVotes.values()]
+          .filter((vote) => this.isInSummaryScope(vote, scope) && matchesVoteGroupFilter(vote, scope.groups))
+          .flatMap((vote) => toVoteRecentlyClosedSummary({ ...vote, status: PollStatus.ENDED }, nowMs) ?? []),
+      });
+      // Until an extend here settles, the summary's next close may be the extended vote's old deadline.
+      return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && pending.extendSettlesAtMs > 0 ? { ...step, nextCloseTime: null } : step;
+    });
+  }
+
+  /**
+   * Asks for the outcomes of the recently closed votes the next-step banner names (#7445), only while it shows them. Browser only.
+   * @description Asked once per votes summary read and set of named votes, so a clock tick asks nothing and a held or unavailable
+   * outcome is asked again with the next read. A failure leaves the votes named without an outcome.
+   */
+  private initNextStepOutcomes(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const named = computed(
+      () => {
+        const step = this.nextStep();
+        const uids = step?.kind === VOTE_NEXT_STEP_KIND.RESULTS_READY ? step.votes.slice(0, VOTE_NEXT_STEP_NAMED_RESULTS).map((vote) => vote.uid) : [];
+        return { uids, summary: uids.length ? (this.pendingChanges().lastSummary?.summary ?? null) : null };
+      },
+      { equal: (a, b) => a.summary === b.summary && a.uids.join() === b.uids.join() }
+    );
+    toObservable(named)
+      .pipe(
+        switchMap(({ uids }) => {
+          const known = this.nextStepOutcomes();
+          const missing = uids.filter((uid) => known.get(uid)?.state !== VOTE_LIST_OUTCOME_STATE.FINAL);
+          return missing.length ? this.voteService.getVoteOutcomes(missing).pipe(catchError(() => EMPTY)) : EMPTY;
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ outcomes }) =>
+        this.nextStepOutcomes.update((previous) => new Map([...previous, ...outcomes.map((entry): [string, VoteListOutcomeEntry] => [entry.uid, entry])]))
+      );
+  }
+
+  private initUnconfirmedClosedDeadlines(): Signal<readonly string[]> {
+    return computed(() => {
+      const scope = this.managementStatusCountsScope();
+      if (!this.redesign() || !scope) return [];
+      const scopeKey = `${scope.lens}:${scope.uid}`;
+      // The summary is scoped by Group only, so a Voting Type that excludes a close must not drop its deadline from this check.
+      const inSummaryScope = new Set(this.closedVoteUidsForFilters(scopeKey, { ...scope, pollType: null }));
+      return (this.closedVotesByManagementScope().get(scopeKey) ?? [])
+        .filter((vote) => inSummaryScope.has(vote.uid) && vote.end_time)
+        .map((vote) => vote.end_time);
     });
   }
 
@@ -841,7 +1524,13 @@ export class VotesDashboardComponent {
     return computed(() => {
       if (this.isMeLens()) return this.myVotesStatusCounts();
       if (this.managementStatusCountsLoading() || this.managementStatusCountsError()) return null;
-      return this.managementStatusCounts();
+      const counts = this.managementStatusCounts();
+      const scope = this.managementStatusCountsScope();
+      if (this.redesign() && scope) {
+        const closedVoteUids = this.closedVoteUidsForFilters(`${scope.lens}:${scope.uid}`, scope);
+        if (closedVoteUids.some((uid) => counts?.indexed_statuses?.[uid] !== PollStatus.ENDED)) return null;
+      }
+      return counts;
     });
   }
 
@@ -907,6 +1596,37 @@ export class VotesDashboardComponent {
       }
 
       return filtered;
+    });
+  }
+
+  /** Excluded closes cannot stale these counts; retain them for reconciliation when their membership is selected again. */
+  private closedVoteUidsForFilters(scopeKey: string, filters: Pick<VoteFilterState, 'search' | 'group' | 'groups' | 'pollType'>): string[] {
+    const votes = this.closedVotesByManagementScope().get(scopeKey) ?? [];
+    // Overflow means some closes may not be retained; preserve the existing fail-closed behavior.
+    if (votes.length > VOTE_STATUS_COUNT_TRACK_MAX) return votes.map((vote) => vote.uid);
+    const groups = filters.groups?.length ? filters.groups : [filters.group ?? ''];
+    // Upstream token/prefix search is not a substring predicate; search cannot prove exclusion.
+    return votes
+      .filter(
+        (vote) =>
+          // Close responses may omit optional membership fields: unknown is not proof of exclusion.
+          (!vote.committee_name || matchesVoteGroupFilter(vote, groups)) && (!vote.poll_type || matchesVotePollTypeFilter(vote, filters.pollType))
+      )
+      .map((vote) => vote.uid);
+  }
+
+  /** Forgets tracked closes this scope's count response confirms as ended, so sequential closes never exhaust VOTE_STATUS_COUNT_TRACK_MAX. */
+  private retireIndexedClosedVotes(scopeKey: string, counts: VoteStatusCountsResponse): void {
+    const statuses = counts.indexed_statuses;
+    if (!statuses) return;
+    this.closedVotesByManagementScope.update((scopes) => {
+      const votes = scopes.get(scopeKey);
+      if (!votes?.some((vote) => statuses[vote.uid] === PollStatus.ENDED)) return scopes;
+      const remaining = votes.filter((vote) => statuses[vote.uid] !== PollStatus.ENDED);
+      const next = new Map(scopes);
+      if (remaining.length) next.set(scopeKey, remaining);
+      else next.delete(scopeKey);
+      return next;
     });
   }
 }

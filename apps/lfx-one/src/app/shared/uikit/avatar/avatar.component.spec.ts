@@ -94,6 +94,7 @@ describe('UiAvatarComponent', () => {
 
       const img = host.querySelector('[data-testid="ui-avatar-image"]') as HTMLElement;
       expect(img.className).toContain('object-contain');
+      expect(img.className).toContain('inset-[4px]');
       expect(img.className).not.toContain('object-cover');
       expect(img.className).not.toContain('rounded-[inherit]');
       expect(img.getAttribute('alt')).toBe('');
@@ -179,6 +180,10 @@ describe('UiAvatarComponent', () => {
     expect(initials()).toBeUndefined();
     expect(host.className).toContain('bg-ui-neutral-100');
     expect(host.className).not.toContain('bg-ui-accent-200');
+    // Laid over the box rather than in its grid, so a tall photo can't stretch the circle (#6290).
+    expect(img?.className).toContain('absolute');
+    expect(img?.className).toContain('inset-0');
+    expect(img?.className).toContain('object-cover');
   });
 
   it('falls back to the initials when the photo fails to load', async () => {
@@ -285,13 +290,17 @@ describe('UiAvatarComponent', () => {
     expect(status?.querySelector('i')?.classList.contains('fa-check')).toBe(true);
     expect(host.querySelector('[data-testid="ui-avatar-badge"]')).not.toBeNull();
 
-    fixture.componentRef.setInput('status', { icon: 'fa-solid fa-ellipsis', tone: 'neutral', label: 'RSVP: No response' });
+    fixture.componentRef.setInput('status', { icon: 'fa-light fa-clock', tone: 'neutral', label: 'RSVP: No response' });
     await fixture.whenStable();
     expect(host.querySelector('[data-testid="ui-avatar-status"]')?.className).toContain('bg-ui-neutral-500');
+    // A light glyph is thickened to the regular weight, which the icon kit lacks.
+    expect(host.querySelector('[data-testid="ui-avatar-status"] i')?.classList).toContain('[&.fa-light]:[-webkit-text-stroke-width:0.03em]');
 
     fixture.componentRef.setInput('status', { icon: 'fa-solid fa-question', tone: 'warning', label: 'RSVP: Maybe' });
     await fixture.whenStable();
-    expect(host.querySelector('[data-testid="ui-avatar-status"]')?.className).toContain('text-ui-neutral-900');
+    expect([...(host.querySelector('[data-testid="ui-avatar-status"]')?.classList ?? [])]).toEqual(
+      expect.arrayContaining(['bg-ui-warning-500', 'text-ui-white'])
+    );
   });
 
   it('adds the status label to the accessible name and keeps the name as the title', async () => {

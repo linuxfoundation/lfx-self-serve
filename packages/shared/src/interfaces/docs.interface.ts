@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { ServerRequestFlags } from './server-request-context.interface';
+
 /**
  * Audience tag a docs article applies to. Sourced from front-matter `audience`.
  * 'all' means every visitor; the persona-specific values match LFX's persona vocabulary.
@@ -130,6 +132,30 @@ export interface DocsArticle {
    * if present, otherwise alphabetical by slug.
    */
   displayOrder?: number;
+
+  /** Texts from `index.<flag>.md` files, shown instead of this one to a signed-in viewer with that feature flag on. */
+  variants?: DocsArticleVariant[];
+}
+
+/** A feature flag that may gate article variants under one docs topic (`DOCS_VARIANT_FLAGS`). */
+export interface DocsVariantFlag {
+  /** First slug segment of the articles it gates, e.g. `meetings`. */
+  topic: string;
+  /** LaunchDarkly flag key, as in the variant file name. */
+  flag: string;
+  /** Where the server's evaluation for the request lands. */
+  serverFlag: keyof ServerRequestFlags;
+}
+
+/** An article's text for viewers with a feature flag on; the article keeps its URL, topic and place in search. */
+export interface DocsArticleVariant {
+  /** LaunchDarkly flag key, taken from the `index.<flag>.md` file name. */
+  flag: string;
+  title: string;
+  description: string;
+  bodyHtml: string;
+  headings: DocsHeading[];
+  lastUpdated: string;
 }
 
 /**

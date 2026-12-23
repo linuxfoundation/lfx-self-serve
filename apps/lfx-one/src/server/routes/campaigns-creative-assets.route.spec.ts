@@ -43,7 +43,6 @@ vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => ({
 vi.mock('../services/campaign-proxy.service', () => ({ CampaignProxyService: class {} }));
 vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {},
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));
@@ -55,11 +54,17 @@ vi.mock('../middleware/require-marketing-access.middleware', () => ({
   requireGoogleMonitorAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleConversionActionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleUserListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireGoogleSharedNegativeKeywordListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaCustomAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireMetaPixelsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireMetaPublisherBlockListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireLinkedInAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireLinkedInConversionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireLinkedInLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireRedditCustomAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireRedditPixelsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
 }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -77,6 +82,10 @@ const campaignsRouter = (await import('./campaigns.route')).default;
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 const { MicroserviceError } = await import('../errors/microservice.error');
 const {
+  CREATIVE_ASSET_DOCUMENT_DISABLED_MESSAGE,
+  CREATIVE_ASSET_DOCUMENT_MAX_BYTES,
+  CREATIVE_ASSET_DOCUMENT_TOO_LARGE_MESSAGE,
+  CREATIVE_ASSET_DOCUMENT_WRONG_TYPE_MESSAGE,
   CREATIVE_ASSET_MAX_BYTES,
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_VIDEO_MAX_BYTES,
@@ -92,6 +101,8 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 /** An MP4's opening ftyp box (major brand `isom`); the BFF reads only this, campaign-service walks the rest. */
 const ftyp = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x10]), Buffer.from(`ftyp${brand}`, 'latin1'), Buffer.alloc(4)]);
 const MP4 = ftyp('isom');
+/** A structurally complete PDF of `size` bytes: the header, padding, and the final `%%EOF` (campaign-service's check). */
+const pdf = (size = 128) => Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), Buffer.alloc(size - 15, 0x20), Buffer.from('%%EOF\n', 'latin1')]);
 const ASSET = { id: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', mimeType: 'image/png', byteSize: PNG.byteLength, checksum: 'ab'.repeat(32), created: true };
 
 let server: Server;
@@ -141,6 +152,17 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
     const [, project, brief, contentType, bytes] = uploadCreativeAsset.mock.calls[0];
     expect([project, brief, contentType]).toEqual(['tlf', BRIEF, 'image/png']);
     expect(Buffer.compare(bytes as Buffer, PNG)).toBe(0);
+  });
+
+  // #6839: `role` is optional; a known one is forwarded, anything else is refused before the upstream call.
+  it('forwards role=logo to campaign-service and refuses an unknown role with a 400', async () => {
+    uploadCreativeAsset.mockResolvedValue({ ...ASSET, role: 'logo' });
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=logo`)).status).toBe(201);
+    expect(uploadCreativeAsset.mock.calls[0][5]).toBe('logo');
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=banner`)).status).toBe(400);
+    expect(uploadCreativeAsset).toHaveBeenCalledTimes(1);
   });
 
   it('answers 200 when campaign-service already held the identical image', async () => {
@@ -207,14 +229,95 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
       expect(uploadCreativeAsset).not.toHaveBeenCalled();
     });
 
-    it('refuses an MP4 while LinkedIn video ads are off without reading it, so even one over the limit is a 415', async () => {
-      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInVideo);
+    // A Reddit video post (#6108 row 8) uses the same upload, so either video capability admits an MP4.
+    it('forwards an MP4 while only Reddit video posts are on', async () => {
+      isServerFeatureEnabled.mockImplementation(
+        (flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInVideo && flag !== ServerFeatureFlag.CampaignServiceMetaVideo
+      );
+      uploadCreativeAsset.mockResolvedValue({ ...ASSET, mimeType: 'video/mp4' });
+
+      const response = await upload(Buffer.concat([MP4, Buffer.alloc(CREATIVE_ASSET_MAX_BYTES)]), 'video/mp4');
+
+      expect(response.status).toBe(201);
+      expect(uploadCreativeAsset.mock.calls[0][3]).toBe('video/mp4');
+    });
+
+    // A Meta video ad (#6332) uses the same upload too.
+    it('forwards an MP4 while only Meta video ads are on', async () => {
+      isServerFeatureEnabled.mockImplementation(
+        (flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInVideo && flag !== ServerFeatureFlag.CampaignServiceRedditVideo
+      );
+      uploadCreativeAsset.mockResolvedValue({ ...ASSET, mimeType: 'video/mp4' });
+
+      const response = await upload(Buffer.concat([MP4, Buffer.alloc(CREATIVE_ASSET_MAX_BYTES)]), 'video/mp4');
+
+      expect(response.status).toBe(201);
+    });
+
+    it('refuses an MP4 while LinkedIn, Reddit and Meta video are off without reading it, so even one over the limit is a 415', async () => {
+      isServerFeatureEnabled.mockImplementation(
+        (flag) =>
+          flag !== ServerFeatureFlag.CampaignServiceLinkedInVideo &&
+          flag !== ServerFeatureFlag.CampaignServiceRedditVideo &&
+          flag !== ServerFeatureFlag.CampaignServiceMetaVideo
+      );
 
       const response = await upload(Buffer.concat([MP4, Buffer.alloc(CREATIVE_ASSET_VIDEO_MAX_BYTES)]), 'video/mp4');
 
       expect(response.status).toBe(415);
       expect((await response.json()).error).toBe(CREATIVE_ASSET_VIDEO_WRONG_TYPE_MESSAGE);
       expect(uploadCreativeAsset).not.toHaveBeenCalled();
+    });
+  });
+
+  // LinkedIn document ads (campaign-service#665): a PDF has its own parser and limit, and needs the document capability.
+  describe('a PDF document', () => {
+    it('forwards a complete PDF above the image limit, typed application/pdf', async () => {
+      uploadCreativeAsset.mockResolvedValue({ ...ASSET, mimeType: 'application/pdf' });
+      const document = pdf(CREATIVE_ASSET_MAX_BYTES + 1024);
+
+      const response = await upload(document, 'application/pdf');
+
+      expect(response.status).toBe(201);
+      const [, , , contentType, bytes] = uploadCreativeAsset.mock.calls[0];
+      expect(contentType).toBe('application/pdf');
+      expect((bytes as Buffer).byteLength).toBe(document.byteLength);
+    });
+
+    it('refuses a PDF over the document limit with a 413 and the PDF message', async () => {
+      const response = await upload(pdf(CREATIVE_ASSET_DOCUMENT_MAX_BYTES + 1), 'application/pdf');
+
+      expect(response.status).toBe(413);
+      expect((await response.json()).error).toBe(CREATIVE_ASSET_DOCUMENT_TOO_LARGE_MESSAGE);
+      expect(uploadCreativeAsset).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a truncated PDF', pdf().subarray(0, 100)],
+      ['image bytes', PNG],
+    ])('refuses %s declared as PDF with a 415', async (_label, body) => {
+      const response = await upload(body, 'application/pdf');
+
+      expect(response.status).toBe(415);
+      expect((await response.json()).error).toBe(CREATIVE_ASSET_DOCUMENT_WRONG_TYPE_MESSAGE);
+      expect(uploadCreativeAsset).not.toHaveBeenCalled();
+    });
+
+    it('refuses a PDF while LinkedIn document ads are off without reading it, so even one over the limit is a 415 saying so', async () => {
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInDocument);
+
+      const response = await upload(pdf(CREATIVE_ASSET_DOCUMENT_MAX_BYTES + 1), 'application/pdf');
+
+      expect(response.status).toBe(415);
+      expect((await response.json()).error).toBe(CREATIVE_ASSET_DOCUMENT_DISABLED_MESSAGE);
+      expect(uploadCreativeAsset).not.toHaveBeenCalled();
+    });
+
+    it('keeps an image over the 10 MiB image limit a 413 while PDFs of up to 30 MiB are taken', async () => {
+      const response = await upload(Buffer.concat([PNG, Buffer.alloc(2 * CREATIVE_ASSET_MAX_BYTES)]), 'image/png');
+
+      expect(response.status).toBe(413);
+      expect((await response.json()).error).toBe(CREATIVE_ASSET_TOO_LARGE_MESSAGE);
     });
   });
 
@@ -241,6 +344,19 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
 
   it('refuses every upload while EVERY capability is off, since nothing could use the asset', async () => {
     isServerFeatureEnabled.mockImplementation(() => false);
+
+    const response = await upload(PNG, 'image/png');
+
+    expect(response.status).toBe(400);
+    expect(uploadCreativeAsset).not.toHaveBeenCalled();
+  });
+
+  // Every asset flag on but the create cutover dark: no stage path reads a stored asset, the email
+  // channel's included, so the upload is still refused rather than admitted on the email channel's
+  // flag-free capability.
+  it('refuses an upload while the create cutover is dark, whatever the asset flags say', async () => {
+    const cutover: unknown[] = [ServerFeatureFlag.CampaignServiceCreate, ServerFeatureFlag.CampaignServiceBriefs, ServerFeatureFlag.CampaignServiceJobs];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => !cutover.includes(flag));
 
     const response = await upload(PNG, 'image/png');
 
@@ -315,6 +431,20 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
         ServerFeatureFlag.CampaignServiceMicrosoftAssets,
       ],
     ],
+    // The email channel (a header or a newsletter's content images) has no asset flag of its own: the
+    // create cutover alone admits it, so a deployment with every paid platform's uploads off still takes
+    // a newsletter image.
+    [
+      'only the email channel',
+      [
+        ServerFeatureFlag.CampaignServiceRedditAssets,
+        ServerFeatureFlag.CampaignServiceGoogleAssets,
+        ServerFeatureFlag.CampaignServiceMetaAssets,
+        ServerFeatureFlag.CampaignServiceLinkedInAssets,
+        ServerFeatureFlag.CampaignServiceMicrosoftAssets,
+        ServerFeatureFlag.CampaignServiceTwitterCreate,
+      ],
+    ],
   ])('admits an upload when %s can consume the asset', async (_label, offFlags) => {
     isServerFeatureEnabled.mockImplementation((flag: unknown) => !(offFlags as unknown[]).includes(flag));
     uploadCreativeAsset.mockResolvedValue(ASSET);
@@ -353,6 +483,7 @@ describe('creative-asset library reads and prune', () => {
   const LIBRARY = {
     assets: [{ id: ASSET_ID, projectId: 'tlf', briefId: BRIEF, mimeType: 'image/png', byteSize: 12, checksum: 'ab'.repeat(32) }],
     videos: [],
+    documents: [],
     count: 1,
     countLimit: 100,
     bytesUsed: 12,

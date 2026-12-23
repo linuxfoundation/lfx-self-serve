@@ -105,6 +105,34 @@ describe('VoteOverviewOutcomeComponent (#6124)', () => {
     expect(byTestId('vote-overview-outcome-explanation')).toBeNull();
   });
 
+  it('shows a Majority no-winner reason in place of the names, without an explanation (#6487)', () => {
+    const section = render(
+      outcome({
+        result: 'none',
+        label: 'No winner',
+        winnerTexts: [],
+        explanation: null,
+        noWinnerText: 'Approve led with 48%, below the 50% threshold',
+        standings: [],
+      })
+    );
+
+    expect(section.classList).toContain('bg-slate-50');
+    expect(text(byTestId('vote-overview-outcome-label'))).toBe('No winner');
+    expect(text(byTestId('vote-overview-outcome-names'))).toBe('Approve led with 48%, below the 50% threshold');
+    expect(byTestId('vote-overview-outcome-explanation')).toBeNull();
+  });
+
+  it('shows a Majority no-winner reason on the compact line (#6487)', () => {
+    const section = render(
+      outcome({ result: 'none', label: 'No winner', winnerTexts: [], explanation: null, noWinnerText: 'Quorum not met', standings: [] }),
+      'compact'
+    );
+
+    expect(text(byTestId('vote-overview-outcome-names'))).toBe('Quorum not met');
+    expect(text(section.querySelector('lfx-tag'))).toBe('No winner');
+  });
+
   it('renders Meek STV seats as elected', () => {
     render(
       outcome({

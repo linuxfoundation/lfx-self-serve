@@ -8,10 +8,17 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CalendarComponent } from '@components/calendar/calendar.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
-import { MENTORSHIP_NEW_TERM_ID_PREFIX, MENTORSHIP_TERM_NAME_MAX, MENTORSHIP_TERM_YEAR_OPTIONS, MONTH_OPTIONS } from '@lfx-one/shared/constants';
+import {
+  MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING,
+  MENTORSHIP_NEW_TERM_ID_PREFIX,
+  MENTORSHIP_TERM_NAME_MAX,
+  MENTORSHIP_TERM_YEAR_OPTIONS,
+  MONTH_OPTIONS,
+} from '@lfx-one/shared/constants';
 import { MentorshipProgramTerm, MentorshipTermFormDialogData } from '@lfx-one/shared/interfaces';
 import {
   getMentorshipEnrollTermDateErrors,
+  isMentorshipApplicationEndAfterStartMonth,
   mentorshipMonthYearToStartDate,
   parseMentorshipDateOnly,
   parseMentorshipMonthYear,
@@ -34,6 +41,7 @@ export class EnrollTermDialogComponent {
   protected readonly monthOptions = MONTH_OPTIONS.map((option) => ({ ...option }));
   protected readonly yearOptions = MENTORSHIP_TERM_YEAR_OPTIONS.map((option) => ({ ...option }));
   protected readonly nameMax = MENTORSHIP_TERM_NAME_MAX;
+  protected readonly applicationEndWarningText = MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING;
   protected readonly showErrors = signal(false);
   /** The term upstream already holds, when editing one; a term the wizard added but has not saved yet is still new. */
   private readonly savedTerm = this.data.mode === 'edit' && !this.data.term?.id.startsWith(MENTORSHIP_NEW_TERM_ID_PREFIX) ? this.data.term : undefined;
@@ -64,6 +72,12 @@ export class EnrollTermDialogComponent {
     const { endMonth, endYear } = this.formSnapshot();
     if (!endMonth || !endYear) return null;
     return new Date(Number(endYear), Number(endMonth), 0);
+  });
+  // Shown as soon as the dates are picked, since a saved term closes the dialog; it never blocks saving.
+  protected readonly showApplicationEndWarning = computed(() => {
+    const { startMonth, startYear, applicationEndDate } = this.formSnapshot();
+    if (!startMonth || !startYear || !applicationEndDate) return false;
+    return isMentorshipApplicationEndAfterStartMonth(mentorshipMonthYearToStartDate(startMonth, startYear), toMentorshipDateOnly(applicationEndDate));
   });
   protected readonly submitLabel = computed(() => (this.data.mode === 'edit' ? 'Save Term' : 'Add Term'));
 

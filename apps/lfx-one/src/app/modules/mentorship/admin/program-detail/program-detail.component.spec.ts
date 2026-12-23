@@ -2,26 +2,38 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE,
   MENTORSHIP_PROGRAM_HIDDEN_MESSAGE,
   MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE,
   MENTORSHIP_PROGRAM_UNHIDE_BLOCKED_MESSAGE,
   MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { MentorshipAdminMenteesResponse, MentorshipAdminProgramPage, MentorshipProgramApplicant } from '@lfx-one/shared/interfaces';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MentorshipService } from '@services/mentorship.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService, ToastMessageOptions } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { ProgramDetailComponent } from './program-detail.component';
+
+/**
+ * The real page with no DOM, for the tests that assert on state alone (`.claude/rules/unit-test-cost.md`): the same class, so
+ * its signals, effects and service calls run as on the full template. Keep every DOM check on `ProgramDetailComponent`.
+ */
+@Component({ selector: 'lfx-mentorship-program-detail-state-only', template: '' })
+class StateOnlyProgramDetailComponent extends ProgramDetailComponent {}
 
 describe('ProgramDetailComponent', () => {
   const application = (overrides: Partial<MentorshipProgramApplicant> = {}): MentorshipProgramApplicant => ({
@@ -61,11 +73,26 @@ describe('ProgramDetailComponent', () => {
   let getProgram: ReturnType<typeof vi.fn<(programId: string) => Observable<MentorshipAdminProgramPage>>>;
   let getProgramMentees: ReturnType<typeof vi.fn>;
   let setProgramVisibility: ReturnType<typeof vi.fn>;
+  let setMentorRequests: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<Map<string, string>>;
+  let getProgramActivityAccess: ReturnType<typeof vi.fn>;
 
-  const buildWith = (options: { page?: Observable<MentorshipAdminProgramPage>; visibility?: Observable<void>; lens?: 'me' | 'project' } = {}): void => {
+  const buildWith = (
+    options: {
+      page?: Observable<MentorshipAdminProgramPage>;
+      visibility?: Observable<void>;
+      mentorRequests?: Observable<void>;
+      lens?: 'me' | 'project';
+      activityFlag?: boolean;
+      canViewActivity?: boolean;
+      /** Mounts the empty-template page, for a test that asserts on state only. */
+      stateOnly?: boolean;
+    } = {}
+  ): void => {
+    getProgramActivityAccess = vi.fn().mockReturnValue(of(options.canViewActivity ?? false));
     getProgram = vi.fn().mockReturnValue(options.page ?? of(programPage()));
     setProgramVisibility = vi.fn().mockReturnValue(options.visibility ?? of(undefined));
+    setMentorRequests = vi.fn().mockReturnValue(options.mentorRequests ?? of(undefined));
     getProgramMentees = vi.fn().mockReturnValue(of(menteesPage()));
     routeParams = new BehaviorSubject(new Map([['programId', 'mp_example_fall26']]));
 
@@ -86,16 +113,20 @@ describe('ProgramDetailComponent', () => {
             getProgramTerms: vi.fn().mockReturnValue(of({ data: [], total: 0 })),
             getApplicationTasks: vi.fn().mockReturnValue(of([])),
             setProgramVisibility,
+            setMentorRequests,
+            getProgramActivityAccess,
+            getProgramActivity: vi.fn().mockReturnValue(of({ data: [] })),
           },
         },
         // The tab's task writes go through the shared mentorship service; no test here sends one.
         { provide: MentorshipService, useValue: { createTasks: vi.fn(), updateTask: vi.fn() } },
         { provide: ActivatedRoute, useValue: { paramMap: routeParams as never, snapshot: { data: { lens: options.lens ?? 'me' } } } },
         { provide: ProjectContextService, useValue: { activeContext: () => ({ uid: 'project-uid', slug: 'gridflow' }) } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(options.activityFlag ?? false) } },
       ],
     });
 
-    fixture = TestBed.createComponent(ProgramDetailComponent);
+    fixture = TestBed.createComponent(options.stateOnly ? StateOnlyProgramDetailComponent : ProgramDetailComponent);
     settle();
   };
 
@@ -128,6 +159,34 @@ describe('ProgramDetailComponent', () => {
       element().querySelector<HTMLButtonElement>('[data-testid="mentorship-program-detail-edit"] button')!.click();
 
       expect(navigate).toHaveBeenCalledWith(['/project/mentorship', 'enroll'], { queryParams: { project: 'gridflow', programId: 'mp_example_fall26' } });
+    });
+  });
+
+  describe('the Activity tab', () => {
+    const tabValues = (): (string | null)[] =>
+      Array.from(element().querySelectorAll('[data-testid^="mentorship-program-detail-tab-"]'))
+        .map((tab) => tab.getAttribute('data-testid'))
+        .filter((id) => id !== 'mentorship-program-detail-tab-panel')
+        .map((id) => id?.replace('mentorship-program-detail-tab-', '') ?? null);
+
+    it('asks nothing and lists no Activity tab while the flag is off', () => {
+      buildWith({ activityFlag: false, canViewActivity: true });
+      expect(getProgramActivityAccess).not.toHaveBeenCalled();
+      expect(tabValues()).not.toContain('activity');
+    });
+
+    it('lists Activity last, with no count, for an auditor while the flag is on', () => {
+      buildWith({ activityFlag: true, canViewActivity: true });
+      expect(getProgramActivityAccess).toHaveBeenCalledWith('mp_example_fall26');
+      expect(tabValues()).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms', 'activity']);
+      expect(tabText('activity')).toBe('Activity');
+      showTab('activity');
+      expect(element().querySelector('[data-testid="mentorship-activity-tab"]')).not.toBeNull();
+    });
+
+    it('lists no Activity tab for a viewer who is not an auditor, such as a mentor', () => {
+      buildWith({ activityFlag: true, canViewActivity: false });
+      expect(tabValues()).not.toContain('activity');
     });
   });
 
@@ -363,6 +422,70 @@ describe('ProgramDetailComponent', () => {
 
       expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE })]);
       expect(getProgram).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the accept mentor requests setting', () => {
+    let addToast: MockInstance<MessageService['add']>;
+    const toasts = (): ToastMessageOptions[] => addToast.mock.calls.map(([message]) => message);
+    const program = () => fixture.componentInstance['page']()?.program;
+
+    const buildAndSpy = (mentorRequests?: Observable<void>): void => {
+      buildWith({ mentorRequests, stateOnly: true });
+      addToast = vi.spyOn(TestBed.inject(MessageService), 'add');
+    };
+
+    it.each([
+      [true, MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE],
+      [false, MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE],
+    ])('saves %s, shows a toast and reads the header again', (accept, message) => {
+      buildAndSpy();
+      fixture.componentInstance['onMentorRequestsChange'](accept);
+
+      expect(setMentorRequests).toHaveBeenCalledWith('mp_example_fall26', accept);
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'success', detail: message })]);
+      expect(getProgram).toHaveBeenCalledTimes(2);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
+    });
+
+    it('shows the new value while saving, with whether requests are open unknown, and ignores a second change', () => {
+      const pending = new Subject<void>();
+      buildAndSpy(pending);
+      fixture.componentInstance['onMentorRequestsChange'](true);
+      fixture.componentInstance['onMentorRequestsChange'](false);
+
+      expect(program()).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: undefined });
+      expect(setMentorRequests).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(true);
+    });
+
+    it('puts the old values back, shows a generic failure and reads the header again when the save fails', () => {
+      const failing = new Subject<void>();
+      buildAndSpy(failing);
+      fixture.componentInstance['page'].update(
+        (page) => page && { ...page, program: { ...page.program, acceptMentorRequests: false, mentorRequestsOpen: false } }
+      );
+      fixture.componentInstance['onMentorRequestsChange'](true);
+      // The re-read after the failure stays in flight, so the restored values are what the page shows meanwhile.
+      getProgram.mockReturnValue(NEVER);
+      failing.error(new HttpErrorResponse({ status: 500 }));
+
+      expect(program()).toMatchObject({ acceptMentorRequests: false, mentorRequestsOpen: false });
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE })]);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
+      expect(getProgram).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the server text for the impersonation 403', () => {
+      buildAndSpy(
+        throwError(
+          () => new HttpErrorResponse({ status: 403, error: { code: MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE, message: 'Read-only while impersonating' } })
+        )
+      );
+      fixture.componentInstance['onMentorRequestsChange'](true);
+
+      expect(program()?.acceptMentorRequests).toBeFalsy();
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: 'Read-only while impersonating' })]);
     });
   });
 

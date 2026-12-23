@@ -3,6 +3,7 @@
 
 import type { OrgEventAttendanceMetricColumn } from '../interfaces/org-events-internal.interface';
 import type { OrgEventsParticipation, OrgEventsParticipationOption, OrgEventsScope, OrgEventsScopeOption } from '../interfaces/org-events-filters.interface';
+import type { OrgPeopleSource } from '../interfaces/org-people.internal.interface';
 
 // One set of Events filters for the Overview, People → Event Attendees and the Events page (lfx-self-serve#4598): the same
 // options, defaults and URL parameters everywhere, so the same selection gives the same count on every page.
@@ -65,6 +66,9 @@ export const ORG_EVENTS_SCOPE_QUERY_PARAM = 'eventScope';
 /** Accessible label of the "Show" filter. */
 export const ORG_EVENTS_SCOPE_LABEL = 'Show';
 
+/** URL query parameter of the status filter (`registered`, `speaker-submitted`, `speaker-accepted`, `event-sponsor`; absent is All Statuses). */
+export const ORG_EVENTS_STATUS_QUERY_PARAM = 'status';
+
 /** URL query parameter of the foundation filter (a foundation id; absent is All Foundations). */
 export const ORG_EVENTS_FOUNDATION_QUERY_PARAM = 'foundation';
 
@@ -77,11 +81,14 @@ export const ORG_EVENTS_NEUTRAL_REGISTRANT_LABEL = 'Registered attendee';
 /** Label shown for a speaker who has no usable name; never an email address. */
 export const ORG_EVENTS_NEUTRAL_SPEAKER_LABEL = 'Speaker';
 
-/** Every Events read counts company-email registrations and speaker records only: its warehouse columns carry this suffix (`REGISTERED_COUNT_COMPANY_EMAIL`, `IS_COUNTED_ALL_COMPANY_EMAIL`, ...). Never built from user input. */
-export const ORG_EVENTS_COUNTED_COLUMN_SUFFIX = 'COMPANY_EMAIL';
+/**
+ * The suffix of the warehouse columns every Events read counts (`REGISTERED_COUNT_COMPANY_EMAIL`, `IS_COUNTED_ALL_COMPANY_EMAIL`, ...), by
+ * source: company-email registrations and speaker records only. A CDP company's tables name their one attribution `VERIFIED`. Never built from user input.
+ */
+export const ORG_EVENTS_COUNTED_COLUMN_SUFFIX: Readonly<Record<OrgPeopleSource, string>> = { account: 'COMPANY_EMAIL', cdp: 'VERIFIED' };
 
-/** The `ATTRIBUTION` value of the company-email rows in the warehouse summary tables (`ORG_EVENT_PARTICIPATION_SUMMARY`); bound, never built from user input. */
-export const ORG_EVENTS_COUNTED_ATTRIBUTION = 'company_email';
+/** The `ATTRIBUTION` value of the same rows in the warehouse summary tables (`ORG_EVENT_PARTICIPATION_SUMMARY`), by source; bound, never built from user input. */
+export const ORG_EVENTS_COUNTED_ATTRIBUTION: Readonly<Record<OrgPeopleSource, string>> = { account: 'company_email', cdp: 'verified' };
 
 /** The one mapping from a participation to its segment of a warehouse column (`<SEGMENT>_COUNT_COMPANY_EMAIL`, `IS_COUNTED_<SEGMENT>_COMPANY_EMAIL`); never built from user input. */
 export const ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT: Readonly<Record<OrgEventsParticipation, string>> = {

@@ -47,6 +47,14 @@ export class MeetingDetailsRsvpComponent {
   protected readonly rsvpAttendance: Signal<MeetingHomeAttendance | null> = computed(() =>
     this.roster() && this.responsesOn() ? getMeetingRsvpAttendance(countMeetingRsvpSummary(this.rows())) : null
   );
+  /** After Guests opens, the count the tab shows, else the server total, as the tab badge and join page count (#7473). */
+  protected readonly openedTotal: Signal<number | null> = computed(() => this.context.guestCount() ?? this.context.meeting().registrant_count ?? null);
+  /** The divider above the card's content, never left alone when nothing follows it. */
+  protected readonly showDivider: Signal<boolean> = computed(() => {
+    if (this.context.organizer() || !this.context.guestsRequested()) return true;
+    if (!this.responsesOn()) return (this.openedTotal() ?? 0) > 0;
+    return this.roster() === undefined || !!this.rsvpAttendance();
+  });
 
   protected invitePeople(): void {
     // As Edit Meeting at its Guests step: the drawer stays open under the scope question and closes once the editor opens.
@@ -58,26 +66,31 @@ export class MeetingDetailsRsvpComponent {
       const meeting = this.context.meeting();
       const occurrenceId = this.context.shownRow().occurrenceId ?? undefined;
       const responsesOn = this.responsesOn();
-      const organizer = this.context.organizer();
       // A series row without a date counts only answers for all dates, as the meeting page does.
-      return { id: meeting.id, occurrenceId, responsesOn, organizer, allDatesOnly: responsesOn && !!meeting.recurrence && !occurrenceId };
+      return {
+        requested: this.context.guestsRequested(),
+        allowed: this.context.canViewGuests(),
+        id: meeting.id,
+        occurrenceId,
+        responsesOn,
+        allDatesOnly: responsesOn && !!meeting.recurrence && !occurrenceId,
+      };
     });
     const roster$ = toObservable(key).pipe(
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
-      switchMap((params) =>
-        // Guests read the roster the Guests tab reads; the BFF shares it only when the meeting does.
-        (params.organizer
-          ? this.meetingService.getMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, true, undefined, false, params.allDatesOnly)
-          : this.meetingService.getMyMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, false, params.allDatesOnly)
-        ).pipe(
+      switchMap((params) => {
+        // The roster feeds only the RSVP breakdown; without RSVPs the Guests tab loads the list itself and the card reads its count (#7473).
+        if (!params.requested || !params.allowed || !params.responsesOn) return of(null);
+        // The Guests tab's request; the BFF gives organizers the whole list and guests one only when the meeting shares it.
+        return this.context.guestRoster(params.id, params.responsesOn, params.occurrenceId, params.allDatesOnly).pipe(
           map((registrants): MeetingRegistrant[] | null => registrants),
           catchError((error: unknown) => {
             console.error('Failed to load the meeting registrants:', error);
             return of(null);
           }),
           startWith(undefined)
-        )
-      )
+        );
+      })
     );
     return toSignal(roster$, { initialValue: undefined });
   }

@@ -29,6 +29,7 @@ import { CommitteeMemberVotingStatus, MeetingVisibility } from '@lfx-one/shared/
 import { CANCEL_ON_COMMITTEE_REMOVAL_OPTIONS, COMMITTEE_LABEL, MEETING_VOTING_STATUSES } from '@lfx-one/shared/constants';
 import {
   fromMeetingApiVotingStatuses,
+  getSelectableMeetingCommittees,
   isShowMeetingAttendeesLocked,
   meetingSelectionHasVotingFilter,
   sanitizeMeetingCommittees,
@@ -58,8 +59,20 @@ export class MeetingCommitteeManagerComponent {
 
   // Inputs
   public readonly selectedCommittees: InputSignal<MeetingCommittee[]> = input<MeetingCommittee[]>([]);
+  /**
+   * The groups the meeting was saved with, kept offered however the selection changes.
+   * @description Separate from {@link selectedCommittees}, which follows the live form: unticking a group
+   * rewrites the form, so that input loses it too. Empty on a create.
+   */
+  public readonly savedCommitteeUids = input<readonly string[]>([]);
   public readonly form: InputSignal<FormGroup> = input.required<FormGroup>();
   public readonly committeeContext = input<Committee | null>(null);
+  /**
+   * Project whose groups the picker offers. Overrides the globally active project context, so a composer
+   * opened on a meeting from another project (edit, duplicate, cross-project Meetings view) lists that
+   * project's groups. Falls back to the active context when unset or empty.
+   */
+  public readonly projectUid = input<string | null>(null);
   /**
    * Whether the caller is still resolving the {@link committeeContext} it is going to pass.
    * @description Renders the loading block rather than the picker. Without it the unlocked
@@ -206,7 +219,7 @@ export class MeetingCommitteeManagerComponent {
    * reading `selectedCommittees` off the form control the composer populates, and by rendering the
    * Guests section only after an edit-mode load has settled.
    */
-  private membersResolved = false;
+  protected membersResolved = false;
   private selectionApplied = false;
 
   /** Whether the last member fetch failed — blocks emission, and the template says so rather than failing silently. */
@@ -225,6 +238,16 @@ export class MeetingCommitteeManagerComponent {
 
   // Committee options loaded from API
   public readonly committeeOptions: Signal<Committee[]> = this.initCommitteeOptions();
+  /**
+   * The groups the pickers offer: the ones the caller can manage, plus any already on the meeting.
+   * @description See `getSelectableMeetingCommittees`. `committeeOptions()` stays the full list because
+   * name, voting and attendee lookups for a selection need every group. The list's `writer` flag comes
+   * from a non-strict access check that reads a failed check as "no", so an access-check outage hides
+   * every group the meeting does not already hold.
+   */
+  public readonly selectableCommittees: Signal<Committee[]> = this.initSelectableCommittees();
+  /** How many of the project's groups the pickers leave out because the caller cannot manage them. */
+  public readonly hiddenCommitteeCount: Signal<number> = computed(() => this.committeeOptions().length - this.selectableCommittees().length);
   /** The picked groups as chips (composer guests step), in selection order. */
   public readonly selectedCommitteeChips: Signal<MeetingCommittee[]> = this.initSelectedCommitteeChips();
   /**
@@ -427,6 +450,10 @@ export class MeetingCommitteeManagerComponent {
     );
   }
 
+  private initSelectableCommittees(): Signal<Committee[]> {
+    return computed(() => getSelectableMeetingCommittees(this.committeeOptions(), [...this.selectedCommitteeIds(), ...this.savedCommitteeUids()]));
+  }
+
   /**
    * Names come from the loaded options, falling back to the meeting's own saved committees and finally the uid,
    * so a chip still renders while the option list is loading or failed.
@@ -473,7 +500,7 @@ export class MeetingCommitteeManagerComponent {
     // A fresh object per recompute, so a retry that leaves the project untouched still reaches the
     // pipe: `computed` settles on `Object.is`, and the uid would be the very same reference.
     const fetchTrigger = computed(() => ({
-      uid: this.projectContextService.activeContextUid(),
+      uid: this.projectUid() || this.projectContextService.activeContextUid(),
       attempt: this.optionsRetryToken(),
     }));
 

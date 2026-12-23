@@ -5,11 +5,13 @@
 
 <!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
 <div class="min-h-full bg-white" data-testid="account-layout">
-  <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-[20px] px-[40px] pb-[56px] pt-[28px] max-[640px]:px-[20px] max-[640px]:pt-[20px]">
+  <!-- At 860px and below, the side padding drops to 20px and nothing but a table may scroll sideways. -->
+  <div
+    class="mx-auto flex w-full max-w-[1200px] flex-col gap-[20px] px-[40px] pb-[56px] pt-[28px] max-[860px]:overflow-x-clip max-[860px]:px-[20px] max-[640px]:pt-[20px]">
     <!-- Sticky page header; its negative margins cancel the padding above so it spans the column. -->
     <div
       #header
-      class="sticky z-10 -mx-[40px] -mt-[28px] flex flex-col gap-[4px] bg-white px-[40px] pb-[18px] pt-[28px] max-[640px]:-mx-[20px] max-[640px]:-mt-[20px] max-[640px]:px-[20px] max-[640px]:pt-[20px]"
+      class="sticky z-10 -mx-[40px] -mt-[28px] flex flex-col gap-[4px] bg-white px-[40px] pb-[18px] pt-[28px] max-[860px]:-mx-[20px] max-[860px]:px-[20px] max-[860px]:pb-[20px] max-[640px]:-mt-[20px] max-[640px]:pt-[20px]"
       [style.top.px]="headerTopPx()"
       data-testid="account-layout-header">
       <!-- Focusable from script only: focus lands here when the save bar holding it goes away. -->
@@ -17,13 +19,31 @@
         {{ title }}
       </h1>
       <!-- Leaves room for the save bar beside it while that shows. -->
-      <p class="m-0 text-[12px] leading-[16px] text-gray-500" [class.min-[641px]:pr-[300px]]="showSaveBar()" data-testid="account-layout-description">
+      <p class="m-0 text-[12px] leading-[16px] text-gray-500" [class.min-[861px]:pr-[300px]]="showSaveBar()" data-testid="account-layout-description">
         {{ description }}
       </p>
-      <!-- Only while the page has unsaved changes and editing is allowed: pinned to the header's bottom right, in the flow on phones. -->
+      <!-- At 860px and below, the page nav becomes a select, grouped like the left nav. -->
+      @if (!isLanding()) {
+        <lfx-ui-select
+          class="mt-[16px] hidden w-full max-[860px]:block"
+          ariaLabel="Account and settings section"
+          [value]="selectedPage()"
+          (valueChange)="onPageSelect($event)"
+          data-testid="account-layout-page-select">
+          @for (group of navGroups; track group.id) {
+            <lfx-ui-option-group [label]="group.label">
+              @for (item of group.items; track item.route) {
+                <lfx-ui-option [value]="item.route" [label]="item.label" />
+              }
+            </lfx-ui-option-group>
+          }
+        </lfx-ui-select>
+      }
+      <!-- Only while the page has unsaved changes and editing is allowed: pinned to the header's bottom right. At 860px and below
+           the footer at the end of the page takes its place. -->
       @if (showSaveBar()) {
         <div
-          class="absolute bottom-[18px] right-[40px] flex flex-row items-center gap-[8px] max-[640px]:static max-[640px]:mt-[12px] max-[640px]:justify-end"
+          class="absolute bottom-[18px] right-[40px] flex flex-row items-center gap-[8px] max-[860px]:hidden"
           (focusin)="saveBarHasFocus = true"
           (focusout)="onSaveBarFocusOut($event)"
           data-testid="account-layout-save-bar">
@@ -41,7 +61,7 @@
       <!-- The rule under the header on a page, inset to the content edges; the landing page has none. -->
       <span
         [class.hidden]="isLanding()"
-        class="pointer-events-none absolute bottom-0 left-[40px] right-[40px] h-px bg-gray-200 max-[640px]:left-[20px] max-[640px]:right-[20px]"
+        class="pointer-events-none absolute bottom-0 left-[40px] right-[40px] h-px bg-gray-200 max-[860px]:left-[20px] max-[860px]:right-[20px]"
         aria-hidden="true"
         data-testid="account-layout-header-rule"></span>
       <span
@@ -62,19 +82,21 @@
       </div>
     }
 
-    <!-- Left nav beside the page; at 860px and below it stacks above the page. The landing page lists every page itself, so it
-         has none. One outlet in a fixed place, so a page opened from the landing page is built once. -->
-    <div class="flex flex-row items-start gap-[24px] max-[860px]:flex-col">
+    <!-- Left nav beside the page; at 860px and below the header's page select replaces it and the page starts 12px further down.
+         The landing page lists every page itself, so it has none. One outlet in a fixed place, so a page opened from the landing
+         page is built once. -->
+    <div class="flex flex-row items-start gap-[24px] max-[860px]:mt-[12px] max-[860px]:flex-col max-[860px]:items-stretch">
       @if (!isLanding()) {
         <nav
-          class="min-w-0 flex-[0_0_240px] self-stretch pr-[20px] shadow-[inset_-1px_0_0] shadow-gray-200 max-[860px]:w-full max-[860px]:flex-none max-[860px]:pr-0 max-[860px]:shadow-none"
+          class="min-w-0 flex-[0_0_240px] self-stretch pr-[20px] shadow-[inset_-1px_0_0] shadow-gray-200 max-[860px]:hidden"
           aria-label="Account and settings"
           data-testid="account-layout-nav">
-          <div class="sticky flex flex-col gap-[2px] max-[860px]:static" [style.top.px]="navTopPx()">
+          <div class="sticky flex flex-col gap-[2px]" [style.top.px]="navTopPx()">
             @for (group of navGroups; track group.id; let first = $first) {
               <span
-                class="px-[10px] pb-[6px] text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-600"
-                [class.pt-[14px]]="!first"
+                class="px-[10px] pb-[4px] text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-600"
+                [class.pt-[12px]]="first"
+                [class.pt-[28px]]="!first"
                 [attr.data-testid]="'account-layout-nav-group-' + group.id"
                 >{{ group.label }}</span
               >
@@ -97,5 +119,33 @@
         <router-outlet />
       </div>
     </div>
+
+    <!-- At 860px and below, unsaved changes get a footer stuck to the bottom of the page; its negative margins span the padding. -->
+    @if (showSaveBar()) {
+      <div
+        class="sticky bottom-0 z-[9] -mx-[20px] -mb-[56px] mt-[8px] hidden flex-row flex-wrap items-center justify-between gap-[12px] bg-white px-[20px] pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-[12px] shadow-[0_-1px_0_var(--ui-neutral-alpha-200),0_-8px_24px_-12px_theme(colors.gray.900/18%)] max-[860px]:flex"
+        role="region"
+        aria-label="Unsaved changes"
+        (focusin)="saveBarHasFocus = true"
+        (focusout)="onSaveBarFocusOut($event)"
+        data-testid="account-layout-save-footer">
+        <span class="text-[13px] font-medium leading-[18px] text-gray-700">You have unsaved changes</span>
+        <!-- At 420px and below the two buttons share the width. -->
+        <div
+          class="ml-auto flex flex-row gap-[8px] max-[420px]:w-full max-[420px]:[&>*]:flex-1 max-[420px]:[&_button]:w-full max-[420px]:[&_button]:justify-center">
+          <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-arrow-rotate-left"
+            [disabled]="unsavedChanges.saving()"
+            (click)="unsavedChanges.revert()"
+            data-testid="account-layout-footer-revert">
+            Revert
+          </lfx-ui-button>
+          <lfx-ui-button [loading]="unsavedChanges.saving()" (click)="unsavedChanges.save()" data-testid="account-layout-footer-save"
+            >Save changes</lfx-ui-button
+          >
+        </div>
+      </div>
+    }
   </div>
 </div>

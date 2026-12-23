@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GroupsIOMailingList, MailingListCommitteeSync, MailingListGroupLink } from '../interfaces/mailing-list.interface';
+import type { CreateMailingListRequest, GroupsIOMailingList, MailingListCommitteeSync, MailingListGroupLink } from '../interfaces/mailing-list.interface';
 
 import { getEntityCommands } from './entity-route.utils';
+import { isUuid } from './string.utils';
 
 /**
  * Strips trailing hyphens from a stored service prefix. Some services are stored with a trailing
@@ -22,6 +23,24 @@ export function normalizeServicePrefix(prefix: string | null | undefined): strin
   }
 
   return prefix.slice(0, end);
+}
+
+/**
+ * The name shown for a mailing list: its title, else its Groups.io group name. Lists synced from v1 carry a blank title and
+ * only a group name, so a title-only check would treat every one of them as unresolved.
+ */
+export function getMailingListDisplayName(list: Pick<GroupsIOMailingList, 'title' | 'group_name'>): string {
+  return list.title || list.group_name || '';
+}
+
+/**
+ * Validates a mailing list id as it appears in a path: a UUID, or the numeric Groups.io group id that lists synced from v1
+ * use as their uid. Digits only, so the value is safe to interpolate into an upstream request path.
+ * @param value - The string to validate
+ * @returns true if the string is a UUID or a whole number, false otherwise
+ */
+export function isMailingListId(value: string): boolean {
+  return isUuid(value) || /^\d{1,19}$/.test(value);
 }
 
 /** Address from the mailing list's indexed domain; never depend on a readable parent service. */
@@ -102,5 +121,28 @@ export function getMailingListCommitteeSync(
     syncMode: committee?.sync_mode,
     committeeFilters: committee?.allowed_voting_statuses ?? [],
     committeeRoleFilters: committee?.committee_role_filters ?? [],
+  };
+}
+
+/** Full-resource update body for a mailing list (the PUT replaces it), with the committee link and sync fields given. */
+export function buildMailingListUpdatePayload(
+  ml: GroupsIOMailingList,
+  link: Pick<CreateMailingListRequest, 'committee_uid' | 'sync_mode' | 'committee_filters' | 'committee_role_filters'>
+): Partial<CreateMailingListRequest> {
+  return {
+    name: ml.group_name,
+    public: ml.public,
+    type: ml.type,
+    audience_access: ml.audience_access,
+    description: ml.description,
+    title: ml.title,
+    service_id: ml.service_uid,
+    committee_uid: link.committee_uid,
+    subject_tag: ml.subject_tag,
+    writers: ml.writers,
+    auditors: ml.auditors,
+    sync_mode: link.sync_mode,
+    committee_filters: link.committee_filters,
+    committee_role_filters: link.committee_role_filters,
   };
 }

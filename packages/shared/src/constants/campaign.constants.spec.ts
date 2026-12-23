@@ -28,6 +28,8 @@ import {
   MONITOR_PLATFORM_BUTTON_COLORS,
   CAMPAIGN_DELIVERY_TYPES,
   CAMPAIGN_EMAIL_TYPES,
+  CAMPAIGN_NEWSLETTER_STAGES,
+  CAMPAIGN_NEWSLETTER_TYPES,
   CAMPAIGN_SEND_STAGES,
   CAMPAIGN_SURVEY_EMAIL_COUNT_OPTIONS,
   CAMPAIGN_SURVEY_STAGES,
@@ -112,8 +114,6 @@ import {
   googleAdsUrlGoParseFlaw,
   isGoogleAdsServableUrl,
   isGoSpaceCode,
-  PAUSE_ONLY_CAMPAIGN_PLATFORMS,
-  campaignResumeWithheldForPlatform,
   campaignPlatformMonitorable,
 } from './campaign.constants';
 
@@ -206,18 +206,12 @@ describe('campaignToggleAction', () => {
   it('offers pause and resume for microsoft-ads', () => {
     expect(campaignToggleAction('created', 'microsoft-ads')).toBe('pause');
     expect(campaignToggleAction('paused', 'microsoft-ads')).toBe('resume');
-    expect(campaignResumeWithheldForPlatform('paused', 'microsoft-ads')).toBe(false);
   });
 
-  // Every X row is adopted (X create is off) and upstream 409s ACTIVE on an adopted row, so X is
-  // pause-only: Resume is withheld rather than offered as a button whose every click fails.
-  it('offers pause but withholds resume for twitter-ads', () => {
-    expect([...PAUSE_ONLY_CAMPAIGN_PLATFORMS]).toEqual(['twitter-ads']);
+  // TW4: X campaigns created from LFX One resume there; an adopted one is withheld per row, not per platform.
+  it('offers pause and resume for twitter-ads', () => {
     expect(campaignToggleAction('created', 'twitter-ads')).toBe('pause');
-    expect(campaignToggleAction('paused', 'twitter-ads')).toBe('unavailable');
-    expect(campaignResumeWithheldForPlatform('paused', 'twitter-ads')).toBe(true);
-    expect(campaignResumeWithheldForPlatform('created', 'twitter-ads')).toBe(false);
-    expect(campaignResumeWithheldForPlatform('deleted', 'twitter-ads')).toBe(false);
+    expect(campaignToggleAction('paused', 'twitter-ads')).toBe('resume');
   });
 
   /** Optional so the status-only question stays askable; absence is not "unsupported". */
@@ -576,10 +570,10 @@ describe('CAMPAIGN_SURVEY_TYPES', () => {
 });
 
 describe('CAMPAIGN_SEND_STAGES', () => {
-  it('is exactly the email and survey vocabularies together, in that order', () => {
+  it('is exactly the email, survey and newsletter vocabularies together, in that order', () => {
     // The BFF validates a brief lookup's stage against this, so a stage missing here is a 400
     // for a brief campaign-service would have opened.
-    expect([...CAMPAIGN_SEND_STAGES]).toEqual([...CAMPAIGN_EMAIL_STAGES, ...CAMPAIGN_SURVEY_STAGES]);
+    expect([...CAMPAIGN_SEND_STAGES]).toEqual([...CAMPAIGN_EMAIL_STAGES, ...CAMPAIGN_SURVEY_STAGES, ...CAMPAIGN_NEWSLETTER_STAGES]);
   });
 });
 
@@ -603,10 +597,10 @@ describe('CAMPAIGN_SURVEY_EMAIL_COUNT_OPTIONS', () => {
 });
 
 describe('CAMPAIGN_DELIVERY_TYPES', () => {
-  it('offers the three surfaces campaign-service accepts', () => {
+  it('offers the four surfaces campaign-service accepts', () => {
     // The dropdown IS the contract here: the BFF derives its validation set from this list, so a
     // surface missing from it is unreachable and one that upstream does not know is a 400.
-    expect(CAMPAIGN_DELIVERY_TYPES.map((d) => d.id)).toEqual(['paid-marketing', 'email', 'survey']);
+    expect(CAMPAIGN_DELIVERY_TYPES.map((d) => d.id)).toEqual(['paid-marketing', 'email', 'survey', 'newsletter']);
   });
 
   it('gives every surface a label and a breadcrumb label', () => {
@@ -1179,6 +1173,7 @@ describe('resolveRedditOptimizationGoal', () => {
     ['awareness', 'IMPRESSIONS'],
     ['traffic', 'CLICKS'],
     ['conversions', 'PURCHASE'],
+    ['lead_generation', 'LEAD'],
   ] as const)('sends the static goal upstream carries for %s', (objective, goal) => {
     expect(resolveRedditOptimizationGoal(objective)).toBe(goal);
   });
@@ -1506,10 +1501,29 @@ describe('creative-asset upload allowlist', () => {
     expect(sniffCreativeAssetUploadMimeType(bytes)).toBe(expected);
   });
 
+  // LinkedIn document ads (campaign-service#665): campaign-service's structural PDF check, mirrored.
+  const ascii = (text: string) => new TextEncoder().encode(text);
+  const pdf = (head = '%PDF-1.7\n', tail = '%%EOF\n', pad = 64) => new Uint8Array([...ascii(head), ...new Uint8Array(pad).fill(0x20), ...ascii(tail)]);
+  it.each([
+    ['a PDF 1.7', pdf(), 'application/pdf'],
+    ['a PDF 2.0 ending in CR LF and NULs', pdf('%PDF-2.0\n', '%%EOF\r\n\0\0'), 'application/pdf'],
+    ['a PDF 3.0', pdf('%PDF-3.0\n'), null],
+    ['a header with no version digit', pdf('%PDF-1.x\n'), null],
+    ['a PDF with no end-of-file marker', pdf('%PDF-1.7\n', 'trailer'), null],
+    ["a PDF cut off after an earlier revision's marker", pdf('%PDF-1.7\n', '%%EOF\n1 0 obj'), null],
+    ['a PDF whose marker sits more than 1024 bytes from the end', new Uint8Array([...pdf(), ...new Uint8Array(1025).fill(0x20)]), null],
+    ['a PDF under 64 bytes', ascii('%PDF-1.7\n%%EOF\n'), null],
+    ['a plain array', [...pdf()], null],
+  ])('sniffs %s as the PDF check reads it', (_label, bytes, expected) => {
+    expect(sniffCreativeAssetUploadMimeType(bytes)).toBe(expected);
+  });
+
   it('bounds each upload type by its own limit, a video at the upstream 30 MiB ceiling', () => {
     expect(creativeAssetUploadMaxBytes('image/png')).toBe(CREATIVE_ASSET_MAX_BYTES);
     expect(creativeAssetUploadMaxBytes('image/jpeg')).toBe(CREATIVE_ASSET_MAX_BYTES);
     expect(creativeAssetUploadMaxBytes('video/mp4')).toBe(30 * 1024 * 1024);
+    expect(creativeAssetUploadMaxBytes('application/pdf')).toBe(30 * 1024 * 1024);
+    expect(isCreativeAssetMimeType('application/pdf')).toBe(false);
     expect(isCreativeAssetUploadMimeType('video/mp4')).toBe(true);
     expect(isCreativeAssetMimeType('video/mp4')).toBe(false);
   });
@@ -1597,5 +1611,13 @@ describe('GOOGLE_ASSET_PLAN_ANY_OF_SLOT_KEYS', () => {
 
   it('has a rule for Demand Gen and Display, and none for Performance Max', () => {
     expect(Object.keys(GOOGLE_ASSET_PLAN_ANY_OF_SLOT_KEYS).sort()).toEqual(['google-ads/DEMAND_GEN', 'google-ads/DISPLAY']);
+  });
+});
+
+describe('CAMPAIGN_NEWSLETTER_TYPES', () => {
+  it('offers one type, on the single newsletter stage upstream accepts', () => {
+    // campaign-service's pair CHECK admits exactly `(newsletter, 'Newsletter')`.
+    expect([...CAMPAIGN_NEWSLETTER_STAGES]).toEqual(['Newsletter']);
+    expect(CAMPAIGN_NEWSLETTER_TYPES.map((t) => t.stage)).toEqual(['Newsletter']);
   });
 });

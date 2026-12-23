@@ -19,7 +19,7 @@ import {
   PENDING_ACTION_SECTION_LABEL,
   PENDING_ACTION_SECTION_ORDER,
 } from '@lfx-one/shared/constants';
-import { buildFormationPendingActionView, isReviewableJoinApplication } from '@lfx-one/shared/utils';
+import { isReviewableJoinApplication } from '@lfx-one/shared/utils';
 import { MeetingTimePipe } from '@pipes/meeting-time.pipe';
 import { MeetingService } from '@services/meeting.service';
 import { HiddenActionsService } from '@shared/services/hidden-actions.service';
@@ -27,6 +27,7 @@ import { InvitationService } from '@shared/services/invitation.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { filter, timer } from 'rxjs';
 
@@ -45,6 +46,7 @@ import type {
   imports: [
     ConfirmDialogModule,
     DrawerModule,
+    DrawerOverlayDirective,
     SkeletonModule,
     ButtonComponent,
     BadgeComponent,
@@ -286,9 +288,6 @@ export class PendingActionsDrawerComponent {
     if (item.briefActionUid) {
       return `${item.type}-${item.briefActionUid}`;
     }
-    if (item.formationItemUid) {
-      return `${item.type}-${item.formationItemUid}`;
-    }
     const base = `${item.type}-${item.badge}-${item.text}`;
     return item.buttonLink ? `${base}|${item.buttonLink}` : base;
   }
@@ -335,7 +334,7 @@ export class PendingActionsDrawerComponent {
 
   // Mirrors the per-row Dismiss control: skip rows without one, rows already fading out, and RSVPs still loading their meeting.
   private isBulkDismissible(row: DrawerActionRow): boolean {
-    if (row.isInvitation || row.isFormationItem || row.type === 'JoinApplication') return false;
+    if (row.isInvitation || row.type === 'JoinApplication') return false;
     if (this.completingRowKeys().has(row.rowKey)) return false;
     return !(row.isRsvpInline && (row.isMeetingLoading || !row.meeting));
   }
@@ -376,8 +375,6 @@ export class PendingActionsDrawerComponent {
             meetingLoadFailed,
             isInvitation,
             isReviewableApplication: item.type === 'JoinApplication' && isReviewableJoinApplication(item),
-            // Formation rows (#2732): link, status chip and due label — shared with the dashboard list.
-            ...buildFormationPendingActionView(item),
             acceptAriaLabel: `Accept invite to ${inviteGroupName}`,
             declineAriaLabel: `Decline invite to ${inviteGroupName}`,
           };

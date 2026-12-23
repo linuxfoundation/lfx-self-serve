@@ -76,6 +76,51 @@ describe('requireDashboardAccess', () => {
     checkProjectWriter.mockReset();
   });
 
+  // #6720: the event workspace carries the foundation in the path (`/api/foundations/:foundationSlug/...`), so the
+  // same scoping has to apply to a path param, not only to `?foundationSlug=`.
+  describe('foundation slug in the path', () => {
+    const buildPathReq = (slug: string): Request =>
+      ({ method: 'GET', path: '/api/foundations/x/events/e/workspace', query: {}, params: { foundationSlug: slug } }) as unknown as Request;
+
+    it('allows an ED for their own foundation', async () => {
+      getPersonas.mockResolvedValue(edFor(['tlf']));
+      const next = vi.fn();
+
+      await requireDashboardAccess(buildPathReq('tlf'), {} as Response, next as unknown as NextFunction);
+
+      expect(verdict(next)).toBe('allow');
+    });
+
+    it('denies an ED for another foundation instead of admitting them as an unscoped request', async () => {
+      getPersonas.mockResolvedValue(edFor(['tlf']));
+      const next = vi.fn();
+
+      await requireDashboardAccess(buildPathReq('cncf'), {} as Response, next as unknown as NextFunction);
+
+      expect(verdict(next)).toBe('deny');
+    });
+
+    // The path is what the route reads the event from, so it must also be what access is scoped to.
+    it('scopes to the path when a query slug names another foundation', async () => {
+      getPersonas.mockResolvedValue(edFor(['tlf']));
+      const next = vi.fn();
+      const req = { ...buildPathReq('cncf'), query: { foundationSlug: 'tlf' } } as unknown as Request;
+
+      await requireDashboardAccess(req, {} as Response, next as unknown as NextFunction);
+
+      expect(verdict(next)).toBe('deny');
+    });
+
+    it('denies a caller without the ED persona', async () => {
+      getPersonas.mockResolvedValue({ personas: ['contributor'], personaProjects: {}, isRootWriter: false, isLFStaff: false });
+      const next = vi.fn();
+
+      await requireDashboardAccess(buildPathReq('tlf'), {} as Response, next as unknown as NextFunction);
+
+      expect(verdict(next)).toBe('deny');
+    });
+  });
+
   it('denies a caller without the ED persona or LF-staff membership', async () => {
     getPersonas.mockResolvedValue({ personas: ['contributor'], personaProjects: {}, isRootWriter: false, isLFStaff: false });
     const next = vi.fn();
@@ -250,6 +295,25 @@ describe('requireDashboardAccess', () => {
     await requireDashboardAccess(req, {} as Response, next);
     expect(verdict(next)).toBe(allowed ? 'allow' : 'deny');
     expect(checkProjectWriter).toHaveBeenCalledWith(req, 'synthetic-foreign');
+  });
+
+  it.each([
+    { method: 'GET', query: { foundationSlug: ['synthetic-owned'] }, body: undefined },
+    { method: 'GET', query: { foundationSlug: { key: 'synthetic-owned' } }, body: undefined },
+    { method: 'POST', query: {}, body: { foundationSlug: ['synthetic-owned'] } },
+    { method: 'POST', query: {}, body: { foundationSlug: { key: 'synthetic-owned' } } },
+    { method: 'POST', query: {}, body: { foundationSlug: null } },
+  ])('rejects a non-string $method foundationSlug with a 400 before any persona lookup', async ({ method, query, body }) => {
+    getPersonas.mockResolvedValue(edFor(['synthetic-other']));
+    const next = vi.fn();
+    const req = { ...buildReq(), method, query, body } as unknown as Request;
+
+    await requireDashboardAccess(req, {} as Response, next as unknown as NextFunction);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    expect(getPersonas).not.toHaveBeenCalled();
   });
 });
 

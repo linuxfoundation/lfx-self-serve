@@ -4,7 +4,7 @@
 import {
   ACCESS_CHECK_BATCH_SIZE,
   CHAT_WEBHOOK_URL_MAX_LENGTH,
-  COMMITTEE_DOCUMENT_DELETE_TYPES,
+  DOCUMENT_DELETE_TYPES,
   DOCUMENT_UPDATE_TYPES,
   DOCUMENT_UPSTREAM_PATH_SEGMENTS,
   MEMBER_IMPORT_BULK_TIMEOUT_MS,
@@ -12,6 +12,8 @@ import {
   QUERY_SERVICE_MAX_PAGE_SIZE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   UUID_REGEX,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS,
+  COMMITTEE_INVITE_CONCURRENCY,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberStatus } from '@lfx-one/shared/enums';
 import {
@@ -21,6 +23,7 @@ import {
   CommitteeCreateData,
   CommitteeDocument,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberBulkCreateResult,
@@ -37,6 +40,7 @@ import {
   ApproveCommitteeJoinApplicationRequest,
   RejectCommitteeJoinApplicationRequest,
   CreateCommitteeMemberRequest,
+  DirectoryLookupOptions,
   GroupsIOMailingList,
   ManagedPendingApplication,
   MyCommittee,
@@ -51,8 +55,9 @@ import {
   UpdateDocumentRequest,
   UploadCommitteeDocumentRequest,
   UpstreamDocumentRecord,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { canGroupGrantSocialListening, invitationRequiresOrganization } from '@lfx-one/shared/utils';
+import { canGroupGrantSocialListening, invitationRequiresOrganization, maskEmailForLogs, splitDisplayName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
 
@@ -61,7 +66,7 @@ import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources, FetchAllQueryResourcesOptions } from '../helpers/query-service.helper';
-import { settleInBatches } from '../helpers/settle-in-batches.helper';
+import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
 import { logger } from '../services/logger.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { resolveAuditUserDisplayName, getUsernameFromAuth, isImpersonating, getEffectiveEmail, getEffectiveUsername } from '../utils/auth-helper';
@@ -142,8 +147,8 @@ export class CommitteeService {
 
   /**
    * Fetches all committees based on query parameters. `skipMailingListEnrichment` bypasses the
-   * batched `groupsio_mailing_list` lookup below for callers (e.g. the create picker's lazy
-   * children fan-out) that only need identity/project/writer fields and never render
+   * batched `groupsio_mailing_list` lookup below for callers that only need identity/project/writer
+   * fields and never render
    * `has_mailing_list` — every such call otherwise paid for a query-service round trip whose
    * result was immediately discarded. `requireComplete` enables failOnPartial: a later-page failure
    * throws instead of returning a truncated list when absence/uniqueness must be authoritative.
@@ -255,18 +260,38 @@ export class CommitteeService {
    * query-service result set to the caller's own direct tuples before any access-check runs.
    * Filtered to `writer === true` — this method exists for the create picker only, so the
    * broader "public || writer || member" semantics `getCommittees` applies for its other
-   * (unscoped-listing) callers don't apply here.
+   * (unscoped-listing) callers don't apply here. Strict, as {@link getCreatableCommittees} explains.
    */
   public async getDirectGrantCommittees(req: Request): Promise<Committee[]> {
-    const resources = await fetchAllQueryResources<Committee>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'committee',
-        filter_grants: 'direct',
-        ...(pageToken && { page_token: pageToken }),
-      })
+    return this.getCreatableCommittees(req, { filter_grants: 'direct' });
+  }
+
+  /**
+   * The committees matching `filters` that the caller can write to, for the create picker: its
+   * default tree (`filter_grants=direct`) and a row's sub-items (`tags=project_uid:<uid>` or
+   * `parent=committee:<uid>`). Unlike `getCommittees`, it reads every page and checks writer access
+   * strictly: a listing page or an access check that fails rejects instead of reading as "not a
+   * writer". The picker shows an empty answer as nothing to create under, so an unverified answer
+   * must not look like one.
+   */
+  public async getCreatableCommittees(req: Request, filters: Record<string, string>): Promise<Committee[]> {
+    const resources = await fetchAllQueryResources<Committee>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          ...filters,
+          type: 'committee',
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
-    const committees = await this.accessCheckService.addAccessToResources(req, resources, 'committee');
-    return committees.filter((c) => c.writer === true).map((c) => this.stripChatWebhookUrl(c));
+    const access = await this.accessCheckService.checkAccessStrict(
+      req,
+      resources.map((committee) => ({ resource: 'committee', id: committee.uid, access: 'writer' }))
+    );
+    return resources
+      .filter((committee) => access.get(`${committee.uid}#writer`) === true)
+      .map((committee) => this.stripChatWebhookUrl({ ...committee, writer: true }));
   }
 
   /**
@@ -990,6 +1015,61 @@ export class CommitteeService {
   }
 
   /**
+   * Looks up the LF account that owns an exact email for the Add Member dialog (#7229), shaped as a
+   * typeahead row. The caller must already have passed the committee write gate.
+   *
+   * Auth-service `email_to_username` matches verified primary or linked email addresses,
+   * never an unverified or partial address. The row carries
+   * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
+   * beyond "this exact address belongs to the LF account with this name and LFID username" (the
+   * username drives the dialog's LF Account label and its Already member check).
+   *
+   * @returns the row, or `null` on an explicit directory miss
+   * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
+   */
+  public async lookupMemberAccountByEmail(req: Request, email: string, options: DirectoryLookupOptions = {}): Promise<UserSearchResult | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+    }
+
+    let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
+    try {
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail, options);
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) {
+        if (!options.quiet) {
+          logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        }
+        return null;
+      }
+      throw error;
+    }
+
+    // Never use the username as a name. If only one structured part exists, leave the other editable
+    // rather than splitting a display name that might repeat the known part.
+    const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
+    const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
+
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+    }
+
+    return {
+      uid: userInfo.username,
+      email: normalizedEmail,
+      first_name: firstName ?? '',
+      last_name: lastName ?? '',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: userInfo.username,
+    };
+  }
+
+  /**
    * Creates a new committee member
    */
   public async createCommitteeMember(
@@ -1185,13 +1265,154 @@ export class CommitteeService {
    * Revokes a pending committee invite. The upstream revoke-invite endpoint is a
    * plain DELETE (no ETag concurrency control).
    */
-  public async revokeCommitteeInvite(req: Request, committeeId: string, inviteId: string): Promise<void> {
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/committees/${committeeId}/invites/${inviteId}`, 'DELETE');
+  public async revokeCommitteeInvite(req: Request, committeeId: string, inviteId: string, options?: ApiRequestOptions): Promise<void> {
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/committees/${committeeId}/invites/${inviteId}`,
+      'DELETE',
+      undefined,
+      undefined,
+      undefined,
+      options
+    );
 
     logger.debug(req, 'revoke_committee_invite', 'Committee invite revoked successfully', {
       committee_uid: committeeId,
       invite_uid: inviteId,
     });
+  }
+
+  /**
+   * Revokes this group's pending invites that belong to the same LF account as a member the Add Member
+   * dialog just added under a different email (#7277). The caller must already have passed the committee
+   * write gate.
+   *
+   * Only invites in `inviteUids` that the query index still lists as `pending` for this committee are
+   * considered. Each member email and each candidate invite email resolves to an LFID through auth-service
+   * `email_to_username`, which matches only verified primary or linked addresses, and an invite is revoked
+   * only when its username exactly equals a member's. A directory miss is skipped; any other lookup error
+   * counts as `unresolved` and never revokes; a failed revoke counts as `failed`. Returns counts only.
+   *
+   * The invite list must be complete (`require_complete`), so a dropped page fails the call and the dialog warns
+   * instead of silently checking fewer invites. Once `COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS` has
+   * passed, no new lookup or revoke batch starts, and every lookup or revoke it skips counts as `unresolved`, so
+   * nothing is revoked after the dialog has stopped waiting.
+   */
+  public async reconcileAccountInvites(
+    req: Request,
+    committeeId: string,
+    memberEmails: string[],
+    inviteUids: string[]
+  ): Promise<CommitteeInviteAccountReconcileResponse> {
+    const deadlineAt = Date.now() + COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS;
+    const result: CommitteeInviteAccountReconcileResponse = { revoked: 0, unresolved: 0, failed: 0 };
+    const skipAfterDeadline = (skipped: number, phase: string): CommitteeInviteAccountReconcileResponse => {
+      result.unresolved += skipped;
+      logger.debug(req, 'reconcile_account_invites', 'Server budget ran out; skipped the remaining checks', { committee_uid: committeeId, phase, skipped });
+      return result;
+    };
+    const requestedUids = new Set(inviteUids.map((uid) => uid.trim().toLowerCase()));
+    const invites = await this.getCommitteeInvites(req, committeeId, { require_complete: 'true' });
+    const candidates = invites.filter(
+      (invite) =>
+        !!invite.uid &&
+        requestedUids.has(invite.uid.toLowerCase()) &&
+        invite.committee_uid === committeeId &&
+        (invite.status ?? '').toLowerCase() === 'pending' &&
+        !!invite.invitee_email?.trim()
+    );
+
+    logger.debug(req, 'reconcile_account_invites', 'Selected pending invites to check', {
+      committee_uid: committeeId,
+      requested: requestedUids.size,
+      candidates: candidates.length,
+    });
+
+    if (candidates.length === 0) {
+      return result;
+    }
+
+    const normalizedMemberEmails = [...new Set(memberEmails.map((email) => email.trim().toLowerCase()))];
+    const memberLookups = await settleInBatches(
+      normalizedMemberEmails,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (email) => this.projectService.resolveEmailToUsername(req, email),
+      { deadlineAt }
+    );
+    const memberUsernames = new Set<string>();
+    memberLookups.forEach((lookup, index) => {
+      if (lookup.status === 'fulfilled') {
+        memberUsernames.add(lookup.value);
+      } else if (!(lookup.reason instanceof ResourceNotFoundError)) {
+        result.unresolved += 1;
+        logger.debug(req, 'reconcile_account_invites', 'Could not resolve an added member email', {
+          committee_uid: committeeId,
+          email: maskEmailForLogs(normalizedMemberEmails[index]),
+        });
+      }
+    });
+
+    if (memberUsernames.size === 0) {
+      return result;
+    }
+
+    // settleInBatches always runs its first batch, so check the deadline before each later phase starts.
+    if (Date.now() > deadlineAt) {
+      return skipAfterDeadline(candidates.length, 'invite_lookups');
+    }
+
+    const inviteLookups = await settleInBatches(
+      candidates,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (invite) => this.projectService.resolveEmailToUsername(req, invite.invitee_email),
+      { deadlineAt }
+    );
+    const toRevoke: CommitteeInvite[] = [];
+    inviteLookups.forEach((lookup, index) => {
+      if (lookup.status === 'fulfilled') {
+        if (memberUsernames.has(lookup.value)) {
+          toRevoke.push(candidates[index]);
+        }
+      } else if (!(lookup.reason instanceof ResourceNotFoundError)) {
+        result.unresolved += 1;
+        logger.debug(req, 'reconcile_account_invites', 'Could not resolve a pending invite email', {
+          committee_uid: committeeId,
+          invite_uid: candidates[index].uid,
+          email: maskEmailForLogs(candidates[index].invitee_email),
+        });
+      }
+    });
+
+    if (toRevoke.length > 0 && Date.now() > deadlineAt) {
+      return skipAfterDeadline(toRevoke.length, 'revokes');
+    }
+
+    // Each DELETE gets only what is left of the budget, so no revoke outlives the server budget (#7277).
+    const revokes = await settleInBatches(
+      toRevoke,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid, { deadlineAt }),
+      { deadlineAt }
+    );
+    revokes.forEach((revoke, index) => {
+      if (revoke.status === 'fulfilled') {
+        result.revoked += 1;
+      } else if (revoke.reason instanceof BatchDeadlineExceededError) {
+        result.unresolved += 1;
+      } else {
+        result.failed += 1;
+        logger.warning(req, 'reconcile_account_invites', 'Failed to revoke a pending invite for an added member', {
+          committee_uid: committeeId,
+          invite_uid: toRevoke[index].uid,
+          err: revoke.reason,
+        });
+      }
+    });
+
+    logger.info(req, 'reconcile_account_invites', 'Reconciled pending invites for added members', { committee_uid: committeeId, ...result });
+
+    return result;
   }
 
   // ── My Pending Invitations (invitee-facing) ───────────────────────────────
@@ -2177,7 +2398,8 @@ export class CommitteeService {
       formData.append('folder_uid', uploadData.folder_uid);
     }
 
-    // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+    // X-Sync is sent, but the committee service publishes the index update without waiting for the indexer, so a list
+    // read straight after can still miss the new file.
     const result = await this.microserviceProxy.proxyRequest<CommitteeDocumentUpstreamResponse>(
       req,
       'LFX_V2_SERVICE',
@@ -2292,19 +2514,15 @@ export class CommitteeService {
   /**
    * Deletes a committee folder, link or uploaded file using ETag for concurrency control.
    * A folder is only deleted when it is empty.
-   * @param documentType 'link' or 'file' — determines which upstream endpoint to call
+   * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
   public async deleteCommitteeDocument(req: Request, committeeId: string, documentId: string, documentType: ProjectDocumentType): Promise<void> {
     // Defense-in-depth: the controller validates this too, but an unknown type must never fall through to another resource's path on a destructive route.
-    if (!COMMITTEE_DOCUMENT_DELETE_TYPES.includes(documentType)) {
-      throw ServiceValidationError.forField(
-        'type',
-        `Unsupported document type: ${documentType}. Must be one of: ${COMMITTEE_DOCUMENT_DELETE_TYPES.join(', ')}.`,
-        {
-          operation: 'delete_committee_document',
-          service: 'committee_service',
-        }
-      );
+    if (!DOCUMENT_DELETE_TYPES.includes(documentType)) {
+      throw ServiceValidationError.forField('type', `Unsupported document type: ${documentType}. Must be one of: ${DOCUMENT_DELETE_TYPES.join(', ')}.`, {
+        operation: 'delete_committee_document',
+        service: 'committee_service',
+      });
     }
 
     const resourcePath = `/committees/${committeeId}/${DOCUMENT_UPSTREAM_PATH_SEGMENTS[documentType]}/${documentId}`;
@@ -2325,9 +2543,10 @@ export class CommitteeService {
   /**
    * Renames and/or moves a committee folder, link or uploaded file. The upstream update replaces every editable field, so
    * the record is read first, with its ETag, and what is not changing is carried over; the ETag makes the write fail with a
-   * conflict if the record changed in between. `X-Sync` makes the write wait for the indexer, which is what uploaded files
-   * are listed from, so a refresh straight after shows the change. A name another record holds, or a folder that is not
-   * the committee's, is refused upstream and passed on as it is.
+   * conflict if the record changed in between. `X-Sync` is sent, but the committee service publishes the index update
+   * without waiting for the indexer that uploaded files are listed from, so a list read straight after can still show the
+   * old name or folder. A name another record holds, or a folder that is not the committee's, is refused upstream and
+   * passed on as it is.
    * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
   public async updateCommitteeDocument(

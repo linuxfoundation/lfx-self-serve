@@ -3,6 +3,7 @@
 
 import { SurveyResponseStatus, SurveyStatus } from '../enums/survey.enum';
 import type { TagSeverity } from '../interfaces/components.interface';
+import type { UiTone } from '../interfaces/uikit.interface';
 import type { CombinedSurveyStatus, SurveyEmailAudience, SurveyEmailDraft } from '../interfaces/survey.interface';
 
 /**
@@ -43,6 +44,26 @@ export const SURVEY_STATUS_SEVERITY: Record<SurveyStatus, TagSeverity> = {
   [SurveyStatus.DRAFT]: 'warn',
   [SurveyStatus.SENT]: 'info',
 } as const;
+
+/** Badge tone per status on the redesigned group Surveys table. */
+export const GROUP_SURVEY_STATUS_TONE: Record<SurveyStatus, UiTone> = {
+  [SurveyStatus.OPEN]: 'accent',
+  [SurveyStatus.CLOSED]: 'neutral',
+  [SurveyStatus.SCHEDULED]: 'warning',
+  [SurveyStatus.DRAFT]: 'neutral',
+  [SurveyStatus.SENT]: 'accent',
+};
+
+/** Switch options of the redesigned group Surveys table; Draft is for managers only. */
+export const GROUP_SURVEY_VIEWS = [
+  { value: 'all', label: 'All' },
+  { value: 'open', label: 'Open' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'closed', label: 'Closed' },
+] as const;
+
+/** Rows per page of the redesigned group Surveys table. */
+export const GROUP_SURVEYS_PAGE_SIZE = 10;
 
 /**
  * Survey response status display labels

@@ -82,6 +82,13 @@ describe('SQL fragments', () => {
     expect(orgEventsAttendeePredicate('all')).toBe('IS_COUNTED_ALL_COMPANY_EMAIL = TRUE');
   });
 
+  it('reads the VERIFIED columns of a CDP company, whose twin tables carry no other', () => {
+    expect(orgEventsCountColumn('registered', 'cdp')).toBe('REGISTERED_COUNT_VERIFIED');
+    expect(orgEventsFootprintColumn('cdp')).toBe('HAS_FOOTPRINT_VERIFIED');
+    expect(orgEventsAttendeePredicate('all', 'cdp')).toBe('IS_COUNTED_ALL_VERIFIED = TRUE');
+    expect(orgEventsSpeakerPredicate('cdp')).toBe('IS_COUNTED_SPEAKER_VERIFIED = TRUE');
+  });
+
   it('builds the speaker predicate as the one dbt conjunction flag', () => {
     expect(orgEventsSpeakerPredicate()).toBe('IS_COUNTED_SPEAKER_COMPANY_EMAIL = TRUE');
   });

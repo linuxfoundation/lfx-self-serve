@@ -12,6 +12,12 @@ import { CommitteeMember, MeetingCommittee, MeetingRegistrant, MeetingRsvp, Past
 import {
   buildParticipantGuestRows,
   buildRegistrantGuestRows,
+  composerGroupIcon,
+  composerGroupMeta,
+  composerGroupPartialMeta,
+  composerGroupRoster,
+  composerMenuPlacement,
+  composerGuestSubline,
   filterMeetingGuestRows,
   getMeetingGuestFilterChips,
   getMeetingGuestFilterFields,
@@ -104,6 +110,14 @@ describe('buildRegistrantGuestRows', () => {
     expect(byUid.get('r-2')).toMatchObject({ role: 'host', status: 'maybe', statusBadge: { tone: 'warning', label: 'RSVP: Maybe' } });
     expect(byUid.get('r-3')).toMatchObject({ role: 'guest', status: 'no', groups: ['c-1'] });
     expect(byUid.get('r-4')).toMatchObject({ you: true, name: 'Dee Lane (You)', initials: 'DL' });
+  });
+
+  it('marks the meeting owner as organizer even when the organizers list leaves them out', () => {
+    const owner = { username: 'zed', email: 'ORG@acme.example', name: 'Zed Lane' };
+    const rows = buildRegistrantGuestRows(registrants, { organizers: [], committees, owner }, viewer, true);
+
+    expect(rows.find((row) => row.uid === 'r-1')?.role).toBe('organizer');
+    expect(rows.find((row) => row.uid === 'r-2')?.role).toBe('host');
   });
 
   it('leaves statuses out when RSVPs are not collected', () => {
@@ -321,5 +335,82 @@ describe('filters and chips', () => {
 
   it('counts a committee that is not on the meeting as a direct invite', () => {
     expect(rows.map((row) => row.groups)).toEqual([[], ['c-1'], []]);
+  });
+});
+
+describe('composerGuestSubline', () => {
+  const guest = { email: 'ada@acme.example', occurrence_id: null, committee_name: null, username: null, org_name: null };
+
+  it.each([
+    ['an external guest', guest, false, 'ada@acme.example'],
+    ['an external guest with a company', { ...guest, org_name: 'Acme' }, false, 'ada@acme.example · Acme'],
+    ['an LFX member', { ...guest, username: 'ada', org_name: 'Acme' }, false, 'ada@acme.example · LFX member · Acme'],
+    ['a group guest', { ...guest, committee_name: 'TSC', org_name: 'Acme' }, false, 'ada@acme.example · via TSC'],
+    ['a series guest in an occurrence edit', { ...guest, committee_name: 'TSC' }, true, 'ada@acme.example · Series guest'],
+    ['an occurrence-only guest in an occurrence edit', { ...guest, occurrence_id: '1700000000' }, true, 'ada@acme.example'],
+    ['a guest without an email', { ...guest, email: '', committee_name: 'TSC' }, false, 'via TSC'],
+  ])('describes %s', (_label, input, occurrenceEdit, expected) => {
+    expect(composerGuestSubline(input, occurrenceEdit)).toBe(expected);
+  });
+});
+
+describe('composerGroupMeta', () => {
+  it.each([
+    ['a group with category and members', { category: 'Board', total_members: 12 }, 'Board · 12 members'],
+    ['one member', { category: 'Technical', total_members: 1 }, 'Technical · 1 member'],
+    ['no member count', { category: 'Board' }, 'Board'],
+    ['no category', { category: '', total_members: 0 }, '0 members'],
+    ['an unknown group', undefined, ''],
+  ])('describes %s', (_label, input, expected) => {
+    expect(composerGroupMeta(input)).toBe(expected);
+  });
+});
+
+describe('composerGroupIcon', () => {
+  it.each([
+    ['its category icon', { category: 'Working Group' }, 'fa-light fa-users-gear'],
+    ['the generic icon for an unknown category', { category: 'Other thing' }, 'fa-light fa-users'],
+    ['the generic icon for an unknown group', undefined, 'fa-light fa-users'],
+  ])('gives %s', (_label, input, expected) => {
+    expect(composerGroupIcon(input)).toBe(expected);
+  });
+});
+
+describe('composerMenuPlacement', () => {
+  const bounds = { top: 100, bottom: 900 };
+  it.each([
+    ['below, capped, with room below', { top: 200, bottom: 230 }, { up: false, maxHeight: 360 }],
+    ['below from mid-step', { top: 400, bottom: 430 }, { up: false, maxHeight: 360 }],
+    ['above when below is short and above is roomier', { top: 700, bottom: 730 }, { up: true, maxHeight: 360 }],
+    ['above, shrunk to the room under the header', { top: 300, bottom: 830 }, { up: true, maxHeight: 196 }],
+    ['below on a tie', { top: 480, bottom: 520 }, { up: false, maxHeight: 360 }],
+    ['below, shrunk, when below still beats above', { top: 150, bottom: 700 }, { up: false, maxHeight: 196 }],
+  ])('opens %s', (_label, trigger, expected) => {
+    expect(composerMenuPlacement(trigger, bounds, 360)).toEqual(expected);
+  });
+});
+
+describe('composerGroupRoster', () => {
+  const members = [
+    { email: 'Ada@acme.example', committees: ['TSC'] },
+    { email: 'grace@acme.example', committees: ['TSC', 'Board'] },
+    { email: 'linus@acme.example', committees: ['Board'] },
+    { email: '', committees: ['TSC'] },
+  ];
+  it.each([
+    ['every member invited', 'TSC', ['ada@acme.example', 'grace@acme.example'], { total: 2, missing: [] }],
+    ['a removed member, matched without case', 'TSC', ['grace@acme.example'], { total: 2, missing: ['ada@acme.example'] }],
+    ['a group nobody belongs to', 'Legal', [], { total: 0, missing: [] }],
+  ])('counts %s', (_label, group, invited, expected) => {
+    expect(composerGroupRoster(members, group, new Set(invited))).toEqual(expected);
+  });
+});
+
+describe('composerGroupPartialMeta', () => {
+  it.each([
+    ['a category', { category: 'Technical' }, 'Technical · 4 of 6 members'],
+    ['no category', undefined, '4 of 6 members'],
+  ])('describes %s', (_label, committee, expected) => {
+    expect(composerGroupPartialMeta(committee, 4, 6)).toBe(expected);
   });
 });

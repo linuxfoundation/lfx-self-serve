@@ -16,7 +16,7 @@ export class OverlayStateService {
   /** True while at least one registered overlay is open. */
   public readonly anyOpen = computed(() => this.openIds().size > 0);
 
-  /** For pages that render a sticky bottom action bar the launcher would otherwise cover. No page sets it yet. */
+  /** For pages that render a sticky bottom action bar the launcher would otherwise cover: the meeting join bar and the Account & Settings save footer. */
   public readonly stickyBarVisible = signal(false);
 
   public register(id: string): void {

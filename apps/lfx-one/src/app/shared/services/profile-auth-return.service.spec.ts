@@ -56,6 +56,46 @@ describe('ProfileAuthReturnService', () => {
     expect(navigateByUrl).toHaveBeenCalledWith('/account/identities#top', { replaceUrl: true });
   });
 
+  it('asks for Remove photo again after a removal that needed authorization, saving nothing else', () => {
+    sessionStorage.setItem(PENDING_PROFILE_SAVE_KEY, JSON.stringify({ savedAt: Date.now(), avatarRemovalPending: true }));
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({ severity: 'info', summary: 'Authorization complete', detail: 'Select Remove photo again to remove your photo.' });
+    expect(updateUserProfile).not.toHaveBeenCalled();
+  });
+
+  it('asks for the primary email again after a change that needed authorization, without replaying it', () => {
+    sessionStorage.setItem(PENDING_PROFILE_SAVE_KEY, JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true }));
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({
+      severity: 'info',
+      summary: 'Authorization complete',
+      detail: 'Use Make Primary on your new email to finish changing it.',
+    });
+    expect(updateUserProfile).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY)).toBeNull();
+  });
+
+  it('still saves text edits stashed with a primary email change', () => {
+    sessionStorage.setItem(
+      PENDING_PROFILE_SAVE_KEY,
+      JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true, userMetadata: { job_title: 'Maintainer' } })
+    );
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({
+      severity: 'info',
+      summary: 'Authorization complete',
+      detail: 'Use Make Primary on your new email to finish changing it.',
+    });
+    expect(updateUserProfile).toHaveBeenCalledWith({ user_metadata: { job_title: 'Maintainer' } });
+    expect(onProfileSaved).toHaveBeenCalledWith({ job_title: 'Maintainer' });
+  });
+
   it('discards a stash older than ten minutes without saving it', () => {
     stash(Date.now() - 11 * 60 * 1000);
 

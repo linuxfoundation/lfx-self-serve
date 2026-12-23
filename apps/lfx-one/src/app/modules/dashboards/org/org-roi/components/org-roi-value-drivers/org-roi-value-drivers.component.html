@@ -8,7 +8,7 @@
     <lfx-org-lens-empty-state
       [state]="state"
       testId="org-roi-value-drivers-empty"
-      [values]="{ orgName: orgName(), noun: 'value driver figures', filterActive: false }"
+      [values]="{ orgName: orgName(), noun: 'value breakdown figures', filterActive: false }"
       (retry)="retry()" />
   } @else {
     <p class="rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-700" data-testid="org-roi-value-drivers-how-to-read">
@@ -76,11 +76,11 @@
     <div class="sr-only">
       <table data-testid="org-roi-value-drivers-table">
         <caption>
-          Return from each value driver relative to a typical company-project pair
+          How much each kind of value returns, compared with a typical company and project
         </caption>
         <thead>
           <tr>
-            <th scope="col">Value driver</th>
+            <th scope="col">Kind of value</th>
             <th scope="col">Difference from typical</th>
           </tr>
         </thead>

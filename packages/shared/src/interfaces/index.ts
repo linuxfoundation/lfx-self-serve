@@ -46,7 +46,16 @@ export * from './api.interface';
 
 // Campaign interfaces
 export * from './campaign.interface';
+export * from './campaign-email-hero-image.interface';
+export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
+export * from './campaign-reddit-entity-status.interface';
+export * from './campaign-reddit-ad-creative.interface';
+export * from './campaign-keyword-history.interface';
+export * from './campaign-linkedin-schedule.interface';
+export * from './campaign-schedule-update.interface';
+export * from './campaign-reddit-targeting-update.interface';
+export * from './campaign-reddit-retargeting-audience.interface';
 
 // Permissions interfaces
 export * from './permissions.interface';
@@ -54,6 +63,8 @@ export * from './permissions.interface';
 // Meeting interfaces
 export * from './meeting.interface';
 export * from './meeting-list.interface';
+export * from './meeting-message.interface';
+export * from './meeting-message-drawer.interface';
 
 // Calendar interfaces
 export * from './calendar.interface';
@@ -102,6 +113,7 @@ export * from './account.interface';
 
 // Org Lens (per-account TLF membership tier + cdev org mapping) interfaces
 export * from './org-lens.interface';
+export * from './company-overview-foundations.internal.interface';
 
 // Org Lens Projects page (influence + health) interfaces
 export * from './org-lens-projects.interface';
@@ -170,6 +182,7 @@ export * from './org-lens-empty-state.interface';
 
 // Org Lens URL scheme (spec 050) — address intent
 export * from './org-lens-url.interface';
+export * from './org-lens-employee-view-register.interface';
 export * from './org-lens-view-mode.interface';
 
 // Persona detection interfaces
@@ -208,6 +221,10 @@ export * from './health-metrics.interface';
 // Health Metrics Engagement page (LFXV2-3366) interfaces
 export * from './health-metrics-engagement.interface';
 
+// Foundation lens event workspace (#6720) interfaces
+export * from './event-workspace.interface';
+export * from './event-company-codes.interface';
+
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
 
@@ -243,9 +260,6 @@ export * from './rewards.interface';
 
 // Transaction interfaces
 export * from './transaction.interface';
-
-// Supabase interfaces
-export * from './supabase.interface';
 
 // Stat card interfaces
 export * from './stat-card.interface';
@@ -320,6 +334,7 @@ export * from './org-people-committee-members.internal.interface';
 
 // Org People — Trainees tab (LFXV2-1876)
 export * from './org-people-trainees.interface';
+export * from './org-people-trainees.internal.interface';
 
 // Org People — Event Attendees tab (LFXV2-1875)
 export * from './org-people-event-attendees.interface';
@@ -366,6 +381,7 @@ export * from './crowdfunding.interface';
 // Mentorship interfaces
 export * from './mentorship.interface';
 export * from './mentorship-admin.interface';
+export * from './mentorship-activity.interface';
 export * from './mentorship-mentee.interface';
 export * from './mentorship-mentor.interface';
 export * from './mentorship-lfx-profile-card.interface';
@@ -419,7 +435,11 @@ export * from './weekly-brief.interface';
 export * from './profile-visibility.interface';
 
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
+export * from './org-audit-log.interface';
 export * from './org-lens-roi.interface';
+export * from './org-lens-employer-affiliation-probe.interface';
+export * from './org-lens-employer-affiliation.internal.interface';
+export * from './lookup-deadline.interface';
 export * from './org-lens-roi.internal.interface';
 // Brand Kit generation contract interfaces
 export * from './boilerplates.interface';
@@ -438,12 +458,6 @@ export * from './icp.interface';
 
 // Social Listening interfaces (LFXV2-3002)
 export * from './social-listening.interface';
-
-// Gatewaze admin embed host-context contract (embedded React-in-Angular pilot)
-export * from './gw-embed.interface';
-
-// Gatewaze host-session mode: the server-held Gatewaze session (#2738)
-export * from './gw-host-session.interface';
 
 // Per-user preference store + BFF wire contracts (LFXV2-3002 Block 0)
 export * from './user-preference.interface';
@@ -480,4 +494,18 @@ export * from './uikit.interface';
 export * from './social-share.interface';
 export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
+export * from './my-formations.interface';
 export * from './share-kit.interface';
+
+// Company Lens — CDP companies (lfx-self-serve#2092)
+export * from './cdp-company.interface';
+export * from './cdp-company.internal.interface';
+export * from './cdp-company-view.interface';
+export * from './event-registration.interface';
+export * from './event-payments.interface';
+export * from './rate-limiter.interface';
+export * from './event-service-registration.interface';
+export * from './wallet-pass.interface';
+export * from './formation-companies.interface';
+export * from './meeting-export-document.interface';
+export * from './formation-sources.interface';

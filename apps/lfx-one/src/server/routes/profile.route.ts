@@ -5,6 +5,7 @@ import { ALLOWED_AVATAR_MIME_TYPES, MAX_AVATAR_SIZE_BYTES } from '@lfx-one/share
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { InsightsTokensController } from '../controllers/insights-tokens.controller';
+import { OrgLensEmployerAffiliationController } from '../controllers/org-lens-employer-affiliation.controller';
 import { ProfileController } from '../controllers/profile.controller';
 import { MicroserviceError } from '../errors/microservice.error';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
@@ -14,11 +15,11 @@ const router = Router();
 
 const profileController = new ProfileController();
 const insightsTokensController = new InsightsTokensController();
+const orgLensEmployerAffiliationController = new OrgLensEmployerAffiliationController();
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which only preserves the real statusCode for BaseApiError
- * instances and would otherwise flatten this into a generic 500.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413.
  */
 function handlePictureUploadParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -78,6 +79,9 @@ router.post(
   handlePictureUploadParseError,
   (req: Request, res: Response, next: NextFunction) => profileController.uploadProfilePicture(req, res, next)
 );
+
+// DELETE /api/profile/picture - Remove the profile picture: clears user_metadata.picture and deletes the uploaded object.
+router.delete('/picture', blockDuringImpersonation, (req, res, next) => profileController.deleteProfilePicture(req, res, next));
 
 // Public-profile visibility (LFXV2-2629) — master IsPublic flag + section-level `visibility` preference
 
@@ -155,6 +159,9 @@ router.get('/project-affiliations', (req, res, next) => profileController.getPro
 
 // PATCH /api/profile/project-affiliations/:projectId - Update project affiliations
 router.patch('/project-affiliations/:projectId', blockDuringImpersonation, (req, res, next) => profileController.patchProjectAffiliation(req, res, next));
+
+// GET /api/profile/employer-affiliation - Current employer + whether it is an LF member (#4314)
+router.get('/employer-affiliation', (req, res, next) => orgLensEmployerAffiliationController.getEmployerAffiliation(req, res, next));
 
 // GET /api/profile/work-experiences - Get user's work experiences from CDP
 router.get('/work-experiences', (req, res, next) => profileController.getWorkExperiences(req, res, next));

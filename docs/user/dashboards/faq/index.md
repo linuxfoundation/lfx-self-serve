@@ -4,7 +4,7 @@ description: Frequently asked questions about navigating the LFX Self Serve dash
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, faq, lens, access, company, employer]
-last_updated: 2026-11-05
+last_updated: 2026-12-09
 intercom_collection: Dashboards
 ---
 
@@ -12,7 +12,7 @@ intercom_collection: Dashboards
 
 If you can use both Foundation and Projects, you see three tabs instead of four: Foundation and Projects share a single **Projects** tab in the sidebar. This is expected. Open **Projects** and select a foundation from the list to open the Foundation lens.
 
-Otherwise, the lenses you see depend on your roles on Linux Foundation projects. Everyone sees **Me** and **Company**, and almost everyone sees **Projects**. **Foundation** is for board members, executive directors, foundation admins, Linux Foundation staff and a few other Linux Foundation admin, auditor and marketing roles. See [Who can see each lens](../#who-can-see-each-lens) for the full list. If you believe you should have access to a lens that is not listed in either place, contact your foundation or project administrator.
+Otherwise, the lenses you see depend on your roles on Linux Foundation projects. Everyone sees **Me** (labelled **Home** in the lens switcher) and **Company**, and almost everyone sees **Projects**. **Foundation** is for board members, executive directors, foundation admins, Linux Foundation staff and a few other Linux Foundation admin, auditor and marketing roles. See [Who can see each lens](../#who-can-see-each-lens) for the full list. If you believe you should have access to a lens that is not listed in either place, contact your foundation or project administrator.
 
 ## Why can't I see my company's dashboard?
 
@@ -22,9 +22,13 @@ Holding another role, such as committee member, board member or executive direct
 
 ## I added my company as an affiliation. Why can't I see my company?
 
-Adding an affiliation links your profile to your employer, but it does not give you access to your company's pages in the **Company** lens. After you add it, you may see **You do not have access to the Company Lens** instead of **No company linked to your account**. Both mean the same thing: you have not been granted access yet.
+Adding an affiliation links your profile to your employer, but it does not give you access to your company's pages in the **Company** lens. What you see after you add it depends on whether that employer is a Linux Foundation member.
 
-Access comes only from your company's Company Lens administrators. Ask them to grant you access. If you are not sure who they are, your company's open source program office (OSPO) is a good place to start.
+If you see **You do not have access to the Company Lens**, your employer is a Linux Foundation member and you have not been granted access yet. Access comes only from your company's Company Lens administrators. Ask them to grant you access. If you are not sure who they are, your company's open source program office (OSPO) is a good place to start.
+
+If you see **No company linked to your account**, LFX could not confirm your employer's membership either way. It is not a statement that your employer is not a member — the affiliation may simply not have matched a company LFX knows under that name. Check that the employer on your profile is spelled as the company is normally written, and contact LFX support if it still does not resolve.
+
+If you see **We could not find a Linux Foundation membership for your employer**, LFX could not find an active membership for the company named in that message. LFX matches your employer by the name on your profile, so the message reports what the lookup found rather than a verdict on the company: one recorded in LFX under a different name can land here even though it is a member. If that company is genuinely not a member, it has no Company Lens and no Company Lens administrators, so there is nobody to ask for access. If you work for a different company that is a Linux Foundation member, select **Update employer affiliation** to change the employer on your profile. If you believe the company named is a member, contact LFX support; this state offers no **Contact support** button of its own.
 
 ## Why does my dashboard show different content from a colleague's?
 
@@ -55,7 +59,7 @@ Background preloading failures do not refresh the page while you are working.
 
 ## How do I change the project I'm viewing?
 
-Use the project context picker in the top navigation when you are in the **Projects** or **Foundation** lens. Select a different project or foundation to update the entire page.
+Use the context picker at the top of the left sidebar, under the lens switcher, when you are in the **Projects** or **Foundation** lens. Select a different project or foundation to update the entire page. Star the ones you open often to list them first; see [Favorites](../navigate-dashboards/#favorites).
 
 ## My lens preference isn't being remembered. What should I do?
 
@@ -72,3 +76,11 @@ The Foundation lens is available to board members and executive directors of a f
 ## Why is the Health Metrics page not accessible to me?
 
 The Health Metrics page (`/foundation/health-metrics`) is available only to the foundation's executive director and to Linux Foundation staff. Anyone else who opens it is taken to the Foundation overview instead.
+
+## Why don't I see Campaigns or Campaign Impact?
+
+Both pages are under **Marketing** in the Foundation lens. **Campaigns** is available only to executive directors. **Campaign Impact** is available to executive directors, and Linux Foundation staff see its social listening summary only. Anyone else who opens either page is taken to the Foundation overview. See [Campaigns](../campaigns/) and [Campaign Impact](../campaign-impact/).
+
+## Why don't I see Projects in the Foundation lens?
+
+**Projects** appears in the Foundation lens only for board members, executive directors, Linux Foundation staff and users with a writer role on the foundation, and only when the selected foundation has project data. See [Foundation Projects](../foundation-projects/).

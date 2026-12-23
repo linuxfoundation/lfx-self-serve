@@ -53,6 +53,21 @@ describe('UiTabsComponent', () => {
     expect(tab('drafts').querySelector('[data-testid="ui-tab-count-drafts"]')).toBeNull();
   });
 
+  it('shows a count that asks for attention in an accent pill, and other counts plainly', async () => {
+    fixture.componentRef.setInput('tabs', [
+      { value: 'needs', label: 'Needs your vote', count: 3, countLabel: '3 votes', highlightCount: true },
+      { value: 'open', label: 'Open', count: 5 },
+    ]);
+    await fixture.whenStable();
+
+    const highlighted = tab('needs').querySelector('[data-testid="ui-tab-count-needs"]') as HTMLElement;
+    expect(highlighted.textContent?.trim()).toBe('3');
+    expect(highlighted.hasAttribute('data-highlighted')).toBe(true);
+    expect(highlighted.className).toContain('bg-ui-accent-500');
+    expect(tab('needs').getAttribute('aria-label')).toBe('Needs your vote, 3 votes');
+    expect(tab('open').querySelector('[data-testid="ui-tab-count-open"]')?.hasAttribute('data-highlighted')).toBe(false);
+  });
+
   it('marks the selected tab and keeps only it in the tab order', () => {
     expect(tab('upcoming').getAttribute('aria-selected')).toBe('true');
     expect(tab('upcoming').getAttribute('tabindex')).toBe('0');
@@ -410,6 +425,33 @@ describe('UiTabsComponent', () => {
       expect(value.textContent).toContain('Boards');
       expect(value.textContent).toContain('2');
       expect(value.textContent).toContain('2 groups');
+    });
+
+    it('keeps the accent pill of a highlighted count in the trigger and the list', async () => {
+      collapsing.componentRef.setInput('tabs', [{ ...typeTabs[1], highlightCount: true }, typeTabs[2]]);
+      await collapsing.whenStable();
+      const pill = trigger().querySelector('[data-testid="ui-tabs-value-boards"] [data-highlighted]') as HTMLElement;
+      expect(pill.textContent?.trim()).toBe('2');
+      expect(pill.className).toContain('bg-ui-accent-500');
+
+      trigger().click();
+      await collapsing.whenStable();
+      const options = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-option"]'));
+      expect(options[0].querySelector('[data-highlighted]')?.textContent?.trim()).toBe('2');
+      expect(options[1].querySelector('[data-highlighted]')).toBeNull();
+      expect(options[1].textContent).toContain('11');
+    });
+
+    it("shows a chosen tab's selectLabel in the trigger instead of its label and count, and keeps the label in the list", async () => {
+      collapsing.componentRef.setInput('tabs', [{ ...typeTabs[0], selectLabel: 'All types' }, ...typeTabs.slice(1)]);
+      collapsing.componentInstance.value.set('all');
+      await collapsing.whenStable();
+      expect(trigger().querySelector('[data-testid="ui-tabs-value-label"]')?.textContent?.trim()).toBe('All types');
+      expect(trigger().querySelector('[data-testid="ui-tabs-value-all"]')).toBeNull();
+
+      trigger().click();
+      await collapsing.whenStable();
+      expect(document.querySelector('[data-testid="ui-option"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('All42');
     });
 
     it('lists every tab with its icon, dot and count, keeps a dot-width spacer for dotless tabs, and disables disabled tabs', async () => {

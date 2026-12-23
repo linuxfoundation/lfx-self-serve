@@ -119,4 +119,29 @@ describe('AudienceDemographicsComponent', () => {
     expect(el('audience-empty')).not.toBeNull();
     expect(getAudience).toHaveBeenLastCalledWith('acme-foundation', 30);
   });
+
+  it('notes a narrower window only for a settled read, never while one is in flight or after one failed (#7384)', async () => {
+    // A 90-day pick that Google answers over 30 days, as the BFF reports it.
+    getAudience.mockReturnValue(
+      of({ pulledAt: '', days: 30, age: [{ label: '25-34', impressions: 10, clicks: 1, ctr: 10, spend: 1, conversions: 0 }], gender: [], device: [] })
+    );
+    await render();
+    fixture.componentRef.setInput('days', 90);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    const note = () => fixture.nativeElement.querySelector('[data-testid="audience-window-note"]');
+    expect(note()?.textContent).toContain('last 30 days');
+
+    const panel = fixture.componentInstance as unknown as { loading: { set(v: boolean): void }; error: { set(v: string | null): void } };
+    panel.loading.set(true);
+    fixture.detectChanges();
+    expect(note()).toBeNull();
+
+    panel.loading.set(false);
+    panel.error.set('Failed to load audience data');
+    fixture.detectChanges();
+    expect(note()).toBeNull();
+  });
 });

@@ -8,6 +8,7 @@ import { Meeting, MeetingDetailsState, MeetingHomeRow, MeetingJoinLink, PublicMe
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
 import { UserService } from '@services/user.service';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { of, Subject, throwError } from 'rxjs';
@@ -128,6 +129,7 @@ describe('MeetingDetailsScheduleComponent', () => {
             authenticated: signal(true),
             user: signal({ name: 'Ada Lovelace', email: 'ada@example.test' }),
             meetingJoinIdentity: signal({ name: 'Ada Lovelace', email: 'ada@example.test' }),
+            meetingFeedIdentity: signal('viewer'),
           },
         },
         { provide: UiModalService, useValue: { open } },
@@ -203,6 +205,17 @@ describe('MeetingDetailsScheduleComponent', () => {
 
     expect(markRegistered).toHaveBeenCalled();
     expect(query(fixture, 'meetings-home-rsvp-accepted')).not.toBeNull();
+  });
+
+  it("marks the host list's series invited after registering", async () => {
+    const markSelfInvited = vi.fn();
+    source.markSelfInvited = markSelfInvited;
+    const fixture = await render();
+    (query(fixture, 'meeting-details-schedule-register')?.querySelector('button') as HTMLButtonElement).click();
+    modalClosed.next({ uid: 'registrant-1' });
+    await fixture.whenStable();
+
+    expect(markSelfInvited).toHaveBeenCalledWith('synthetic-meeting', ['registrant-1']);
   });
 
   it("links Join to the viewer's join URL inside the window", async () => {
@@ -338,7 +351,7 @@ describe('MeetingDetailsScheduleComponent', () => {
 
     afterEach(() => windowOpen.mockRestore());
 
-    it('opens the join link once it loads, when the page allows it', async () => {
+    it('opens the join link once it loads, when the page allows it, without a toast', async () => {
       source.claimJoinOnLoad = vi.fn().mockReturnValue(true);
       const fixture = await render();
       expect(windowOpen).not.toHaveBeenCalled();
@@ -347,7 +360,7 @@ describe('MeetingDetailsScheduleComponent', () => {
       await fixture.whenStable();
 
       expect(windowOpen).toHaveBeenCalledWith(URL, '_blank', 'noopener,noreferrer');
-      expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success', message: 'Meeting Opened' }));
+      expect(toastShow).not.toHaveBeenCalled();
     });
 
     it('says so when the browser blocks the window', async () => {
@@ -376,5 +389,13 @@ describe('MeetingDetailsScheduleComponent', () => {
     expect(text(fixture, 'meeting-details-schedule-ended')).toBe('This meeting has ended.');
     expect(query(fixture, 'meeting-details-schedule-join')).toBeNull();
     expect(query(fixture, 'meeting-details-schedule-register')).toBeNull();
+  });
+
+  it('leaves the ended note out of a drawer', async () => {
+    state.set('ended');
+    TestBed.overrideProvider(UiDrawerContext, { useValue: new UiDrawerContext() });
+    const fixture = await render();
+
+    expect(query(fixture, 'meeting-details-schedule-ended')).toBeNull();
   });
 });

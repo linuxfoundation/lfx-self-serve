@@ -110,6 +110,9 @@ describe('UiMenuComponent', () => {
     expect(item('edit').className).toContain('h-ui-menu-item');
     // Keyboard focus keeps the library's focus ring on top of the highlight.
     expect(item('edit').className).toContain('focus-visible:shadow-focus');
+    // The menu focuses its first item on open; a mouse open must not paint that item as hovered.
+    expect(item('edit').className).toContain('focus-visible:bg-ui-neutral-alpha-50');
+    expect(item('edit').className).not.toMatch(/(^|\s)focus:bg-/);
   });
 
   it('dims the shortcut keycaps in a disabled row', async () => {
@@ -425,5 +428,59 @@ describe('UiMenuItemComponent shortcut keycaps', () => {
 
     expect(host.nativeElement.querySelector('lfx-ui-menu-item')?.textContent).toContain('Command');
     host.destroy();
+  });
+});
+
+const SUBMENU_TEMPLATE = `
+    <button id="trigger" [cdkMenuTriggerFor]="menu">Create</button>
+    <ng-template #menu>
+      <lfx-ui-menu ariaLabel="Create">
+        <lfx-ui-menu-item id="meeting">Meeting</lfx-ui-menu-item>
+        <lfx-ui-menu-item id="vote" [cdkMenuTriggerFor]="methods">Vote</lfx-ui-menu-item>
+      </lfx-ui-menu>
+    </ng-template>
+    <ng-template #methods>
+      <lfx-ui-menu ariaLabel="Voting method">
+        <lfx-ui-menu-item id="plurality" (triggered)="picked.set('plurality')">Plurality vote</lfx-ui-menu-item>
+      </lfx-ui-menu>
+    </ng-template>
+  `;
+
+@Component({ selector: 'lfx-ui-submenu-host', template: '' })
+class SubmenuHostComponent {
+  public readonly picked = signal('');
+}
+
+describe('UiMenuItemComponent submenu', () => {
+  it('marks a cdkMenuTriggerFor item with a chevron and opens its menu on click', async () => {
+    // Set here because an inline template this long trips component-max-inline-declarations.
+    TestBed.overrideComponent(SubmenuHostComponent, {
+      set: { imports: [CdkMenuTrigger, UiMenuComponent, UiMenuItemComponent], template: SUBMENU_TEMPLATE },
+    });
+    const host = TestBed.createComponent(SubmenuHostComponent);
+    document.body.appendChild(host.nativeElement);
+    const container = TestBed.inject(OverlayContainer).getContainerElement();
+    const settle = async () => {
+      await host.whenStable();
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    };
+    await host.whenStable();
+
+    (host.nativeElement.querySelector('#trigger') as HTMLButtonElement).click();
+    await settle();
+    const vote = container.querySelector('#vote') as HTMLElement;
+    expect(vote.querySelector('[data-testid="ui-menu-item-submenu-icon"]')).not.toBeNull();
+    expect(container.querySelector('#meeting [data-testid="ui-menu-item-submenu-icon"]')).toBeNull();
+    expect(vote.getAttribute('aria-haspopup')).toBe('menu');
+
+    vote.click();
+    await settle();
+    (container.querySelector('#plurality') as HTMLElement).click();
+    await settle();
+    expect(host.componentInstance.picked()).toBe('plurality');
+    expect(container.querySelector('[data-testid="ui-menu"]')).toBeNull();
+
+    host.destroy();
+    TestBed.inject(OverlayContainer).ngOnDestroy();
   });
 });

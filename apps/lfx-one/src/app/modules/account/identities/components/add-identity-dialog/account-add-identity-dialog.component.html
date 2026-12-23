@@ -15,7 +15,11 @@
           <span
             class="inline-flex h-[36px] w-[36px] flex-none items-center justify-center rounded-ui-sm bg-ui-background-100 text-[16px] text-ui-neutral-700 shadow-[inset_0_0_0_1px] shadow-ui-neutral-alpha-200"
             aria-hidden="true">
-            <i [class]="provider.icon"></i>
+            @if (providerLogos[provider.id]; as logo) {
+              <img [src]="logo" alt="" class="size-[20px]" [attr.data-testid]="'account-add-identity-logo-' + provider.id" />
+            } @else {
+              <i [class]="provider.icon"></i>
+            }
           </span>
           <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
             <span class="flex flex-row items-center gap-[8px] text-[14px] font-medium leading-[20px] text-ui-neutral-900">

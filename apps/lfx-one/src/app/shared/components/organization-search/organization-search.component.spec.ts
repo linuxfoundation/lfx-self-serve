@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -9,7 +10,7 @@ import { OrganizationSuggestion } from '@lfx-one/shared';
 import { OrganizationService } from '@services/organization.service';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrganizationSearchComponent } from './organization-search.component';
 
@@ -141,17 +142,103 @@ describe('OrganizationSearchComponent', () => {
     expect(fixture.componentInstance.manualMode()).toBe(true);
     expect(form.get('organization_id')?.value).toBeNull();
   });
+});
 
-  it('emits a resolved suggestion directly for a domainless CDP pick when requireDomainForCdpMatch is unset (e.g. work experience)', async () => {
+@Component({ selector: 'lfx-organization-search-state-only', template: '' })
+class StateOnlyOrganizationSearch extends OrganizationSearchComponent {
+  public searchFor(term: string): void {
+    this.organizationForm.controls.organizationSearch.setValue(term);
+  }
+
+  public currentSuggestions(): OrganizationSuggestion[] {
+    return this.pickerSuggestions();
+  }
+
+  public searchValue(): string | null {
+    return this.organizationForm.controls.organizationSearch.value;
+  }
+}
+
+describe('OrganizationSearchComponent CDP search state', () => {
+  let fixture: ComponentFixture<StateOnlyOrganizationSearch>;
+  let searchOrganizations: ReturnType<typeof vi.fn>;
+  let resolveOrganization: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    searchOrganizations = vi.fn(() => of([]));
+    resolveOrganization = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [StateOnlyOrganizationSearch],
+      providers: [{ provide: OrganizationService, useValue: { searchOrganizations, resolveOrganization, registerSessionOrg: () => undefined } }],
+    }).compileComponents();
+
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    fixture = TestBed.createComponent(StateOnlyOrganizationSearch);
+    fixture.componentRef.setInput(
+      'form',
+      new FormGroup({ organization: new FormControl(''), domain: new FormControl(''), organizationId: new FormControl('') })
+    );
+    fixture.componentRef.setInput('nameControl', 'organization');
+    fixture.componentRef.setInput('domainControl', 'domain');
+    fixture.componentRef.setInput('idControl', 'organizationId');
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it.each([undefined, true])('forwards includeCdpPartial=%s (off by default)', async (optIn) => {
+    if (optIn !== undefined) {
+      fixture.componentRef.setInput('includeCdpPartial', optIn);
+    }
+    fixture.detectChanges();
+    fixture.componentInstance.searchFor('acme');
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(searchOrganizations).toHaveBeenCalledWith('acme', { includeCdpPartial: optIn ?? false });
+  });
+
+  it('disables indistinguishable CDP choices and does not resolve or emit a pick', async () => {
+    fixture.componentRef.setInput('includeCdpPartial', true);
+    fixture.detectChanges();
+    searchOrganizations.mockReturnValueOnce(
+      of([
+        { id: 'cdp-1', name: 'Acme', domain: '' },
+        { id: 'cdp-2', name: 'Acme', domain: '' },
+        { name: 'Acme', domain: 'acme.example' },
+      ])
+    );
+    fixture.componentInstance.onSearchComplete({ query: 'acme' } as AutoCompleteCompleteEvent);
+    await vi.advanceTimersByTimeAsync(300);
+
+    const [first, second, directory] = fixture.componentInstance.currentSuggestions();
+    expect(first).toMatchObject({ ambiguous: true });
+    expect(second).toMatchObject({ ambiguous: true });
+    expect(directory).toMatchObject({ ambiguous: false });
+    const resolved = vi.fn();
+    fixture.componentInstance.onOrganizationResolved.subscribe(resolved);
+    // PrimeNG writes the disabled option into the box before emitting onSelect.
+    fixture.componentInstance.searchFor(first.name);
+    fixture.componentInstance.onOrganizationSelected({ value: first } as AutoCompleteSelectEvent);
+    expect(resolved).not.toHaveBeenCalled();
+    expect(resolveOrganization).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.searchValue()).toBe('acme');
+  });
+
+  it('emits a domainless CDP pick as resolved without a website prompt or resolve request', () => {
     fixture.componentRef.setInput('domainRequired', true);
-    await fixture.whenStable();
+    fixture.detectChanges();
+    const resolved: unknown[] = [];
+    fixture.componentInstance.onOrganizationResolved.subscribe((result) => resolved.push(result));
 
-    const domainless: OrganizationSuggestion = { name: 'CDP Only Co', domain: '', id: 'cdp-1' };
-    fixture.componentInstance.onOrganizationSelected({ value: domainless } as AutoCompleteSelectEvent);
-    await fixture.whenStable();
+    fixture.componentInstance.onOrganizationSelected({ value: { id: 'cdp-1', name: 'Acme Motors, Inc.', domain: '' } } as AutoCompleteSelectEvent);
 
     expect(fixture.componentInstance.manualMode()).toBe(false);
     expect(fixture.componentInstance.resolvedOrg()?.id).toBe('cdp-1');
+    expect(resolved).toEqual([expect.objectContaining({ id: 'cdp-1', name: 'Acme Motors, Inc.' })]);
+    expect(resolveOrganization).not.toHaveBeenCalled();
   });
 });
 

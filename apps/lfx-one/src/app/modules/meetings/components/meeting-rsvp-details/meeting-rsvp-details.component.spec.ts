@@ -333,6 +333,59 @@ describe('MeetingRsvpDetailsComponent', () => {
     expect(getMeetingRegistrants).not.toHaveBeenCalled();
   });
 
+  describe('guest list on demand (#6978)', () => {
+    const inviteeCount = (fixture: ReturnType<typeof createComponent>) =>
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="rsvp-details-invitee-count"]')?.textContent?.trim() ?? null;
+
+    it('shows only the invited count, padded, with no fetch while the guest list is not loaded', async () => {
+      const fixture = createComponent();
+      fixture.componentRef.setInput('meeting', buildMeeting({ registrant_count: 4 }));
+      fixture.componentRef.setInput('breakdownDeferred', true);
+      fixture.componentRef.setInput('deferredRegistrantCount', 4);
+      fixture.componentRef.setInput('additionalRegistrantsCount', 1);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(inviteeCount(fixture)).toBe('5 invited');
+      expect(fixture.componentInstance.loading()).toBe(false);
+      expect(getMeetingRegistrants).not.toHaveBeenCalled();
+      expect(getMeetingRsvps).not.toHaveBeenCalled();
+    });
+
+    it('reads "Invited" when the page has no count', async () => {
+      const fixture = createComponent();
+      fixture.componentRef.setInput('meeting', buildMeeting());
+      fixture.componentRef.setInput('breakdownDeferred', true);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(inviteeCount(fixture)).toBe('Invited');
+      expect(getMeetingRegistrants).not.toHaveBeenCalled();
+    });
+
+    it('switches to the breakdown from the supplied roster once it loads, still without a fetch', async () => {
+      const fixture = createComponent();
+      // Responses on, so the loaded card shows the Yes/Maybe/No breakdown rather than the
+      // pre-RSVP-tracking "N invited" line that shares the invitee-count test id.
+      fixture.componentRef.setInput('meeting', buildMeeting({ registrant_count: 2, is_invite_responses_enabled: true }));
+      fixture.componentRef.setInput('breakdownDeferred', true);
+      fixture.componentRef.setInput('deferredRegistrantCount', 2);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+      expect(inviteeCount(fixture)).toBe('2 invited');
+
+      fixture.componentRef.setInput('initialRegistrants', [buildRegistrant(), buildRegistrant()]);
+      fixture.componentRef.setInput('breakdownDeferred', false);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.deferred()).toBe(false);
+      expect(inviteeCount(fixture)).toBeNull();
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
+      expect(getMeetingRegistrants).not.toHaveBeenCalled();
+    });
+  });
+
   it('falls back to its own registrant fetch when initialRegistrants is left null', async () => {
     const registrants = [buildRegistrant(), buildRegistrant(), buildRegistrant()];
     getMeetingRegistrants.mockReturnValue(of(registrants));
@@ -387,6 +440,17 @@ describe('MeetingRsvpDetailsComponent', () => {
     expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
     expect(fixture.componentInstance.attendedCount()).toBe(1);
+  });
+
+  it('reads a past meeting’s own counts without loading its participants (#6978)', async () => {
+    const fixture = createComponent();
+    fixture.componentRef.setInput('meeting', { id: MEETING_ID, uid: MEETING_ID, participant_count: 12, attended_count: 9 } as unknown as PastMeeting);
+    fixture.componentRef.setInput('pastMeeting', true);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.meetingRegistrantCount()).toBe(12);
+    expect(fixture.componentInstance.attendedCount()).toBe(9);
   });
 
   it('renders the attendee preview only when asked, attending people first, and forwards View all', async () => {

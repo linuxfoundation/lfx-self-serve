@@ -4,22 +4,31 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DecimalPipe, Location, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { MetricLowPercentPipe, MetricPercentPipe } from '@app/shared/pipes/format-metric.pipe';
-import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormRecord, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import {
   CAMPAIGN_DELIVERY_TYPES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_ACCEPT,
+  CAMPAIGN_EMAIL_HERO_IMAGE_FAILED_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_FORMAT_HINT,
+  AUDIENCE_DESCRIBE_MAX_LIST_IDS,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
   CAMPAIGN_EMAIL_SEGMENT_LABELS,
   CAMPAIGN_EMAIL_STAGES,
+  CAMPAIGN_SURVEY_STAGES,
   CAMPAIGN_EMAIL_SEGMENTS,
   CAMPAIGN_EMAIL_TABS,
   CAMPAIGN_EMAIL_TYPES,
   CAMPAIGN_SURVEY_EMAIL_COUNT_OPTIONS,
   CAMPAIGN_SURVEY_SERIES_RESTART_STORAGE_PREFIX,
   CAMPAIGN_SURVEY_TYPES,
+  CAMPAIGN_NEWSLETTER_PROGRAM_OPTION,
+  CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT,
+  CAMPAIGN_NEWSLETTER_TYPES,
+  DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID,
   DEFAULT_CAMPAIGN_SURVEY_TYPE_ID,
   CAMPAIGN_JOB_POLL_INTERVAL_MS,
   CAMPAIGN_PAID_UNOWNED_BRIEF_MESSAGE,
@@ -27,6 +36,9 @@ import {
   CAMPAIGN_TABS,
   DEFAULT_CAMPAIGN_EMAIL_TYPE_ID,
   EMAIL_BRIEF_REQUIRED_HINT,
+  EMAIL_TEMPLATE_RANK_SAME_PLACE_WEIGHT,
+  EMAIL_TEMPLATE_RANK_SENT_WEIGHT,
+  EMAIL_TEMPLATE_RANK_THIS_EDITION_WEIGHT,
   EVENT_TEMPLATE_SUGGESTION_MIN_SCORE,
   EVENT_TERM_DISTINCTIVE_LENGTH,
   EVENT_TERM_GENERIC,
@@ -38,8 +50,18 @@ import {
   EMAIL_HERO_PREVIEW_HOSTS,
   EMAIL_HERO_PREVIEW_IMAGE_PATH,
   HUBSPOT_APP_HOST_PATTERN,
+  SURVEY_DISCLOSURE_LINKS,
+  CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
+  NEWSLETTER_HEADER_KEEP_CHOICE,
+  NEWSLETTER_IMAGES_LATEST_ONLY_NOTE,
+  NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION,
+  NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED,
+  NEWSLETTER_IMAGES_UNNAMED_TEMPLATE,
 } from '@lfx-one/shared/constants';
 import type {
+  TwitterWebsiteConversionsState,
   AudienceBriefState,
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
@@ -55,7 +77,11 @@ import type {
   CampaignBriefPersistResult,
   CampaignBriefPersistenceState,
   CampaignCreateRequest,
+  CampaignPlatform,
   CampaignDeliveryType,
+  CampaignEmailHeroConfig,
+  CampaignEmailHeroImage,
+  CampaignEmailHeroUploadStatus,
   CampaignEmailSegment,
   CampaignEmailTypeOption,
   CampaignSendWorkflowResult,
@@ -68,6 +94,12 @@ import type {
   CampaignEmailStage,
   CampaignSendStage,
   CampaignSurveyTypeOption,
+  AudienceSelectionSummaryItem,
+  CampaignNewsletterAudienceState,
+  CampaignNewsletterAudienceSuggestion,
+  CampaignNewsletterTypeOption,
+  CampaignProgramPickerId,
+  CampaignProgramPickerOption,
   CampaignEmailTab,
   CampaignEventSponsor,
   CampaignImplementationDraft,
@@ -80,19 +112,53 @@ import type {
   CampaignServiceEmailMetrics,
   CampaignSitelink,
   CampaignTabOption,
+  CampaignEmailTemplateFit,
+  CampaignEmailTemplateScope,
   EmailBriefCopy,
   EventTemplateTerms,
   HubSpotMarketingEmail,
+  AudienceContentImage,
+  AudienceHeaderImage,
+  NewsletterBodyImageChoice,
+  NewsletterBodyImagePreview,
+  NewsletterHeaderImageChoice,
+  NewsletterProgressStep,
+  MetaCreateCapabilities,
 } from '@lfx-one/shared/interfaces';
 import {
+  briefAfterSave,
+  briefSaveBody,
+  briefSaveMergeRequest,
+  briefSaveOverPlatforms,
+  campaignEmailHeroImageFileError,
   canonicalHttpUrl,
+  classifyEmailTemplate,
+  deriveEmailTemplateScope,
   emailLinkDestinations,
+  emailLinkMatchKey,
   escapeHtml,
+  extractHttpLinks,
   hasVisibleHtmlText,
+  implementationDraftForAdoption,
+  isSentEmailTemplate,
+  isAppStagedEmailDraft,
+  isStageableEmailCopy,
+  namesEditionPlace,
+  normalizeCampaignEmailHeroAlt,
+  carriesBriefExtensionEdits,
+  newsletterBodyImagesStagingConfig,
+  newsletterHeaderStagingConfig,
+  newsletterImageSlotCount,
+  noteImageLinks,
+  withImageSlotLines,
   normalizeSponsors,
+  sameGoogleStructuredSnippets,
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
+  twitterTypedTweet,
+  readsCapabilitiesAfterRefusedSave,
+  metaCreateCapabilities,
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -100,22 +166,28 @@ import { EmailBodyPreviewComponent } from '@components/email-body-preview/email-
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { RichEditorComponent } from '@components/rich-editor/rich-editor.component';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
+import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywords.service';
 import { CampaignService } from '@services/campaign.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { filter, finalize, firstValueFrom, from, skip, Subscription, switchMap, take } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, firstValueFrom, from, skip, Subscription, switchMap, take } from 'rxjs';
 
 import { HubSpotTemplateLabelPipe } from '../../../shared/pipes/hubspot-template-label.pipe';
 import { HubSpotUpdatedAtPipe } from '../../../shared/pipes/hubspot-updated-at.pipe';
 import { readCampaignWriteErrorMessage } from '../../../shared/utils/campaign-write-error.utils';
 import { SelectComponent } from '../../../shared/components/select/select.component';
 import { AudienceBuilderTabComponent } from './components/audience-builder-tab/audience-builder-tab.component';
+import { AudienceSelectionSummaryComponent } from './components/audience-selection-summary/audience-selection-summary.component';
 import { ImplementationTabComponent } from './components/implementation-tab/implementation-tab.component';
 import { MonitoringTabComponent } from './components/monitoring-tab/monitoring-tab.component';
 import { OptimizationTabComponent } from './components/optimization-tab/optimization-tab.component';
+import { OptimizationWriteStateService } from './components/optimization-tab/optimization-write-state.service';
+import { NewsletterBodyImagesComponent } from './components/newsletter-body-images/newsletter-body-images.component';
+import { NewsletterHeaderImageComponent } from './components/newsletter-header-image/newsletter-header-image.component';
+import { NewsletterProgressComponent } from './components/newsletter-progress/newsletter-progress.component';
 import { PlanningTabComponent } from './components/planning-tab/planning-tab.component';
 
 /**
@@ -210,6 +282,21 @@ function ctaDestinationFor(ctaUrl: string | undefined, registrationUrl: string |
   return sameTarget(generated) === sameTarget(fromBrief) ? generated : '';
 }
 
+/**
+ * Where a NEWSLETTER issue's button may point: the generated `ctaUrl`, but only when it is one of
+ * the addresses in the issue's notes; otherwise '' and no button is staged.
+ *
+ * `ctaDestinationFor`'s rule for a surface with no registration URL. A newsletter's one button
+ * ("Read More") goes to the destination the notes name, and the notes are the only place a
+ * newsletter's links come from, so anything else is a destination the operator never wrote.
+ * Compared as `emailLinkMatchKey` compares, the way the body's links are.
+ */
+function noteLinkDestination(ctaUrl: string | undefined, noteLinks: readonly string[]): string {
+  const generated = canonicalHttpUrl(ctaUrl);
+  const key = emailLinkMatchKey(generated);
+  return key !== '' && noteLinks.some((link) => emailLinkMatchKey(link) === key) ? generated : '';
+}
+
 @Component({
   selector: 'lfx-campaigns',
   imports: [
@@ -224,16 +311,23 @@ function ctaDestinationFor(ctaUrl: string | undefined, registrationUrl: string |
     InputTextComponent,
     RichEditorComponent,
     SelectComponent,
+    NewsletterBodyImagesComponent,
+    NewsletterHeaderImageComponent,
+    NewsletterProgressComponent,
     PlanningTabComponent,
     ImplementationTabComponent,
     MonitoringTabComponent,
     AudienceBuilderTabComponent,
+    AudienceSelectionSummaryComponent,
     OptimizationTabComponent,
     HubSpotUpdatedAtPipe,
     HubSpotTemplateLabelPipe,
   ],
   templateUrl: './campaigns.component.html',
   styleUrl: './campaigns.component.scss',
+  // The Optimize tab is inside the tab `@switch`, so a tab switch destroys it; its per-campaign write state (row locks,
+  // validators, conflicts, kept outcomes) lives here instead, so it survives the switch and resets when the page goes (#7533).
+  providers: [OptimizationWriteStateService],
 })
 export class CampaignsComponent {
   private readonly platformId = inject(PLATFORM_ID);
@@ -248,6 +342,7 @@ export class CampaignsComponent {
   // stays mounted across tabs, is what scopes its settled results (see `setScope`).
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly keywordTargetingService = inject(CampaignKeywordTargetingService);
+  private readonly linkedInBidCurrencyService = inject(CampaignLinkedInBidCurrencyService);
   // Same scoping for the keywords a confirmed REMOVE deleted (see `CampaignRemovedKeywordsService`).
   private readonly removedKeywordsService = inject(CampaignRemovedKeywordsService);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — see LFXV2-2235/LFXV2-2236. */
@@ -258,13 +353,24 @@ export class CampaignsComponent {
   protected readonly deliveryTypes = CAMPAIGN_DELIVERY_TYPES;
   // lfx-select's `options` input is typed as a mutable `any[]`, so pass a shallow
   // mutable copy of the readonly constants rather than the `readonly` arrays directly.
-  protected readonly programTypeOptions = [...CAMPAIGN_PROGRAM_TYPES];
-  protected readonly deliveryTypeOptions = [...CAMPAIGN_DELIVERY_TYPES];
+  /**
+   * The first selector: the program types, then Newsletter. Newsletter is a picker entry, not a
+   * program type -- choosing it switches the send surface (see the `programPicker` subscription),
+   * and the brief stays under the default program upstream.
+   */
+  protected readonly programTypeOptions: CampaignProgramPickerOption[] = [
+    ...CAMPAIGN_PROGRAM_TYPES.map((type) => ({ id: type.id, label: type.label })),
+    CAMPAIGN_NEWSLETTER_PROGRAM_OPTION,
+  ];
+  // Newsletter is never a delivery choice: the first selector reaches it, and then this one hides.
+  protected readonly deliveryTypeOptions = computed(() => CAMPAIGN_DELIVERY_TYPES.filter((type) => type.id !== 'newsletter'));
 
   // The two selectors are reactive-form controls so they can bind to the lfx-select
   // wrapper (form-driven). nonNullable keeps the value typed to the union, never `| null`.
   protected readonly selectorForm = new FormGroup({
     programType: new FormControl<CampaignProgramType>('events', { nonNullable: true }),
+    // What the first selector shows: a program type, or Newsletter. See `programTypeOptions`.
+    programPicker: new FormControl<CampaignProgramPickerId>('events', { nonNullable: true }),
     deliveryType: new FormControl<CampaignDeliveryType>('paid-marketing', { nonNullable: true }),
     // Same reason as the two above, and it replaces a raw <select>: `frontend-checklist.md` 14.1
     // makes `lfx-select` mandatory for changed controls, and the wrapper is form-driven. The
@@ -325,7 +431,7 @@ export class CampaignsComponent {
    * hands the hidden planner no `paid-marketing` (which resets it) and keeps the selected type,
    * brief and copy for the return.
    */
-  protected readonly sendSurface = signal<'email' | 'survey'>('email');
+  protected readonly sendSurface = signal<'email' | 'survey' | 'newsletter'>('email');
   protected readonly briefOutput = signal<CampaignBriefOutput | null>(null);
   protected readonly briefPersistence = signal<CampaignBriefPersistenceState>(this.idlePersistence);
 
@@ -387,8 +493,10 @@ export class CampaignsComponent {
   private twitterCarryDiscarded = false;
 
   /**
-   * The extension lists of the brief last handed to Implementation, exactly as the GENERATOR
-   * produced them — before {@link briefWithCarriedExtensions} substituted anything into them.
+   * The extension lists the operator's current edits were typed over: at a Proceed, the incoming
+   * brief's lists exactly as Planning handed them over — before {@link briefWithCarriedExtensions}
+   * substituted anything into them; after Edit brief, the lists of the Implement brief it reopened,
+   * which may already hold a carried edit (`reopenImplementBrief`, #6745).
    *
    * This is the key the carry is decided on, and it exists because the event slug cannot answer
    * the question the carry actually asks. The invariant is: *the operator's extension edits may be
@@ -406,16 +514,19 @@ export class CampaignsComponent {
    * handed-over ones is what lets a SECOND refine carry: after the first carry the brief on screen
    * holds the operator's edits while Planning still holds the generator's originals, so a baseline
    * taken post-carry would never match again and the edits would be dropped on the next Proceed.
+   * Edit brief is the one exception, and for the same reason: Planning then opens on the carried
+   * lists and hands those back, so they become the baseline. A different saved brief (Open to edit,
+   * a re-read row) never does, since the edits were not typed over it.
    *
    * A re-generation that happens to produce byte-identical lists compares equal and carries. That
    * is the right outcome, not a hole: the edits were typed over exactly that text, so replaying
    * them loses nothing. Where the comparison is in any doubt it fails closed — no carry, and the
    * freshly generated lists are what the operator sees.
    *
-   * Not a signal: nothing reactive reads it. It is written at handover and cleared by
-   * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
+   * Not a signal: nothing reactive reads it. It is written at handover and on Edit brief, and
+   * cleared by {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
-  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks'> | null = null;
+  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
   /**
    * What each conflict means to the user. A map rather than nested ternaries, which the lint
@@ -484,6 +595,12 @@ export class CampaignsComponent {
     // The `stale-brief` message already names the consequence; this one now does too.
     'unverified-validator':
       'This brief could not be saved safely because its last saved version is unconfirmed. Proceed again to replace whatever is currently saved.',
+    // Merge saves (#7313): a Proceed adds its platforms to the event's saved brief, and one it already holds is not saved
+    // over unconfirmed. Replace saved brief, in the banner, writes over the whole brief (`briefRefusalOffersReplace`).
+    'platform-exists':
+      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Save over just those platforms, open the saved brief from the Plan tab to edit them, or replace the saved brief with this one.',
+    'merge-refused':
+      'This brief could not be added to the saved brief for this event. Open the saved brief from the Plan tab to see what it holds now, then try again.',
   };
 
   /**
@@ -829,6 +946,15 @@ export class CampaignsComponent {
   private abTestDiscardGeneration = 0;
 
   /**
+   * Guards a late hero upload against a context the page has since left.
+   *
+   * The upload is an await, and a new brief, a switch of asset type or foundation, a Remove, or a second pick can all land
+   * before its answer does. Clearing the signals cannot reach a request already on the wire, so each of those bumps this,
+   * and the answer that finds it changed drops itself instead of putting the PREVIOUS context's image back on the page.
+   */
+  private surveyHeroGeneration = 0;
+
+  /**
    * The persist a concurrent caller can join instead of starting a second one.
    *
    * `ensureEmailBriefId` caches the id only AFTER its persist resolves, so two email actions
@@ -1133,30 +1259,143 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInVideoAdsEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers custom targeting (`CampaignListResult.linkedInTargetingEnabled`, #5764 rows 8–11). */
   protected readonly briefCampaignsLinkedInTargetingEnabled = signal<boolean | null>(null);
+  /** Whether LinkedIn rows on Optimize offer **Change end date** (`CampaignListResult.linkedInScheduleUpdateEnabled`, #7462). */
+  protected readonly briefCampaignsLinkedInScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Reddit rows on Optimize offer **Change end date** (`CampaignListResult.redditScheduleUpdateEnabled`, #7515). */
+  protected readonly briefCampaignsRedditScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Google Ads rows on Optimize offer **Change end date** with a start date (`CampaignListResult.googleScheduleUpdateEnabled`, #7548). */
+  protected readonly briefCampaignsGoogleScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Reddit rows on Optimize offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525). */
+  protected readonly briefCampaignsRedditTargetingUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Reddit rows on Optimize offer **Ad groups** (`CampaignListResult.redditEntityStatusEnabled`, #7524). */
+  protected readonly briefCampaignsRedditEntityStatusEnabled = signal<boolean | null>(null);
+  /** Whether ads in that panel offer **Change creative** (`CampaignListResult.redditAdCreativeUpdateEnabled`, #7566). */
+  protected readonly briefCampaignsRedditAdCreativeUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Reddit rows' keyword-targeting panels on Optimize offer **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
+  protected readonly briefCampaignsRedditKeywordAddEnabled = signal<boolean | null>(null);
+  /** Whether Google Search rows on Optimize offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
+  protected readonly briefCampaignsGoogleKeywordAddEnabled = signal<boolean | null>(null);
+  /** Whether Google Ads rows on Optimize offer **Bid strategy** (`CampaignListResult.googleBidStrategyUpdateEnabled`, G27, #7572). */
+  protected readonly briefCampaignsGoogleBidStrategyUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Google Search rows on Optimize offer **Negatives** (`CampaignListResult.googleNegativeKeywordRemoveEnabled`, G29, #7573). */
+  protected readonly briefCampaignsGoogleNegativeKeywordRemoveEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers an objective and conversion tracking (`CampaignListResult.linkedInConversionsEnabled`, #5764 rows 2 and 4). */
   protected readonly briefCampaignsLinkedInConversionsEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers lead generation (`CampaignListResult.linkedInLeadGenEnabled`, campaign-service#664). */
+  protected readonly briefCampaignsLinkedInLeadGenEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers carousel ads (`CampaignListResult.linkedInCarouselEnabled`, campaign-service#665). */
+  protected readonly briefCampaignsLinkedInCarouselEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers document ads (`CampaignListResult.linkedInDocumentEnabled`, campaign-service#665). */
+  protected readonly briefCampaignsLinkedInDocumentEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers boosting an existing post (`CampaignListResult.linkedInBoostEnabled`, campaign-service#673). */
+  protected readonly briefCampaignsLinkedInBoostEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers a target cost (`CampaignListResult.linkedInTargetCostEnabled`, campaign-service#674). */
   protected readonly briefCampaignsLinkedInTargetCostEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers its delivery options (`CampaignListResult.linkedInDeliveryOptionsEnabled`, campaign-service#667). */
+  protected readonly briefCampaignsLinkedInDeliveryOptionsEnabled = signal<boolean | null>(null);
+  /** Whether a LinkedIn traffic create may take a manual bid (`CampaignListResult.linkedInTrafficManualBidEnabled`, campaign-service#676). */
+  protected readonly briefCampaignsLinkedInTrafficManualBidEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn objective offers Engagement (`CampaignListResult.linkedInEngagementEnabled`, campaign-service#836). */
+  protected readonly briefCampaignsLinkedInEngagementEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers permanent-location targeting (`CampaignListResult.linkedInLocationFacetEnabled`, campaign-service#837). */
+  protected readonly briefCampaignsLinkedInLocationFacetEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers the creative rotation (`CampaignListResult.linkedInCreativeRotationEnabled`, campaign-service#963). */
+  protected readonly briefCampaignsLinkedInCreativeRotationEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn custom targeting offers age, gender and years of experience (`CampaignListResult.linkedInExtraTargetingFacetsEnabled`, campaign-service#975). */
+  protected readonly briefCampaignsLinkedInExtraTargetingFacetsEnabled = signal<boolean | null>(null);
   /** Whether the Microsoft section offers an image upload — `CampaignListResult.microsoftAssetUploadEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftAssetUploadEnabled = signal<boolean | null>(null);
   /** Whether the create flow offers the Bidding control (#3299) — `CampaignListResult.biddingEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsBiddingEnabled = signal<boolean | null>(null);
   /** Whether a Microsoft create carries the flight dates — `CampaignListResult.microsoftScheduleEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftScheduleEnabled = signal<boolean | null>(null);
+  /** Whether a Microsoft create carries the reviewed negatives (#7011) — `CampaignListResult.microsoftNegativeKeywordsEnabled`, read and cleared like the schedule. */
+  protected readonly briefCampaignsMicrosoftNegativeKeywordsEnabled = signal<boolean | null>(null);
   /** Whether the create flow may offer X at all — `CampaignListResult.twitterCreateEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsTwitterCreateEnabled = signal<boolean | null>(null);
+  /** Whether an X create carries its locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterGeoTargetsEnabled = signal<boolean | null>(null);
+  /** Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterWebsiteConversions = signal<TwitterWebsiteConversionsState | null>(null);
   /** Whether a Meta create carries the Instagram id and EU DSA disclosures — `CampaignListResult.metaInstagramDsaEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInstagramDsaEnabled = signal<boolean | null>(null);
   /** Meta audience targeting (#5905) — `CampaignListResult.metaAudienceTargetingEnabled`, and whether THIS caller may pick custom audiences (`metaCustomAudiencesEnabled`), read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaAudienceTargetingEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaCustomAudiencesEnabled = signal<boolean | null>(null);
+  /** Whether THIS caller may pick Reddit custom audiences (#6108 row 1) — `CampaignListResult.redditCustomAudiencesEnabled`, read and cleared like the capabilities above. */
+  protected readonly briefCampaignsRedditCustomAudiencesEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditTargetingExclusionsEnabled` (#6108 row 3): whether a Reddit create may carry excluded communities and countries. */
+  protected readonly briefCampaignsRedditTargetingExclusionsEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditSubCountryGeoEnabled` (#6108 row 7): whether a Reddit create may target regions, cities and DMAs. */
+  protected readonly briefCampaignsRedditSubCountryGeoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditBidStrategiesEnabled` (D11): whether a Reddit create may bid with a target cost or a cost cap. */
+  protected readonly briefCampaignsRedditBidStrategiesEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditTargetingLookupEnabled` (D24): whether the Reddit location and interest boxes search Reddit. */
+  protected readonly briefCampaignsRedditTargetingLookupEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleGeoTargetTypeEnabled` (#6557): whether a Google create may choose who its locations reach. */
+  protected readonly briefCampaignsGoogleGeoTargetTypeEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleCountdownEnabled` (#7529): whether a Google Search create may add a countdown-to-the-event headline. */
+  protected readonly briefCampaignsGoogleCountdownEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleDemandGenChannelsEnabled` (#7591): whether a Google Demand Gen create may choose its channels. */
+  protected readonly briefCampaignsGoogleDemandGenChannelsEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleCombinedAudiencesEnabled` (#7603): whether a Google Display create may target combined audiences. */
+  protected readonly briefCampaignsGoogleCombinedAudiencesEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleFrequencyCapEnabled` (#7531): whether a Google Display create may carry a frequency cap. */
+  protected readonly briefCampaignsGoogleFrequencyCapEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleContentSuitabilityEnabled` (#7592): whether a Google Display or Demand Gen create may exclude content labels. */
+  protected readonly briefCampaignsGoogleContentSuitabilityEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleTrackingEnabled` (#7571): whether a Google create may carry Advanced tracking. */
+  protected readonly briefCampaignsGoogleTrackingEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleTotalBudgetEnabled` (#7574): whether a Google create may set a total budget for the flight. */
+  protected readonly briefCampaignsGoogleTotalBudgetEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditDemographicsEnabled` (#6108 row 9): whether a Reddit create may target a gender, languages and a schedule. */
+  protected readonly briefCampaignsRedditDemographicsEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditPlacementsEnabled`, `redditBudgetTypeEnabled` and `redditPixelListEnabled` (#6108 row 5): Reddit placements, devices and expansion; the budget type; the pixel list. */
+  protected readonly briefCampaignsRedditPlacementsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditBudgetTypeEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditPixelListEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditRetargetingAudienceCreateEnabled` (#7567): whether the Reddit audience picker offers "Create audience". */
+  protected readonly briefCampaignsRedditRetargetingAudienceCreateEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditAllowCommentsEnabled`, `redditDisplayUrlEnabled` and `redditAttributionWindowEnabled` (#7477): the Reddit post options. */
+  protected readonly briefCampaignsRedditAllowCommentsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditDisplayUrlEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditAttributionWindowEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditTrafficGoalEnabled` (#7560): the Reddit traffic goal. */
+  protected readonly briefCampaignsRedditTrafficGoalEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditEventTrackersEnabled` (D14) and `redditExcludedSubCountryGeoEnabled` (D12). */
+  protected readonly briefCampaignsRedditEventTrackersEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditExcludedSubCountryGeoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditNegativeKeywordsAtCreateEnabled` (cs#901), `redditAdGroupBudgetsEnabled` and `redditSpendCapEnabled` (cs#902). */
+  protected readonly briefCampaignsRedditNegativeKeywordsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditAdGroupBudgetsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditSpendCapEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditLeadGenerationEnabled` (#7563): whether the Reddit objective select offers Lead Generation. */
+  protected readonly briefCampaignsRedditLeadGenerationEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditManualCpmCpvEnabled` (#7562, cs#943): manual CPM and CPV15 bids with per-ad-group budgets. */
+  protected readonly briefCampaignsRedditManualCpmCpvEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditAdPerVariantEnabled` (#6108 row 6): whether the Reddit variants' headlines are editable, one ad each. */
+  protected readonly briefCampaignsRedditAdPerVariantEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditTargetingResolutionEnabled` (#6108 row 4): whether the Reddit subreddits and interests are editable. */
+  protected readonly briefCampaignsRedditTargetingResolutionEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditVideoEnabled` (#6108 row 8): whether a Reddit create may author a video post from stored assets. */
+  protected readonly briefCampaignsRedditVideoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditCarouselEnabled` (#7481): whether a Reddit create may author a carousel post; `null` until answered. */
+  protected readonly briefCampaignsRedditCarouselEnabled = signal<boolean | null>(null);
   /** The Meta call to action, conversion event and optimization goal (#5934), one capability each, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaCallToActionEnabled = signal<boolean | null>(null);
   /** Meta lead forms (#5940) — `CampaignListResult.metaLeadFormsEnabled`: whether THIS caller may create a lead ad. */
   protected readonly briefCampaignsMetaLeadFormsEnabled = signal<boolean | null>(null);
-  /** Meta interests, and behaviors with job titles (#5904 row 4): deployment-wide answers, read and cleared like the capabilities above. */
+  /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
+  protected readonly briefCampaignsMetaCarouselEnabled = signal<boolean | null>(null);
+  /** The Meta pixel list, spend cap, brand safety and Advantage+ creative (#7418), read and cleared together (`metaCreateCapabilities`). */
+  protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
+  /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
+  protected readonly briefCampaignsMetaVideoEnabled = signal<boolean | null>(null);
+  /** Meta interests, behaviors with job titles, languages (#5904 row 4), and regions with cities (row 6): deployment-wide answers, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInterestTargetingEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaBehaviorTargetingEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsMetaLocaleTargetingEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsMetaRegionTargetingEnabled = signal<boolean | null>(null);
   /** The Meta ad schedule and frequency cap (#5904 row 5): deployment-wide answers, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaAdScheduleEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaFrequencyCapEnabled = signal<boolean | null>(null);
@@ -1165,6 +1404,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaOsTargetingEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaConversionEventEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaOptimizationGoalEnabled = signal<boolean | null>(null);
+  /** Whether this deployment sends the Meta attribution setting (#7590); `null` while unanswered. */
+  protected readonly briefCampaignsMetaAttributionSettingEnabled = signal<boolean | null>(null);
   /** Whether the Implement tab searches Google's geo target table — `CampaignListResult.googleGeoSearchEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsGoogleGeoSearchEnabled = signal<boolean | null>(null);
 
@@ -1298,6 +1539,110 @@ export class CampaignsComponent {
   protected readonly emailTemplateSubmittedQuery = signal('');
 
   /**
+   * The event's brand and edition, which the picker searches with before anyone types.
+   *
+   * The LF portal holds every brand's email -- newsletters, education promos, surveys, dozens of
+   * events -- and an unfiltered listing is its newest 500 rows, roughly a week of mixed mail. The
+   * clone decides the send's sender, subscription type and office location, so an event email
+   * should be offered its own brand's templates and nothing else: "KubeCon + CloudNativeCon North
+   * America 2026" searches `kubecon` OR `cloudnativecon` across the whole scan range instead.
+   *
+   * Only an EVENT email has one. A survey picks its template automatically and a newsletter clones
+   * the issue chosen on the Plan tab, so neither shows this picker. Null also when the brief names
+   * no usable brand; the picker then lists the portal exactly as it did before.
+   */
+  protected readonly emailTemplateScope = computed<CampaignEmailTemplateScope | null>(() =>
+    this.isSurvey() || this.isNewsletter() ? null : deriveEmailTemplateScope(this.emailBriefOutput()?.eventDetails)
+  );
+
+  /** Whether the list on screen came from the scoped search, as opposed to a typed query or "Show all". */
+  protected readonly emailTemplatesScoped = signal(false);
+
+  /** The operator asked for every template rather than the event's brand: the scope is skipped until they return to it. */
+  protected readonly emailTemplatesShowAll = signal(false);
+
+  /**
+   * The scoped search found nothing that can be cloned (or failed), so the unfiltered listing was
+   * loaded instead. Said on screen, so an operator does not read the portal's mixed list as the
+   * brand's templates.
+   */
+  protected readonly emailTemplatesScopeFellBack = signal(false);
+
+  /**
+   * How many of the scoped search's rows were hidden as not clone sources: automated workflow
+   * emails, the B half of an A/B pair, this app's own staged drafts, tests, newsletters and draft
+   * copies. Counted rather than silently dropped, so the operator knows they exist.
+   */
+  protected readonly emailTemplatesHiddenCount = signal(0);
+
+  /**
+   * Each scoped row's place relative to the event: this edition, or another edition of the brand.
+   * Empty when the list is not scoped. A Record rather than a Map so the template can index it.
+   */
+  protected readonly emailTemplateFitById = computed<Readonly<Record<string, CampaignEmailTemplateFit>>>(() => {
+    const scope = this.emailTemplateScope();
+    const templates = this.emailTemplates();
+    if (!this.emailTemplatesScoped() || scope === null || templates === null) {
+      return {};
+    }
+    const fits: Record<string, CampaignEmailTemplateFit> = {};
+    for (const template of templates) {
+      fits[template.id] = classifyEmailTemplate(template, scope);
+    }
+    return fits;
+  });
+
+  /** How many scoped rows belong to this edition, for the line above the list. */
+  protected readonly emailTemplateThisEditionCount = computed<number>(
+    () => Object.values(this.emailTemplateFitById()).filter((fit) => fit === 'this-edition').length
+  );
+
+  /** How many scoped rows belong to the brand's OTHER editions. */
+  protected readonly emailTemplateOtherEditionCount = computed<number>(
+    () => Object.values(this.emailTemplateFitById()).filter((fit) => fit === 'other-edition').length
+  );
+
+  /**
+   * Whether the scoped list also shows the brand's other editions. Off for every new scoped search:
+   * the operator wants this event's own templates, and last year's or another region's are one
+   * click away instead of making up most of the list (live: 96 of 114 KubeCon rows were other
+   * editions for a Europe 2028 brief).
+   */
+  protected readonly emailTemplatesShowOtherEditions = signal(false);
+
+  /**
+   * Whether other editions are held back right now: only while this edition HAS templates, since
+   * hiding the rest of a brand with none of its own would leave an empty picker.
+   */
+  protected readonly emailTemplatesHidingOtherEditions = computed<boolean>(
+    () =>
+      this.emailTemplatesScoped() &&
+      !this.emailTemplatesShowOtherEditions() &&
+      this.emailTemplateThisEditionCount() > 0 &&
+      this.emailTemplateOtherEditionCount() > 0
+  );
+
+  /**
+   * The scope the in-flight or current search was dispatched with, as a comparable key ('' when
+   * unscoped). Captured at dispatch, so a handoff for a DIFFERENT event is not mistaken for the
+   * search already on the wire.
+   */
+  private emailSearchScopeKey = '';
+
+  /**
+   * The brief and stage the email copy was last generated for AUTOMATICALLY, so arriving at
+   * Implement again does not redraft over the operator's review. See `generateEmailCopyOnArrival`.
+   */
+  private emailCopyAutoGeneratedFor = '';
+
+  /**
+   * The foundation, brand and template the previous issue's images were last read for, as a
+   * comparable key. A read for the same key (a retry) keeps what is on screen while it runs; any
+   * other clears it first. Reset with the brief. See `prepareNewsletterAudience`.
+   */
+  private newsletterImagesReadFor = '';
+
+  /**
    * What a screen reader announces about the template search.
    *
    * A computed feeding a PERSISTENT region, matching the pattern in implementation-tab: an
@@ -1325,7 +1670,11 @@ export class CampaignsComponent {
       // this is the only place the two texts said different things.
       return q ? `No templates match “${q}”.` : 'This portal has no marketing emails yet.';
     }
-    const count = `${templates.length} template${templates.length === 1 ? '' : 's'} found.`;
+    // A scoped list names its brand, so the count is not heard as the portal's whole template set.
+    const scope = this.emailTemplatesScoped() ? this.emailTemplateScope() : null;
+    const count = scope
+      ? `${templates.length} ${scope.label} template${templates.length === 1 ? '' : 's'} found, ${this.emailTemplateThisEditionCount()} from this edition.`
+      : `${templates.length} template${templates.length === 1 ? '' : 's'} found.`;
     // The truncation cue must carry over, for the same reason the sibling appends its reload
     // instruction: announcing the count alone gives the reassurance without the instruction, and
     // the instruction is the part a screen-reader user cannot recover on their own — nothing else
@@ -1356,10 +1705,11 @@ export class CampaignsComponent {
   /**
    * Whether the listing may have been cut off by the service's unfiltered cap.
    *
-   * Only ever true for an EMPTY query, where a complete portal listing and a truncated first
-   * screen are indistinguishable on the wire. A filtered search is complete-or-error, so this
-   * stays false there — telling someone to narrow a search that was already exhaustive would
-   * send them looking for a template that does not exist.
+   * Only ever true for an EMPTY, unscoped query, where a complete portal listing and a truncated
+   * first screen are indistinguishable on the wire. A filtered or brand-scoped search reads the
+   * newest ~2,000 emails and fails rather than answer "none" when it reaches that bound without
+   * a match, so this stays false there: "search to narrow it" would not help, because a narrower
+   * query reads the same emails.
    */
   protected readonly emailTemplatesTruncated = signal(false);
 
@@ -1452,7 +1802,12 @@ export class CampaignsComponent {
     // RANK BEFORE SLICING. The cap keeps the first N rows, so ranking afterwards could only
     // reorder what survived -- a matching template past the cap would be cut before it could rise,
     // which is exactly the template the operator was looking for.
-    const ranked = this.rankTemplatesForSelectedType(templates);
+    const rankedAll = this.rankTemplatesForSelectedType(templates);
+    // While other editions are held back, only this edition's rows are drawn. Pinned rows below are
+    // still looked up in the FULL ranking, so a selection or suggestion from another edition stays
+    // on screen rather than vanishing behind the filter.
+    const fits = this.emailTemplateFitById();
+    const ranked = this.emailTemplatesHidingOtherEditions() ? rankedAll.filter((t) => fits[t.id] === 'this-edition') : rankedAll;
     const drawn = ranked.slice(0, HUBSPOT_TEMPLATE_RENDER_LIMIT);
 
     // Two rows are always DRAWN, whatever the ranking or the cap does to them:
@@ -1477,11 +1832,11 @@ export class CampaignsComponent {
     const selectedId = this.selectedEmailTemplateId();
     const suggestedId = this.emailTemplateSuggestionId();
     if (suggestedId !== '' && suggestedId !== selectedId) {
-      const suggested = ranked.find((t) => t.id === suggestedId);
+      const suggested = rankedAll.find((t) => t.id === suggestedId);
       if (suggested) pinned.push(suggested);
     }
     if (selectedId !== '') {
-      const selected = ranked.find((t) => t.id === selectedId) ?? this.selectedEmailTemplateRow();
+      const selected = rankedAll.find((t) => t.id === selectedId) ?? this.selectedEmailTemplateRow();
       if (selected) pinned.push(selected);
     }
     const missing = pinned.filter((row) => !drawn.some((t) => t.id === row.id));
@@ -1499,7 +1854,10 @@ export class CampaignsComponent {
   });
 
   /** How many rows the search returned, as opposed to how many are drawn. */
-  protected readonly emailTemplateRenderTotal = computed<number>(() => this.emailTemplates()?.length ?? 0);
+  protected readonly emailTemplateRenderTotal = computed<number>(() =>
+    // While other editions are held back, the list being capped is this edition's, not the brand's.
+    this.emailTemplatesHidingOtherEditions() ? this.emailTemplateThisEditionCount() : (this.emailTemplates()?.length ?? 0)
+  );
 
   /** Whether the render cap actually bit — i.e. rows were fetched that are not on screen. */
   protected readonly emailTemplatesRenderCapped = computed<boolean>(() => this.emailTemplateRenderTotal() > HUBSPOT_TEMPLATE_RENDER_LIMIT);
@@ -1696,8 +2054,13 @@ export class CampaignsComponent {
    * refuses a cross-surface pair, so offering the event stages on the survey surface would offer a
    * choice the server rejects.
    */
-  protected readonly sendTypes = computed<readonly CampaignEmailTypeOption[] | readonly CampaignSurveyTypeOption[]>(() =>
-    this.isSurvey() ? this.surveyAssetTypes() : CAMPAIGN_EMAIL_TYPES
+  protected readonly sendTypes = computed<readonly CampaignEmailTypeOption[] | readonly CampaignSurveyTypeOption[] | readonly CampaignNewsletterTypeOption[]>(
+    () => {
+      if (this.isSurvey()) {
+        return this.surveyAssetTypes();
+      }
+      return this.isNewsletter() ? CAMPAIGN_NEWSLETTER_TYPES : CAMPAIGN_EMAIL_TYPES;
+    }
   );
 
   /**
@@ -1731,6 +2094,19 @@ export class CampaignsComponent {
   protected readonly audienceQaStage = computed<CampaignEmailStage | ''>(() => {
     const stage = this.selectedEmailStage();
     return stage !== undefined && (CAMPAIGN_EMAIL_STAGES as readonly string[]).includes(stage) ? (stage as CampaignEmailStage) : '';
+  });
+
+  /**
+   * The survey or report stage the Audience tab drafts an audience from; '' on every other surface.
+   *
+   * The mirror of `audienceQaStage` above, and needed because of it: that one keeps only the event
+   * stages, since QA takes only those, so a survey stage reaches the tab through this one rather
+   * than being dropped on the way. The tab reads this ALONE to decide whether to draft, so this is
+   * the only place the "is this a survey send" rule is written for the audience.
+   */
+  protected readonly audienceSurveyStage = computed<CampaignSurveyStage | ''>(() => {
+    const stage = this.selectedEmailStage();
+    return stage !== undefined && (CAMPAIGN_SURVEY_STAGES as readonly string[]).includes(stage) ? (stage as CampaignSurveyStage) : '';
   });
 
   /**
@@ -1771,7 +2147,7 @@ export class CampaignsComponent {
    * along with a survey generate. The raw id is kept, so returning to email shows the choice again.
    */
   protected readonly selectedEmailSegment = computed<CampaignEmailSegment | undefined>(() =>
-    this.isSurvey() ? undefined : CAMPAIGN_EMAIL_SEGMENTS.find((segment) => segment === this.selectedEmailSegmentId())
+    this.isSurvey() || this.isNewsletter() ? undefined : CAMPAIGN_EMAIL_SEGMENTS.find((segment) => segment === this.selectedEmailSegmentId())
   );
 
   /**
@@ -1915,10 +2291,16 @@ export class CampaignsComponent {
    * The secondary links the event page published, as the scrape verified them (`verifyPageLink`): the
    * candidates `generatedDestinations` may vouch for, and what the stage request sends as
    * `secondaryLinkUrls` so the controller can judge the body the same way (#3306).
+   *
+   * A survey email adds the Privacy Policy address its standing disclosure block links to
+   * (`SURVEY_DISCLOSURE_LINKS`): a survey has no event page to publish one, and without it the link
+   * lost its `href` here and in the staged draft. The stage request sends this list as `secondaryLinkUrls`, and the
+   * controller judges the body's links against what it receives, so the two agree.
    */
   protected readonly emailExtractedLinks = computed<string[]>(() => {
     const details = this.emailBriefOutput()?.eventDetails;
-    return [details?.cfpUrl, details?.agendaUrl, details?.venueUrl, details?.sponsorshipUrl]
+    const disclosureLinks = this.isSurvey() ? SURVEY_DISCLOSURE_LINKS : [];
+    return [details?.cfpUrl, details?.agendaUrl, details?.venueUrl, details?.sponsorshipUrl, ...disclosureLinks]
       .map((link) => canonicalHttpUrl(link))
       .filter((link) => link !== '');
   });
@@ -1936,8 +2318,31 @@ export class CampaignsComponent {
    * filter here with the validated list closes the gap and makes A's preview agree with what the
    * controller stages -- exactly as `abTestBodyHtmlBPreview` does for B.
    */
-  protected readonly emailBodyHtmlPreview = computed<string>(() =>
-    stripResourceLoadingHtml(this.emailCopy()?.body ?? '', this.generatedDestinations(), this.emailCtaDestination())
+  protected readonly emailBodyHtmlPreview = computed<string>(() => {
+    // A newsletter's links are the addresses in its notes, each judged on its own; no host is
+    // vouched for. See `emailNoteLinks`.
+    const noteLinks = this.emailNoteLinks();
+    if (noteLinks !== null) {
+      // With an image slot line for each of the previous issue's content images, where that issue
+      // had them: the staged draft keeps each image at its line (`withImageSlotLines`). Derived
+      // here rather than written into the copy, so the lines appear whichever of the copy and the
+      // brand-newsletters read answers first, and a regenerated copy gets them again.
+      return stripResourceLoadingHtml(withImageSlotLines(this.emailCopy()?.body ?? '', this.newsletterPreviousBodyImages()), [], '', noteLinks);
+    }
+    return stripResourceLoadingHtml(this.emailCopy()?.body ?? '', this.generatedDestinations(), this.emailCtaDestination());
+  });
+
+  /**
+   * NEWSLETTER only: the addresses in the issue's notes, which are the only links its body and
+   * its button may keep. `null` on every other surface, which keeps the host rule.
+   *
+   * A newsletter has no registration page and no event page, so the host rule (the button's host,
+   * or an LF-owned domain) vouched for nothing and every link an operator had written into the
+   * notes reached the preview and the draft as dead text. The controller judges the staged body
+   * against the same notes, read from the stored brief, so the preview and the draft agree.
+   */
+  protected readonly emailNoteLinks = computed<string[] | null>(() =>
+    this.isNewsletter() ? extractHttpLinks(this.emailBriefOutput()?.eventDetails?.sourceText) : null
   );
 
   /**
@@ -1995,7 +2400,9 @@ export class CampaignsComponent {
     // The PRE-fold body, deliberately. `abTestBodyHtmlBForSend` can carry a refused CTA label
     // that the operator never wrote, and `hasVisibleHtmlText` counts it as visible -- so gating
     // on the folded value would stage a variant B whose entire body IS that label.
-    () => sanitizeDisplayText(this.abTestSubjectB()) !== '' && hasVisibleHtmlText(this.abTestBodyHtmlBPreview())
+    // A newsletter's test varies the subject line alone (its body is the issue's, under the
+    // previous issue's header and footer), so its variant is stageable on the subject.
+    () => sanitizeDisplayText(this.abTestSubjectB()) !== '' && (this.isNewsletter() || hasVisibleHtmlText(this.abTestBodyHtmlBPreview()))
   );
 
   /**
@@ -2038,10 +2445,37 @@ export class CampaignsComponent {
    * hosts above (see `emailHeroImageHost`). This value is still what gets STAGED --
    * campaign-service fetches and re-hosts it behind its own guard at that point -- so it remains
    * the right thing to send, and the wrong thing to render for any other host.
+   *
+   * A survey or report is the exception to all of the above: it scrapes nothing, so its hero is the image the operator
+   * uploaded (`surveyHeroImageUrl`), already hosted in HubSpot and never fetched by this page. Both paths still sit behind
+   * a stageable body, for the data-loss reason in `onStageEmailSend`.
    */
   protected readonly emailHeroImageUrl = computed<string>(() => {
     if (!this.emailBodyIsStageable()) return '';
+    if (this.isSurvey()) return this.surveyHeroImageUrl();
     return canonicalHttpUrl(this.emailBriefOutput()?.eventDetails?.heroImageUrl);
+  });
+
+  /**
+   * The uploaded hero's URL in the form that is staged, or '' when none was uploaded.
+   *
+   * Through `canonicalHttpUrl`, the validator the controller applies, so what is staged and what the controller keeps cannot
+   * differ. Not gated on the body: the series stages one body per send and reads this directly, where `emailHeroImageUrl`
+   * answers for the single send's copy.
+   */
+  protected readonly surveyHeroImageUrl = computed<string>(() => canonicalHttpUrl(this.surveyHeroImage()?.url));
+
+  /**
+   * The hero's alt text: the campaign's name on the survey and report surface, '' everywhere else.
+   *
+   * Without it campaign-service falls back to a generic "Survey banner" for a survey and "Event banner" otherwise, and a
+   * screen reader would announce that instead of what the email is about. Empty on the event surface on purpose: its banner
+   * keeps campaign-service's own default, as it always has. Through `normalizeCampaignEmailHeroAlt`, the normalizer the
+   * controller applies too, so the value staged is the value the controller keeps.
+   */
+  protected readonly emailHeroAlt = computed<string>(() => {
+    if (!this.isSurvey()) return '';
+    return normalizeCampaignEmailHeroAlt(this.emailBriefOutput()?.eventDetails?.name);
   });
 
   /** Sponsors whose logo survives the same validation the controller applies, capped alike. */
@@ -2248,9 +2682,13 @@ export class CampaignsComponent {
    * field -- never invent one -- so an absent url is a deliberate "registration is not the right
    * destination for this stage", not a gap for the UI to fill.
    */
-  protected readonly emailCtaDestination = computed<string>(() =>
-    ctaDestinationFor(this.emailCopy()?.ctaUrl, this.emailBriefOutput()?.eventDetails?.registrationUrl)
-  );
+  protected readonly emailCtaDestination = computed<string>(() => {
+    const noteLinks = this.emailNoteLinks();
+    if (noteLinks !== null) {
+      return noteLinkDestination(this.emailCopy()?.ctaUrl, noteLinks);
+    }
+    return ctaDestinationFor(this.emailCopy()?.ctaUrl, this.emailBriefOutput()?.eventDetails?.registrationUrl);
+  });
 
   /**
    * Whether variant B copy can be (re)generated: same brief precondition as variant A, gated on
@@ -2347,6 +2785,33 @@ export class CampaignsComponent {
   protected readonly emailStagingWarnings = signal<readonly string[]>([]);
 
   /**
+   * The hero image the operator uploaded for a survey or report email: the HubSpot-hosted copy campaign-service returned, or
+   * `null`. A survey has no event page to scrape a banner from, so this is its only hero. Held on the page, not on the
+   * brief: a reload, or a brief restored from an earlier session, starts without one and the operator uploads it again.
+   */
+  protected readonly surveyHeroImage = signal<CampaignEmailHeroImage | null>(null);
+  /**
+   * The picked file shown back to the operator, as an object URL, or '' when there is none. It is the file on THIS machine,
+   * so previewing it sends no request anywhere: the hosted copy is never fetched by the browser, which is the rule the
+   * scraped event banner is held to (see `emailHeroPreviewUrl`).
+   */
+  protected readonly surveyHeroPreviewUrl = signal<string>('');
+  /** Where the hero upload stands. `error` leaves any earlier hero in place: a failed replacement does not remove it. */
+  protected readonly surveyHeroStatus = signal<CampaignEmailHeroUploadStatus>('idle');
+  /** Why the last pick was refused or failed; '' otherwise. */
+  protected readonly surveyHeroError = signal<string>('');
+  /** The file picker's `accept` list, the same one the pre-upload check and the BFF route use. */
+  protected readonly surveyHeroAccept = CAMPAIGN_EMAIL_HERO_IMAGE_ACCEPT;
+  /** The picker's format line ("PNG, JPEG or GIF, up to 2 MB."), read from the constants the limit and the refusal messages live in. */
+  protected readonly surveyHeroFormatHint = CAMPAIGN_EMAIL_HERO_IMAGE_FORMAT_HINT;
+  /**
+   * Whether a hero upload is on the wire. Staging waits for it: the draft is cloned with whatever hero is held at the click,
+   * so one staged now would go out WITHOUT the image the operator just picked, which they would then have to add in HubSpot
+   * by hand. Read by both stage guards (`canStageEmail`, `canStageSequence`), each hint chain, and the single send's re-check.
+   */
+  protected readonly surveyHeroUploading = computed(() => this.surveyHeroStatus() === 'uploading');
+
+  /**
    * How many emails this survey is promoted by: one, or the full three-send series (see
    * `CAMPAIGN_SURVEY_EMAIL_COUNT_OPTIONS`; there is no two-send option).
    *
@@ -2408,6 +2873,34 @@ export class CampaignsComponent {
   protected readonly surveySequenceError = signal<string>('');
   /** Which send is being written right now, for a progress line that says more than a spinner. */
   protected readonly surveySequenceProgress = signal<string>('');
+  /**
+   * Whether the copy on the page carries words of its own, rather than merely existing.
+   *
+   * ONE statement of the rule, read by `canStageEmail`, its hint chain, and -- per send --
+   * `sequenceSendsHaveCopy` below. The guard used to ask only whether `emailCopy()` was non-null,
+   * which admits a copy object whose subject or body came back blank; staging one of those leaves
+   * the cloned template's own words in that field (see `isStageableEmailCopy`).
+   */
+  protected readonly emailCopyStageable = computed(() => isStageableEmailCopy(this.emailCopy(), this.emailBodyHtmlForSend()));
+
+  /**
+   * Whether EVERY send of the series carries its own copy.
+   *
+   * `surveySequenceComplete` counts the sends against the stages; it never looks inside them, so
+   * a series could be staged with `subject` and `bodyHtml` empty on every send -- and upstream
+   * documents both as optional, leaving the cloned template's own words in place. The single send
+   * had carried this rule all along (`canStageEmail`); the series guard simply never got the term.
+   * No staging run is known to have hit this; the term closes a documented gap, not an incident.
+   *
+   * Empty is NOT stageable: a series with no sends written has nothing to stage. `canStageSequence`
+   * also requires `surveySequenceComplete`, so this is belt and braces rather than the only check.
+   */
+  protected readonly sequenceSendsHaveCopy = computed(() => {
+    const sends = this.surveySequenceSends();
+    const brief = this.emailBriefOutput();
+    // Each send judged on the body it will STAGE (`sequenceSendContent`), not the generated one: see `isStageableEmailCopy`.
+    return sends.length > 0 && sends.every((send) => isStageableEmailCopy(send.copy, this.sequenceSendContent(brief, send).bodyHtml));
+  });
 
   /**
    * Whether every send can be staged right now.
@@ -2428,6 +2921,8 @@ export class CampaignsComponent {
       this.surveySequenceState() !== 'generating' &&
       // Nor while the audience is being replaced: `emailAudience()` still holds the old row.
       !this.emailAudienceWriteInFlight() &&
+      // Nor while the hero image is still uploading: every draft would be cloned without it.
+      !this.surveyHeroUploading() &&
       // Nor over the single Stage button's own in-flight or unconfirmed create: send 1 is the same
       // brief, so a series create beside it could clone a second draft. A restarted series is
       // written on NEW briefs, so a hold left on the original brief no longer applies to it (its
@@ -2436,6 +2931,11 @@ export class CampaignsComponent {
       // The WHOLE planned series: after a write that failed partway, the sends that did land stay
       // on screen for review, but staging them would ship a series without its later emails.
       this.surveySequenceComplete() &&
+      // And every one of them written: the count above says the sends EXIST, not that any of them
+      // carries copy. Staging without it sends `subject` and `bodyHtml` up empty, and upstream
+      // documents both as optional, so each draft would keep the cloned template's own words.
+      // `canStageEmail` has always held this rule for the single send.
+      this.sequenceSendsHaveCopy() &&
       !this.sequenceHasHeldSend() &&
       this.emailBriefOutput() !== null &&
       this.activeFoundationSlug() !== '' &&
@@ -2653,11 +3153,25 @@ export class CampaignsComponent {
       // this panel keeps having to close.
       this.emailCopyState() !== 'generating' &&
       this.abTestCopyState() !== 'generating' &&
+      // Nor while the hero image is still uploading: the draft would be cloned without it.
+      !this.surveyHeroUploading() &&
       // A survey series' first send IS this brief: while the series is staging, or holds a send
       // whose draft may exist, a single-send create could clone a second draft for it.
       !this.sequenceLocksSingleSend() &&
       // Email may stage the template as it is; a survey email has to carry its generated copy.
-      (!this.isSurvey() || this.emailCopy() !== null)
+      // So does a newsletter: its template is the PREVIOUS ISSUE, so a draft staged without copy
+      // is last issue's newsletter under this issue's name. `onStageEmailSend` already refused
+      // it, but the button stayed enabled and did nothing when pressed.
+      //
+      // STAGEABLE, not merely present: a copy object whose subject or body came back blank leaves
+      // that field as the template wrote it, which is the same wrong-content draft one field at a
+      // time. One predicate, shared with the series' own per-send check.
+      (!(this.isSurvey() || this.isNewsletter()) || this.emailCopyStageable()) &&
+      // A newsletter's header choice must be complete: an upload still running, or a link that
+      // is not a usable URL, would stage the issue under the previous header while the operator
+      // believes they replaced it.
+      // So must each image slot's, for the same reason.
+      this.newsletterImagesReady()
   );
 
   /**
@@ -2668,6 +3182,15 @@ export class CampaignsComponent {
    * response can settle it, and rendering either answer before one arrives would be a guess.
    */
   protected readonly emailChannelEnabled = signal<boolean | null>(null);
+  /**
+   * Whether a newsletter's brand-newsletters read answered for the current foundation: the
+   * issues come from the brand's HubSpot portal, so an answer proves the channel is connected.
+   * Kept apart from `emailChannelEnabled`, which `loadEmailTemplatesIfNeverAnswered` reads as
+   * "the template search has never answered": setting that flag from this read made a later
+   * switch to the Email surface skip the search and leave the picker blank. Cleared on a
+   * foundation switch, like the flag.
+   */
+  protected readonly newsletterChannelProven = signal(false);
 
   /**
    * The project slug the CURRENT template search was issued against.
@@ -2717,8 +3240,50 @@ export class CampaignsComponent {
       return error;
     }
     const templates = this.emailTemplates();
-    return templates !== null && templates.length === 0 ? 'This HubSpot portal has no marketing emails to clone. Add one in HubSpot, then try again.' : '';
+    if (templates !== null && templates.length === 0) {
+      return 'This HubSpot portal has no marketing emails to clone. Add one in HubSpot, then try again.';
+    }
+    // `autoSelectSurveyTemplate` never takes one of this page's own staged drafts, so a listing of nothing else leaves
+    // the selection empty: said here, or the line would read "Finding a template" for good.
+    // Only for the portal's own listing: `autoSelectSurveyTemplate` ignores a list narrowed by an earlier email search,
+    // and such a search can return exactly the staged drafts while a finished template is merely filtered out.
+    if (
+      this.emailTemplateSubmittedQuery() === '' &&
+      templates !== null &&
+      templates.length > 0 &&
+      templates.every((template) => isAppStagedEmailDraft(template))
+    ) {
+      // A capped listing shows only the most recent emails, so an older finished one may exist beyond it: say what was
+      // seen rather than claiming the whole portal holds none.
+      return this.emailTemplatesTruncated()
+        ? 'The most recent marketing emails in this HubSpot portal are all drafts this page staged earlier, and those are never used as a template. Update a finished email in HubSpot so it is among the most recent, or add one, then try again.'
+        : 'Every marketing email in this HubSpot portal is a draft this page staged earlier, and those are never used as a template. Add a finished email in HubSpot, then try again.';
+    }
+    return '';
   });
+
+  /**
+   * What HubSpot said about the drafts of the series on screen, named by send, as one sentence; '' when nothing.
+   *
+   * Read from the rows, so warnings from an earlier staging attempt are still shown once a retry has skipped those drafts.
+   */
+  protected readonly sequenceDraftWarnings = computed<string>(() =>
+    this.surveySequenceSends()
+      .flatMap((send) => (send.warnings ?? []).map((warning) => `${send.label}: ${warning}`))
+      .join(' ')
+  );
+
+  /**
+   * Whether the hero image is fixed for the series on screen: while its drafts are being created, and once any of them
+   * exists. Every send of a series carries the same hero; changing it between a failed send and its retry would stage the
+   * remaining drafts with a different banner from the ones already created. Starting the series over (`onStartSeriesOver`)
+   * releases it; writing the emails again cannot, since a rewrite is refused once a send is staged.
+   */
+  //
+  // A single send too: once it is staging, staged, held or restored, staging again reuses its draft rather than applying a
+  // replacement, so a changed image would only change the preview. `surveySeriesStarted` is the one statement of "this
+  // survey has a draft", and its Start the series over is what releases the lock.
+  protected readonly surveyHeroLocked = computed(() => this.surveySeriesStarted() || this.emailStaging() === 'staging');
 
   /** The survey surface's template line: its problem, or that the search is still running. */
   protected readonly surveyTemplateHint = computed<string>(() => this.surveyTemplateProblem() || 'Finding a template in this portal to clone.');
@@ -2740,6 +3305,8 @@ export class CampaignsComponent {
 
   /** Survey & Report — the surface whose brief is written from a pasted document, not a scraped event. */
   protected readonly isSurvey = computed(() => this.sendSurface() === 'survey');
+  /** Newsletter: one issue of a brand's recurring newsletter, cloned from its previous issue. */
+  protected readonly isNewsletter = computed(() => this.sendSurface() === 'newsletter');
 
   /**
    * Both SEND surfaces: email and survey.
@@ -2756,13 +3323,16 @@ export class CampaignsComponent {
   protected readonly isEmailLike = computed(() => this.selectedDeliveryType() !== 'paid-marketing');
 
   /**
-   * The Email side's tab set — a plain field, NOT a computed over the active delivery type.
+   * The send container's tab set: `CAMPAIGN_EMAIL_TABS`, minus Audience for a newsletter, which
+   * reuses its previous issue's lists and has no Audience step.
    *
-   * That distinction is the whole point. Both containers stay MOUNTED, so a list keyed on
-   * `isEmail()` would describe *the page* rather than *this container*: while Paid Marketing is
-   * showing, the hidden Email tablist would render the unfiltered four — including the Optimize
-   * button this channel must never offer — and the keyboard handler's bounds would disagree
-   * with the DOM it indexes into. A per-container constant cannot drift with ambient state.
+   * It reads ONE fact, whether the send is a newsletter, and deliberately not which container is
+   * showing. Both containers stay MOUNTED, so a list keyed on `isEmail()` would describe *the
+   * page* rather than *this container*: while Paid Marketing is showing, the hidden Email tablist
+   * would render the unfiltered four — including the Optimize button this channel must never
+   * offer — and the keyboard handler's bounds would disagree with the DOM it indexes into.
+   * Because the set can now shrink, the surface switch moves `selectedEmailTab` off a tab the new
+   * set does not have (see the delivery-type subscription).
    *
    * Email drops **Optimize** because the tab has no meaning here, not because it is unbuilt.
    * Optimize drives keyword and status actions, and `HubSpotDispatcher` implements no
@@ -2781,7 +3351,304 @@ export class CampaignsComponent {
    * one. `MonitoringTabComponent`'s `PlatformType` is
    * `'google' | 'linkedin' | 'reddit' | 'meta'`, none of which is HubSpot.
    */
-  protected readonly emailTabs: readonly CampaignTabOption[] = CAMPAIGN_EMAIL_TABS;
+  protected readonly emailTabs = computed<readonly CampaignTabOption[]>(() =>
+    this.isNewsletter() ? CAMPAIGN_EMAIL_TABS.filter((tab) => tab.id !== 'audience') : CAMPAIGN_EMAIL_TABS
+  );
+
+  /** The breadcrumb's program crumb; a newsletter is its own campaign kind, with no delivery crumb. */
+  protected readonly programBreadcrumbLabel = computed(() =>
+    this.isNewsletter() ? CAMPAIGN_NEWSLETTER_PROGRAM_OPTION.label : this.activeProgramTypeConfig().breadcrumbLabel
+  );
+
+  /** Where the newsletter's recipients stand on Implement, and what to suggest when they cannot be reused. */
+  protected readonly newsletterAudienceState = signal<CampaignNewsletterAudienceState>('idle');
+  protected readonly newsletterAudienceSuggestion = signal<CampaignNewsletterAudienceSuggestion | null>(null);
+  protected readonly newsletterAudienceError = signal('');
+  /** The previous issue whose lists the newsletter was sent to, when they were reused as they were. */
+  protected readonly newsletterAudiencePrecedent = signal('');
+  /**
+   * Name of the previous issue the newsletter is cloned from: the first previous newsletter ticked
+   * on the Plan tab. Implement shows it instead of a template picker, because the template was
+   * already chosen there.
+   */
+  protected readonly newsletterTemplateName = signal('');
+  /**
+   * The previous issue's header image, from the same brand-newsletters read that names the issue
+   * being cloned: what "Keep" keeps, shown beside the header control; null until read or when the
+   * previous issue opens with text.
+   */
+  protected readonly newsletterPreviousHeader = signal<AudienceHeaderImage | null>(null);
+  /**
+   * The previous issue's content images, from the same read: the issue's image slots, which the
+   * staged draft keeps in place unless a slot is given its own image. Empty until read or when the
+   * previous issue's content has no images.
+   */
+  protected readonly newsletterPreviousBodyImages = signal<AudienceContentImage[]>([]);
+  /**
+   * NEWSLETTER only: the image links in the issue's notes, in order, each offered to the image
+   * slot of the same number (product feedback, Dec 7: fill the slots from the notes).
+   */
+  protected readonly newsletterNoteImageLinks = computed<string[]>(() =>
+    this.isNewsletter() ? noteImageLinks(this.emailBriefOutput()?.eventDetails?.sourceText) : []
+  );
+  /**
+   * Whether the issue is cloned from the brand's latest newsletter, as the brand-newsletters read
+   * says: null until it answers (or when no previous issue is ticked). campaign-service reports the
+   * header and content images of the latest issue only (`header_image` / `body_images`), so for an
+   * older one there is nothing to show or replace: the image controls give way to a note and the
+   * draft keeps that issue's images where they were.
+   */
+  protected readonly newsletterTemplateIsLatest = signal<boolean | null>(null);
+  /** Whether the header and image controls are offered: on a newsletter, unless it is cloned from an older issue. */
+  protected readonly newsletterImagesEditable = computed<boolean>(() => this.isNewsletter() && this.newsletterTemplateIsLatest() !== false);
+  /**
+   * What the Implement step says in place of the image controls for an issue cloned from an older
+   * newsletter. The issue's name comes from HubSpot, so it is put in with `split`/`join`: through
+   * `String.replace` a `$&` or `$'` in it would be read as a replacement pattern.
+   */
+  protected readonly newsletterImagesLatestOnlyNote = computed<string>(() =>
+    NEWSLETTER_IMAGES_LATEST_ONLY_NOTE.split('{name}').join(this.newsletterTemplateName() || NEWSLETTER_IMAGES_UNNAMED_TEMPLATE)
+  );
+  /** How many image slots the issue has: one per previous content image and per notes link past them, capped. */
+  private readonly newsletterImageSlotCount = computed<number>(() =>
+    newsletterImageSlotCount(this.newsletterPreviousBodyImages().length, this.newsletterNoteImageLinks().length)
+  );
+  /**
+   * The image slots' choices, by slot, as the slot controls report them. Merged slot by slot and
+   * never emptied by a slot going away: a slot unmounts while the previous issue is read again, and
+   * its choice must be there when it mounts again. Cleared only when the issue changes (see
+   * `newsletterImageScope`).
+   */
+  private readonly newsletterBodyImageChoiceStore = signal<ReadonlyMap<number, NewsletterBodyImageChoice>>(new Map());
+  /**
+   * The image slots' choices the issue stages with, in slot order: only those of slots the issue
+   * still has, and none when the issue is cloned from an older newsletter or the choices were made
+   * for another issue.
+   */
+  protected readonly newsletterBodyImageChoices = computed<NewsletterBodyImageChoice[]>(() => {
+    if (!this.newsletterImagesEditable() || !this.newsletterImageChoicesCurrent()) return [];
+    const count = this.newsletterImageSlotCount();
+    return [...this.newsletterBodyImageChoiceStore().values()].filter((choice) => choice.slot <= count).sort((a, b) => a.slot - b.slot);
+  });
+  /** The header image the issue is staged with, as the header control reports it. Keep, until the operator chooses otherwise. */
+  private readonly newsletterHeaderChoiceStore = signal<NewsletterHeaderImageChoice>(NEWSLETTER_HEADER_KEEP_CHOICE);
+  /** The header choice the issue stages with: the reported one, or keep for an older issue or another issue's choice. */
+  protected readonly newsletterHeaderChoice = computed<NewsletterHeaderImageChoice>(() =>
+    this.newsletterImagesEditable() && this.newsletterImageChoicesCurrent() ? this.newsletterHeaderChoiceStore() : NEWSLETTER_HEADER_KEEP_CHOICE
+  );
+  /**
+   * The issue the image choices above were made for: the brief handed over from Plan, by identity.
+   * The header and image controls live inside the Implement step and are destroyed on a trip to
+   * Plan or Monitor; when they mount again they are handed these choices back
+   * (`newsletterHeaderRestore` / `newsletterBodyImagesRestore`) rather than starting over at
+   * "keep" and overwriting them, but only for the same issue.
+   *
+   * Keyed on the hand-over, not on `emailBriefId`: the id lands after Implement is shown, so a
+   * choice reported before the save finished would be stamped '' and dropped later, and two
+   * unsaved issues would both be ''. The hand-over object is set once per Plan hand-over and is
+   * the same object through the save.
+   */
+  private readonly newsletterImageChoicesBrief = signal<CampaignBriefOutput | null>(null);
+  private readonly newsletterImageChoicesCurrent = computed<boolean>(() => this.newsletterImageChoicesBrief() === this.emailBriefOutput());
+  /**
+   * Bumped whenever the issue's image choices are discarded: a new hand-over from Plan, a
+   * foundation switch, a discarded brief (all through `resetEmailBriefDerivedState`). The header
+   * and image controls are drawn inside `@for` over `newsletterImageScopes`, so a bump replaces any
+   * mounted control with a fresh one rather than leaving it showing the discarded choices.
+   */
+  private readonly newsletterImageScope = signal(0);
+  protected readonly newsletterImageScopes = computed<number[]>(() => [this.newsletterImageScope()]);
+  /** The header choice to restore into a re-mounted header control; null for another issue or none yet. */
+  protected readonly newsletterHeaderRestore = computed<NewsletterHeaderImageChoice | null>(() =>
+    this.newsletterImageChoicesCurrent() ? this.newsletterHeaderChoiceStore() : null
+  );
+  /**
+   * The slot choices to restore into the images control, read by each slot when IT mounts, so a
+   * slot that comes back (after a re-read of the previous issue, or a trip to another tab) gets
+   * its latest choice. Empty for another issue.
+   */
+  protected readonly newsletterBodyImagesRestore = computed<NewsletterBodyImageChoice[]>(() =>
+    this.newsletterImageChoicesCurrent() ? [...this.newsletterBodyImageChoiceStore().values()] : []
+  );
+  /** The mounted header control, for the preview's `Change image` to bring into view and focus. */
+  private readonly newsletterHeaderControl = viewChild(NewsletterHeaderImageComponent);
+  /** The mounted images control, for the preview's `Change images` to bring into view and focus. */
+  private readonly newsletterBodyImagesControl = viewChild(NewsletterBodyImagesComponent);
+  /**
+   * The preview's strip of content images, one entry per image slot: the picture the draft will
+   * carry at the slot's `[Image N]` line, with what the preview says about it. The body frame loads
+   * nothing on purpose, so the slot lines in it are text; this is where each slot's picture is
+   * SEEN, outside the frame, loaded only from the URL the slot control vouches for (`previewUrl`:
+   * a HubSpot host, a local `blob:` of the picked file, a trusted link host) and named otherwise.
+   */
+  protected readonly newsletterBodyImagePreviews = computed<NewsletterBodyImagePreview[]>(() =>
+    this.newsletterBodyImageChoices().map((choice) => ({
+      slot: choice.slot,
+      src: choice.previewUrl,
+      alt: choice.alt || choice.previous?.alt || `Image ${choice.slot}`,
+      caption: newsletterBodyImagePreviewCaption(choice),
+    }))
+  );
+  /**
+   * What the preview says above the body about the issue's header image: which header the draft
+   * opens with and, for an upload, whether it has arrived. Beside the picture when one is loaded,
+   * in its place when the image is named rather than fetched (see `NewsletterHeaderImageChoice`).
+   */
+  protected readonly newsletterHeaderPreviewCaption = computed<string>(() => {
+    // Cloned from an older newsletter: no header choice applies, and the header kept is THAT
+    // issue's, which "the previous issue" would misname. See `newsletterTemplateIsLatest`.
+    if (this.isNewsletter() && !this.newsletterImagesEditable()) {
+      const name = this.newsletterTemplateName();
+      return name === '' ? NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED : NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION.split('{name}').join(name);
+    }
+    const choice = this.newsletterHeaderChoice();
+    const name = choice.previewName;
+    switch (choice.mode) {
+      case 'upload':
+        if (name === '') return 'Upload an image to replace the previous issue’s header';
+        return choice.ready ? `${name} replaces the previous issue’s header` : `Uploading ${name}…`;
+      case 'link':
+        if (name === '') return 'Enter an image link to replace the previous issue’s header';
+        return `Image from ${name} replaces the previous issue’s header; it is copied into HubSpot when the draft is staged`;
+      default:
+        return name === '' ? 'The previous issue’s header is kept' : `The previous issue’s header is kept: ${name}`;
+    }
+  });
+  /**
+   * Whether the header control may offer an upload. The BFF admits a creative-asset upload when
+   * ANY platform's asset capability is on, which the email surface has no read of; a connected
+   * HubSpot channel is the signal this page does have, and a refused upload still comes back as
+   * the BFF's own sentence in the control. null (unknown) keeps the picker held, as the control says.
+   */
+  protected readonly newsletterHeaderUploadAvailable = computed<boolean | null>(() =>
+    this.isNewsletter() ? (this.emailChannelEnabled() ?? (this.newsletterChannelProven() || null)) : null
+  );
+  /** When each of the Implement step's runs began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterAudienceStartedAt = signal<number | null>(null);
+  protected readonly emailCopyStartedAt = signal<number | null>(null);
+  protected readonly emailStagingStartedAt = signal<number | null>(null);
+  /**
+   * The progress panel on a newsletter's Implement step (product feedback, 2026-12-03): the
+   * recipients attach and the draft are written on arrival, and the HubSpot draft is created on
+   * Stage, each behind a portal read of tens of seconds. null while nothing is running, so the
+   * panel appears only when there is a wait to explain. Optimistic steps, not a progress channel:
+   * see `NewsletterProgressComponent`.
+   */
+  protected readonly newsletterImplementProgress = computed<NewsletterProgressStep[] | null>(() => {
+    if (!this.isNewsletter()) return null;
+    const audienceState = this.newsletterAudienceState();
+    const copyState = this.emailCopyState();
+    const staging = this.emailStaging();
+    if (audienceState !== 'loading' && copyState !== 'generating' && staging !== 'staging') return null;
+    const labels = CAMPAIGN_NEWSLETTER_PROGRESS_LABELS;
+    const recipients: NewsletterProgressStep = { key: 'recipients', label: labels.recipients, state: 'pending' };
+    if (audienceState === 'loading') recipients.state = 'active';
+    else if (audienceState === 'attached' || this.emailAudience()?.status === 'built') recipients.state = 'done';
+    else if (audienceState === 'suggested') Object.assign(recipients, { state: 'skipped', hint: 'Confirm the suggested recipients under Send audience.' });
+    else if (audienceState === 'failed') Object.assign(recipients, { state: 'failed', hint: 'See Send audience to set them again.' });
+    const draft: NewsletterProgressStep = { key: 'draft', label: labels.draft, state: 'pending' };
+    if (copyState === 'generating') draft.state = 'active';
+    else if (this.emailCopy() !== null) draft.state = 'done';
+    else if (copyState === 'error') Object.assign(draft, { state: 'failed', hint: 'See the message under Email content.' });
+    const stage: NewsletterProgressStep = { key: 'staging', label: labels.staging, state: 'pending' };
+    if (staging === 'staging') stage.state = 'active';
+    else if (staging === 'done') stage.state = 'done';
+    else if (staging === 'error') Object.assign(stage, { state: 'failed', hint: 'See the message under Stage Email Draft.' });
+    return [recipients, draft, stage];
+  });
+  /** When the running Implement step began, for the panel's elapsed time; null when nothing runs. */
+  protected readonly newsletterImplementProgressStartedAt = computed<number | null>(() => {
+    if (this.newsletterAudienceState() === 'loading') return this.newsletterAudienceStartedAt();
+    if (this.emailCopyState() === 'generating') return this.emailCopyStartedAt();
+    if (this.emailStaging() === 'staging') return this.emailStagingStartedAt();
+    return null;
+  });
+  /**
+   * Why Stage is disabled, in one sentence, or '' when it is not. Shown as text beside the
+   * button, not as a hover tooltip, which keyboard and screen-reader users could not reach. The
+   * ladder is the same order `canStageEmail` checks in, so the first unmet condition is named.
+   * A newsletter's common case is the recipients attach still running on arrival, which used to
+   * read as "an audience write on the Audience tab", a tab the surface does not have.
+   */
+  protected readonly emailStageBlockedReason = computed<string>(() => {
+    if (this.emailBriefOutput() === null) return this.briefRequiredHint;
+    if (this.selectedEmailTemplateId() === '') {
+      // Branches on the SURFACE, because the survey one hides the picker: "choose a template"
+      // would send the operator looking for a control that is not there.
+      if (this.isSurvey()) return this.surveyTemplateHint();
+      if (this.isNewsletter()) return 'Tick a previous newsletter on the Plan tab: it is the template this issue is cloned from.';
+      return 'Choose a template to clone.';
+    }
+    if (this.activeFoundationSlug() === '') return 'Select a foundation to stage this send under.';
+    // Must not depend on `emailStagingMessage`: `cancelStagingPoll` clears that while the
+    // unresolved hold stays, which left Stage disabled with no reason.
+    if (this.emailStagingUnresolved()) return 'The last stage ended without an answer — check HubSpot, then confirm below.';
+    const newsletterWait = 'Waiting for the recipients to attach. Staging opens as soon as that finishes.';
+    // Before the audience-state branches: on a first compose the audience is still null, and
+    // "compose it first" told the operator to do what was running.
+    if (this.emailAudienceWriteInFlight()) {
+      return this.isNewsletter()
+        ? newsletterWait
+        : 'An audience write is still running on the Audience tab (possibly started for another email or project) — wait for it to finish before staging.';
+    }
+    const audience = this.emailAudience();
+    if (audience === null) {
+      if (!this.isNewsletter()) return 'Compose the send audience on the Audience tab first.';
+      // A newsletter has no Audience tab: its recipients are set in the Send audience block.
+      switch (this.newsletterAudienceState()) {
+        case 'loading':
+          return newsletterWait;
+        case 'suggested':
+          return 'Confirm the recipients with Use these recipients above.';
+        case 'failed':
+          return 'The recipients could not be attached. See Send audience above to set them again.';
+        default:
+          return 'The recipients are not set yet. See Send audience above.';
+      }
+    }
+    if (audience.status === 'building') return 'The audience is unconfirmed — reconcile the lists it created before staging.';
+    if (audience.status !== 'built') {
+      return this.isNewsletter()
+        ? 'The recipients could not be attached. See Send audience above to set them again.'
+        : 'The audience failed — compose it again on the Audience tab before staging.';
+    }
+    if (this.emailCopyState() === 'generating' || this.abTestCopyState() === 'generating') return 'Wait for the copy to finish generating before staging.';
+    if (this.surveyHeroUploading()) return 'Wait for the hero image to finish uploading before staging.';
+    if (this.sequenceLocksSingleSend()) return 'The email series below is staging or has an unconfirmed draft for this campaign — finish it first.';
+    // STAGEABLE, not merely present, as `canStageEmail` checks it: a blank subject or body is named here too.
+    if (this.isSurvey() && !this.emailCopyStageable()) return 'Generate the email content first. A survey email is written from its source text.';
+    if (this.isNewsletter() && !this.emailCopyStageable()) return "Generate the newsletter content first, or the draft keeps the previous issue's content.";
+    if (this.isNewsletter() && !this.newsletterHeaderChoice().ready) {
+      return "Finish the header image above: wait for the upload, enter a full image link, or keep the previous issue's header.";
+    }
+    if (this.isNewsletter() && this.newsletterBodyImageChoices().some((choice) => !choice.ready)) {
+      return "Finish the images above: wait for each upload, enter a full image link, or keep the previous issue's image.";
+    }
+    return '';
+  });
+  /**
+   * Who the newsletter issue goes to, and who is kept off it: each attached list by name, size and
+   * its own HubSpot rules. A newsletter has no Audience tab, and its recipients are attached for
+   * the operator rather than by them, so without this the only thing on screen before staging to
+   * tens of thousands of subscribers was "Master list 3797". See `describeNewsletterAudience`.
+   */
+  protected readonly newsletterAudienceIncludes = signal<AudienceSelectionSummaryItem[]>([]);
+  protected readonly newsletterAudienceExcludes = signal<AudienceSelectionSummaryItem[]>([]);
+  protected readonly newsletterAudienceDescribing = signal(false);
+  protected readonly newsletterAudienceDescribeError = signal<string | null>(null);
+  /** Bumped by every describe, so a slower earlier read cannot overwrite a later audience's lists. */
+  private newsletterAudienceDescribeGeneration = 0;
+
+  /** The hint under the email type on Implement, per send surface. */
+  protected readonly emailTypeHint = computed(() => {
+    if (this.isSurvey()) {
+      return 'Change the asset type above the planner — each one is its own brief.';
+    }
+    if (this.isNewsletter()) {
+      return 'Change the brand or the issue on the Plan tab — each issue is its own brief.';
+    }
+    return 'Change the type above the planner — each stage is its own brief.';
+  });
 
   /**
    * Rows from the brief's metrics read, narrowed to the email channel.
@@ -2876,6 +3743,33 @@ export class CampaignsComponent {
    * integration. It is neither, and it gets its own row treatment.
    */
   protected readonly emailMetricsPendingRows = computed<BriefMetricsRow[]>(() => this.emailMetricsRows().filter((row) => row.status === 'not_ready'));
+
+  /**
+   * The pending panel's heading, pluralised here rather than in the template: the noun and the
+   * verb change together, and expressing that inline is the nested ternary the rules forbid.
+   */
+  protected readonly emailMetricsPendingTitle = computed<string>(() => {
+    const count = this.emailMetricsPendingRows().length;
+    return count === 1 ? `${count} draft has no numbers yet` : `${count} drafts have no numbers yet`;
+  });
+
+  /**
+   * One line per pending row: the campaign's name, then campaign-service's reason.
+   *
+   * The metrics row carries only `campaign_id` (upstream's `BriefMetricsRow` has no name), so the
+   * name is looked up in the campaign list this page holds and the id is shown when no row names
+   * it. That list (`briefCampaigns`) is read for the PAID brief, not the email one, so on this
+   * channel the id is what usually shows today; the lookup costs nothing and starts paying the
+   * moment a list for the email brief is loaded, or upstream adds the name to the row.
+   */
+  protected readonly emailMetricsPendingItems = computed<{ id: string; label: string; reason: string }[]>(() => {
+    const names = new Map((this.briefCampaigns() ?? []).map((campaign) => [campaign.id, campaign.campaign_name]));
+    return this.emailMetricsPendingRows().map((row) => ({
+      id: row.campaign_id,
+      label: names.get(row.campaign_id) || row.campaign_id,
+      reason: row.reason || 'No detail was reported for this campaign.',
+    }));
+  });
 
   /**
    * Rows whose read could not be completed — surfaced apart from the measured totals.
@@ -3012,12 +3906,32 @@ export class CampaignsComponent {
   });
 
   public constructor() {
+    // Re-read what the newsletter's recipients are whenever the attached audience changes: a list
+    // attached from the previous issue, one confirmed from the suggestion, one restored with a
+    // saved brief. Keyed on the row, so a re-render of the same audience reads nothing.
+    toObservable(
+      computed(() => {
+        const audience = this.emailAudience();
+        return this.isNewsletter() && audience?.status === 'built'
+          ? [
+              this.activeFoundationSlug(),
+              audience.id,
+              audience.version,
+              audience.platformMasterListId ?? '',
+              (audience.suppressionListIds ?? []).join(','),
+            ].join('|')
+          : '';
+      })
+    )
+      .pipe(distinctUntilChanged(), takeUntilDestroyed())
+      .subscribe(() => this.describeNewsletterAudience());
+
     // The Optimize tab's negative-keyword and keyword-targeting results belong to this page's (project, brief): the same
     // address the tab is given. Reported from here, not from the tab, because the tab is destroyed
     // whenever another tab is open, and a switch made there would otherwise never clear anything.
     // The brief id goes empty while a Proceed save runs (and stays empty after a failed one); the
     // service treats an empty brief as the same project's, so that is never read as a brief switch.
-    // Removed keywords are project-level, so they are scoped by the project alone.
+    // Removed keywords and LinkedIn bid currencies are project-level, so they are scoped by the project alone.
     toObservable(computed(() => `${this.activeFoundationSlug()}\u0000${this.briefPersistence().briefId ?? ''}`))
       .pipe(takeUntilDestroyed())
       .subscribe((scope) => {
@@ -3025,15 +3939,21 @@ export class CampaignsComponent {
         this.negativeKeywordsService.setScope(projectSlug, briefId);
         this.keywordTargetingService.setScope(projectSlug, briefId);
         this.removedKeywordsService.setScope(projectSlug);
+        this.linkedInBidCurrencyService.setScope(projectSlug);
       });
     this.destroyRef.onDestroy(() => {
       // Leaving the page abandons a series being written or staged: the loops re-check the
       // generation after every await, so none of them creates another HubSpot draft for a page
       // that no longer exists.
       this.surveySequenceGeneration++;
+      // The preview's object URL holds the picked file in memory until it is revoked, and an upload still on the wire
+      // must not write its answer into a page that is gone.
+      this.surveyHeroGeneration++;
+      this.releaseSurveyHeroPreview();
       this.negativeKeywordsService.releaseScope();
       this.keywordTargetingService.releaseScope();
       this.removedKeywordsService.releaseScope();
+      this.linkedInBidCurrencyService.releaseScope();
     });
 
     // Discard the persistence state when the selected foundation changes — see
@@ -3091,7 +4011,15 @@ export class CampaignsComponent {
         this.emailTemplateSubmittedQuery.set('');
         this.emailTemplatesTruncated.set(false);
         this.emailChannelEnabled.set(null);
+        this.newsletterChannelProven.set(false);
         this.emailTemplatesError.set(null);
+        // The brand scope is per-search, and "Show all" was a choice about the previous portal.
+        this.emailTemplatesScoped.set(false);
+        this.emailTemplatesShowAll.set(false);
+        this.emailTemplatesShowOtherEditions.set(false);
+        this.emailTemplatesScopeFellBack.set(false);
+        this.emailTemplatesHiddenCount.set(0);
+        this.emailSearchScopeKey = '';
         this.selectedEmailTemplateId.set('');
         this.selectedEmailTemplateRow.set(null);
         // The brief-derived state too. `emailBriefId` is scoped to a (project, event) row, and
@@ -3140,25 +4068,87 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInTextAdsEnabled.set(null);
         this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
         this.briefCampaignsLinkedInTargetingEnabled.set(null);
+        this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+        this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
+        this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+        this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
+        this.briefCampaignsRedditEntityStatusEnabled.set(null);
+        this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
+        this.briefCampaignsRedditKeywordAddEnabled.set(null);
+        this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+        this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
+        this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
         this.briefCampaignsLinkedInConversionsEnabled.set(null);
+        this.briefCampaignsLinkedInLeadGenEnabled.set(null);
+        this.briefCampaignsLinkedInCarouselEnabled.set(null);
+        this.briefCampaignsLinkedInDocumentEnabled.set(null);
+        this.briefCampaignsLinkedInBoostEnabled.set(null);
         this.briefCampaignsLinkedInTargetCostEnabled.set(null);
+        this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
+        this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+        this.briefCampaignsLinkedInEngagementEnabled.set(null);
+        this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+        this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
+        this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(null);
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+        this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
         this.briefCampaignsTwitterCreateEnabled.set(null);
+        this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+        this.briefCampaignsTwitterWebsiteConversions.set(null);
         this.briefCampaignsMetaInstagramDsaEnabled.set(null);
         this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
         this.briefCampaignsMetaCallToActionEnabled.set(null);
         this.briefCampaignsMetaLeadFormsEnabled.set(null);
+        this.briefCampaignsMetaCarouselEnabled.set(null);
+        this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
+        this.briefCampaignsMetaVideoEnabled.set(null);
         this.briefCampaignsMetaInterestTargetingEnabled.set(null);
         this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
+        this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
+        this.briefCampaignsMetaRegionTargetingEnabled.set(null);
         this.briefCampaignsMetaAdScheduleEnabled.set(null);
         this.briefCampaignsMetaFrequencyCapEnabled.set(null);
         this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
         this.briefCampaignsMetaOsTargetingEnabled.set(null);
         this.briefCampaignsMetaConversionEventEnabled.set(null);
         this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
+        this.briefCampaignsMetaAttributionSettingEnabled.set(null);
         this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
+        this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
+        this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
+        this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+        this.briefCampaignsRedditBidStrategiesEnabled.set(null);
+        this.briefCampaignsRedditTargetingLookupEnabled.set(null);
+        this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+        this.briefCampaignsGoogleCountdownEnabled.set(null);
+        this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+        this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+        this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
+        this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
+        this.briefCampaignsGoogleTrackingEnabled.set(null);
+        this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
+        this.briefCampaignsRedditDemographicsEnabled.set(null);
+        this.briefCampaignsRedditPlacementsEnabled.set(null);
+        this.briefCampaignsRedditBudgetTypeEnabled.set(null);
+        this.briefCampaignsRedditPixelListEnabled.set(null);
+        this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(null);
+        this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+        this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+        this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+        this.briefCampaignsRedditTrafficGoalEnabled.set(null);
+        this.briefCampaignsRedditEventTrackersEnabled.set(null);
+        this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
+        this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
+        this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
+        this.briefCampaignsRedditSpendCapEnabled.set(null);
+        this.briefCampaignsRedditLeadGenerationEnabled.set(null);
+        this.briefCampaignsRedditManualCpmCpvEnabled.set(null);
+        this.briefCampaignsRedditAdPerVariantEnabled.set(null);
+        this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
+        this.briefCampaignsRedditVideoEnabled.set(null);
+        this.briefCampaignsRedditCarouselEnabled.set(null);
         this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
         this.briefCampaignsGoogleConversionActionsEnabled.set(null);
         this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -3210,7 +4200,29 @@ export class CampaignsComponent {
 
     // Mirror the program control into the signal. A program switch changes the whole
     // brief context (URL scrape, copy), so it resets the brief + returns to planning.
+    // The first selector. Newsletter switches the SEND SURFACE and leaves the program alone; a
+    // program type switches the program and leaves Newsletter for Email.
+    this.selectorForm.controls.programPicker.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      if (value === 'newsletter') {
+        if (this.selectorForm.controls.deliveryType.value !== 'newsletter') {
+          this.selectorForm.controls.deliveryType.setValue('newsletter');
+        }
+        return;
+      }
+      if (this.selectorForm.controls.deliveryType.value === 'newsletter') {
+        this.selectorForm.controls.deliveryType.setValue('email');
+      }
+      if (value !== this.selectorForm.controls.programType.value) {
+        this.selectorForm.controls.programType.setValue(value);
+      }
+    });
+
     this.selectorForm.controls.programType.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      // Keep the first selector in step when the program moves on its own (a restore adopting the
+      // brief's program), except on the newsletter surface, where the selector says Newsletter.
+      if (this.selectorForm.controls.programPicker.value !== 'newsletter' && this.selectorForm.controls.programPicker.value !== value) {
+        this.selectorForm.controls.programPicker.setValue(value, { emitEvent: false });
+      }
       if (value === this.selectedProgramType()) {
         return;
       }
@@ -3278,7 +4290,21 @@ export class CampaignsComponent {
     this.abTestForm.controls.enabled.valueChanges.pipe(takeUntilDestroyed()).subscribe((enabled) => {
       if (!enabled) {
         this.clearAbTestDraft();
+        return;
       }
+      // Ticking the box IS asking for a variant B, so it is drafted straight away rather than after
+      // a second "Generate variant B" click; the three B fields stay editable for review. Only when
+      // B is still empty -- a tick never overwrites a variant the operator already wrote or edited.
+      // Deferred a tick so `abTestEnabled`, which `canGenerateAbTestCopy` reads, has seen the value.
+      queueMicrotask(() => {
+        const empty =
+          this.abTestForm.controls.subjectB.value.trim() === '' &&
+          this.abTestForm.controls.bodyHtmlB.value.trim() === '' &&
+          this.abTestForm.controls.preheaderB.value.trim() === '';
+        if (empty && this.canGenerateAbTestCopy()) {
+          void this.onGenerateAbTestCopy();
+        }
+      });
     });
 
     this.selectorForm.controls.deliveryType.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
@@ -3307,15 +4333,22 @@ export class CampaignsComponent {
       // Only when the SURFACE changes. Returning to the surface last used -- the round trip
       // through Paid Marketing -- keeps its selection: its type is valid there, and resetting it
       // discarded a chosen stage's brief, audience and copy.
-      if ((value === 'survey' || value === 'email') && value !== this.sendSurface()) {
+      if ((value === 'survey' || value === 'email' || value === 'newsletter') && value !== this.sendSurface()) {
         this.sendSurface.set(value);
-        // Survey has no A/B control, so a variant B left armed on Email would stage invisibly.
-        if (value === 'survey' && this.abTestForm.controls.enabled.value) {
+        // A survey has no A/B control, so a variant B left armed on Email would stage invisibly. A
+        // newsletter has a subject-line one, but a variant B written for an event email is not
+        // this issue's: either switch disarms it, and the operator opts in again for the issue.
+        if ((value === 'survey' || value === 'newsletter') && this.abTestForm.controls.enabled.value) {
           this.abTestForm.controls.enabled.setValue(false);
         }
-        const defaultTypeId = value === 'survey' ? DEFAULT_CAMPAIGN_SURVEY_TYPE_ID : DEFAULT_CAMPAIGN_EMAIL_TYPE_ID;
+        const defaultTypeId = defaultSendTypeId(value);
         this.onSelectEmailType(defaultTypeId);
         this.selectorForm.controls.emailType.setValue(defaultTypeId, { emitEvent: false });
+        // A newsletter has no Audience tab (`emailTabs`). Left on it, the audience panel stayed
+        // on screen with no tab button selected and no way to tell which step this was.
+        if (value === 'newsletter' && this.selectedEmailTab() === 'audience') {
+          this.selectedEmailTab.set('planning');
+        }
       }
 
       // Re-evaluate the picker on RETURN to email, for the reason the foundation-switch handler
@@ -3368,6 +4401,7 @@ export class CampaignsComponent {
         // operator is already searching, and skipped while a request is in flight.
         if (tab === 'implementation') {
           this.loadEmailTemplatesIfNeverAnswered();
+          this.generateEmailCopyOnArrival();
         }
         // Re-read on every entry rather than once, unlike the picker above. The picker's contents
         // change only when someone edits templates in HubSpot; these numbers change the moment a
@@ -3432,7 +4466,7 @@ export class CampaignsComponent {
    */
   protected onTabKeydown(event: KeyboardEvent, currentIndex: number, owner: CampaignDeliveryType): void {
     // Both send surfaces share the email tab set; only paid has its own (it alone has Optimize).
-    const tabs = owner === 'paid-marketing' ? this.tabs : this.emailTabs;
+    const tabs = owner === 'paid-marketing' ? this.tabs : this.emailTabs();
     let newIndex: number | null = null;
 
     if (event.key === 'ArrowRight') {
@@ -3526,7 +4560,7 @@ export class CampaignsComponent {
         brief,
         (status) => {
           if (status === 'none') {
-            this.openInPlanningEditor(brief);
+            this.reopenImplementBrief(brief);
             return;
           }
           this.editBriefError.set('The saved brief could not be opened here, so nothing was opened. Reload the page and open it from the Plan tab.');
@@ -3535,7 +4569,7 @@ export class CampaignsComponent {
       );
       return;
     }
-    this.openInPlanningEditor(brief);
+    this.reopenImplementBrief(brief);
   }
 
   /**
@@ -3625,10 +4659,7 @@ export class CampaignsComponent {
     // restore path included — a restored brief's lists are equally the ones the editor opens on,
     // and leaving a previous generation's baseline standing behind it would let edits typed over
     // the restored brief carry onto a later, unrelated generation.
-    this.generatorExtensions = {
-      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
-      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
-    };
+    this.generatorExtensions = this.extensionBaselineOf(brief);
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
     this.twitterCarryDiscarded = false;
@@ -3750,7 +4781,12 @@ export class CampaignsComponent {
     if (restoringBriefId !== undefined && restoringBriefId !== '') {
       this.emailBriefId.set(restoringBriefId);
     }
-    this.selectedEmailTab.set('audience');
+    // A newsletter has no Audience tab: it goes straight to Implement and reuses its previous
+    // issue's lists there (prepareNewsletterAudience).
+    this.selectedEmailTab.set(this.isNewsletter() ? 'implementation' : 'audience');
+    if (this.isNewsletter()) {
+      void this.prepareNewsletterAudience(brief);
+    }
     // Set directly rather than through `selectTab`, so the two things that tab's entry does have
     // to be done here as well. Saving the plan is the one that matters: a compose with no brief
     // id creates a real HubSpot list and attaches it to nothing.
@@ -3764,10 +4800,35 @@ export class CampaignsComponent {
     // Not when that very search is already on the wire: the reset above starts it on Survey when
     // the selection came from a filtered list, and a second one would walk the portal again only
     // for the generation check to discard the first.
+    // The SCOPE must match too: a scoped search still running for the previous event's brand is not
+    // the one this event needs, and skipping on it would leave the wrong brand's templates listed.
+    const pendingScopeKey = this.emailTemplatesShowAll() ? '' : (this.emailTemplateScope()?.phrases.join('|') ?? '');
     const unfilteredSearchPending =
-      this.emailTemplatesLoading() && this.emailTemplateSubmittedQuery() === '' && this.emailSearchProjectSlug() === this.activeFoundationSlug();
-    if (!unfilteredSearchPending) {
+      this.emailTemplatesLoading() &&
+      this.emailTemplateSubmittedQuery() === '' &&
+      this.emailSearchProjectSlug() === this.activeFoundationSlug() &&
+      this.emailSearchScopeKey === pendingScopeKey;
+    // A newsletter is cloned from the brand's previous issue, whose id the planner already found
+    // and stored as the first reference: select it by id. Not a brand SEARCH -- a filtered search
+    // walks the whole portal and can outrun the template lookup's time budget on a large one,
+    // which failed the whole picker. Staging reads the id, so the row need not be in the list.
+    const newsletterTemplateId = this.isNewsletter() ? (brief.eventDetails?.referenceEmailIds?.[0] ?? '') : '';
+    if (newsletterTemplateId !== '') {
+      this.selectedEmailTemplateId.set(newsletterTemplateId);
+      // And NO portal walk at all. The newsletter UI never shows the picker, so the unfiltered
+      // search that still ran here listed nothing anyone could see -- but its `possiblyTruncated`
+      // answer set the flag behind "This may be a partial list. Search to narrow it.", and the
+      // live region that sentence feeds is mounted outside the tab switch, so operators met it
+      // on every tab of a newsletter (product feedback, 2026-12-03). Cleared explicitly as well:
+      // a walk an event email started earlier in the session can have left it set.
+      this.emailTemplatesTruncated.set(false);
+    } else if (!unfilteredSearchPending) {
       this.searchEmailTemplates('');
+    }
+    // A newsletter lands on Implement directly (above), not through `selectTab`, so the draft
+    // that tab's entry starts is started here.
+    if (this.isNewsletter()) {
+      this.generateEmailCopyOnArrival();
     }
   }
 
@@ -3932,6 +4993,120 @@ export class CampaignsComponent {
     this.emailAudienceSkipped.set(false);
   }
 
+  /** Attach the suggested newsletter recipients the operator reviewed on Implement. */
+  protected async onConfirmNewsletterAudience(): Promise<void> {
+    const suggestion = this.newsletterAudienceSuggestion();
+    const brief = this.emailBriefOutput();
+    const projectSlug = this.activeFoundationSlug();
+    if (suggestion === null || brief === null || projectSlug === '' || suggestion.includeLists.length === 0 || suggestion.suppressionLists.length === 0) {
+      return;
+    }
+    this.newsletterAudienceState.set('loading');
+    this.newsletterAudienceStartedAt.set(Date.now());
+    // The attach is awaited, and the operator can plan another issue meanwhile: what it answers
+    // is written to the page only while this brief is still the one on it.
+    const isCurrent = (): boolean => this.emailBriefOutput() === brief && this.activeFoundationSlug() === projectSlug;
+    try {
+      const briefId = await this.ensureEmailBriefId(brief, projectSlug);
+      if (!isCurrent()) {
+        return;
+      }
+      const attached = await this.attachNewsletterLists(
+        projectSlug,
+        briefId,
+        suggestion.includeLists.map((list) => list.listId),
+        suggestion.suppressionLists.map((list) => list.listId),
+        'Brand newsletter subscription lists',
+        isCurrent
+      );
+      if (attached) {
+        this.newsletterAudiencePrecedent.set('');
+      }
+    } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
+      this.newsletterAudienceState.set('failed');
+      this.newsletterAudienceError.set(this.sendWorkflowErrorText(error, 'The recipients could not be attached.'));
+    }
+  }
+
+  /**
+   * Read what the newsletter's attached lists are, for the "Who this issue goes to" panel.
+   *
+   * Driven by the audience row itself (see the constructor), so it answers for a list attached a
+   * moment ago, one confirmed from the suggestion and one restored with a saved brief alike. The
+   * ids are shown at once and each is replaced by its name, size and rules when the read lands;
+   * a failed read leaves the ids and says so, because the audience is attached either way.
+   */
+  protected describeNewsletterAudience(): void {
+    const generation = ++this.newsletterAudienceDescribeGeneration;
+    const audience = this.emailAudience();
+    const projectSlug = this.activeFoundationSlug();
+    this.newsletterAudienceDescribeError.set(null);
+    if (!this.isNewsletter() || audience === null || audience.status !== 'built' || projectSlug === '') {
+      this.newsletterAudienceIncludes.set([]);
+      this.newsletterAudienceExcludes.set([]);
+      this.newsletterAudienceDescribing.set(false);
+      return;
+    }
+    const master = (audience.platformMasterListId ?? '').trim();
+    const includeIds = (audience.includeListIds?.length ?? 0) > 0 ? [...(audience.includeListIds ?? [])] : [master].filter((id) => id !== '');
+    const excludeIds = [...(audience.suppressionListIds ?? [])];
+    const unnamed = (listId: string): AudienceSelectionSummaryItem => ({ listId, name: `List ${listId}`, hubspotUrl: '', description: null });
+    this.newsletterAudienceIncludes.set(includeIds.map(unnamed));
+    this.newsletterAudienceExcludes.set(excludeIds.map(unnamed));
+    const listIds = [...new Set([...includeIds, ...excludeIds])].slice(0, AUDIENCE_DESCRIBE_MAX_LIST_IDS);
+    if (listIds.length === 0) {
+      this.newsletterAudienceDescribing.set(false);
+      return;
+    }
+    this.newsletterAudienceDescribing.set(true);
+    this.campaignService
+      .describeAudienceLists(projectSlug, { listIds })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (descriptions) => {
+          if (generation !== this.newsletterAudienceDescribeGeneration) {
+            return;
+          }
+          const byId = new Map(descriptions.map((description) => [description.listId, description]));
+          const described = (listId: string): AudienceSelectionSummaryItem => {
+            const description = byId.get(listId);
+            if (description === undefined) {
+              return unnamed(listId);
+            }
+            return {
+              listId,
+              name: description.name || `List ${listId}`,
+              ...(description.size !== undefined ? { size: description.size } : {}),
+              hubspotUrl: description.hubspotUrl,
+              description,
+            };
+          };
+          this.newsletterAudienceIncludes.set(includeIds.map(described));
+          this.newsletterAudienceExcludes.set(excludeIds.map(described));
+          this.newsletterAudienceDescribing.set(false);
+        },
+        error: (error: unknown) => {
+          if (generation !== this.newsletterAudienceDescribeGeneration) {
+            return;
+          }
+          console.error("Failed to read what the newsletter's lists contain:", error);
+          this.newsletterAudienceDescribing.set(false);
+          this.newsletterAudienceDescribeError.set('The lists could not be read from HubSpot, so only their ids are shown. Check them there before sending.');
+        },
+      });
+  }
+
+  /** Try the newsletter's recipients again after a failed read or attach. */
+  protected onRetryNewsletterAudience(): void {
+    const brief = this.emailBriefOutput();
+    if (brief !== null) {
+      void this.prepareNewsletterAudience(brief);
+    }
+  }
+
   /** The operator checked HubSpot after a stage that ended without an answer; release ITS locks only. */
   protected onAcknowledgeStagingUnresolved(): void {
     // Not while this scope's create is still on the wire: the draft may not have appeared YET.
@@ -4021,6 +5196,9 @@ export class CampaignsComponent {
     this.emailCopyGeneration++;
     this.emailCopy.set(null);
     this.emailCopyState.set('idle');
+    // The copy is gone, so the once-per-stage auto-draft latch goes with it: left set, the next
+    // arrival for the same stage skipped the draft and Stage cloned the template's old content.
+    this.emailCopyAutoGeneratedFor = '';
     this.emailCopyError.set('');
 
     // Variant B is segment-scoped the same way variant A is -- its draft was composed against the
@@ -4088,8 +5266,13 @@ export class CampaignsComponent {
     // first, so returning to the asset writes on new briefs rather than its staged ones.
     this.retireStagedSeries();
     this.resetSurveySequence();
+    // A survey and a report are different assets, each its own brief: the banner uploaded for one is not the other's.
+    this.clearSurveyHero();
     this.emailCopy.set(null);
     this.emailCopyState.set('idle');
+    // The copy is gone, so the once-per-stage auto-draft latch goes with it: left set, the next
+    // arrival for the same stage skipped the draft and Stage cloned the template's old content.
+    this.emailCopyAutoGeneratedFor = '';
     this.emailCopyError.set('');
 
     // Variant B is brief-scoped the same way variant A is — a stale draft from the previous
@@ -4158,6 +5341,81 @@ export class CampaignsComponent {
   }
 
   /**
+   * Upload the picked file as the survey or report email's hero image.
+   *
+   * The file is checked here first (type and size, `campaignEmailHeroImageFileError`) so the common mistakes get their reason
+   * without a round trip; the BFF and campaign-service check the bytes again. A refused pick leaves any hero already
+   * uploaded in place, and so does a failed replacement: only a successful upload swaps the image.
+   *
+   * The preview is the picked file itself, as an object URL made once the upload has succeeded: a failed upload leaves no
+   * object URL behind, and the browser never fetches the hosted copy.
+   */
+  protected async onSurveyHeroFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    // Cleared so that picking the same file again, after a Remove or a failure, still fires `change`.
+    input.value = '';
+    if (file === null) {
+      return;
+    }
+    // The picker is disabled then too; a change event is not a promise it was.
+    if (this.surveyHeroLocked()) {
+      return;
+    }
+
+    const refusal = campaignEmailHeroImageFileError(file);
+    if (refusal !== '') {
+      this.refuseSurveyHeroPick(refusal);
+      return;
+    }
+    const projectSlug = this.activeFoundationSlug();
+    if (projectSlug === '') {
+      this.refuseSurveyHeroPick('No foundation is selected. Reload the campaigns page from the sidebar.');
+      return;
+    }
+
+    // Bumped BEFORE the await, so a second pick, a Remove, a new brief or a foundation switch landing while this one is on
+    // the wire makes this answer drop itself.
+    const generation = ++this.surveyHeroGeneration;
+    const isCurrent = (): boolean => generation === this.surveyHeroGeneration;
+    this.surveyHeroStatus.set('uploading');
+    this.surveyHeroError.set('');
+
+    try {
+      const hero = await firstValueFrom(this.campaignService.uploadEmailHeroImage(file, projectSlug));
+      if (!isCurrent()) {
+        return;
+      }
+      this.releaseSurveyHeroPreview();
+      this.surveyHeroPreviewUrl.set(URL.createObjectURL(file));
+      this.surveyHeroImage.set(hero);
+      // Cleared too: a pick refused while this upload was on the wire left its reason showing, and the image that has now
+      // landed is not that file.
+      this.surveyHeroError.set('');
+      this.surveyHeroStatus.set('idle');
+    } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
+      // The reader the workflow build uses, and for the same reason: the BFF's own words (a 413 naming the limit, a 415
+      // naming the types, campaign-service's reason for a refused connection) are the actionable part.
+      this.surveyHeroError.set(this.sendWorkflowErrorText(error, CAMPAIGN_EMAIL_HERO_IMAGE_FAILED_MESSAGE));
+      this.surveyHeroStatus.set('error');
+    }
+  }
+
+  /**
+   * Remove the uploaded hero, so the next draft is staged without one. The image stays in HubSpot's file manager, where
+   * campaign-service put it; this page cannot delete it, and a draft already staged keeps its copy.
+   */
+  protected onRemoveSurveyHero(): void {
+    if (this.surveyHeroLocked()) {
+      return;
+    }
+    this.clearSurveyHero();
+  }
+
+  /**
    * Generate email copy for the brief.
    *
    * Brief-scoped upstream (`/briefs/{id}/email-copy`), so the brief must be persisted first —
@@ -4185,6 +5443,7 @@ export class CampaignsComponent {
     const isCurrent = (): boolean => generation === this.emailCopyGeneration;
 
     this.emailCopyState.set('generating');
+    this.emailCopyStartedAt.set(Date.now());
     this.emailCopyError.set('');
     // Drop the PREVIOUS copy before regenerating. Leaving it would put stale copy on screen beside
     // a "could not be generated" error, and `onStageEmailSend` reads `emailCopy()` unconditionally
@@ -4211,7 +5470,8 @@ export class CampaignsComponent {
           projectSlug,
           briefId,
           this.selectedEmailStage(),
-          this.isSurvey() ? undefined : 'urgency-fomo',
+          // Nor for a newsletter: an issue is news, and the variant frames it as a deadline.
+          this.isSurvey() || this.isNewsletter() ? undefined : 'urgency-fomo',
           this.selectedEmailSegment()
         )
       );
@@ -4321,7 +5581,10 @@ export class CampaignsComponent {
       if (this.abTestForm.controls.subjectB.value === clearedSubjectB) {
         this.abTestForm.controls.subjectB.setValue(result.copy.subject ?? '');
       }
-      if (this.abTestForm.controls.bodyHtmlB.value === clearedBodyHtmlB) {
+      // Not for a newsletter: its variant differs by subject and preheader only, and the body the
+      // generator wrote with them is a second issue nobody reviews. The control stays empty and
+      // `onStageEmailSend` sends no body B for the surface anyway.
+      if (!this.isNewsletter() && this.abTestForm.controls.bodyHtmlB.value === clearedBodyHtmlB) {
         this.abTestForm.controls.bodyHtmlB.setValue(result.copy.body ?? '');
       }
       // Guarded like the others: this field HAS its own input, so an operator can type into it
@@ -4534,7 +5797,10 @@ export class CampaignsComponent {
       return;
     }
     const staged: string[] = [...this.sequenceStagedBriefIds()];
-
+    // Read ONCE, here, after the last await above: every send of the series is staged with the same hero. Reading it per
+    // send would let a Remove or a replacement during the loop leave the first drafts with one image and the later ones
+    // with another, or none.
+    const hero = this.heroConfigFields(this.surveyHeroImageUrl(), this.emailRegistrationUrl(), this.emailHeroAlt());
     for (const send of sends) {
       if (staged.includes(send.briefId)) {
         continue;
@@ -4548,7 +5814,9 @@ export class CampaignsComponent {
       try {
         let outcome: { jobId: string; error?: string; indeterminate?: boolean };
         try {
-          outcome = await firstValueFrom(this.campaignService.createCampaign(this.sequenceStageRequest(brief, send, sourceEmailId), projectSlug, send.briefId));
+          outcome = await firstValueFrom(
+            this.campaignService.createCampaign(this.sequenceStageRequest(brief, send, sourceEmailId, hero), projectSlug, send.briefId)
+          );
         } catch (error) {
           // The request was SENT and no answer arrived -- a dropped connection, a gateway 5xx --
           // so the draft may exist, as the single-send path assumes. Held, not retried. Only an
@@ -4642,7 +5910,12 @@ export class CampaignsComponent {
         }
         const draftUrl = this.hubspotDraftUrl(hubspotResult?.hubspotUrl);
         const draftId = hubspotResult?.campaignId ?? '';
-        this.surveySequenceSends.update((rows) => rows.map((row) => (row.briefId === send.briefId ? { ...row, draftUrl, draftId } : row)));
+        // The draft's warnings stay on its row: a retry after a later send fails skips this one, and its warnings must
+        // still be shown then (`sequenceDraftWarnings`).
+        const warnings = hubspotResult?.warnings ?? [];
+        this.surveySequenceSends.update((rows) =>
+          rows.map((row) => (row.briefId === send.briefId ? { ...row, draftUrl, draftId, ...(warnings.length > 0 ? { warnings } : {}) } : row))
+        );
 
         staged.push(send.briefId);
         this.sequenceStagedBriefIds.set([...staged]);
@@ -4650,13 +5923,22 @@ export class CampaignsComponent {
         if (!isCurrent()) {
           return;
         }
-        this.sequenceStagingMessage.set(`${this.sendWorkflowErrorText(error, 'The draft could not be created.')} (${send.label})`);
+        // With the warnings of drafts already created, which a retry will skip and so never report again.
+        const earlier = this.sequenceDraftWarnings();
+        this.sequenceStagingMessage.set(
+          `${this.sendWorkflowErrorText(error, 'The draft could not be created.')} (${send.label})${earlier === '' ? '' : ` Check the drafts already created: ${earlier}`}`
+        );
         this.sequenceStagingState.set('error');
         return;
       }
     }
 
-    this.sequenceStagingMessage.set(`All ${sends.length} drafts were created in HubSpot. The workflow can be built now.`);
+    const warnings = this.sequenceDraftWarnings();
+    this.sequenceStagingMessage.set(
+      warnings === ''
+        ? `All ${sends.length} drafts were created in HubSpot. The workflow can be built now.`
+        : `All ${sends.length} drafts were created in HubSpot, but check them before building the workflow. ${warnings}`
+    );
     this.sequenceStagingState.set('done');
   }
 
@@ -4757,6 +6039,7 @@ export class CampaignsComponent {
     // each already require it, so snapshotting them captures the body condition too. A fifth
     // variable would only be a second place for the same fact to live.
     const heroImageUrl = this.emailHeroImageUrl();
+    const heroImageAlt = this.emailHeroAlt();
     const sponsors = this.emailSponsors();
     const ctaLabel = this.emailCtaLabel();
     const registrationUrl = this.emailRegistrationUrl();
@@ -4791,17 +6074,28 @@ export class CampaignsComponent {
       this.emailStaging() === 'staging' ||
       this.emailStagingUnresolved() ||
       this.sequenceLocksSingleSend() ||
+      // Re-checked with the rest: the button disables itself, but a click is not a promise, and the hero snapshotted
+      // above would be the previous image, or none, while a new one is still uploading.
+      this.surveyHeroUploading() ||
       // Hidden in series mode; refused here too, so nothing can stage a restarted survey's
       // ORIGINAL brief.
       this.surveySeriesMode() ||
       // A survey email is its generated copy: with none, the draft would keep the template's own
-      // content instead of promoting the survey.
-      (this.isSurvey() && copy === null)
+      // content instead of promoting the survey. Tested on the SNAPSHOT above, like the body it
+      // gates, so a regeneration landing mid-stage cannot make the two disagree.
+      // Judged on the body as it will SHIP (`bodyHtmlForSend`, snapshotted with `copy`), not the generated one.
+      (this.isSurvey() && !isStageableEmailCopy(copy, bodyHtmlForSend)) ||
+      // Likewise a newsletter: staged without copy, the clone would carry LAST issue's content.
+      (this.isNewsletter() && !isStageableEmailCopy(copy, bodyHtmlForSend)) ||
+      // And with an unfinished image choice: an upload still running or an unusable link would be
+      // sent as "keep", staging the previous issue's picture the operator believes they replaced.
+      !this.newsletterImagesReady()
     ) {
       return;
     }
 
     this.emailStaging.set('staging');
+    this.emailStagingStartedAt.set(Date.now());
     this.emailStagingMessage.set('');
     this.emailStagingDraftUrl.set('');
     this.emailStagingWarnings.set([]);
@@ -4836,6 +6130,13 @@ export class CampaignsComponent {
         this.emailStagingMessage.set('The send audience changed while staging. Stage again once it has finished updating.');
         return;
       }
+      // The image choices are read below, after that await, so they are re-checked here too: an
+      // upload removed or re-picked while the brief id resolved would otherwise be sent as "keep".
+      if (!this.newsletterImagesReady()) {
+        this.emailStaging.set('error');
+        this.emailStagingMessage.set('An image changed while staging. Stage again once the header and images are finished.');
+        return;
+      }
 
       // A persist that reports success without an id cannot be followed by a create — the id is
       // a PATH segment upstream. Reported as a failure rather than retried, because a retry
@@ -4867,6 +6168,9 @@ export class CampaignsComponent {
         descriptions: [],
         geoTargets: [],
         platforms: ['hubspot'],
+        // The BFF gates a newsletter's A/B test on the subject alone (no body B), and nothing else
+        // in the request says which surface staged it.
+        ...(this.isNewsletter() ? { deliveryType: 'newsletter' as const } : {}),
         // Generated copy rides along when it exists (LFXV2-2775). Spread conditionally rather
         // than sent as empty strings: upstream treats a blank subject as "leave the template's
         // own", and sending '' would be indistinguishable from an operator who generated nothing
@@ -4910,16 +6214,22 @@ export class CampaignsComponent {
           // heroLinkUrl is conditional for the same reason, but the hero IMAGE is not: the
           // controller pairs heroLinkUrl inside the heroImageUrl gate, so an image with no
           // registration URL still renders -- just unlinked, which is the correct degrade.
-          ...(heroImageUrl
-            ? {
-                heroImageUrl,
-                // The same predicate the CTA uses, for the same reason: the controller validates
-                // heroLinkUrl as absolute http(s), so a raw non-empty check here would send a
-                // link the server then drops.
-                ...(registrationUrl !== '' ? { heroLinkUrl: registrationUrl } : {}),
-              }
-            : {}),
+          // Not on a newsletter: its header is the previous issue's unless the operator's header
+          // choice (spread below) replaces it, so the brief's scraped hero must not stand in for it.
+          // `registrationUrl` is already canonical http(s) (`emailRegistrationUrl`), the same predicate the CTA
+          // uses, so a raw non-empty check is not sending a link the server then drops. On a survey or report it
+          // is the link being promoted, so the uploaded hero opens the survey or report.
+          ...(this.isNewsletter() ? {} : this.heroConfigFields(heroImageUrl, registrationUrl, heroImageAlt)),
           ...(sponsors.length > 0 ? { sponsors } : {}),
+          // A newsletter's header image (product feedback, 2026-12-03): the operator's own file (a
+          // stored asset) or a link, which campaign-service writes INTO the previous issue's header
+          // module. Keep sends nothing. Spread after the event hero so it is the one that counts
+          // on this surface; `newsletterHeaderStagingConfig` is the pure mapping and is tested as
+          // table rows in the shared package.
+          ...(this.isNewsletter() ? newsletterHeaderStagingConfig(this.newsletterHeaderChoice()) : {}),
+          // The image slots (Dec 5 / Dec 7): slot N at index N-1, an empty entry where the
+          // previous issue's image is kept. Nothing at all when every slot keeps.
+          ...(this.isNewsletter() ? newsletterBodyImagesStagingConfig(this.newsletterBodyImageChoices()) : {}),
           // A/B fields ride along only when the operator opted in AND variant B has content —
           // `hubspot.go`'s STEP 3B is best-effort but still requires non-empty subject/body to
           // write onto the variant, so an enabled toggle with nothing typed sends a single-variant
@@ -4945,7 +6255,10 @@ export class CampaignsComponent {
             ? {
                 abTestEnabled: true,
                 subjectB: abTestSubjectB,
-                bodyHtmlB: abTestBodyHtmlB,
+                // A newsletter's variant carries no body: both halves hold the issue's content,
+                // and campaign-service gives the variant its own subject and preview text under
+                // the kept header and footer. Same live read as the header image spread below.
+                ...(this.isNewsletter() ? {} : { bodyHtmlB: abTestBodyHtmlB }),
                 // Local name, renamed to `previewTextB` by the controller exactly as `preheader`
                 // becomes `previewText`. Omitted when blank: upstream preserves the parent's
                 // preview text for an absent value, so '' would blank B's preheader instead.
@@ -5014,7 +6327,20 @@ export class CampaignsComponent {
       }
 
       this.pollStagingJob(outcome.jobId, projectSlug, briefId);
-    } catch {
+    } catch (error) {
+      // The one rejection that is NOT indeterminate: the BFF refused a newsletter it could not
+      // confirm as one before creating anything (`NEWSLETTER_BRIEF_UNCONFIRMED_CODE`), so nothing
+      // is held and the operator is told to try again rather than to check HubSpot for a draft.
+      if (dispatched !== null && this.isNewsletterBriefUnconfirmed(error)) {
+        this.releaseStageHold(dispatched.projectSlug, dispatched.briefId);
+        this.settleDispatch(dispatched);
+        if (!isCurrent()) {
+          return;
+        }
+        this.emailStaging.set('error');
+        this.emailStagingMessage.set(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE);
+        return;
+      }
       // A failure AFTER the create left is indeterminate: it may have reached the BFF and started.
       // Fail closed and hold its scope; a failure before dispatch (the persist) has nothing to hold.
       // ITS OWN dispatch, from the local: a stale rejection must not settle a newer stage's state.
@@ -5049,7 +6375,7 @@ export class CampaignsComponent {
    * search is genuinely expensive — firing one per character would be the wrong trade.
    */
 
-  protected searchEmailTemplates(rawQuery: string): void {
+  protected searchEmailTemplates(rawQuery: string, scopeMode: 'auto' | 'none' = 'auto'): void {
     // Trimmed to match what the SERVER actually searches: the controller trims `q` before
     // calling upstream, so a whitespace-only input runs the UNFILTERED portal search. Storing
     // it raw made the empty state read `No templates match "   "` about a search that had no
@@ -5066,6 +6392,19 @@ export class CampaignsComponent {
       this.emailChannelEnabled.set(null);
       this.emailTemplatesError.set('Select a foundation before searching for a template.');
       return;
+    }
+
+    // An event email with no query searches its BRAND rather than listing the portal: the brand's
+    // phrases go upstream as `match` and come back as one walk over the scan range. A typed query
+    // and "Show all templates" both search the whole portal, as before. 'none' is the fallback a
+    // scoped search runs on itself when the brand yields nothing, so it never re-scopes.
+    const scope = scopeMode === 'auto' && query === '' && !this.emailTemplatesShowAll() ? this.emailTemplateScope() : null;
+    this.emailTemplatesScoped.set(scope !== null);
+    this.emailTemplatesHiddenCount.set(0);
+    this.emailTemplatesShowOtherEditions.set(false);
+    this.emailSearchScopeKey = scope === null ? '' : scope.phrases.join('|');
+    if (scopeMode === 'auto') {
+      this.emailTemplatesScopeFellBack.set(false);
     }
 
     this.emailTemplateQuery.set(query);
@@ -5096,64 +6435,95 @@ export class CampaignsComponent {
     const generation = ++this.emailSearchGeneration;
     const isCurrent = (): boolean => generation === this.emailSearchGeneration;
 
-    this.campaignService
-      .searchHubSpotEmails(projectSlug, query)
-      .pipe(take(1))
-      .subscribe({
-        next: (result) => {
-          if (!isCurrent()) {
-            return;
-          }
-          this.emailTemplatesLoading.set(false);
-          this.emailChannelEnabled.set(result.enabled);
-          if (!result.enabled) {
-            // Not an error: HubSpot simply is not connected for this project, which is the steady
-            // state everywhere the channel is not set up.
-            this.emailTemplates.set(null);
-            this.dropEmailTemplateList();
-            return;
-          }
-          if (result.error) {
-            // The service reached HubSpot and HubSpot refused. Leave the list NULL rather than
-            // empty — an empty list would claim the portal has no templates.
-            this.emailTemplates.set(null);
-            this.dropEmailTemplateList();
-            this.emailTemplatesError.set(result.error);
-            return;
-          }
-          // A row with no id cannot be selected — `sourceEmailId` takes that value — so it is
-          // dropped rather than rendered as a choice that cannot be made.
-          const selectable = result.emails.filter((e) => !!e?.id);
-          if (selectable.length === 0 && result.emails.length > 0) {
-            // The response CARRIED rows and every one of them was unusable. Reporting that as an
-            // empty list would render "This portal has no marketing emails yet" — a claim about
-            // the portal, made from a response that proves the opposite. The server already drops
-            // id-less rows (campaign-service.service.ts), so reaching here means the contract was
-            // violated somewhere upstream; that is a read failure, not an empty portal.
-            //
-            // NULL rather than [], for the same reason the error arms use null: only a search
-            // that genuinely came back with nothing can support the empty-portal claim.
-            this.emailTemplates.set(null);
-            this.dropEmailTemplateList();
-            this.emailTemplatesError.set('Could not load templates. Try again.');
-            return;
-          }
-          this.emailTemplates.set(selectable);
-          this.emailTemplatesTruncated.set(result.possiblyTruncated);
-          this.applyEventTemplateSuggestion(selectable);
-          this.autoSelectSurveyTemplate(selectable);
-        },
-        error: () => {
-          if (!isCurrent()) {
-            return;
-          }
-          this.emailTemplatesLoading.set(false);
-          // NULL, not []. A failed search says nothing about what the portal holds.
+    // A scoped search that cannot answer for the brand -- nothing cloneable in the scan range, or
+    // a failure -- lists the portal instead and says so. Replacing the list rather than dropping
+    // it, so an operator's selection survives exactly as it does across any other search.
+    const fallBackToPortal = (): void => {
+      this.emailTemplatesScopeFellBack.set(true);
+      this.searchEmailTemplates('', 'none');
+    };
+
+    // An unscoped search is the exact request it always was; only a scoped one carries `match`.
+    const search$ =
+      scope === null
+        ? this.campaignService.searchHubSpotEmails(projectSlug, query)
+        : this.campaignService.searchHubSpotEmails(projectSlug, query, scope.phrases);
+    search$.pipe(take(1)).subscribe({
+      next: (result) => {
+        if (!isCurrent()) {
+          return;
+        }
+        this.emailTemplatesLoading.set(false);
+        this.emailChannelEnabled.set(result.enabled);
+        if (!result.enabled) {
+          // Not an error: HubSpot simply is not connected for this project, which is the steady
+          // state everywhere the channel is not set up.
+          this.emailTemplates.set(null);
+          this.dropEmailTemplateList();
+          return;
+        }
+        if (result.error && scope !== null) {
+          fallBackToPortal();
+          return;
+        }
+        if (result.error) {
+          // The service reached HubSpot and HubSpot refused. Leave the list NULL rather than
+          // empty — an empty list would claim the portal has no templates.
+          this.emailTemplates.set(null);
+          this.dropEmailTemplateList();
+          this.emailTemplatesError.set(result.error);
+          return;
+        }
+        // A row with no id cannot be selected — `sourceEmailId` takes that value — so it is
+        // dropped rather than rendered as a choice that cannot be made.
+        const selectable = result.emails.filter((e) => !!e?.id);
+        if (selectable.length === 0 && result.emails.length > 0) {
+          // The response CARRIED rows and every one of them was unusable. Reporting that as an
+          // empty list would render "This portal has no marketing emails yet" — a claim about
+          // the portal, made from a response that proves the opposite. The server already drops
+          // id-less rows (campaign-service.service.ts), so reaching here means the contract was
+          // violated somewhere upstream; that is a read failure, not an empty portal.
+          //
+          // NULL rather than [], for the same reason the error arms use null: only a search
+          // that genuinely came back with nothing can support the empty-portal claim.
           this.emailTemplates.set(null);
           this.dropEmailTemplateList();
           this.emailTemplatesError.set('Could not load templates. Try again.');
-        },
-      });
+          return;
+        }
+        // Scoped: keep only rows that can be a clone source for this send. What is left over is
+        // counted, not silently lost; nothing left at all means the brand has no template in the
+        // scan range, which the portal listing answers better than an empty picker.
+        let rows = selectable;
+        if (scope !== null) {
+          rows = selectable.filter((template) => classifyEmailTemplate(template, scope) !== 'excluded');
+          if (rows.length === 0) {
+            fallBackToPortal();
+            return;
+          }
+          this.emailTemplatesHiddenCount.set(selectable.length - rows.length);
+        }
+        this.emailTemplates.set(rows);
+        this.emailTemplatesTruncated.set(result.possiblyTruncated);
+        this.applyEventTemplateSuggestion(rows);
+        this.autoSelectSurveyTemplate(rows);
+        this.autoSelectNewsletterTemplate(rows);
+      },
+      error: () => {
+        if (!isCurrent()) {
+          return;
+        }
+        if (scope !== null) {
+          fallBackToPortal();
+          return;
+        }
+        this.emailTemplatesLoading.set(false);
+        // NULL, not []. A failed search says nothing about what the portal holds.
+        this.emailTemplates.set(null);
+        this.dropEmailTemplateList();
+        this.emailTemplatesError.set('Could not load templates. Try again.');
+      },
+    });
   }
 
   /**
@@ -5198,6 +6568,28 @@ export class CampaignsComponent {
     // without this the selection went invisible while `canStageEmail` stayed enabled on the id
     // alone, and staging would clone a template no longer on screen.
     this.selectedEmailTemplateRow.set(this.emailTemplates()?.find((t) => t.id === id) ?? null);
+  }
+
+  /**
+   * Leave the brand scope and list the portal's recent emails: the escape hatch for an operator
+   * who knows a template the brand search does not find. Refused while a search is in flight, for
+   * the reason `onEmailTemplateSearchSubmit` gives.
+   */
+  protected onShowAllEmailTemplates(): void {
+    if (this.emailTemplatesLoading()) {
+      return;
+    }
+    this.emailTemplatesShowAll.set(true);
+    this.searchEmailTemplates('');
+  }
+
+  /** Return to the event brand's templates after a typed search or "Show all". */
+  protected onShowScopedEmailTemplates(): void {
+    if (this.emailTemplatesLoading()) {
+      return;
+    }
+    this.emailTemplatesShowAll.set(false);
+    this.searchEmailTemplates('');
   }
 
   /** Retry a failed campaign list — the action the failure state exists to offer. */
@@ -5365,6 +6757,18 @@ export class CampaignsComponent {
   }
 
   /**
+   * Rule 4 (#7313): the user confirmed, on the Implementation tab, saving the brief on screen over the saved sections a
+   * `platform-exists` refusal named. The same merge save goes again with just those platforms in `replace`; the saved
+   * brief's other sections and its event fields are untouched, and anything the server refuses comes back as before.
+   */
+  protected onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void {
+    const brief = this.briefOutput();
+    // A second confirm before the banner goes would queue another save that picks up the first one's id and runs as owner.
+    if (brief === null || platforms.length === 0 || this.briefSaveInFlight()) return;
+    this.persistBrief(brief, 'merge', platforms);
+  }
+
+  /**
    * Save the brief on screen OVER the stored one, after an `unowned-brief-exists` refusal (#4731).
    *
    * That refusal is the LFXV2-3200 guard, and it is right: a generated brief must not silently
@@ -5443,7 +6847,8 @@ export class CampaignsComponent {
             });
             this.savedBriefRefreshToken.update((token) => token + 1);
           }
-          this.persistBrief(brief);
+          // A full replace, not a merge: this is the one action that writes over every saved platform (#7313).
+          this.persistBrief(brief, 'replace');
         },
         error: (err: unknown) => {
           console.error('[campaigns] Failed to read the saved brief to replace it', err);
@@ -5535,20 +6940,87 @@ export class CampaignsComponent {
       });
   }
 
+  /** The header control's latest choice: see `NewsletterHeaderImageComponent`. */
+  protected onNewsletterHeaderChoice(choice: NewsletterHeaderImageChoice): void {
+    this.adoptNewsletterImageChoicesBrief();
+    this.newsletterHeaderChoiceStore.set(choice);
+  }
+
+  /**
+   * The images control's latest report: the choices of the slots it has mounted. Merged into the
+   * page's choices slot by slot, so a slot that is not in the report (it is unmounted while the
+   * previous issue is read again, say) keeps its choice. See `newsletterBodyImageChoiceStore`.
+   */
+  protected onNewsletterBodyImageChoices(choices: NewsletterBodyImageChoice[]): void {
+    this.adoptNewsletterImageChoicesBrief();
+    this.newsletterBodyImageChoiceStore.update((current) => {
+      const next = new Map(current);
+      for (const choice of choices) next.set(choice.slot, choice);
+      return next;
+    });
+  }
+
+  /**
+   * The preview's `Change image`: the header is changed in the one mounted control, a little way
+   * above the preview, so this brings it into view and focuses it rather than opening a second
+   * picker whose state the page could not keep in step.
+   */
+  protected onChangeNewsletterHeader(): void {
+    this.newsletterHeaderControl()?.focus();
+  }
+
+  /** The preview's `Change images`: the slots are filled in the one mounted images control, as the header is. */
+  protected onChangeNewsletterBodyImages(): void {
+    this.newsletterBodyImagesControl()?.focus();
+  }
+
   /**
    * The Implementation tab's Retry for a failed bidding-capability read (#3299).
    *
    * Never a silent no-op: the read needs a brief id, and without one it would return at once and
-   * leave the tab showing a Retry that did nothing. The tab offers no Retry in that state, but if
-   * this is reached anyway the state is set to `unknown`, which the tab answers with the "save the
-   * brief" guidance — a successful save is what starts the read (see the persist success arm).
+   * leave the tab showing a Retry that did nothing. A save refused over an unopened saved brief
+   * retries its capabilities-alone read (#7301). Otherwise, without an id, the state is set to
+   * `unknown`, which the tab answers with the "save the brief" guidance — a successful save is
+   * what starts the read (see the persist success arm).
    */
   protected retryCreateCapabilities(): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     if (!this.briefPersistence().briefId) {
       this.briefCampaignsCapabilityRead.set('unknown');
       return;
     }
     this.loadCreateCapabilities();
+  }
+
+  /**
+   * Whether every newsletter image choice can be staged as chosen: true off the newsletter
+   * surface. An upload still running or a link that is not a usable URL is not ready, and is never
+   * sent as "keep" in its place. Read by `canStageEmail` and re-read by `onStageEmailSend`.
+   */
+  private newsletterImagesReady(): boolean {
+    if (!this.isNewsletter()) return true;
+    return this.newsletterHeaderChoice().ready && this.newsletterBodyImageChoices().every((choice) => choice.ready);
+  }
+
+  /** Whether a create was refused because its newsletter brief could not be confirmed, which creates nothing. */
+  private isNewsletterBriefUnconfirmed(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && (error.error as { code?: unknown } | null)?.code === NEWSLETTER_BRIEF_UNCONFIRMED_CODE;
+  }
+
+  /**
+   * Make the issue on screen the one the image choices belong to: when the controls report for an
+   * issue other than the one the stored choices were made for, those are dropped first, so a
+   * choice can never carry from one issue onto another.
+   */
+  private adoptNewsletterImageChoicesBrief(): void {
+    const brief = this.emailBriefOutput();
+    if (this.newsletterImageChoicesBrief() === brief) return;
+    this.newsletterImageChoicesBrief.set(brief);
+    this.newsletterHeaderChoiceStore.set(NEWSLETTER_HEADER_KEEP_CHOICE);
+    this.newsletterBodyImageChoiceStore.set(new Map());
   }
 
   /**
@@ -5910,9 +7382,26 @@ export class CampaignsComponent {
    * So this asks only when it can, and stays silent otherwise: the tab treats an unanswered
    * capability as `null` and withholds the control without touching the user's draft. That is
    * the correct reading of "not known", and it is why this is safe to skip.
+   *
+   * While a save stands refused over an unopened saved brief (#7301), every entry reads the
+   * capabilities alone, so returning to Implement (after Optimize cleared them, say) shows the gated
+   * controls again. The list has no brief to read then and stays "not loaded", as before.
    */
   private loadCreateCapabilities(withList = false): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      if (withList) {
+        this.beginBriefCampaignsRead();
+        this.briefCampaignsLoading.set(false);
+      }
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     this.loadCreateCapabilitiesFor(this.briefPersistence().briefId, withList);
+  }
+
+  /** The create capabilities alone, with no brief id and no list (#7301): for a save refused over an unopened saved brief. */
+  private loadCreateCapabilitiesAlone(): void {
+    this.loadCreateCapabilitiesFor(null, false, true);
   }
 
   /**
@@ -5922,19 +7411,20 @@ export class CampaignsComponent {
    * opened before `persistBrief` resolves, so reading `briefPersistence()` at entry finds `null`
    * and the entry-time call guards itself out. The persist success arm passes its own id here.
    *
-   * An EMPTY id is refused here along with `null`, and that is not an oversight. The service
-   * does return `demandGenEnabled` for a blank brief id — but the HTTP path never reaches that
-   * branch: `campaign.controller.ts` 400s on a blank `brief_id` before calling the service, and
-   * `campaign.controller.spec.ts` pins it. Sending one would spend a request per Implementation
-   * entry to receive an error, land in the arm below, and set the capability to `null` — the
-   * control stays hidden either way, with a spurious 400 added.
+   * An EMPTY id is refused here along with `null`, and that is not an oversight: `campaign.controller.ts`
+   * 400s on a blank `brief_id` for a brief-scoped read, and `campaign.controller.spec.ts` pins it.
+   * Sending one would spend a request per Implementation entry to receive an error, land in the arm
+   * below, and set the capability to `null`.
+   *
+   * The one read without a brief id is `capabilitiesAlone` (#7301, `loadCreateCapabilitiesAlone`): the
+   * capabilities with no list, sent as `capabilities_only=true`, for a brief whose save was refused.
    */
-  private loadCreateCapabilitiesFor(briefId: string | null, withList = false): void {
+  private loadCreateCapabilitiesFor(briefId: string | null, withList = false, capabilitiesAlone = false): void {
     const projectSlug = this.activeFoundationSlug();
     // `withList` also answers the Implement tab's campaign list from the same response (#4983), so
     // entering the tab, a restore and a save each cost one request rather than two identical ones.
-    const listIsCurrent = withList ? this.beginBriefCampaignsRead() : null;
-    if (projectSlug === '' || !briefId) {
+    const listIsCurrent = withList && !capabilitiesAlone ? this.beginBriefCampaignsRead() : null;
+    if (projectSlug === '' || (!briefId && !capabilitiesAlone)) {
       this.briefCampaignsLoading.set(false);
       return;
     }
@@ -5951,7 +7441,7 @@ export class CampaignsComponent {
     // Back to `pending` while this read is out, so a Retry after a failure shows "checking" again.
     if (this.briefCampaignsBiddingEnabled() === null) this.briefCampaignsCapabilityRead.set('pending');
     this.campaignService
-      .listBriefCampaigns(projectSlug, briefId)
+      .readBriefCapabilities(projectSlug, capabilitiesAlone ? null : briefId)
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         // The list is filed only when the caller asked for it (`withList`) and only under the list's
@@ -5982,25 +7472,87 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
           this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
           this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
+          this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
+          this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
+          this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+          this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
+          this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
+          this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
+          this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
+          this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
+          this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(result.googleBidStrategyUpdateEnabled ?? null);
+          this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(result.googleNegativeKeywordRemoveEnabled ?? null);
           this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
+          this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
+          this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
+          this.briefCampaignsLinkedInDocumentEnabled.set(result.linkedInDocumentEnabled);
+          this.briefCampaignsLinkedInBoostEnabled.set(result.linkedInBoostEnabled);
           this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
+          this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
+          this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+          this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
+          this.briefCampaignsLinkedInCreativeRotationEnabled.set(result.linkedInCreativeRotationEnabled ?? null);
+          this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(result.linkedInExtraTargetingFacetsEnabled ?? null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
           this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+          this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
           this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
           this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
+          this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
+          this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
+          this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
           this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
           this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
+          this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
+          this.briefCampaignsMetaRegionTargetingEnabled.set(result.metaRegionTargetingEnabled ?? null);
           this.briefCampaignsMetaAdScheduleEnabled.set(result.metaAdScheduleEnabled ?? null);
           this.briefCampaignsMetaFrequencyCapEnabled.set(result.metaFrequencyCapEnabled ?? null);
           this.briefCampaignsMetaDeviceTargetingEnabled.set(result.metaDeviceTargetingEnabled ?? null);
           this.briefCampaignsMetaOsTargetingEnabled.set(result.metaOsTargetingEnabled ?? null);
           this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
           this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
+          this.briefCampaignsMetaAttributionSettingEnabled.set(result.metaAttributionSettingEnabled ?? null);
           this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
+          this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
+          this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
+          this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+          this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
+          this.briefCampaignsRedditTargetingLookupEnabled.set(result.redditTargetingLookupEnabled ?? null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
+          this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
+          this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
+          this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
+          this.briefCampaignsGoogleCombinedAudiencesEnabled.set(result.googleCombinedAudiencesEnabled ?? null);
+          this.briefCampaignsGoogleContentSuitabilityEnabled.set(result.googleContentSuitabilityEnabled ?? null);
+          this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
+          this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
+          this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
+          this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
+          this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
+          this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+          this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(result.redditRetargetingAudienceCreateEnabled ?? null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
+          this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
+          this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
+          this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
+          this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
+          this.briefCampaignsRedditAdGroupBudgetsEnabled.set(result.redditAdGroupBudgetsEnabled ?? null);
+          this.briefCampaignsRedditSpendCapEnabled.set(result.redditSpendCapEnabled ?? null);
+          this.briefCampaignsRedditLeadGenerationEnabled.set(result.redditLeadGenerationEnabled ?? null);
+          this.briefCampaignsRedditManualCpmCpvEnabled.set(result.redditManualCpmCpvEnabled ?? null);
+          this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
+          this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
+          this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
+          this.briefCampaignsRedditCarouselEnabled.set(result.redditCarouselEnabled ?? null);
           this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
           this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
           this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
@@ -6040,25 +7592,87 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTextAdsEnabled.set(null);
           this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
           this.briefCampaignsLinkedInTargetingEnabled.set(null);
+          this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+          this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
+          this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+          this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
+          this.briefCampaignsRedditEntityStatusEnabled.set(null);
+          this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
+          this.briefCampaignsRedditKeywordAddEnabled.set(null);
+          this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+          this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
+          this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
           this.briefCampaignsLinkedInConversionsEnabled.set(null);
+          this.briefCampaignsLinkedInLeadGenEnabled.set(null);
+          this.briefCampaignsLinkedInCarouselEnabled.set(null);
+          this.briefCampaignsLinkedInDocumentEnabled.set(null);
+          this.briefCampaignsLinkedInBoostEnabled.set(null);
           this.briefCampaignsLinkedInTargetCostEnabled.set(null);
+          this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
+          this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+          this.briefCampaignsLinkedInEngagementEnabled.set(null);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+          this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
+          this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
           this.briefCampaignsTwitterCreateEnabled.set(null);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+          this.briefCampaignsTwitterWebsiteConversions.set(null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(null);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
           this.briefCampaignsMetaCallToActionEnabled.set(null);
           this.briefCampaignsMetaLeadFormsEnabled.set(null);
+          this.briefCampaignsMetaCarouselEnabled.set(null);
+          this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
+          this.briefCampaignsMetaVideoEnabled.set(null);
           this.briefCampaignsMetaInterestTargetingEnabled.set(null);
           this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
+          this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
+          this.briefCampaignsMetaRegionTargetingEnabled.set(null);
           this.briefCampaignsMetaAdScheduleEnabled.set(null);
           this.briefCampaignsMetaFrequencyCapEnabled.set(null);
           this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
           this.briefCampaignsMetaOsTargetingEnabled.set(null);
           this.briefCampaignsMetaConversionEventEnabled.set(null);
           this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
+          this.briefCampaignsMetaAttributionSettingEnabled.set(null);
           this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
+          this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
+          this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
+          this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+          this.briefCampaignsRedditBidStrategiesEnabled.set(null);
+          this.briefCampaignsRedditTargetingLookupEnabled.set(null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+          this.briefCampaignsGoogleCountdownEnabled.set(null);
+          this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+          this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+          this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
+          this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
+          this.briefCampaignsGoogleTrackingEnabled.set(null);
+          this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
+          this.briefCampaignsRedditDemographicsEnabled.set(null);
+          this.briefCampaignsRedditPlacementsEnabled.set(null);
+          this.briefCampaignsRedditBudgetTypeEnabled.set(null);
+          this.briefCampaignsRedditPixelListEnabled.set(null);
+          this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+          this.briefCampaignsRedditTrafficGoalEnabled.set(null);
+          this.briefCampaignsRedditEventTrackersEnabled.set(null);
+          this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
+          this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
+          this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
+          this.briefCampaignsRedditSpendCapEnabled.set(null);
+          this.briefCampaignsRedditLeadGenerationEnabled.set(null);
+          this.briefCampaignsRedditManualCpmCpvEnabled.set(null);
+          this.briefCampaignsRedditAdPerVariantEnabled.set(null);
+          this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
+          this.briefCampaignsRedditVideoEnabled.set(null);
+          this.briefCampaignsRedditCarouselEnabled.set(null);
           this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
           this.briefCampaignsGoogleConversionActionsEnabled.set(null);
           this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -6143,25 +7757,87 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInTextAdsEnabled.set(null);
       this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
       this.briefCampaignsLinkedInTargetingEnabled.set(null);
+      this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+      this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
+      this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+      this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
+      this.briefCampaignsRedditEntityStatusEnabled.set(null);
+      this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
+      this.briefCampaignsRedditKeywordAddEnabled.set(null);
+      this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+      this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
+      this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
       this.briefCampaignsLinkedInConversionsEnabled.set(null);
+      this.briefCampaignsLinkedInLeadGenEnabled.set(null);
+      this.briefCampaignsLinkedInCarouselEnabled.set(null);
+      this.briefCampaignsLinkedInDocumentEnabled.set(null);
+      this.briefCampaignsLinkedInBoostEnabled.set(null);
       this.briefCampaignsLinkedInTargetCostEnabled.set(null);
+      this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
+      this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+      this.briefCampaignsLinkedInEngagementEnabled.set(null);
+      this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+      this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
+      this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(null);
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+      this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
       this.briefCampaignsTwitterCreateEnabled.set(null);
+      this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+      this.briefCampaignsTwitterWebsiteConversions.set(null);
       this.briefCampaignsMetaInstagramDsaEnabled.set(null);
       this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
       this.briefCampaignsMetaCallToActionEnabled.set(null);
       this.briefCampaignsMetaLeadFormsEnabled.set(null);
+      this.briefCampaignsMetaCarouselEnabled.set(null);
+      this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
+      this.briefCampaignsMetaVideoEnabled.set(null);
       this.briefCampaignsMetaInterestTargetingEnabled.set(null);
       this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
+      this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
+      this.briefCampaignsMetaRegionTargetingEnabled.set(null);
       this.briefCampaignsMetaAdScheduleEnabled.set(null);
       this.briefCampaignsMetaFrequencyCapEnabled.set(null);
       this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
       this.briefCampaignsMetaOsTargetingEnabled.set(null);
       this.briefCampaignsMetaConversionEventEnabled.set(null);
       this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
+      this.briefCampaignsMetaAttributionSettingEnabled.set(null);
       this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
+      this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
+      this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
+      this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+      this.briefCampaignsRedditBidStrategiesEnabled.set(null);
+      this.briefCampaignsRedditTargetingLookupEnabled.set(null);
+      this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+      this.briefCampaignsGoogleCountdownEnabled.set(null);
+      this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+      this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+      this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
+      this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
+      this.briefCampaignsGoogleTrackingEnabled.set(null);
+      this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
+      this.briefCampaignsRedditDemographicsEnabled.set(null);
+      this.briefCampaignsRedditPlacementsEnabled.set(null);
+      this.briefCampaignsRedditBudgetTypeEnabled.set(null);
+      this.briefCampaignsRedditPixelListEnabled.set(null);
+      this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(null);
+      this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+      this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+      this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+      this.briefCampaignsRedditTrafficGoalEnabled.set(null);
+      this.briefCampaignsRedditEventTrackersEnabled.set(null);
+      this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
+      this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
+      this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
+      this.briefCampaignsRedditSpendCapEnabled.set(null);
+      this.briefCampaignsRedditLeadGenerationEnabled.set(null);
+      this.briefCampaignsRedditManualCpmCpvEnabled.set(null);
+      this.briefCampaignsRedditAdPerVariantEnabled.set(null);
+      this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
+      this.briefCampaignsRedditVideoEnabled.set(null);
+      this.briefCampaignsRedditCarouselEnabled.set(null);
       this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
       this.briefCampaignsGoogleConversionActionsEnabled.set(null);
       this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -6216,25 +7892,87 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
             this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
             this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
+            this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
+            this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
+            this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+            this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
+            this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
+            this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
+            this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
+            this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
+            this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(result.googleBidStrategyUpdateEnabled ?? null);
+            this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(result.googleNegativeKeywordRemoveEnabled ?? null);
             this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
+            this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
+            this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
+            this.briefCampaignsLinkedInDocumentEnabled.set(result.linkedInDocumentEnabled);
+            this.briefCampaignsLinkedInBoostEnabled.set(result.linkedInBoostEnabled);
             this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
+            this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
+            this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+            this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
+            this.briefCampaignsLinkedInCreativeRotationEnabled.set(result.linkedInCreativeRotationEnabled ?? null);
+            this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(result.linkedInExtraTargetingFacetsEnabled ?? null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
             this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+            this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
             this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
             this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
+            this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
+            this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
+            this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
             this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
             this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
+            this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
+            this.briefCampaignsMetaRegionTargetingEnabled.set(result.metaRegionTargetingEnabled ?? null);
             this.briefCampaignsMetaAdScheduleEnabled.set(result.metaAdScheduleEnabled ?? null);
             this.briefCampaignsMetaFrequencyCapEnabled.set(result.metaFrequencyCapEnabled ?? null);
             this.briefCampaignsMetaDeviceTargetingEnabled.set(result.metaDeviceTargetingEnabled ?? null);
             this.briefCampaignsMetaOsTargetingEnabled.set(result.metaOsTargetingEnabled ?? null);
             this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
             this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
+            this.briefCampaignsMetaAttributionSettingEnabled.set(result.metaAttributionSettingEnabled ?? null);
             this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
+            this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
+            this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
+            this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+            this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
+            this.briefCampaignsRedditTargetingLookupEnabled.set(result.redditTargetingLookupEnabled ?? null);
+            this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
+            this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
+            this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
+            this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
+            this.briefCampaignsGoogleCombinedAudiencesEnabled.set(result.googleCombinedAudiencesEnabled ?? null);
+            this.briefCampaignsGoogleContentSuitabilityEnabled.set(result.googleContentSuitabilityEnabled ?? null);
+            this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
+            this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
+            this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
+            this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
+            this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
+            this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+            this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(result.redditRetargetingAudienceCreateEnabled ?? null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
+            this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
+            this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
+            this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
+            this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
+            this.briefCampaignsRedditAdGroupBudgetsEnabled.set(result.redditAdGroupBudgetsEnabled ?? null);
+            this.briefCampaignsRedditSpendCapEnabled.set(result.redditSpendCapEnabled ?? null);
+            this.briefCampaignsRedditLeadGenerationEnabled.set(result.redditLeadGenerationEnabled ?? null);
+            this.briefCampaignsRedditManualCpmCpvEnabled.set(result.redditManualCpmCpvEnabled ?? null);
+            this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
+            this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
+            this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
+            this.briefCampaignsRedditCarouselEnabled.set(result.redditCarouselEnabled ?? null);
             this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
             this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
             this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
@@ -6272,25 +8010,87 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTextAdsEnabled.set(null);
             this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
             this.briefCampaignsLinkedInTargetingEnabled.set(null);
+            this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+            this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
+            this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+            this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
+            this.briefCampaignsRedditEntityStatusEnabled.set(null);
+            this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
+            this.briefCampaignsRedditKeywordAddEnabled.set(null);
+            this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+            this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
+            this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
             this.briefCampaignsLinkedInConversionsEnabled.set(null);
+            this.briefCampaignsLinkedInLeadGenEnabled.set(null);
+            this.briefCampaignsLinkedInCarouselEnabled.set(null);
+            this.briefCampaignsLinkedInDocumentEnabled.set(null);
+            this.briefCampaignsLinkedInBoostEnabled.set(null);
             this.briefCampaignsLinkedInTargetCostEnabled.set(null);
+            this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
+            this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+            this.briefCampaignsLinkedInEngagementEnabled.set(null);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+            this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
+            this.briefCampaignsLinkedInExtraTargetingFacetsEnabled.set(null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
             this.briefCampaignsTwitterCreateEnabled.set(null);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+            this.briefCampaignsTwitterWebsiteConversions.set(null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(null);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
             this.briefCampaignsMetaCallToActionEnabled.set(null);
             this.briefCampaignsMetaLeadFormsEnabled.set(null);
+            this.briefCampaignsMetaCarouselEnabled.set(null);
+            this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
+            this.briefCampaignsMetaVideoEnabled.set(null);
             this.briefCampaignsMetaInterestTargetingEnabled.set(null);
             this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
+            this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
+            this.briefCampaignsMetaRegionTargetingEnabled.set(null);
             this.briefCampaignsMetaAdScheduleEnabled.set(null);
             this.briefCampaignsMetaFrequencyCapEnabled.set(null);
             this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
             this.briefCampaignsMetaOsTargetingEnabled.set(null);
             this.briefCampaignsMetaConversionEventEnabled.set(null);
             this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
+            this.briefCampaignsMetaAttributionSettingEnabled.set(null);
             this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
+            this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
+            this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
+            this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+            this.briefCampaignsRedditBidStrategiesEnabled.set(null);
+            this.briefCampaignsRedditTargetingLookupEnabled.set(null);
+            this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+            this.briefCampaignsGoogleCountdownEnabled.set(null);
+            this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+            this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+            this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
+            this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
+            this.briefCampaignsGoogleTrackingEnabled.set(null);
+            this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
+            this.briefCampaignsRedditDemographicsEnabled.set(null);
+            this.briefCampaignsRedditPlacementsEnabled.set(null);
+            this.briefCampaignsRedditBudgetTypeEnabled.set(null);
+            this.briefCampaignsRedditPixelListEnabled.set(null);
+            this.briefCampaignsRedditRetargetingAudienceCreateEnabled.set(null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+            this.briefCampaignsRedditTrafficGoalEnabled.set(null);
+            this.briefCampaignsRedditEventTrackersEnabled.set(null);
+            this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
+            this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
+            this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
+            this.briefCampaignsRedditSpendCapEnabled.set(null);
+            this.briefCampaignsRedditLeadGenerationEnabled.set(null);
+            this.briefCampaignsRedditManualCpmCpvEnabled.set(null);
+            this.briefCampaignsRedditAdPerVariantEnabled.set(null);
+            this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
+            this.briefCampaignsRedditVideoEnabled.set(null);
+            this.briefCampaignsRedditCarouselEnabled.set(null);
             this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
             this.briefCampaignsGoogleConversionActionsEnabled.set(null);
             this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -6353,7 +8153,46 @@ export class CampaignsComponent {
    * would retry a refusal on every entry and overwrite the error the operator needs to read.
    */
 
+  /**
+   * Draft the email on the first arrival at Implement, for an EVENT email that has no copy yet.
+   *
+   * Writing the email is the first thing every event send needs and the first control on this
+   * tab, and it was a click an operator could miss: staging does not require copy, so a missed
+   * click cloned the template's OLD subject and body -- another send's content -- into the new
+   * draft. Generating on arrival removes the click and that failure together.
+   *
+   * Once per brief and stage, and only from a clean state: a regenerate stays the operator's call,
+   * a failed attempt is not retried behind their back, and nothing runs over existing copy, a
+   * staging in flight or a survey series (Write all owns its copy).
+   *
+   * A NEWSLETTER issue is drafted on arrival too. Its notes are the whole brief, so there is
+   * nothing left to decide before writing, and it cannot be staged without copy at all: the
+   * click was only a wait in front of a disabled Stage button.
+   */
+  private generateEmailCopyOnArrival(): void {
+    if (this.isSurvey() || this.surveySeriesMode()) {
+      return;
+    }
+    if (this.emailCopy() !== null || this.emailCopyState() !== 'idle' || this.emailStaging() === 'staging' || !this.canGenerateEmailCopy()) {
+      return;
+    }
+    const key = `${this.activeFoundationSlug()}|${this.emailEventKey()}|${this.selectedEmailStage() ?? ''}`;
+    if (this.emailCopyAutoGeneratedFor === key) {
+      return;
+    }
+    this.emailCopyAutoGeneratedFor = key;
+    void this.onGenerateEmailCopy();
+  }
+
   private loadEmailTemplatesIfNeverAnswered(): void {
+    // A newsletter cloned from a known previous issue never searched and must not start now: the
+    // same rule as its arrival branch in `onEmailProceedFromPlanning`, for the same reason. The
+    // "never answered" predicate below cannot tell that newsletter from a picker nobody has used,
+    // so without this the first Monitor -> Implement round trip ran the walk the arrival skipped
+    // and "This may be a partial list" came straight back.
+    if (this.isNewsletter() && this.selectedEmailTemplateId() !== '') {
+      return;
+    }
     if (this.emailTemplates() === null && !this.emailTemplatesLoading() && this.emailChannelEnabled() === null && this.emailTemplatesError() === null) {
       this.searchEmailTemplates(this.emailTemplateQuery());
     }
@@ -6417,11 +8256,7 @@ export class CampaignsComponent {
           this.emailStagingDraftUrl.set(this.hubspotDraftUrl(hubspotResult?.hubspotUrl));
           // The draft exists, so this stays a success; a warning says part of it did not apply (today: no hero).
           this.emailStagingWarnings.set(hubspotResult?.warnings ?? []);
-          this.emailStagingMessage.set(
-            draftId === ''
-              ? 'Draft created in HubSpot. Review and send it from there.'
-              : `Draft created in HubSpot (id ${draftId}). Review and send it from there.`
-          );
+          this.emailStagingMessage.set(this.stagedDraftMessage(draftId, hubspotResult?.reused === true));
         },
         error: () => {
           this.emailStaging.set('error');
@@ -6458,9 +8293,30 @@ export class CampaignsComponent {
     const keywords = this.sendTypes().find((t) => t.id === this.selectedEmailTypeId())?.keywords ?? [];
     const eventTerms = this.eventTemplateTerms();
     const hasEventTerms = eventTerms.decisive.length > 0 || eventTerms.ranking.length > 0 || eventTerms.year !== '';
-    if (keywords.length === 0 && !hasEventTerms) {
+    // A SCOPED list is already the event's brand, so its order adds tiers above the usual score:
+    // this edition's templates first, then other editions in this edition's place (last year's
+    // Europe sends for a Europe brief, before the brand's other regional series), then emails that
+    // actually went out (a proven design with a working sender and subscription), then the
+    // type-and-event ordering below.
+    const fits = this.emailTemplateFitById();
+    const scoped = Object.keys(fits).length > 0;
+    const scope = this.emailTemplateScope();
+    if (keywords.length === 0 && !hasEventTerms && !scoped) {
       return templates;
     }
+    const scopeRank = (template: HubSpotMarketingEmail): number => {
+      let rank = 0;
+      if (fits[template.id] === 'this-edition') {
+        rank += EMAIL_TEMPLATE_RANK_THIS_EDITION_WEIGHT;
+      }
+      if (scoped && scope !== null && namesEditionPlace(template, scope)) {
+        rank += EMAIL_TEMPLATE_RANK_SAME_PLACE_WEIGHT;
+      }
+      if (scoped && isSentEmailTemplate(template)) {
+        rank += EMAIL_TEMPLATE_RANK_SENT_WEIGHT;
+      }
+      return rank;
+    };
     // Score once per row rather than inside the comparator: a comparator that lowercases and
     // scans both operands runs O(n log n) times over strings that never change.
     //
@@ -6486,6 +8342,7 @@ export class CampaignsComponent {
       // below EVENT_TERM_WEIGHT keeps the docblock's promise -- city and year sharpen the choice
       // among real matches, they never manufacture one.
       score:
+        scopeRank(template) +
         this.templateKeywordScore(template, keywords) +
         this.eventMatchScore(template, eventTerms) +
         Math.min(this.eventRankBonus(template, eventTerms), EVENT_TERM_WEIGHT - 1),
@@ -6544,6 +8401,12 @@ export class CampaignsComponent {
     // new results no longer support is never still badged.
     this.clearEventTemplateSuggestion();
 
+    // Not on a newsletter: its template is the previous issue, selected from the brief. Ranked on
+    // event terms, the suggester badged LAST YEAR's issue of the same month.
+    if (this.isNewsletter()) {
+      return;
+    }
+
     const eventTerms = this.eventTemplateTerms();
     // DECISIVE terms only. With no name or slug tokens there is nothing that identifies the event,
     // and city or year matches alone are not evidence it is the right template.
@@ -6565,6 +8428,41 @@ export class CampaignsComponent {
     // The type is a TIE-BREAK, never a gate: it cannot rescue a template the event did not
     // identify, and a type that matches nothing leaves the event ordering untouched.
     const typeKeywords = CAMPAIGN_EMAIL_TYPES.find((t) => t.id === this.selectedEmailTypeId())?.keywords ?? [];
+    // A SCOPED list knows which rows are this edition's. The suggestion is "the template this
+    // portal uses for THIS event", so when any of this edition's rows is eligible the others are not
+    // considered: observed live, a Europe 2028 brief suggested a "KubeCon NA 2026" template that
+    // tied on the brand words and won on server order. Before the edition has templates of its own,
+    // the brand's sends for the same place come next -- last year's Europe emails carry the sender,
+    // subscription and office location this region uses -- and only then the whole brand.
+    const fits = this.emailTemplateFitById();
+    const scope = this.emailTemplateScope();
+    const thisEdition = templates.filter((template) => fits[template.id] === 'this-edition');
+    const samePlace = scope === null ? [] : templates.filter((template) => fits[template.id] === 'other-edition' && namesEditionPlace(template, scope));
+    const best =
+      this.bestEventTemplate(thisEdition, eventTerms, typeKeywords) ??
+      this.bestEventTemplate(samePlace, eventTerms, typeKeywords) ??
+      this.bestEventTemplate(templates, eventTerms, typeKeywords);
+
+    // Every candidate that reached `best` already cleared the non-generic threshold above, so
+    // this only has to answer "was there one at all".
+    //
+    // The threshold reads NON-GENERIC evidence, not the full match score. `bestScore` ranks and
+    // counts generic words, because among templates the event has already identified a generic
+    // word usefully separates them. It cannot be what justifies offering a suggestion: two
+    // generic terms sum to exactly EVENT_TEMPLATE_SUGGESTION_MIN_SCORE, so "Community Training
+    // Workshop" would suggest "Community training newsletter" on vocabulary that describes
+    // neither event.
+    if (best === null) {
+      return;
+    }
+    this.markEventTemplateSuggestion(best, eventTerms);
+  }
+
+  /**
+   * The best-scoring template among `templates` that may justify a suggestion, or null. See
+   * `applyEventTemplateSuggestion` for the scoring and its ordered tie-breaks.
+   */
+  private bestEventTemplate(templates: HubSpotMarketingEmail[], eventTerms: EventTemplateTerms, typeKeywords: readonly string[]): HubSpotMarketingEmail | null {
     let best: HubSpotMarketingEmail | null = null;
     let bestScore = 0;
     let bestBonus = 0;
@@ -6601,20 +8499,11 @@ export class CampaignsComponent {
         bestTypeScore = typeScore;
       }
     }
+    return best;
+  }
 
-    // Every candidate that reached `best` already cleared the non-generic threshold above, so
-    // this only has to answer "was there one at all".
-    //
-    // The threshold reads NON-GENERIC evidence, not the full match score. `bestScore` ranks and
-    // counts generic words, because among templates the event has already identified a generic
-    // word usefully separates them. It cannot be what justifies offering a suggestion: two
-    // generic terms sum to exactly EVENT_TEMPLATE_SUGGESTION_MIN_SCORE, so "Community Training
-    // Workshop" would suggest "Community training newsletter" on vocabulary that describes
-    // neither event.
-    if (best === null) {
-      return;
-    }
-
+  /** Badge `best` as the suggestion and record the terms that justified it. */
+  private markEventTemplateSuggestion(best: HubSpotMarketingEmail, eventTerms: EventTemplateTerms): void {
     this.emailTemplateSuggestionId.set(best.id);
     // The DECISIVE terms only. These are what justified offering the suggestion at all, and they
     // are what an operator needs to judge it -- listing a city or year match here would present
@@ -7176,10 +9065,10 @@ export class CampaignsComponent {
   }
 
   /**
-   * The incoming brief with the operator's current callouts and sitelinks in place of the ones it
-   * was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
+   * The incoming brief with the operator's current callouts, sitelinks and structured snippets
+   * (#6737) in place of the ones it was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
    *
-   * Only these two fields are carried, and only when the incoming brief still holds the lists the
+   * Only these three fields are carried, and only when the incoming brief still holds the lists the
    * edits were typed over: every other field the draft holds IS reproduced by the brief that
    * replaces it, so carrying those would be the stale-edit bug the clear exists to prevent. Refine
    * for the same event hands back the same extension lists the operator has since edited, so
@@ -7192,8 +9081,9 @@ export class CampaignsComponent {
    * the slug cannot: New Brief re-arms Generate without leaving the event, and the Planning tab's
    * own template reaches `reset()` from both its Cancel and its New Brief controls. Without the
    * second guard a re-generated brief opened on the previous generation's extensions and
-   * `persistBrief` stored them. Each field is gated independently, so a brief that regenerates one
-   * list and preserves the other keeps the carry wherever it is still valid.
+   * `persistBrief` stored them. Each field is gated independently (the shared
+   * `carriesBriefExtensionEdits`), so a brief that regenerates one list and preserves another keeps
+   * the carry wherever it is still valid.
    *
    * It rides on the brief rather than on a surviving partial draft because
    * {@link CampaignImplementationDraft} declares most of its members REQUIRED, so an
@@ -7208,7 +9098,7 @@ export class CampaignsComponent {
    * An empty list is carried as `[]`, not dropped. On {@link CampaignBriefOutput} `[]` CLEARS the
    * editor while absent leaves it untouched, so `[]` is the only value that preserves "the operator
    * removed every entry" — and the polarity is safe to rely on here because this draft was built by
-   * `buildDraft` in this same session, which always emits both fields as arrays. (The opposite rule
+   * `buildDraft` in this same session, which always emits all three fields as arrays. (The opposite rule
    * on the draft itself — absent and empty agree — is about drafts persisted before the fields
    * existed, which this in-memory signal can never hold.)
    *
@@ -7232,20 +9122,25 @@ export class CampaignsComponent {
 
     const callouts = draft.googleCallouts;
     const sitelinks = draft.googleSitelinks;
-    const carryCallouts =
-      callouts !== undefined &&
-      this.sameCallouts(brief.googleCallouts, generated.googleCallouts) &&
-      !(brief.googleCallouts === undefined && callouts.length === 0);
-    const carrySitelinks =
-      sitelinks !== undefined &&
-      this.sameSitelinks(brief.googleSitelinks, generated.googleSitelinks) &&
-      !(brief.googleSitelinks === undefined && sitelinks.length === 0);
-    if (!carryCallouts && !carrySitelinks) return brief;
+    const snippets = draft.googleStructuredSnippets;
+    const carryCallouts = carriesBriefExtensionEdits(brief.googleCallouts, generated.googleCallouts, callouts, (a, b) => this.sameCallouts(a, b));
+    const carrySitelinks = carriesBriefExtensionEdits(brief.googleSitelinks, generated.googleSitelinks, sitelinks, (a, b) => this.sameSitelinks(a, b));
+    // Snippets (#6737) on the same rule. A brief often drafts none, and then absent matches absent: snippets the
+    // operator typed by hand carry onto a later brief that drafted none either, where before #6737 the clear dropped
+    // them — the rule callouts and sitelinks already followed for a brief without either list.
+    const carrySnippets = carriesBriefExtensionEdits(
+      brief.googleStructuredSnippets,
+      generated.googleStructuredSnippets,
+      snippets,
+      sameGoogleStructuredSnippets
+    );
+    if (!carryCallouts && !carrySitelinks && !carrySnippets) return brief;
 
     return {
       ...brief,
-      ...(carryCallouts ? { googleCallouts: [...callouts] } : {}),
-      ...(carrySitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carryCallouts && callouts ? { googleCallouts: [...callouts] } : {}),
+      ...(carrySitelinks && sitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carrySnippets && snippets ? { googleStructuredSnippets: snippets.map((s) => ({ ...s, values: [...s.values] })) } : {}),
     };
   }
 
@@ -7322,7 +9217,7 @@ export class CampaignsComponent {
    * The chain is per-component and never awaited by the caller, so this stays background work.
    * `.catch()` on each link keeps one failed save from poisoning the chain for the next.
    */
-  private persistBrief(brief: CampaignBriefOutput): void {
+  private persistBrief(brief: CampaignBriefOutput, mode: 'merge' | 'replace' = 'merge', confirmed: readonly CampaignPlatform[] = []): void {
     const generation = ++this.briefPersistenceGeneration;
     // NOT incremented — a save does not discard what the page owns. Captured so the response can
     // tell "nothing was discarded during this request" from "a sibling save queued behind it".
@@ -7414,8 +9309,21 @@ export class CampaignsComponent {
       // `allowFallback` says the caller has no validator BY CHOICE — see `knownBriefIds` for the
       // reasons that earn `absence: 'overwrite'`. Without it, an absent validator means
       // "unknown", and the server refuses rather than substituting one it read itself.
-      return firstValueFrom(this.campaignService.persistBrief(brief, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite')).then(
+      // Every Proceed merges into the event's one paid brief (#7313): its platforms are added, a saved one is never
+      // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`). A brief the Plan tab
+      // combined with the saved one sends only the sections it adds, with their edits, whoever owns the row, so the saved
+      // sections are never offered back as new nor written back from the loader's reading (`briefSaveBody`).
+      const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known, confirmed) : null;
+      const body = briefSaveBody(brief, merge);
+      return firstValueFrom(
+        this.campaignService.persistBrief(body, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite', merge)
+      ).then(
         (result) => {
+          // A merge that wrote returns the row as it now is (`CampaignBriefPersistResult.mergedBrief`), adopted only while
+          // this save's brief is still the one on Implement. Ownership is recorded either way below: the row was written,
+          // and a superseded brief is never saved again, so no stale view of the other platforms is sent as the owner's.
+          const adopted = briefAfterSave(brief, result, merge === null ? body : undefined);
+          const adoptable = adopted === brief || (generation === this.briefPersistenceGeneration && this.briefOutput() === brief);
           // Latched BEFORE the generation check, unlike everything below it. The check exists to
           // stop a superseded save writing brief-specific state — a `saved` status and a
           // `briefId` — over a brief the page no longer holds. `enabled` is not brief-specific:
@@ -7491,9 +9399,16 @@ export class CampaignsComponent {
           }
 
           if (generation !== this.briefPersistenceGeneration) return;
+          if (adopted !== brief && adoptable) {
+            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313). Platforms
+            // the merged brief adds (the saved brief's other sections after a save-over) and the budget split are taken
+            // from the reseed instead; a copy block someone saved in between for a platform on screen drops the draft.
+            this.implementationDraft.update((draft) => implementationDraftForAdoption(draft, brief, adopted));
+            this.briefOutput.set(adopted);
+          }
           // The row now holds exactly the bytes on Implement (Replace saved brief included), so the
           // epoch an earlier read or replace bumped no longer means "newer than Implement" (#4983).
-          if (result.enabled && wroteTheRow && ownershipKey !== null && this.briefOutput() === brief) {
+          if (result.enabled && wroteTheRow && ownershipKey !== null && this.briefOutput() === adopted) {
             this.briefOutputEpoch = this.ownershipEpochs.get(ownershipKey) ?? 0;
           }
           if (!result.enabled) {
@@ -7590,6 +9505,9 @@ export class CampaignsComponent {
             // `applySavedBrief` writes only the Restore offer — never the generated plan on
             // screen — so re-reading cannot disturb work in progress.
             this.savedBriefRefreshToken.update((token) => token + 1);
+            // The capabilities still answer (#7301): without a brief id the read a landed save makes never runs, and
+            // every capability-gated control (the Reddit image URL among them) stayed hidden while the user decided.
+            if (readsCapabilitiesAfterRefusedSave(result.conflict)) this.loadCreateCapabilitiesAlone();
             this.briefPersistence.set({
               status: 'error',
               briefId: result.briefId,
@@ -7598,6 +9516,10 @@ export class CampaignsComponent {
               message: result.conflict === 'unowned-brief-exists' ? CAMPAIGN_PAID_UNOWNED_BRIEF_MESSAGE : this.conflictMessageFor(result.conflict),
               approved: false,
               conflict: result.conflict,
+              // Rule 4 (#7313): the sections the Implementation tab offers to save over after a confirm.
+              ...(result.conflict === 'platform-exists' && result.conflictPlatforms?.length
+                ? { conflictPlatforms: briefSaveOverPlatforms(confirmed, result.conflictPlatforms) }
+                : {}),
             });
             return;
           }
@@ -8127,6 +10049,28 @@ export class CampaignsComponent {
       });
   }
 
+  /**
+   * Reopen the brief on the Implement tab in Planning's editor, with the extension baseline moved to its lists (#6745).
+   *
+   * Planning hands back the lists it opened on, and those are this brief's, which may already hold an earlier carried
+   * edit. Against the generator's baseline that earlier edit reads as a regeneration, so the next Proceed dropped the
+   * edits typed since. Only for Implement's own copy: a different saved brief (Open to edit, a re-read row) was never
+   * what the draft was typed over, so its lists must not become the baseline.
+   */
+  private reopenImplementBrief(brief: CampaignBriefOutput): void {
+    this.generatorExtensions = this.extensionBaselineOf(brief);
+    this.openInPlanningEditor(brief);
+  }
+
+  /** A copy of a brief's extension lists, the baseline {@link briefWithCarriedExtensions} compares against. */
+  private extensionBaselineOf(brief: CampaignBriefOutput): Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> {
+    return {
+      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
+      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
+    };
+  }
+
   /** Hand a brief to the paid planner's editor and show the Plan tab (#4983). */
   private openInPlanningEditor(brief: CampaignBriefOutput): void {
     this.planningOpenGeneration++;
@@ -8258,9 +10202,27 @@ export class CampaignsComponent {
     this.emailBriefSaveMessage.set('');
     this.emailAudienceReadBriefId = '';
     this.emailAudienceScope.update((n) => n + 1);
+    // The newsletter's image choices and what the previous issue was read to hold belong to this
+    // brief too. Bumping the scope replaces any mounted header or image control with a fresh one,
+    // so a control still on screen (a foundation switch leaves Implement open) cannot keep showing,
+    // or report again, the discarded choices.
+    this.newsletterImageScope.update((scope) => scope + 1);
+    this.newsletterImageChoicesBrief.set(null);
+    this.newsletterHeaderChoiceStore.set(NEWSLETTER_HEADER_KEEP_CHOICE);
+    this.newsletterBodyImageChoiceStore.set(new Map());
+    this.newsletterPreviousHeader.set(null);
+    this.newsletterPreviousBodyImages.set([]);
+    this.newsletterTemplateIsLatest.set(null);
+    this.newsletterImagesReadFor = '';
     this.emailCopy.set(null);
     this.emailCopyState.set('idle');
+    // The copy is gone, so the once-per-stage auto-draft latch goes with it: left set, the next
+    // arrival for the same stage skipped the draft and Stage cloned the template's old content.
+    this.emailCopyAutoGeneratedFor = '';
     this.emailCopyError.set('');
+    // The uploaded hero belongs to the survey or report on screen, and a new brief, or a foundation whose HubSpot portal
+    // would receive it, is a different one: carried over, it would put the previous survey's banner on this one's draft.
+    this.clearSurveyHero();
     // Variant B belongs to the same brief as variant A — reset it alongside for the same reason.
     this.abTestForm.controls.enabled.setValue(false);
     this.abTestForm.controls.subjectB.setValue('');
@@ -8347,10 +10309,234 @@ export class CampaignsComponent {
     // The ranked order, not the raw listing: `rankTemplatesForSelectedType` puts the templates
     // whose names match this send's keywords first, so the fallback is still the best available
     // guess rather than whichever email HubSpot happened to return first.
-    const best = this.rankTemplatesForSelectedType(templates)[0] ?? templates[0];
+    //
+    // Never one of this app's own staged drafts: survey drafts are named after the survey, so an earlier run's drafts
+    // rank FIRST, and every send of a new series cloned one -- each draft then started as that run's email, and any
+    // send whose copy write failed still read as staged.
+    const best = this.rankTemplatesForSelectedType(templates).find((template) => !isAppStagedEmailDraft(template));
+    // Nothing else in the portal: no template is taken, and `surveyTemplateProblem` says why.
+    if (best === undefined) {
+      return;
+    }
     // Selected, not merely suggested as the event picker does (#2057): this surface has no picker
     // to choose from, and the Template note above Stage names the one taken.
     this.selectedEmailTemplateId.set(best.id);
+  }
+
+  /**
+   * Select the newsletter's clone source: the previous issue the planner chose as its template
+   * (the first reference id on the brief), and nothing else. Only fills an empty selection, so the
+   * operator's own pick in the picker is never replaced.
+   *
+   * There is deliberately no "any newsletter in the portal" fallback: a clone takes its sender,
+   * subscription type, header and footer from the source, so a guess could stage this brand's
+   * issue in another brand's chrome. With no previous issue named, the picker asks instead.
+   */
+  private autoSelectNewsletterTemplate(templates: HubSpotMarketingEmail[]): void {
+    if (!this.isNewsletter() || this.selectedEmailTemplateId() !== '' || templates.length === 0) {
+      return;
+    }
+    const templateId = this.emailBriefOutput()?.eventDetails?.referenceEmailIds?.[0] ?? '';
+    const chosen = templateId === '' ? undefined : templates.find((template) => template.id === templateId);
+    if (chosen) {
+      this.selectedEmailTemplateId.set(chosen.id);
+    }
+  }
+
+  /**
+   * Set a newsletter's recipients without an Audience tab: reuse exactly the lists its previous
+   * issue (the clone template, `referenceEmailIds[0]`) was sent to and excluded. When there is no
+   * previous issue, or its lists cannot be read or reused, suggest the brand's newsletter
+   * subscription lists with the standard and brand suppressions, for the operator to confirm.
+   */
+  private async prepareNewsletterAudience(brief: CampaignBriefOutput): Promise<void> {
+    const projectSlug = this.activeFoundationSlug();
+    const brand = (brief.eventDetails?.newsletterBrand ?? '').trim();
+    this.newsletterAudienceSuggestion.set(null);
+    this.newsletterAudienceError.set('');
+    this.newsletterAudiencePrecedent.set('');
+    this.newsletterTemplateName.set('');
+    // What the previous issue holds is cleared only when the read is for something else: a retry
+    // for the same issue keeps the slots on screen while it reads again, rather than unmounting
+    // them (and, with them, an upload or a link the operator had already given a slot).
+    const templateRef = brief.eventDetails?.referenceEmailIds?.[0] ?? '';
+    const readFor = `${projectSlug}|${brand}|${templateRef}`;
+    if (readFor !== this.newsletterImagesReadFor) {
+      this.newsletterImagesReadFor = readFor;
+      this.newsletterPreviousHeader.set(null);
+      this.newsletterPreviousBodyImages.set([]);
+      this.newsletterTemplateIsLatest.set(null);
+    }
+    if (projectSlug === '' || brand === '') {
+      this.newsletterAudienceState.set('idle');
+      return;
+    }
+    this.newsletterAudienceState.set('loading');
+    this.newsletterAudienceStartedAt.set(Date.now());
+    const isCurrent = (): boolean => this.emailBriefOutput() === brief && this.activeFoundationSlug() === projectSlug;
+    try {
+      const briefId = await this.ensureEmailBriefId(brief, projectSlug);
+      if (!isCurrent()) {
+        return;
+      }
+      // Read first, even for a brief whose audience is already attached: it also names the issue
+      // being cloned. Served from the cache the Plan tab filled, so it costs nothing there.
+      const issues = await firstValueFrom(this.campaignService.getAudienceBrandNewsletters(projectSlug, brand, CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT));
+      if (!isCurrent()) {
+        return;
+      }
+      const templateId = brief.eventDetails?.referenceEmailIds?.[0];
+      const cloned = issues.find((email) => email.emailId === templateId);
+      // The issues come from the brand's HubSpot portal, so this read answering is the proof that
+      // the channel is connected which the image controls wait for (`newsletterHeaderUploadAvailable`).
+      // The template search is what usually answers that, and a newsletter cloned from a known
+      // issue never runs it (its arrival branch), so without this the header's and the slots'
+      // upload pickers stayed locked behind "once this deployment's image capabilities have
+      // loaded" for the whole flow. Recorded in its own signal, not `emailChannelEnabled`, so the
+      // Email surface still runs its template search on arrival.
+      this.newsletterChannelProven.set(true);
+      this.newsletterTemplateName.set(cloned?.emailName ?? '');
+      // The images are read from the latest issue only, so an issue cloned from an older one (or
+      // from one not among those read) has none to show or replace. See `newsletterTemplateIsLatest`.
+      const latest = cloned !== undefined && cloned === issues[0];
+      this.newsletterTemplateIsLatest.set(templateRef === '' ? null : latest);
+      this.newsletterPreviousHeader.set(latest ? (cloned.headerImage ?? null) : null);
+      this.newsletterPreviousBodyImages.set(latest ? (cloned.bodyImages ?? []) : []);
+      if (this.emailAudience()?.status === 'built') {
+        this.newsletterAudienceState.set('attached');
+        return;
+      }
+      // The page not holding an audience is not the brief not having one. When a saved issue is
+      // reopened its stored audience is still being read back as this runs (the issues above come
+      // from a cache), so deciding on the signal alone attached the previous issue's lists again:
+      // a second audience row on every reopen, and lists the operator had confirmed from the
+      // suggestion replaced by the previous issue's. The stored row is the authority, so it is
+      // read HERE, by this decision, and nothing is attached unless that read says there is none.
+      const stored = await this.builtAudienceFor(projectSlug, briefId);
+      if (!isCurrent()) {
+        return;
+      }
+      if (stored.state === 'unknown') {
+        this.newsletterAudienceState.set('failed');
+        this.newsletterAudienceError.set("This issue's recipients could not be read, so nothing was attached. Try again in a moment.");
+        return;
+      }
+      if (stored.state === 'built') {
+        this.adoptStoredEmailAudience(stored.audience);
+        this.newsletterAudienceState.set('attached');
+        return;
+      }
+      // The newest issue stands in only when the brief names no template. When it names one that
+      // is not among the issues read (it aged out of the newest few, or belongs to another
+      // portal), the draft still clones THAT email, so attaching the newest issue's lists would
+      // send the clone to a different issue's recipients without anyone choosing them. Nothing is
+      // attached then: the suggestion below is shown for the operator to confirm.
+      const named = typeof templateId === 'string' && templateId !== '';
+      const previous = named ? issues.find((email) => email.emailId === templateId) : issues[0];
+      const readable = previous !== undefined && previous.listsUnavailable !== true;
+      // Unresolved is a failed READ, not a list: its id may be an unrecovered legacy one, so it is not reused either.
+      const resolves = (list: { missing?: boolean; unresolved?: boolean; listId: string }): boolean =>
+        !list.missing && list.unresolved !== true && list.listId !== '';
+      const include = readable ? previous.includedLists.filter(resolves) : [];
+      const exclude = readable ? previous.suppressionLists.filter(resolves) : [];
+      // Reused automatically only when EVERY list the previous issue recorded still resolves. With
+      // one gone, the rest is a different audience from the one the page would claim to reuse (the
+      // past-send flow refuses the same case), so the operator reviews a suggestion instead.
+      const allResolve = readable && previous.includedLists.every(resolves) && previous.suppressionLists.every(resolves);
+      if (previous !== undefined && allResolve && include.length > 0 && exclude.length > 0) {
+        const attached = await this.attachNewsletterLists(
+          projectSlug,
+          briefId,
+          include.map((list) => list.listId),
+          exclude.map((list) => list.listId),
+          `Same lists as ${previous.emailName}`,
+          isCurrent
+        );
+        // Not for a brief the operator has left: the page now shows another issue, and naming
+        // this one's precedent there would say its recipients are attached when they are not.
+        if (attached) {
+          this.newsletterAudiencePrecedent.set(previous.emailName);
+        }
+        return;
+      }
+
+      // Nothing to reuse as it was: suggest the brand's subscription lists and the suppressions.
+      const [found, suppression] = await Promise.all([
+        firstValueFrom(this.campaignService.searchAudienceLists(projectSlug, brand)),
+        firstValueFrom(this.campaignService.getAudienceSuppressionLists(projectSlug, brand)),
+      ]);
+      if (!isCurrent()) {
+        return;
+      }
+      this.newsletterAudienceSuggestion.set({
+        includeLists: found
+          .filter((list) => /newsletter/i.test(list.name))
+          .map((list) => ({ listId: list.listId, name: list.name, ...(list.size !== undefined ? { size: list.size } : {}) })),
+        suppressionLists: suppression.lists
+          .filter((row) => row.listId !== '' && (row.category === 'standard' || row.category === 'brand'))
+          .map((row) => ({ listId: row.listId, name: row.name, ...(row.size !== undefined ? { size: row.size } : {}) })),
+        ...(previous !== undefined ? { precedentName: previous.emailName } : {}),
+      });
+      this.newsletterAudienceState.set('suggested');
+    } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
+      this.newsletterAudienceState.set('failed');
+      this.newsletterAudienceError.set(this.sendWorkflowErrorText(error, "The previous issue's recipients could not be read."));
+    }
+  }
+
+  /**
+   * Put a brief's STORED audience on the page, as the read-back after a reload does. For a caller
+   * that has just read the row to make a decision, where a second read to show it would only
+   * repeat the first.
+   */
+  private adoptStoredEmailAudience(audience: CampaignAudience): void {
+    // Bumped first, like every write to this signal: a read-back still in flight could only
+    // return this row or an older one, and must not land on top of it.
+    this.emailAudienceGeneration++;
+    this.emailAudienceReadPending.set(false);
+    this.emailAudienceReadFailed.set(false);
+    this.emailAudience.set(audience);
+    this.emailAudienceOrigin.set('restored');
+  }
+
+  /**
+   * Attach existing lists to the newsletter's brief and adopt the recorded audience.
+   *
+   * Answers whether the page took the result. The write is awaited, so the operator may have
+   * moved to another issue by the time it answers: `isCurrent` is asked then, and when it says no
+   * the page's newsletter state is left alone (the row itself is the other brief's, and
+   * `onAudienceComposed` already refuses a row for a brief the page is not on).
+   */
+  private async attachNewsletterLists(
+    projectSlug: string,
+    briefId: string,
+    includeListIds: string[],
+    suppressionListIds: string[],
+    summary: string,
+    isCurrent: () => boolean
+  ): Promise<boolean> {
+    this.emailAudienceWriteInFlight.set(true);
+    try {
+      const result = await firstValueFrom(
+        this.campaignService.attachExistingAudience(projectSlug, { briefId, includeListIds, suppressionListIds, inclusionSummary: summary })
+      );
+      // The row an attach returns is slim: it names the send lists, not the suppression lists,
+      // which arrive beside it in the same response as what upstream recorded. They are kept on
+      // the row the page holds, because this surface has no Audience tab to show them: without
+      // them "Who this issue goes to" said an issue attached a moment ago went to everyone in the
+      // included list, and named its exclusions only once the brief was restored.
+      if (!isCurrent()) {
+        return false;
+      }
+      this.onAudienceComposed({ ...result.audience, suppressionListIds: [...result.suppressionListIds] });
+      this.newsletterAudienceState.set('attached');
+      return true;
+    } finally {
+      this.emailAudienceWriteInFlight.set(false);
+    }
   }
 
   /** A send's operator-facing name, read off the shared type list so the two cannot disagree. */
@@ -8475,10 +10661,16 @@ export class CampaignsComponent {
    * and body, taken from what was generated for its stage rather than from the page's single
    * `emailCopy`, which only ever holds one of them.
    *
-   * No A/B variant and no hero: the survey surface does not offer a split test, and the hero
-   * image path belongs to the event scrape this surface does not run.
+   * No A/B variant: the survey surface does not offer a split test. The hero is the one the operator uploaded, if any, and
+   * is the same for every send (`hero` is read once by `onStageSequenceSends`); it is never a scraped event banner, because
+   * this surface runs no scrape.
    */
-  private sequenceStageRequest(brief: CampaignBriefOutput, send: CampaignSequenceSend, sourceEmailId: string): CampaignCreateRequest {
+  private sequenceStageRequest(
+    brief: CampaignBriefOutput,
+    send: CampaignSequenceSend,
+    sourceEmailId: string,
+    hero: CampaignEmailHeroConfig
+  ): CampaignCreateRequest {
     const details = brief.eventDetails;
     const content = this.sequenceSendContent(brief, send);
     return {
@@ -8502,8 +10694,69 @@ export class CampaignsComponent {
         bodyHtml: content.bodyHtml,
         preheader: send.copy.preheader,
         ...(content.buttonText !== '' ? { buttonText: content.buttonText, buttonUrl: content.buttonUrl } : {}),
+        // The links the body was allowed to keep (`sequenceSendContent`), so the controller vouches for the same ones, as the
+        // single send's request does.
+        ...(this.emailExtractedLinks().length > 0 ? { secondaryLinkUrls: this.emailExtractedLinks() } : {}),
+        // Rides with the body, like the single send's: the controller keeps a hero only beside a non-blank body.
+        ...hero,
       },
     };
+  }
+
+  /**
+   * The hero fields of a staged email's `hubspotConfig`, or nothing when there is no hero image.
+   *
+   * ONE builder for the single send and every send of a series, so the two cannot disagree about which fields a hero carries.
+   * Each field is present only when it has a value, because upstream reads an empty string as "blank this field" rather than
+   * "leave it alone". `heroLinkUrl` and `heroImageAlt` are never sent without the image they describe.
+   */
+  private heroConfigFields(heroImageUrl: string, heroLinkUrl: string, heroImageAlt: string): CampaignEmailHeroConfig {
+    if (heroImageUrl === '') {
+      return {};
+    }
+    return { heroImageUrl, ...(heroLinkUrl !== '' ? { heroLinkUrl } : {}), ...(heroImageAlt !== '' ? { heroImageAlt } : {}) };
+  }
+
+  /**
+   * Show why a picked file was not uploaded, leaving the hero already held, and any upload still on the wire, as they are.
+   *
+   * The status becomes `error` only when nothing is uploading: while an earlier pick is still in flight the status stays
+   * `uploading`, because that upload will land and staging must keep waiting for it. Reporting `error` here would release
+   * the stage guards (`surveyHeroUploading`) and let a draft be staged without the image about to arrive.
+   */
+  private refuseSurveyHeroPick(reason: string): void {
+    this.surveyHeroError.set(reason);
+    if (!this.surveyHeroUploading()) {
+      this.surveyHeroStatus.set('error');
+    }
+  }
+
+  /**
+   * Drop the uploaded hero and everything about its upload: the image, its preview, the status and the error.
+   *
+   * Called by Remove, and by every change of context the hero belongs to: a new brief or a foundation switch
+   * (`resetEmailBriefDerivedState`) and a different asset type (`onSelectEmailType`). The generation bump is what makes the
+   * clear STICK: an upload still on the wire answers afterwards and would otherwise put the previous context's image back.
+   */
+  private clearSurveyHero(): void {
+    this.surveyHeroGeneration++;
+    this.releaseSurveyHeroPreview();
+    this.surveyHeroImage.set(null);
+    this.surveyHeroStatus.set('idle');
+    this.surveyHeroError.set('');
+  }
+
+  /**
+   * Free the object URL behind the preview and clear it. An object URL holds its file in memory until it is revoked, so
+   * every replacement and every clear must pass through here; a URL that was never made (still '') is left alone, which is
+   * also what keeps this off the server, where none is ever created.
+   */
+  private releaseSurveyHeroPreview(): void {
+    const url = this.surveyHeroPreviewUrl();
+    if (url !== '') {
+      URL.revokeObjectURL(url);
+      this.surveyHeroPreviewUrl.set('');
+    }
   }
 
   /**
@@ -8518,7 +10771,11 @@ export class CampaignsComponent {
    */
   private sequenceSendContent(brief: CampaignBriefOutput | null, send: CampaignSequenceSend): { bodyHtml: string; buttonText: string; buttonUrl: string } {
     const destination = ctaDestinationFor(send.copy.ctaUrl, brief?.eventDetails?.registrationUrl);
-    const body = stripResourceLoadingHtml(send.copy.body ?? '', destination === '' ? [] : [destination]);
+    // The same allowance the single send's body gets (`generatedDestinations`): the button's destination plus the vouched
+    // secondary links, the survey disclosure's Privacy Policy included -- judged against the destination as the relative
+    // base, as `emailBodyHtmlPreview` does. With only the destination, the disclosure link lost its href in every send of
+    // a series. `sequenceStageRequest` sends the same list as `secondaryLinkUrls`, so the controller judges it alike.
+    const body = stripResourceLoadingHtml(send.copy.body ?? '', emailLinkDestinations(destination, this.emailExtractedLinks()), destination);
     const bodyIsStageable = hasVisibleHtmlText(body);
     const label = sanitizeDisplayText(send.copy.cta ?? '');
     const buttonText = destination !== '' && bodyIsStageable ? label : '';
@@ -8759,6 +11016,24 @@ export class CampaignsComponent {
     this.sendWorkflowResult.set(null);
   }
 
+  /**
+   * What the staging panel says once HubSpot answers. A REUSED result is this send's EARLIER draft,
+   * returned instead of a second clone: campaign-service's create is idempotent per brief, and a
+   * HubSpot slot takes no new version. It must not read "created" -- observed live, a draft staged a
+   * month earlier and since deleted in HubSpot was announced as created, linked to "Email not found".
+   * campaign-service now checks before it reuses and stages a new draft when HubSpot says the old one
+   * is gone, so staging again is the remedy for a draft deleted in HubSpot.
+   */
+  private stagedDraftMessage(draftId: string, reused: boolean): string {
+    if (reused) {
+      const draft = draftId === '' ? 'a HubSpot draft' : `HubSpot draft ${draftId}`;
+      return `This send was already staged as ${draft}, so nothing new was created. Open it to review it; if it has been deleted in HubSpot, staging again creates a new one.`;
+    }
+    return draftId === ''
+      ? 'Draft created in HubSpot. Review and send it from there.'
+      : `Draft created in HubSpot (id ${draftId}). Review and send it from there.`;
+  }
+
   /** Pick the survey template from the list already loaded, when the selection is empty. */
   private ensureSurveyTemplateSelected(): void {
     // A list filtered by an Email search is not the portal's: fetch the unfiltered one, whose
@@ -8785,7 +11060,8 @@ export class CampaignsComponent {
     return {
       eventSlug: previous.eventSlug,
       twitterBudget: previous.twitterBudget,
-      twitterTweetText: previous.twitterTweetText,
+      // A typed tweet only (#7017): the replaced brief's generated seed must not cover the new brief's.
+      twitterTweetText: twitterTypedTweet(previous.twitterTweetText, this.briefOutput()?.structuredCopy),
       twitterImageAssetId: previous.twitterImageAssetId,
       twitterImageAssetName: previous.twitterImageAssetName,
       twitterImageAssetBriefId: previous.twitterImageAssetBriefId,
@@ -8793,6 +11069,43 @@ export class CampaignsComponent {
       twitterImageUploadPendingBriefId: previous.twitterImageUploadPendingBriefId,
       twitterImageUploadFailedMessage: previous.twitterImageUploadFailedMessage,
       twitterImageUploadFailedBriefId: previous.twitterImageUploadFailedBriefId,
+      // The X locations as edited (#7015), an empty list included: the brief would otherwise re-seed over them.
+      ...(previous.twitterGeoTargets === undefined ? {} : { twitterGeoTargets: [...previous.twitterGeoTargets] }),
+      // The X goal and whether its events seed still decides (#7021), so a refine neither drops a choice nor re-seeds over it.
+      ...(previous.twitterGoal === undefined ? {} : { twitterGoal: previous.twitterGoal }),
+      ...(previous.twitterEventGoalSeedPending === undefined ? {} : { twitterEventGoalSeedPending: previous.twitterEventGoalSeedPending }),
     };
+  }
+}
+
+/** The type a fresh selection starts on, per send surface. */
+function defaultSendTypeId(surface: 'email' | 'survey' | 'newsletter'): string {
+  if (surface === 'survey') {
+    return DEFAULT_CAMPAIGN_SURVEY_TYPE_ID;
+  }
+  return surface === 'newsletter' ? DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID : DEFAULT_CAMPAIGN_EMAIL_TYPE_ID;
+}
+
+/**
+ * What the preview says about one image slot: which image the draft carries at its `[Image N]`
+ * line and, for an upload, whether it has arrived. The counterpart of the header's
+ * `newsletterHeaderPreviewCaption`, with one more case: a slot the notes added beyond the previous
+ * issue's images has nothing to replace, so its image is said to be added after the content.
+ */
+function newsletterBodyImagePreviewCaption(choice: NewsletterBodyImageChoice): string {
+  const name = choice.previewName;
+  const placed = choice.previous ? 'replaces the previous issue’s image' : 'is added after the content';
+  switch (choice.mode) {
+    case 'upload':
+      if (name === '') return 'Upload an image for this place';
+      return choice.ready ? `${name} ${placed}` : `Uploading ${name}…`;
+    case 'link':
+      if (name === '') return 'Enter an image link for this place';
+      return `Image from ${name} ${placed}; it is copied into HubSpot when the draft is staged`;
+    case 'notes':
+      if (name === '') return 'Pick an image for this place';
+      return `Image from ${name}, in the notes, ${placed}; it is copied into HubSpot when the draft is staged`;
+    default:
+      return name === '' ? 'The previous issue’s image is kept' : `The previous issue’s image is kept: ${name}`;
   }
 }

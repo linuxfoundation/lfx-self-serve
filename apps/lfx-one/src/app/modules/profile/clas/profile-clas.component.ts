@@ -57,7 +57,7 @@ import { UserService } from '@services/user.service';
 import { ClaGroupSelectComponent } from './cla-group-select.component';
 import { buildContactClaManagerMenuItems } from './contact-cla-manager-menu';
 import { GitlabUnsupportedComponent } from './gitlab-unsupported.component';
-import { buildManageInCclaConsoleMenuItems } from './manage-ccla-console-menu';
+import { buildManageCclaMenuItems } from './manage-ccla-menu';
 import { SignContractTypeSelectComponent } from './sign-contract-type-select.component';
 import { SignIdentitySelectComponent } from './sign-identity-select.component';
 
@@ -712,7 +712,7 @@ export class ProfileClasComponent {
           disabled: true,
         },
         ...buildContactClaManagerMenuItems(agreement, this.dialogService, impersonating),
-        ...buildManageInCclaConsoleMenuItems(agreement, impersonating),
+        ...buildManageCclaMenuItems(agreement, impersonating, (link) => void this.router.navigate(link.commands, { queryParams: link.queryParams })),
       ];
     }
     return [];

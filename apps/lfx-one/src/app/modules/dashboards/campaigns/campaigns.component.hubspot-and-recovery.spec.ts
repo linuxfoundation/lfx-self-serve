@@ -17,6 +17,7 @@ import type {
   CampaignBriefPersistResult,
   CampaignBriefPersistenceState,
   CampaignImplementationDraft,
+  CampaignIndexDoc,
   CampaignDeliveryType,
   CampaignListResult,
   CampaignTab,
@@ -388,6 +389,7 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
       ...briefFor(slug),
       googleCallouts: ['Generated callout'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://example.com/register' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     }) as unknown as CampaignBriefOutput;
 
   it('keeps an edited callout list when the same event is refined and proceeded again', async () => {
@@ -417,7 +419,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     const emitted = internals().implementationDraft();
     expect(emitted).not.toBeNull();
     expect(emitted!.eventSlug).toBe('kubecon-eu-2026');
-    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'] });
+    const editedSnippets = [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Demos'] }];
+    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'], googleStructuredSnippets: editedSnippets });
 
     // Back to Planning, refine, proceed again — the SAME event, so a new brief object carrying the
     // generator's original list arrives while the operator's edit lives only in the draft. The
@@ -431,6 +434,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     await fixture.whenStable();
 
     expect(internals().briefOutput()?.googleCallouts).toEqual(['Early bird pricing']);
+    // #6737: the snippets the operator edited carry on the same rule.
+    expect(internals().briefOutput()?.googleStructuredSnippets).toEqual(editedSnippets);
     // And the regenerated copy still wins for the fields refine actually produces.
     expect(headlineInput()?.value).toBe('Generated A');
 
@@ -445,6 +450,21 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     expect(persisted).toBe(internals().briefOutput());
     expect(persisted.googleCallouts).toEqual(['Early bird pricing']);
     expect(persisted.googleSitelinks).toEqual(emitted!.googleSitelinks);
+  });
+
+  it('keeps the latest extension edits across Edit brief and a second Proceed (#6745)', STATE_ONLY, () => {
+    // First round: the operator's callout edit is carried onto the brief on Implement.
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['First edit'], googleSitelinks: [] });
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['First edit']);
+
+    // Edited again, then Edit brief: Planning hands back the lists it opened on, the first edit.
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['Second edit'], googleSitelinks: [] });
+    (fixture.componentInstance as unknown as { onEditBriefFromImplement(): void }).onEditBriefFromImplement();
+    internals().onProceedToImplementation({ ...internals().briefOutput()! });
+
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['Second edit']);
   });
 
   it('leaves a brief that carries no extension lists exactly as it arrived', STATE_ONLY, () => {
@@ -686,7 +706,10 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     emailChannelEnabled: WritableSignal<boolean | null>;
     selectedEmailTemplateId: WritableSignal<string>;
     emailTemplatesAnnouncement: Signal<string>;
+    sendSurface: WritableSignal<'email' | 'survey' | 'newsletter'>;
     searchEmailTemplates(query: string): void;
+    onEmailProceedFromPlanning(brief: CampaignBriefOutput): void;
+    selectTab(tab: string, owner: string): void;
     onSelectEmailTemplate(id: string): void;
     emailBriefOutput: WritableSignal<CampaignBriefOutput | null>;
     emailTemplateSuggestionId: Signal<string>;
@@ -695,6 +718,11 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     selectedEmailTypeId: WritableSignal<string>;
     canStageEmail: Signal<boolean>;
     emailAudience: WritableSignal<CampaignAudience | null>;
+    emailTemplatesShowAll: WritableSignal<boolean>;
+    emailTemplatesScoped: Signal<boolean>;
+    emailTemplatesScopeFellBack: Signal<boolean>;
+    emailTemplatesHiddenCount: Signal<number>;
+    emailTemplateThisEditionCount: Signal<number>;
   }
   const picker = (): PickerInternals => fixture.componentInstance as unknown as PickerInternals;
 
@@ -738,6 +766,11 @@ describe('CampaignsComponent — HubSpot template picker', () => {
    * only a recommendation: nothing is selected until the operator clicks a row.
    */
   describe('event-derived template suggestion', () => {
+    // These pin the suggestion over the portal's FULL listing, which is what an event email listed
+    // before the brand scope existed and what "Show all templates" still lists. The scope has its
+    // own block below; here it is switched off so each test keeps exercising the same rows.
+    beforeEach(() => picker().emailTemplatesShowAll.set(true));
+
     const briefFor = (name: string, slug: string, city = ''): CampaignBriefOutput => ({ eventDetails: { name, slug, city } }) as unknown as CampaignBriefOutput;
 
     /**
@@ -2012,6 +2045,258 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     });
   });
 
+  /**
+   * The brand-and-event scope.
+   *
+   * The LF portal holds every brand's email, and an unfiltered listing is its newest 500 rows of
+   * mixed mail. An event email lists its OWN brand's templates instead -- the clone decides the
+   * send's sender, subscription type and office location -- this edition first, with automated,
+   * A/B, newsletter and app-staged rows hidden, and the full portal one click away.
+   */
+  describe('brand-and-event scope', () => {
+    const kubecon = {
+      eventDetails: {
+        name: 'KubeCon + CloudNativeCon North America 2026',
+        slug: 'kubecon-cloudnativecon-north-america',
+        city: 'Salt Lake City',
+        countryCode: 'US',
+      },
+    } as unknown as CampaignBriefOutput;
+
+    const rows = [
+      { id: 'eu', name: 'Registration Is Open! KubeCon + CloudNativeCon Europe 2027', state: 'PUBLISHED' },
+      { id: 'na-draft', name: 'KubeCon + CloudNativeCon NA 2026 | Final Countdown', state: 'DRAFT' },
+      { id: 'na-sent', name: 'Last Chance to Join KubeCon + CloudNativeCon North America', state: 'PUBLISHED' },
+      { id: 'staged', name: 'KubeCon + CloudNativeCon North America — 46e6130a-bc46-43b4-ae65-443971cc567d', state: 'DRAFT' },
+      { id: 'variant', name: 'KubeCon + CloudNativeCon NA — Variant B', state: 'DRAFT_AB_VARIANT' },
+      { id: 'letter', name: 'CNCF Newsletter: KubeCon + CloudNativeCon NA recap', state: 'PUBLISHED' },
+    ] as HubSpotMarketingEmail[];
+
+    const emailRequests = () => httpMock.match((r) => r.url === '/api/campaigns/hubspot/emails');
+
+    /** Email/Implement with the entry search answered, then the KubeCon brief in place. */
+    const toImplement = (): void => {
+      const c = fixture.componentInstance as unknown as {
+        selectorForm: { controls: { deliveryType: { setValue(v: string): void } } };
+        selectTab(tab: string, owner: string): void;
+      };
+      c.selectorForm.controls.deliveryType.setValue('email');
+      c.selectTab('implementation', 'email');
+      fixture.detectChanges();
+      emailRequests().forEach((r) => r.flush({ enabled: true, error: null, possiblyTruncated: false, emails: [] }));
+      picker().emailBriefOutput.set(kubecon);
+      fixture.detectChanges();
+    };
+
+    const text = (testId: string): string =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    it("searches the event's brand phrases rather than listing the portal", () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+
+      const req = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(req.request.params.getAll('match')).toEqual(['kubecon', 'cloudnativecon']);
+      expect(req.request.params.has('q')).toBe(false);
+      req.flush({ enabled: true, error: null, possiblyTruncated: false, emails: rows });
+      fixture.detectChanges();
+
+      expect(picker().emailTemplatesScoped()).toBe(true);
+      expect(
+        picker()
+          .emailTemplates()
+          ?.map((t) => t.id)
+      ).toEqual(['eu', 'na-draft', 'na-sent']);
+      expect(picker().emailTemplatesHiddenCount()).toBe(3);
+    });
+
+    it('lists this edition first, sent before draft, and labels every row', () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+      httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails').flush({ enabled: true, error: null, possiblyTruncated: false, emails: rows });
+      fixture.detectChanges();
+
+      // Only this edition by default; the brand's other editions are one click away.
+      expect(
+        picker()
+          .emailTemplatesRendered()
+          .map((t) => t.id)
+      ).toEqual(['na-sent', 'na-draft']);
+      expect(text('campaigns-email-template-fit-na-sent')).toBe('This edition');
+      expect(text('campaigns-email-template-scope-intro')).toContain('Only KubeCon + CloudNativeCon North America 2026 emails are listed.');
+      expect(text('campaigns-email-template-scope-status')).toContain('2 templates');
+      expect(text('campaigns-email-template-show-other-editions')).toBe('Show 1 from other editions');
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="campaigns-email-template-show-other-editions"]')?.click();
+      fixture.detectChanges();
+      expect(
+        picker()
+          .emailTemplatesRendered()
+          .map((t) => t.id)
+      ).toEqual(['na-sent', 'na-draft', 'eu']);
+      expect(text('campaigns-email-template-fit-eu')).toBe('Other edition');
+      const status = text('campaigns-email-template-scope-status');
+      expect(status).toContain('3 KubeCon + CloudNativeCon templates');
+      expect(status).toContain('2 from North America 2026');
+      expect(status).toContain('3 automated, A/B, test, newsletter or app-staged emails hidden');
+      expect(text('campaigns-email-template-scope-intro')).toContain('emails are listed, this edition first.');
+
+      // And back to this edition only.
+      expect(text('campaigns-email-template-hide-other-editions')).toBe('Only North America 2026');
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="campaigns-email-template-hide-other-editions"]')?.click();
+      fixture.detectChanges();
+      expect(
+        picker()
+          .emailTemplatesRendered()
+          .map((t) => t.id)
+      ).toEqual(['na-sent', 'na-draft']);
+      // Nothing is selected for the operator (#2057), scoped or not.
+      expect(picker().selectedEmailTemplateId()).toBe('');
+    });
+
+    it('says when this edition has no templates yet, and lists the other editions', () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+      httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails').flush({ enabled: true, error: null, possiblyTruncated: false, emails: [rows[0]] });
+      fixture.detectChanges();
+
+      expect(
+        picker()
+          .emailTemplatesRendered()
+          .map((t) => t.id)
+      ).toEqual(['eu']);
+      expect(text('campaigns-email-template-scope-status')).toContain('1 KubeCon + CloudNativeCon template · none from North America 2026 yet');
+      expect(text('campaigns-email-template-scope-intro')).toContain('None is from North America 2026 yet, so other editions are shown.');
+      expect(fixture.nativeElement.querySelector('[data-testid="campaigns-email-template-show-other-editions"]')).toBeNull();
+    });
+
+    it("ranks and suggests the same place's other editions before the brand's other series", () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+      httpMock
+        .expectOne((r) => r.url === '/api/campaigns/hubspot/emails')
+        .flush({
+          enabled: true,
+          error: null,
+          possiblyTruncated: false,
+          emails: [
+            { id: 'india', name: 'KubeCon + CloudNativeCon India 2026: Early Bird Registration', state: 'PUBLISHED' },
+            { id: 'na-2025', name: 'KubeCon + CloudNativeCon North America 2025 | Registration Is Open', state: 'PUBLISHED' },
+          ],
+        });
+      fixture.detectChanges();
+
+      // Neither is this edition's; last year's North America send comes first for a North America brief.
+      expect(picker().emailTemplateThisEditionCount()).toBe(0);
+      expect(
+        picker()
+          .emailTemplatesRendered()
+          .map((t) => t.id)
+      ).toEqual(['na-2025', 'india']);
+      expect(picker().emailTemplateSuggestionId()).toBe('na-2025');
+      expect(picker().selectedEmailTemplateId()).toBe('');
+    });
+
+    it('falls back to the portal listing, and says so, when the brand has nothing to clone', () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+      httpMock
+        .expectOne((r) => r.url === '/api/campaigns/hubspot/emails')
+        .flush({ enabled: true, error: null, possiblyTruncated: false, emails: [rows[3], rows[5]] });
+      fixture.detectChanges();
+
+      const fallback = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(fallback.request.params.has('match')).toBe(false);
+      fallback.flush({ enabled: true, error: null, possiblyTruncated: false, emails: [{ id: 'other', name: 'Some other brand', state: 'PUBLISHED' }] });
+      fixture.detectChanges();
+
+      expect(picker().emailTemplatesScoped()).toBe(false);
+      expect(picker().emailTemplatesScopeFellBack()).toBe(true);
+      expect(text('campaigns-email-template-scope-fell-back')).toContain('No KubeCon + CloudNativeCon email that can be cloned was found');
+      expect(
+        picker()
+          .emailTemplates()
+          ?.map((t) => t.id)
+      ).toEqual(['other']);
+    });
+
+    it('falls back to the portal listing when the scoped search fails, keeping the selection', () => {
+      toImplement();
+      picker().selectedEmailTemplateId.set('kept');
+      picker().searchEmailTemplates('');
+      httpMock
+        .expectOne((r) => r.url === '/api/campaigns/hubspot/emails')
+        .flush({ enabled: true, error: 'HubSpot templates could not be loaded.', possiblyTruncated: false, emails: [] });
+      fixture.detectChanges();
+
+      const fallback = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(fallback.request.params.has('match')).toBe(false);
+      fallback.flush({ enabled: true, error: null, possiblyTruncated: false, emails: [] });
+      fixture.detectChanges();
+
+      expect(picker().selectedEmailTemplateId()).toBe('kept');
+      expect(picker().emailTemplatesError()).toBeNull();
+    });
+
+    it('lets the operator leave the scope and come back to it', () => {
+      toImplement();
+      picker().searchEmailTemplates('');
+      httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails').flush({ enabled: true, error: null, possiblyTruncated: false, emails: rows });
+      fixture.detectChanges();
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="campaigns-email-template-show-all"]')?.click();
+      fixture.detectChanges();
+      const all = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(all.request.params.has('match')).toBe(false);
+      all.flush({ enabled: true, error: null, possiblyTruncated: false, emails: [{ id: 'other', name: 'Some other brand' }] });
+      fixture.detectChanges();
+      expect(text('campaigns-email-template-scope-off')).toContain('Showing templates from every brand.');
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="campaigns-email-template-show-scoped"]')?.click();
+      fixture.detectChanges();
+      const scoped = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(scoped.request.params.getAll('match')).toEqual(['kubecon', 'cloudnativecon']);
+      scoped.flush({ enabled: true, error: null, possiblyTruncated: false, emails: rows });
+    });
+
+    it("suggests this edition's template over another edition's that ties on the brand", () => {
+      toImplement();
+      picker().emailBriefOutput.set({
+        eventDetails: { name: 'Kubecon Cloudnativecon Europe 2028', slug: 'kubecon-cloudnativecon-europe-2028' },
+      } as unknown as CampaignBriefOutput);
+      picker().searchEmailTemplates('');
+      // Server order puts the other edition first, which is how it used to win the tie.
+      httpMock
+        .expectOne((r) => r.url === '/api/campaigns/hubspot/emails')
+        .flush({
+          enabled: true,
+          error: null,
+          possiblyTruncated: false,
+          emails: [
+            { id: 'na', name: 'KubeCon + CloudNativeCon NA 2026 - Modern Registration Template', state: 'PUBLISHED' },
+            { id: 'eu', name: 'KubeCon + CloudNativeCon Europe | Registration', state: 'DRAFT' },
+          ],
+        });
+      fixture.detectChanges();
+
+      expect(picker().emailTemplateSuggestionId()).toBe('eu');
+      expect(picker().selectedEmailTemplateId()).toBe('');
+    });
+
+    it('searches the whole portal for a typed query, with the way back to the brand offered', () => {
+      toImplement();
+      picker().searchEmailTemplates('welcome');
+
+      const req = httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+      expect(req.request.params.get('q')).toBe('welcome');
+      expect(req.request.params.has('match')).toBe(false);
+      req.flush({ enabled: true, error: null, possiblyTruncated: false, emails: [{ id: 'w', name: 'Welcome series' }] });
+      fixture.detectChanges();
+
+      expect(text('campaigns-email-template-show-scoped')).toBe('Show only KubeCon + CloudNativeCon templates');
+    });
+  });
+
   it('loads templates when the implementation tab is entered, not only on proceed', () => {
     // The only other searchEmailTemplates call site is onEmailProceedFromPlanning, so
     // arriving at this tab any other way — clicking it directly, or returning after a
@@ -2095,6 +2380,55 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     respond({ enabled: true, error: null, possiblyTruncated: true, emails: [{ id: '1', name: 'One' }] });
 
     expect(picker().emailTemplatesTruncated()).toBe(true);
+  });
+
+  // A newsletter is cloned from its previous issue, selected by id, and its UI never shows the
+  // picker -- yet the unfiltered walk that still ran on arrival set `emailTemplatesTruncated`,
+  // and the sentence that flag feeds lives in a live region mounted outside the tab switch, so
+  // "This may be a partial list" reached operators on every tab (product feedback, 2026-12-03).
+  it('selects a newsletter template by id on arrival without walking the portal', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+    picker().emailTemplatesTruncated.set(true);
+
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026', referenceEmailIds: ['228625583742'] },
+    } as unknown as CampaignBriefOutput);
+
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('228625583742');
+    expect(picker().emailTemplatesTruncated()).toBe(false);
+  });
+
+  // The contrast that keeps the test above honest: with no previous issue to select, the walk
+  // is still the only way to offer a template, and it still runs.
+  it('still walks the portal for a newsletter that names no previous issue', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026' },
+    } as unknown as CampaignBriefOutput);
+
+    httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('');
+  });
+
+  // The arrival branch is not the only caller of the walk. `loadEmailTemplatesIfNeverAnswered`
+  // runs on every later Implement entry, and a newsletter that never searched looks exactly like
+  // a picker nobody has used, so the first Monitor -> Implement round trip ran the walk the
+  // arrival had skipped and the sentence came straight back.
+  it('does not walk the portal when a newsletter re-enters Implement', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026', referenceEmailIds: ['228625583742'] },
+    } as unknown as CampaignBriefOutput);
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+
+    picker().selectTab('insights', 'email');
+    picker().selectTab('implementation', 'email');
+
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('228625583742');
+    expect(picker().emailTemplatesTruncated()).toBe(false);
   });
 
   it('refuses to search without a foundation rather than listing another portal', STATE_ONLY, () => {
@@ -2731,7 +3065,9 @@ describe('CampaignsComponent email monitor', () => {
     emailMetricsRows(): BriefMetricsRow[];
     emailMetricsOkRows(): BriefMetricsRow[];
     emailMetricsPendingRows(): BriefMetricsRow[];
+    emailMetricsPendingTitle(): string;
     emailMetricsProblemRows(): BriefMetricsRow[];
+    briefCampaigns: { set(v: CampaignIndexDoc[] | null): void };
     emailMetricsTotals(): CampaignServiceEmailMetrics | null;
     emailMetricsNothingSent(): boolean;
     emailMetricsRates(): { delivery: number | null; open: number | null; click: number | null; bounce: number | null };
@@ -2827,6 +3163,39 @@ describe('CampaignsComponent email monitor', () => {
     expect(el.querySelector('[data-testid="campaigns-email-metrics-pending"]')).not.toBeNull();
     // The absence is the assertion: no card may render for an unmeasured row.
     expect(el.querySelector('[data-testid="campaigns-email-metrics-totals"]')).toBeNull();
+  });
+
+  /**
+   * The wording the pending panel settled on (product feedback, 2026-12-03): "not reporting
+   * numbers yet" plus the upstream reason read as an error for the ordinary state of an unsent
+   * draft. The heading counts drafts and pluralises noun and verb together; each row names the
+   * campaign where the page knows its name and falls back to the id, then gives the reason.
+   */
+  it('titles the pending panel by draft count and names each draft before its reason', () => {
+    internals().briefCampaigns.set([{ id: 'c1', campaign_name: 'LF Newsletter December 2026' } as unknown as CampaignIndexDoc]);
+    load([
+      { campaign_id: 'c1', platform: 'hubspot', status: 'not_ready', reason: 'HubSpot has no send statistics for this email yet.' } as BriefMetricsRow,
+      { campaign_id: 'c2', platform: 'hubspot', status: 'not_ready' } as BriefMetricsRow,
+    ]);
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="campaigns-email-metrics-pending-title"]')?.textContent?.trim()).toBe('2 drafts have no numbers yet');
+    expect(el.querySelector('[data-testid="campaigns-email-metrics-pending"]')?.textContent).toContain(
+      'Opens and clicks appear here after someone sends the draft in HubSpot.'
+    );
+    const rows = Array.from(el.querySelectorAll('[data-testid="campaigns-email-metrics-pending-row"]')).map((row) =>
+      Array.from(row.children)
+        .map((part) => part.textContent?.trim())
+        .join(' ')
+    );
+    expect(rows).toEqual(['LF Newsletter December 2026 HubSpot has no send statistics for this email yet.', 'c2 No detail was reported for this campaign.']);
+  });
+
+  it('singularises the pending title for one draft', STATE_ONLY, () => {
+    internals().emailMetrics.set(metrics([{ campaign_id: 'c1', platform: 'hubspot', status: 'not_ready', reason: 'unsent' } as BriefMetricsRow]));
+    internals().emailMetricsState.set('loaded');
+
+    expect(internals().emailMetricsPendingTitle()).toBe('1 draft has no numbers yet');
   });
 
   /**
@@ -3369,7 +3738,6 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     },
     keywords: [],
     hsUtm: null,
-    driveFolderUrl: '',
   } as unknown as CampaignBriefOutput;
 
   const capability = (
@@ -3409,9 +3777,19 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
       linkedInTargetCostEnabled: false,
       linkedInTargetingEnabled: false,
       linkedInConversionsEnabled: false,
+      linkedInLeadGenEnabled: false,
+      linkedInCarouselEnabled: false,
+      linkedInDocumentEnabled: false,
+      linkedInBoostEnabled: false,
+      linkedInDeliveryOptionsEnabled: false,
+      linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
       microsoftAssetUploadEnabled: false,
       biddingEnabled,
       microsoftScheduleEnabled,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       twitterCreateEnabled,
       metaInstagramDsaEnabled,
       googleAudienceSegmentsEnabled,
@@ -3611,6 +3989,40 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     expect(tab()['twitterImageAssetId']()).toBe('asset-x');
     expect(tab()['twitterImageAssetName']()).toBe('tweet.png');
     expect(tab()['twitterImageAssetBriefId']()).toBe('brief-1');
+  });
+
+  // The carry rule is table-tested in campaign-social-copy-check.utils.spec.ts (`twitterTypedTweet`); this pins the wiring
+  // (#7017): a same-event refine opens on its own generated tweet, not on the replaced brief's seed.
+  it("opens a same-event refine on the refined brief's generated tweet", { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const withTweet = (text: string): CampaignBriefOutput =>
+      ({ ...withTwitter, structuredCopy: { ...withTwitter.structuredCopy, x_promoted: { variants: [{ text }] } } }) as CampaignBriefOutput;
+
+    page().onProceedToImplementation(withTweet('First generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('First generated tweet.');
+    await leaveForPlanning();
+
+    page().onProceedToImplementation(withTweet('Refined generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('Refined generated tweet.');
+  });
+
+  /** The X locations as edited survive a refine (#7015), an emptied list included, rather than the brief re-seeding them. */
+  it('keeps the edited X locations, even an empty list, across a same-event proceed', { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const roundTrip = async (codes: string[]): Promise<string[]> => {
+      tab()['twitterGeoTargets'].set(codes);
+      tab()['emitDraft']();
+      await leaveForPlanning();
+      page().onProceedToImplementation({ ...withTwitter } as CampaignBriefOutput);
+      await settle();
+      return tab()['twitterGeoTargets']();
+    };
+
+    await proceedAndTypeX();
+    expect(await roundTrip(['DE', 'FR'])).toEqual(['DE', 'FR']);
+    expect(await roundTrip([])).toEqual([]);
   });
 
   /** A different event's X fields and image must not follow it onto the next one. */

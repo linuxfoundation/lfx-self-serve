@@ -98,7 +98,7 @@ import {
   isMentorshipMenteeUpdatableTaskStatus,
   isMentorshipMentorTaskReviewDecision,
   mentorshipMenteeTaskStatusFields,
-  mentorshipTaskDueCutoffMs,
+  mentorshipDeadlineCutoffMs,
   formatMentorshipShortMonthYear,
   filterMentorshipApplicantTasks,
   formFromMentorshipEnrollEdit,
@@ -126,6 +126,7 @@ import {
   getMentorshipMentorProfileErrors,
   getMentorshipMentorRegisterErrors,
   getMentorshipTermDateErrors,
+  isMentorshipApplicationEndAfterStartMonth,
   isMentorshipTermEnded,
   mentorshipDateOnlyFloor,
   mentorshipDescriptionLength,
@@ -162,8 +163,31 @@ import {
   toMentorshipUtcInstant,
   buildMentorshipGraduateTaskWarning,
   mentorshipMenteeApplyBlockedState,
+  mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
 } from './mentorship.utils';
+import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+} from '../constants/mentorship.constants';
+
+describe('mentorshipMentorInviteErrorMessage', () => {
+  it.each([
+    [400, undefined, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
+    [422, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: something else', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: belongs to another Mentorship user', MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS[0].message],
+    [503, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE],
+  ])('on a %i with upstream text %j says %s', (status, upstream, expected) => {
+    expect(mentorshipMentorInviteErrorMessage(status, upstream)).toBe(expected);
+  });
+
+  it.each([0, 403, 404, 409, 500, 502])('leaves a %i to the caller', (status) => {
+    expect(mentorshipMentorInviteErrorMessage(status, 'belongs to another Mentorship user')).toBeNull();
+  });
+});
 
 describe('mentorshipUpstreamReasonMessage', () => {
   const entries = [
@@ -453,6 +477,16 @@ describe('getMentorshipEnrollLogoError', () => {
   });
 });
 
+/** The standard Cover Letter's description as create and update send it. */
+const COVER_LETTER_SENT = [
+  'A letter to the program covering the following topics:',
+  '',
+  '- How did you find out about our mentorship program?',
+  '- Why are you interested in this program?',
+  '- What experience and knowledge/skills do you have that are applicable to this program?',
+  '- What do you hope to get out of this mentorship experience?',
+].join('\n');
+
 describe('toMentorshipEnrollCreateRequest', () => {
   const project: MentorshipLfProject = { id: 'proj-1', name: 'Acme Rocket', slug: 'acme-rocket', logoUrl: 'https://cdn.example/acme.png' };
 
@@ -541,6 +575,11 @@ describe('toMentorshipEnrollCreateRequest', () => {
     expect(request.skills).toEqual(['Rust']);
   });
 
+  it('sends the accept mentor requests setting as the form holds it', () => {
+    expect(toMentorshipEnrollCreateRequest(validForm(), project).acceptMentorRequests).toBe(false);
+    expect(toMentorshipEnrollCreateRequest(validForm({ acceptMentorRequests: true }), project).acceptMentorRequests).toBe(true);
+  });
+
   it('ends each term on the last day of its end month and sends no id', () => {
     const [term] = toMentorshipEnrollCreateRequest(validForm(), project).terms;
 
@@ -570,6 +609,16 @@ describe('toMentorshipEnrollCreateRequest', () => {
       { name: 'Challenge', description: 'Solve it.\n\nChallenge: https://code.example/c', required: false, requireFile: false, dueDate: null, custom: false },
       { name: 'Essay', description: 'Why you.', required: true, requireFile: false, dueDate: null, custom: false },
     ]);
+  });
+
+  it('sends the standard Cover Letter with the prompts the wizard lists under it, and the other standard rows as they are', () => {
+    const standard = createEmptyMentorshipEnrollForm().prerequisites;
+
+    const request = toMentorshipEnrollCreateRequest(validForm({ prerequisites: standard }), project);
+
+    expect(request.prerequisites.map((item) => item.description)).toEqual(
+      standard.map((item) => (item.id === 'prereq-cover' ? COVER_LETTER_SENT : item.description))
+    );
   });
 
   it('sends custom as false for the standard prerequisites and true for an added card', () => {
@@ -606,6 +655,7 @@ describe('formFromMentorshipEnrollImport', () => {
       { id: 'imported-1', name: 'Essay', description: '', required: true, requireFile: false, custom: true, dueDate: '2027-01-15' },
     ],
     logoUrl: 'https://cdn.example/logo.png',
+    acceptMentorRequests: true,
   };
 
   it('copies the details, technologies and skills', () => {
@@ -623,6 +673,10 @@ describe('formFromMentorshipEnrollImport', () => {
       technologies: ['Go', 'Kubernetes'],
       skills: ['Java', 'Database'],
     });
+  });
+
+  it('starts the new program with mentor requests off, whatever the imported program has', () => {
+    expect(formFromMentorshipEnrollImport('mp_1', imported).acceptMentorRequests).toBe(false);
   });
 
   it('selects the standard prerequisites the program used and adds the rest as custom ones', () => {
@@ -652,6 +706,20 @@ describe('formFromMentorshipEnrollImport', () => {
 
     expect(form.prerequisites.find((item) => item.id === 'prereq-coding')).toMatchObject({ required: true, challengeUrl: 'https://challenge.example/task' });
     expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+  });
+
+  it('selects the standard Cover Letter as create sends it, and as programs stored it before create sent its prompts', () => {
+    const cover = createEmptyMentorshipEnrollForm().prerequisites.find((item) => item.id === 'prereq-cover');
+
+    for (const description of [COVER_LETTER_SENT, 'A letter to the program covering the following topics:']) {
+      const form = formFromMentorshipEnrollImport('mp_1', {
+        ...imported,
+        prerequisites: [{ id: 'imported-0', name: 'Cover Letter', description, required: true, requireFile: true, custom: true }],
+      });
+
+      expect(form.prerequisites.find((item) => item.id === 'prereq-cover')).toEqual({ ...cover, required: true });
+      expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+    }
   });
 
   it('reads the Coding Challenge URL only from a Challenge: line at the end of its description', () => {
@@ -749,6 +817,7 @@ describe('formFromMentorshipEnrollEdit', () => {
     skills: ['Java'],
     prerequisites: [],
     logoUrl: 'https://cdn.example/logo.png',
+    acceptMentorRequests: true,
   };
   const term: MentorshipProgramTerm = {
     id: 'term-uuid-1',
@@ -769,6 +838,16 @@ describe('formFromMentorshipEnrollEdit', () => {
     expect(form.logoFileName).toBe(MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL);
     expect(form.logoPreviewUrl).toBe('https://cdn.example/logo.png');
     expect(form.termsAccepted).toBe(true);
+  });
+
+  it("keeps the program's accept mentor requests setting", () => {
+    expect(formFromMentorshipEnrollEdit(data, []).acceptMentorRequests).toBe(true);
+    expect(formFromMentorshipEnrollEdit({ ...data, acceptMentorRequests: false }, []).acceptMentorRequests).toBe(false);
+    // A template without the field reads as off, so the form never gets an undefined control value.
+    const withoutSetting: MentorshipEnrollImport = { ...data };
+    // @ts-expect-error -- models a template missing a required field
+    delete withoutSetting.acceptMentorRequests;
+    expect(formFromMentorshipEnrollEdit(withoutSetting, []).acceptMentorRequests).toBe(false);
   });
 
   it('leaves the logo empty for a program without one', () => {
@@ -999,6 +1078,18 @@ describe('getMentorshipProgramDetailTabs', () => {
   it.each(['accepting', 'in-progress', 'upcoming', 'completed', 'rejected', 'hidden'] as const)('shows a %s program all four tabs in order', (status) => {
     expect(getMentorshipProgramDetailTabs(status).map((tab) => tab.value)).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms']);
   });
+
+  it('adds Activity last, for a pending program too, only when the viewer may see it', () => {
+    expect(getMentorshipProgramDetailTabs('in-progress', true).map((tab) => tab.value)).toEqual([
+      'current-mentees',
+      'past-mentees',
+      'mentors',
+      'terms',
+      'activity',
+    ]);
+    expect(getMentorshipProgramDetailTabs('pending-review', true).map((tab) => tab.value)).toEqual(['terms', 'activity']);
+    expect(getMentorshipProgramDetailTabs('in-progress', false).map((tab) => tab.value)).not.toContain('activity');
+  });
 });
 
 describe('getMentorshipEnrollTermDateErrors', () => {
@@ -1023,6 +1114,21 @@ describe('getMentorshipEnrollTermDateErrors', () => {
     expect(getMentorshipEnrollTermDateErrors({ ...term, applicationEndDate: '2099-02-01' })).toEqual({
       applicationEndDate: 'Application end date must be on or after the application start date.',
     });
+  });
+});
+
+describe('isMentorshipApplicationEndAfterStartMonth', () => {
+  it.each([
+    ['2099-09-01', '2099-08-15', false],
+    ['2099-09-01', '2099-09-30', false],
+    ['2099-09-01', '2099-10-01', true],
+    ['2099-09-01', '2099-12-31', true],
+    ['2100-02-01', '2100-02-28', false],
+    ['2100-02-01', '2100-03-01', true],
+    ['', '2099-10-01', false],
+    ['2099-09-01', '', false],
+  ])('term starting %s with applications ending %s warns: %s', (startDate, applicationEndDate, expected) => {
+    expect(isMentorshipApplicationEndAfterStartMonth(startDate, applicationEndDate)).toBe(expected);
   });
 });
 
@@ -1348,13 +1454,17 @@ describe('program detail helpers', () => {
 
     // An application under review is decided.
     expect(labelsFor('pending')).toEqual(['Contact Mentee', 'Accept', 'Decline', 'Withdraw']);
-    // Only an accepted mentee is given tasks or graduated.
-    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    // Only an accepted mentee is given tasks, and is either graduated or has their mentorship ended without graduating.
+    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
     // A declined or withdrawn application can be re-opened, back to review.
     expect(labelsFor('declined')).toEqual(['Contact Mentee', 'Re-open']);
     expect(labelsFor('withdrawn')).toEqual(['Contact Mentee', 'Re-open']);
     // A graduation can be undone, back to accepted.
     expect(labelsFor('graduated')).toEqual(['Contact Mentee', 'Undo graduation']);
+    // So can a mentorship ended without graduating.
+    for (const status of ['dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(labelsFor(status)).toEqual(['Contact Mentee', 'Undo']);
+    }
   });
 
   it('builds the Contact Mentee mailto: link, and none for an address not safe to put in one', () => {
@@ -2171,7 +2281,7 @@ describe('buildMentorshipMenteeTaskView', () => {
 
   it('marks a task past due once its due date has ended, and never one without a due date', () => {
     const input = { id: 't6', title: 'Late task', description: 'Synthetic task', status: 'in_progress' as const, submitFile: null, hasFile: false };
-    const now = Date.parse('2026-10-01T00:00:00Z');
+    const now = Date.parse('2026-10-01T12:00:00Z');
     expect(buildMentorshipMenteeTaskView({ ...input, dueDate: '2026-09-30T00:00:00Z' }, now).pastDue).toBe(true);
     expect(buildMentorshipMenteeTaskView({ ...input, dueDate: '2026-10-01T00:00:00Z' }, now).pastDue).toBe(false);
     expect(buildMentorshipMenteeTaskView(input, now).pastDue).toBe(false);
@@ -2187,36 +2297,38 @@ describe('isMentorshipTaskPastDue', () => {
     expect(isMentorshipTaskPastDue('not-a-date', now)).toBe(false);
   });
 
-  it('stays open through the last millisecond of the due date in UTC', () => {
+  it('stays open until the due date has ended in UTC−12, 12:00 UTC the next day', () => {
     expect(isMentorshipTaskPastDue('2026-09-30T00:00:00Z', Date.parse('2026-09-30T23:59:59.999Z'))).toBe(false);
+    expect(isMentorshipTaskPastDue('2026-09-30T00:00:00Z', Date.parse('2026-10-01T11:59:59.999Z'))).toBe(false);
   });
 
-  it('closes at midnight UTC after the due date', () => {
-    expect(isMentorshipTaskPastDue('2026-09-30T00:00:00Z', Date.parse('2026-10-01T00:00:00Z'))).toBe(true);
+  it('closes at 12:00 UTC the day after the due date', () => {
+    expect(isMentorshipTaskPastDue('2026-09-30T00:00:00Z', Date.parse('2026-10-01T12:00:00Z'))).toBe(true);
   });
 
   it('reads a date-only value as that UTC day', () => {
-    expect(isMentorshipTaskPastDue('2026-09-30', Date.parse('2026-09-30T12:00:00Z'))).toBe(false);
-    expect(isMentorshipTaskPastDue('2026-09-30', Date.parse('2026-10-01T00:00:00Z'))).toBe(true);
+    expect(isMentorshipTaskPastDue('2026-09-30', Date.parse('2026-10-01T11:59:59Z'))).toBe(false);
+    expect(isMentorshipTaskPastDue('2026-09-30', Date.parse('2026-10-01T12:00:00Z'))).toBe(true);
   });
 
   it('uses the UTC day of a timestamp that carries a time of day', () => {
-    expect(isMentorshipTaskPastDue('2026-09-30T18:00:00Z', Date.parse('2026-09-30T20:00:00Z'))).toBe(false);
-    expect(isMentorshipTaskPastDue('2026-09-30T18:00:00Z', Date.parse('2026-10-01T00:00:00Z'))).toBe(true);
+    // A prerequisite with no due date of its own takes its term's application close, sent as the end of its UTC day.
+    expect(isMentorshipTaskPastDue('2026-09-30T23:59:59.999Z', Date.parse('2026-10-01T11:59:59Z'))).toBe(false);
+    expect(isMentorshipTaskPastDue('2026-09-30T23:59:59.999Z', Date.parse('2026-10-01T12:00:00Z'))).toBe(true);
   });
 });
 
-describe('mentorshipTaskDueCutoffMs', () => {
-  it('is the midnight UTC after the due date', () => {
-    expect(mentorshipTaskDueCutoffMs('2026-09-30')).toBe(Date.parse('2026-10-01T00:00:00Z'));
-    expect(mentorshipTaskDueCutoffMs('2026-09-30T18:00:00Z')).toBe(Date.parse('2026-10-01T00:00:00Z'));
+describe('mentorshipDeadlineCutoffMs', () => {
+  it('is 12:00 UTC the day after the due date, the end of that date in UTC−12', () => {
+    expect(mentorshipDeadlineCutoffMs('2026-09-30')).toBe(Date.parse('2026-10-01T12:00:00Z'));
+    expect(mentorshipDeadlineCutoffMs('2026-09-30T18:00:00Z')).toBe(Date.parse('2026-10-01T12:00:00Z'));
   });
 
   it('is null without a usable due date', () => {
-    expect(mentorshipTaskDueCutoffMs(undefined)).toBeNull();
-    expect(mentorshipTaskDueCutoffMs(null)).toBeNull();
-    expect(mentorshipTaskDueCutoffMs('')).toBeNull();
-    expect(mentorshipTaskDueCutoffMs('not-a-date')).toBeNull();
+    expect(mentorshipDeadlineCutoffMs(undefined)).toBeNull();
+    expect(mentorshipDeadlineCutoffMs(null)).toBeNull();
+    expect(mentorshipDeadlineCutoffMs('')).toBeNull();
+    expect(mentorshipDeadlineCutoffMs('not-a-date')).toBeNull();
   });
 });
 
@@ -2470,7 +2582,7 @@ describe('mentorshipMenteeDisplayStatus', () => {
   });
 
   it('returns null for statuses that belong in Past Applications', () => {
-    for (const upstreamStatus of ['declined', 'withdrawn', 'hold'] as const) {
+    for (const upstreamStatus of ['declined', 'withdrawn', 'hold', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
       expect(mentorshipMenteeDisplayStatus(menteeApplication({ upstreamStatus }))).toBeNull();
     }
   });
@@ -2622,6 +2734,21 @@ describe('buildMentorshipMenteeOverview', () => {
     expect(overview.openTaskCount).toBe(2);
   });
 
+  it('shows a mentorship ended without graduating in Past Applications by its real status', () => {
+    const overview = buildMentorshipMenteeOverview([
+      menteeApplication({ id: 'dropped', upstreamStatus: 'dropped_out', createdOn: '2026-03-01T00:00:00Z' }),
+      menteeApplication({ id: 'removed', upstreamStatus: 'removed', createdOn: '2026-02-01T00:00:00Z' }),
+      menteeApplication({ id: 'admin', upstreamStatus: 'admin_withdrawn', createdOn: '2026-01-01T00:00:00Z' }),
+    ]);
+    expect(overview.cards).toEqual([]);
+    expect(overview.past.map((row) => [row.id, row.outcome, row.outcomeLabel, row.outcomeBadgeClass])).toEqual([
+      ['dropped', 'dropped-out', 'Dropped out', 'bg-red-100 text-red-600'],
+      ['removed', 'removed', 'Removed', 'bg-red-100 text-red-600'],
+      ['admin', 'admin-withdrawn', 'Withdrawn by admin', 'bg-gray-100 text-gray-600'],
+    ]);
+    expect(overview.pendingCount).toBe(0);
+  });
+
   it('stays in the applicant phase when every application is in the past', () => {
     const overview = buildMentorshipMenteeOverview([menteeApplication({ upstreamStatus: 'withdrawn' })]);
     expect(overview.phase).toBe('applicant');
@@ -2648,9 +2775,9 @@ describe('mentorshipDescriptionLength', () => {
     expect(mentorshipDescriptionLength(html)).toBeGreaterThan(MENTORSHIP_ENROLL_DESCRIPTION_MAX);
   });
 
-  it('rejects adversarial nested-bracket input without running the quadratic strip loop (lfx-self-serve-ops#37)', () => {
+  it('rejects adversarial nested-bracket input without stripping it (lfx-self-serve-ops#37)', () => {
     // The too-large message is only reachable through the raw-cap early return, so it proves the
-    // strip was skipped. Stripping this payload would run for minutes and trip the test timeout.
+    // strip was skipped.
     const half = 500_000;
     const hostile = `${'<'.repeat(half)}${'>'.repeat(half)}`;
     const length = mentorshipDescriptionLength(hostile);

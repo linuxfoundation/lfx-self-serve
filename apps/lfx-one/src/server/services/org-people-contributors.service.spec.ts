@@ -803,7 +803,7 @@ describe('OrgPeopleContributorsService organization scope', () => {
   it('resolves the requested scope, insights by default, before reading', async () => {
     await service.getContributors(ACCOUNT, '365d', FILTERS);
 
-    expect(resolveOrgScope).toHaveBeenCalledWith(expect.anything(), ACCOUNT, 'insights');
+    expect(resolveOrgScope).toHaveBeenCalledWith(expect.anything(), ACCOUNT, 'insights', 'account');
   });
 
   it("reads today's columns and no gate under all, and when an insights request resolves to all", async () => {
@@ -849,5 +849,48 @@ describe('OrgPeopleContributorsService organization scope', () => {
     expect(cacheValues.has(ROWS_KEY('365d:all'))).toBe(true);
     expect(readsOf('ORG_PEOPLE_CONTRIBUTORS_DAILY')).toHaveLength(2);
     expect(readsOf('ORG_MAINTAINER_ROLES')).toHaveLength(1);
+  });
+});
+
+describe('OrgPeopleContributorsService maintainers filter (lfx-self-serve#7359)', () => {
+  beforeEach(() => {
+    mockWarehouse();
+  });
+
+  it('keeps only people holding a maintainer role for only: every row is badged and the list, projects and tiles follow', async () => {
+    const response = await service.getContributors(ACCOUNT, '365d', FILTERS, 'all', 'exclude', 'all', 'only');
+
+    expect(response.contributors.map((row) => [row.personKey, row.role])).toEqual([['person-one', 'Maintainer']]);
+    expect(response.projects.every((row) => row.personKey === 'person-one')).toBe(true);
+    expect(response.stats.contributors).toBe(1);
+  });
+
+  it('keeps the Maintainer roles tile on the same roles read the badges use, counting roles with or without code', async () => {
+    const all = await service.getContributors(ACCOUNT, '365d', FILTERS);
+    const only = await service.getContributors(ACCOUNT, '365d', FILTERS, 'all', 'exclude', 'all', 'only');
+
+    expect(only.stats.maintainerRoles).toBe(all.stats.maintainerRoles);
+    expect(readsOf('ORG_MAINTAINER_ROLES')).toHaveLength(1);
+  });
+
+  it('answers exactly as without the filter for all, and as the default when omitted', async () => {
+    const omitted = await service.getContributors(ACCOUNT, '365d', FILTERS);
+    const all = await service.getContributors(ACCOUNT, '365d', FILTERS, 'all', 'exclude', 'all', 'all');
+
+    expect(all).toEqual(omitted);
+    expect(omitted.contributors.length).toBeGreaterThan(1);
+  });
+
+  it('lists nobody for only when the roles table is missing, rather than everyone', async () => {
+    execute.mockImplementation(async (sql?: string) => {
+      if (isTeamMembersSql(sql)) return { rows: [] };
+      if (sql?.includes('ORG_MAINTAINER_ROLES')) throw new Error("Object 'ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES' does not exist or not authorized.");
+      return { rows: CONTRIBUTOR_ROWS };
+    });
+
+    const response = await service.getContributors(ACCOUNT, '365d', FILTERS, 'all', 'exclude', 'all', 'only');
+
+    expect(response.contributors).toEqual([]);
+    expect(response.stats.maintainerRoles).toBeNull();
   });
 });

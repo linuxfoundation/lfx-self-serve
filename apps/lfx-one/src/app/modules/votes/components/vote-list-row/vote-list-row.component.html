@@ -1,0 +1,209 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values (votes-list-modern-v3 .row/.meta/.part/.due): rem undershoots at the 14px root. -->
+<!-- The votes table's list wrapper is the @container. Wide: four columns; 861-1100px: narrower columns; below 861px two rows,
+     title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md).
+     Below 861px the title, group and project wrap, as the v1 phone card does; wider rows truncate them with a full-text tooltip (#groupCell). -->
+<!-- A click outside the row's own controls opens the vote (#7201). The title button is the keyboard target: the row is deliberately not
+     focusable, since a focusable link or button role wrapping links and buttons would be nested-interactive.
+     Project, group and date tooltip notes are information, not actions: clicking them intentionally opens the row too. -->
+@let row = view().row;
+@let middle = view().middle;
+<div
+  class="group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[16px] gap-y-[12px] py-[14px] pl-[20px] pr-[16px] transition-colors duration-150 hover:bg-gray-50 motion-reduce:transition-none @[861px]:grid-cols-[minmax(0,1fr)_180px_130px_130px] @[861px]:gap-[16px] @[1101px]:grid-cols-[minmax(0,1fr)_220px_150px_150px] @[1101px]:gap-[24px]"
+  [class]="rowClass()"
+  (click)="onRowClick($event)"
+  [attr.data-testid]="'votes-row-' + row.uid">
+  <div class="col-start-1 row-start-1 flex min-w-0 flex-col gap-[4px]">
+    <div class="flex min-w-0 items-center gap-[8px]">
+      <button
+        type="button"
+        class="min-h-[44px] min-w-0 break-words rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 group-hover:text-blue-700 @[861px]:min-h-0 @[861px]:truncate"
+        [pTooltip]="row.name"
+        tooltipPosition="top"
+        tooltipEvent="both"
+        (click)="viewVote.emit(row.uid)"
+        [attr.data-testid]="'votes-name-' + row.uid">
+        {{ row.name }}
+      </button>
+      @if (view().isNew) {
+        <span
+          class="shrink-0 rounded-[4px] bg-blue-100 px-[6px] py-[1px] text-[10px] font-semibold uppercase tracking-[.04em] text-blue-700"
+          [attr.data-testid]="'votes-new-' + row.uid"
+          >New</span
+        >
+      }
+      <ng-content select="[voteRowTitleSuffix]" />
+    </div>
+    <div class="flex min-w-0 flex-wrap items-center gap-[6px] text-[12px] text-gray-500" [attr.data-testid]="'votes-meta-' + row.uid">
+      @if (row.groupName) {
+        @if (row.groupCommands) {
+          <a
+            [routerLink]="row.groupCommands"
+            [queryParams]="row.groupQueryParams"
+            [state]="groupLinkState()"
+            class="max-w-full break-words text-gray-600 no-underline hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
+            [pTooltip]="row.groupName"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            [attr.data-testid]="'votes-group-link-' + row.uid"
+            >{{ row.groupName }}</a
+          >
+        } @else {
+          <span
+            class="max-w-full break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
+            [pTooltip]="row.groupName"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            tabindex="0"
+            role="note"
+            [attr.aria-label]="row.groupName"
+            [attr.data-testid]="'votes-group-text-' + row.uid"
+            >{{ row.groupName }}</span
+          >
+        }
+      }
+      @if (row.project_name) {
+        @if (row.groupName) {
+          <span class="text-gray-300" aria-hidden="true">·</span>
+        }
+        <span
+          class="max-w-full break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
+          [pTooltip]="row.project_name"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="row.project_name"
+          [attr.data-testid]="'votes-project-' + row.uid"
+          >{{ row.project_name }}</span
+        >
+      }
+      @if (methodLabel(); as method) {
+        @if (row.groupName || row.project_name) {
+          <span class="text-gray-300" aria-hidden="true">·</span>
+        }
+        <!-- Wraps on narrow rows, where the actions leave the title column little room; one line from the four-column layout up. -->
+        <span class="max-w-full break-words @[861px]:whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
+      }
+    </div>
+  </div>
+
+  <div
+    class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[6px] @[861px]:col-start-2 @[861px]:row-start-1"
+    [attr.data-testid]="'votes-participation-' + row.uid">
+    @if (view().outcome; as outcome) {
+      <!-- Closed-vote outcome (#6221) in place of turnout: the tally line, with no verdict pill (#7338); only held results keep the gray
+           Results pending pill. Exact [Npx] design values (votes-list-modern-v3 .pill, .sub): rem undershoots at the 14px root. -->
+      @if (outcome.pendingLabel) {
+        <span
+          class="inline-flex h-[20px] w-fit items-center rounded-full bg-gray-100 px-[8px] text-[11px] font-medium text-gray-600"
+          [attr.data-testid]="'votes-outcome-pending-' + row.uid"
+          >{{ outcome.pendingLabel }}</span
+        >
+      }
+      @if (outcome.line) {
+        <!-- One line at every width (#7338): a winning choice can be a whole sentence, so it truncates with the full text on hover and focus. -->
+        <span
+          class="max-w-full truncate text-[11px] tabular-nums text-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          [pTooltip]="outcome.line"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="outcome.line"
+          [attr.data-testid]="'votes-outcome-line-' + row.uid"
+          >{{ outcome.line }}</span
+        >
+      }
+    } @else {
+      @if (middle.primary) {
+        <!-- Design .lbl: turnout on the left, the quorum label (#6781) on the right; wraps rather than overlaps on narrow rows. -->
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-[8px] gap-y-[2px]">
+          <span
+            class="inline-flex items-center gap-[6px] text-[12px] tabular-nums"
+            [class]="middleToneClass()"
+            [attr.data-testid]="'votes-participation-label-' + row.uid">
+            @if (middle.kind === middleKind.VOTED) {
+              <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            }
+            {{ middle.primary }}
+          </span>
+          @if (middle.quorum; as quorum) {
+            <span class="text-[12px] tabular-nums" [class]="quorumLabelClass()" [attr.data-testid]="'votes-quorum-label-' + row.uid">{{ quorum.label }}</span>
+          }
+        </div>
+      }
+      @if (middle.secondary) {
+        <span class="text-[11px] text-gray-500" [attr.data-testid]="'votes-participation-secondary-' + row.uid">{{ middle.secondary }}</span>
+      }
+      @if (middle.percent !== null) {
+        <!-- No overflow-hidden: the quorum marker reaches past the track (design .bar). The quorum tooltip (#6781) sits on the bar,
+             focusable only when it has one, so keyboard users can read it as well as mouse users. A tap opens the vote, like the row's other
+             tooltip notes; the visible quorum label carries the count. -->
+        <div
+          class="relative h-[6px] w-full rounded-full bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          role="progressbar"
+          [attr.aria-valuenow]="middle.percent"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          [attr.aria-label]="middle.quorum ? 'Turnout' : middle.ariaLabel"
+          [attr.aria-valuetext]="middle.quorum ? middle.ariaLabel : null"
+          [pTooltip]="middle.quorum?.markerTitle"
+          [tooltipDisabled]="!middle.quorum"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          [attr.tabindex]="middle.quorum ? 0 : null"
+          [attr.data-testid]="'votes-participation-bar-' + row.uid">
+          <div class="h-full rounded-full" [class]="barFillClass()" [style.width.%]="middle.percent"></div>
+          @if (middle.quorum; as quorum) {
+            <!-- The marker is decorative; the progressbar's accessible value and tooltip describe the quorum. -->
+            <span
+              class="absolute -bottom-[3px] -top-[3px] w-[2px] rounded-[1px] bg-gray-700"
+              aria-hidden="true"
+              [style.left]="'calc(' + quorum.markerPercent + '% - 1px)'"
+              [attr.data-testid]="'votes-quorum-marker-' + row.uid"></span>
+          }
+        </div>
+      }
+    }
+  </div>
+
+  <div
+    class="col-start-2 row-start-2 flex flex-col items-end gap-[2px] text-right @[861px]:col-start-3 @[861px]:row-start-1 @[861px]:items-start @[861px]:text-left"
+    [attr.data-testid]="'votes-close-date-' + row.uid">
+    @if (view().deadline; as deadline) {
+      <span
+        class="inline-flex items-center gap-[5px] whitespace-nowrap text-[12px]"
+        [class]="deadlineToneClass()"
+        [attr.data-testid]="'votes-deadline-label-' + row.uid">
+        @if (row.status === PollStatus.ACTIVE) {
+          <i class="fa-light fa-clock" aria-hidden="true"></i>
+        }
+        {{ deadline.text }}
+      </span>
+    }
+    <span class="inline-flex items-center gap-1">
+      @if (view().deadlineDate; as date) {
+        @let zone = view().deadlineAt | longTimezone: viewerTimezone();
+        <span
+          class="whitespace-nowrap text-[11px] text-gray-500"
+          [pTooltip]="zone"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="date + ' (' + zone + ')'"
+          [attr.data-testid]="'votes-deadline-date-' + row.uid">
+          {{ date }}
+        </span>
+      }
+      <ng-content select="[voteRowDeadlineSuffix]" />
+    </span>
+  </div>
+
+  <div class="col-start-2 row-start-1 flex items-center justify-end @[861px]:col-start-4">
+    <ng-content select="[voteRowActions]" />
+  </div>
+</div>

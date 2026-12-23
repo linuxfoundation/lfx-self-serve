@@ -38,7 +38,7 @@ describe('MailingListManageComponent — sync_mode on committee change (#4880 re
   const SERVICE = { uid: 'service-1', type: 'primary', prefix: '' } as unknown as GroupsIOService;
 
   async function createComponent(existingList: GroupsIOMailingList): Promise<MailingListManageComponent> {
-    const getMailingList = vi.fn(() => of(existingList));
+    const getMailingListForEdit = vi.fn(() => of({ mailingList: existingList, etag: '0' }));
     const updateMailingList = vi.fn(() => of({}));
 
     TestBed.configureTestingModule({
@@ -46,7 +46,7 @@ describe('MailingListManageComponent — sync_mode on committee change (#4880 re
         provideRouter([]),
         {
           provide: MailingListService,
-          useValue: { getMailingList, updateMailingList, getServicesByProject: vi.fn(() => of([])), getInheritedServices: vi.fn(() => of([])) },
+          useValue: { getMailingListForEdit, updateMailingList, getServicesByProject: vi.fn(() => of([])), getInheritedServices: vi.fn(() => of([])) },
         },
         { provide: ProjectContextService, useValue: { activeContext: signal(null), canWrite: signal(true) } },
         { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
@@ -61,9 +61,15 @@ describe('MailingListManageComponent — sync_mode on committee change (#4880 re
     });
 
     const component = TestBed.runInInjectionContext(() => new MailingListManageComponent());
-    expect(getMailingList).toHaveBeenCalledWith('ml-1');
+    expect(getMailingListForEdit).toHaveBeenCalledWith('ml-1');
     return component;
   }
+
+  it('keeps the ETag the edit form was built from, to send as If-Match on save', async () => {
+    const component = await createComponent(EXISTING_LIST('committee-1'));
+
+    expect((component as unknown as { mailingListEtag: string | null }).mailingListEtag).toBe('0');
+  });
 
   it('keeps sync_mode when the committee picked in step 3 is unchanged', async () => {
     const component = await createComponent(EXISTING_LIST('committee-1'));

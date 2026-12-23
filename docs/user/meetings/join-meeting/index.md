@@ -4,7 +4,7 @@ description: How to join a project meeting from its LFX Self Serve link, respond
 audience: [all]
 product_area: Meetings
 tags: [meetings, join, attendee, rsvp, register, guest, zoom]
-last_updated: 2026-11-19
+last_updated: 2026-12-18
 intercom_collection: Meetings
 ---
 
@@ -59,6 +59,8 @@ If the organizer turned on **Show attendees to guests**, invited people can open
 
 If a meeting is public and not restricted, and you haven't already been invited, a signed-in visitor sees a **Register for Meeting** button. Selecting it opens a short form: **First Name**, **Last Name**, and **Email** are required, and **Job Title** and **Company** are optional. The company field searches as you type, and you can also keep a name that isn't in the list. Submitting it adds you as a registrant.
 
+In a project's or foundation's meeting list, such a meeting shows a **Register** button on its row. It opens the same form, with the meeting's project, title, and date at the top. Once you register, if the organizer collects responses, the row shows the **Yes**, **Maybe**, and **No** buttons, on every date of a recurring meeting.
+
 The button doesn't appear if you aren't signed in, if you're already invited, or if the meeting is Restricted. For a Restricted meeting, ask the organizer to add you.
 
 ## Respond to an invitation (RSVP)
@@ -70,6 +72,8 @@ For a recurring meeting, **This date or all dates?** asks which dates your respo
 - **This date only**: only the date shown. Other dates keep their responses.
 - **All dates**: the entire series.
 - **This date and all following dates**: this date and future dates. Earlier dates keep their responses.
+
+If the organizer changes when the meeting happens (its start time, length, or repeat pattern), your earlier response no longer counts for the affected dates, and it isn't included in the response totals. The control shows **Needs reconfirmation · previously Accepted** (or **Declined** or **Maybe**) until you answer again. Changes to the title, agenda, or description don't ask you to answer again. Your calendar isn't changed by this, so respond again here or from your updated calendar invitation.
 
 Your response and the dates it covers are shown after you save. Choosing **No** doesn't remove the meeting from your Meetings list. You can find it under **All meetings** or **Not going**. See [Meetings Dashboard and Filters](../dashboard/).
 

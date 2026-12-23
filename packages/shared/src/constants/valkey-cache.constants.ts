@@ -49,6 +49,26 @@ export const VALKEY_CACHE = {
   ORG_ACCESS_LIST_NAMESPACE: 'org-access-list:v1',
 
   /**
+   * Domain + schema-version segment for the employer name-key -> account lookup behind the
+   * `affiliated-non-member` empty state (#4314). Deliberately NOT principal-bound: the entry answers
+   * "which accounts does this set of name keys resolve to", which depends on the keys alone and
+   * carries no caller identity — the key is a hash of the key set, and the value is account id, name
+   * and dbt's `IS_MEMBER`. The caller's own employer spelling never enters either. One entry is
+   * therefore shared by every employee of the same company, which is the point: the query cannot
+   * prune (the match key is computed over the column) so it scans, and the alternative is that scan
+   * on every grant-less page load.
+   */
+  ORG_EMPLOYER_AFFILIATION_NAMESPACE: 'org-employer-affiliation:v1',
+
+  /**
+   * TTL for the employer name-key lookup. Short for a company-grain fact, because the claim it feeds
+   * is a definitive "not a member" shown to that company's own employee: five minutes bounds how long
+   * a company that has just joined keeps being described as a non-member, while still collapsing the
+   * repeat loads this exists for.
+   */
+  ORG_EMPLOYER_AFFILIATION_TTL_SECONDS: 300,
+
+  /**
    * Domain + schema-version segment for the per-user org People directory cache. Each entry is keyed by
    * one scope — `roster` (the unranged ORG_PEOPLE_ALL roster the reassign pickers read) or
    * `{range}:{projectScope}` — placed before the principal, so the redacted key and the cache family stay
@@ -66,9 +86,6 @@ export const VALKEY_CACHE = {
 
   /** Domain + schema-version segment for the express-openid-connect session store (server-side session data keyed by opaque session id). */
   SESSION_NAMESPACE: 'session:v1',
-
-  /** Domain + schema-version segment for Gatewaze host-session records (#2738): the encrypted GoTrue session keyed by an HMAC of the LFX session id, plus the `@gatewaze/host-session` store's locks, sign-out markers and sign-out channel. A separate record rather than a field on `req.appSession`, for the same blind-overwrite reason as `AUTH_STATE_NAMESPACE`, and because GoTrue rotates refresh tokens. */
-  GATEWAZE_HOST_SESSION_NAMESPACE: 'gatewaze:v1',
 
   /** Domain + schema-version segment for Flow C's (profile Auth0 Management API) CSRF state nonce, keyed by the nonce itself rather than by user or session — see #1938. Kept out of `req.appSession` because express-openid-connect blind-overwrites the whole session on every response; a concurrent request finishing after `/auth/start` silently drops the nonce it wrote. */
   AUTH_STATE_NAMESPACE: 'auth-state:v1',
@@ -147,8 +164,8 @@ export const VALKEY_CACHE = {
   /** Domain + schema-version segment for the Foundation Lens → Participating Companies reads (the roster per foundation and range, and the project lines per project or company; keyed by the foundation slug, shared across callers). Its own namespace so its larger size cap does not apply to the per-project entries. */
   FOUNDATION_PARTICIPATING_ORGS_NAMESPACE: 'foundation-participating-orgs-sf:v1',
 
-  /** Domain + schema-version segment for the per-project Project Lens → Participating Organizations cache (summary + list pages; shared across callers, since the rows carry no per-caller data — Org Lens links are resolved per caller, uncached). `v2`: a foundation's own project lists every current member, contributing or not, and the Members count is the full roster — no `v1` entry may be served under the new semantics. */
-  PROJECT_PARTICIPATING_ORGS_NAMESPACE: 'project-participating-orgs-sf:v2',
+  /** Domain + schema-version segment for the per-project Project Lens → Participating Organizations cache (summary + list pages; shared across callers, since the rows carry no per-caller data — Org Lens links are resolved per caller, uncached). `v2`: a foundation's own project lists every current member, contributing or not, and the Members count is the full roster. `v3`: rows carry `organizationId` — no `v2` page may be served without it. */
+  PROJECT_PARTICIPATING_ORGS_NAMESPACE: 'project-participating-orgs-sf:v3',
 
   /** Domain + schema-version segment for the per-viewer organizer attendance summaries on the meetings home feeds. */
   MEETING_ATTENDANCE_NAMESPACE: 'meeting-attendance:v1',
@@ -337,7 +354,8 @@ export const VALKEY_CACHE = {
     // and `v10` two integer counts (`formerOnPeopleList`, no keys: a few bytes), both carried over unmeasured like v6-v8 (v8 only
     // drops outside learners already counted through people-list rows). Re-measure it on the
     // largest organization after lf-dbt enables outside learners (rollout step 3).
-    'org-lens-sf:v1:people-trainees:v10': 9 * 1_048_576,
+    // `v11` replaces the detail rows with pairs and date rows; the 9 MiB cap is carried over unmeasured.
+    'org-lens-sf:v1:people-trainees:v11': 9 * 1_048_576,
     // Training / Trainees shared-view caches (lfx-self-serve#4285), each far under 1 MiB: measured maximum × 1.25 rounds up to
     // 1 MiB (the default's size), and each is an explicit entry so its measurement lives here. Measured 2026-11-03 on
     // the dev build (ANALYTICS_DEV ORG_PEOPLE_TRAINING, All time, no filters, the five largest organizations; the largest has

@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-10-01
+last_updated: 2026-12-23
 intercom_collection: Events
 ---
 
@@ -13,9 +13,9 @@ Use the Events section to find Linux Foundation events relevant to your projects
 ## Steps
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select **Events** from the left navigation sidebar.
-3. Browse the list of upcoming and past events.
-4. Select an event to view its full details.
+2. Select **Events** from the left navigation sidebar in the Me lens (`/events`).
+3. Browse your upcoming and past events on the **Registered** and **Past** tabs.
+4. Select an event to open its event page in a new tab. There is no separate event detail page in LFX Self Serve.
 
 ## What an event listing shows
 
@@ -26,28 +26,62 @@ The events table shows the following columns:
 - **Date**
 - **Location**
 - **Role**
-- **Status**
+- **Status** — **Registered**, **Attended**, or **Not Registered**
 
-Registration is handled externally. The **Upcoming** tab lists the events you are registered for, plus upcoming events from the projects you are affiliated with. A check icon on the **Status** tag marks the events you are registered for.
+Select **Event Name**, **Foundation**, **Date**, or **Location** to sort by that column.
 
-## Filter events
+The **Registered** tab lists only upcoming events you are registered for; events you could join appear in the **Recommended for you** card (see below). On the **Past** tab, events you attended show **Download Certificate** — see [Download an Attendance Certificate](../attendance-certificates/).
 
-Use the tabs to switch between **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
+## Filter and search
 
-On the **Upcoming** tab, choose a view:
+Use the tabs to switch between **Registered**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
 
-- **My Registrations** — only the events you are registered for. This view is selected by default when you have at least one upcoming registration.
-- **All Events** — your registrations plus upcoming events from your affiliated projects. Co-located events are left out of this list unless you are registered for them.
+Narrow the list with:
 
-Filter by **All Foundations** and **All Roles** using the dropdown menus. The **All Statuses** filter is available on the **Past**, **Visa Letters**, and **Travel Funding** tabs.
+- **Search events...** — find an event by name. On the request tabs the box reads **Search visa letters...** or **Search travel funding...**.
+- **Foundation** — **All Foundations** or one foundation.
+- **Role** — **All Roles**, **Attendee**, **Registered**, **Speaker**, or **Sponsor**.
+- **Status** — **All Statuses**, **Registered**, **Attended**, or **Not Registered** on the **Past** tab. It isn't shown on the **Registered** tab. On the request tabs it filters by request status instead.
+
+The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and **Travel Funding** tabs.
+
+## Recommended for you
+
+On the **Registered** tab, below your upcoming events (or first, if you have none), the card shows up to three upcoming conference events, open for registration, from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. Community meetups and events that are not open yet are not listed. **Register in LFX** appears only for events that take registrations in LFX; the button reflects what the event supports. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
+
+If the card cannot load, it says **Recommendations are unavailable right now.** Reload the page to try again; **Discover events** still works.
 
 ## Register for an event
 
-LFX Self Serve shows your registered events. To register for new events, visit the event's external registration page.
+On the **Recommended for you** card, select **Register in LFX** to register in the app. Select **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's registration page on its own site in a new tab. **Register** opens the event's registration page in a new tab (shown when only a registration link is known). An event with none of these buttons has no online registration yet.
 
-## Empty state
+**Register in LFX** opens a registration page in LFX with three steps. Move between them with **Next** and **Back**, or select a finished step in the list on the left (on a narrow screen, the header shows which step you are on). **Cancel** returns you to Events.
 
-If no events appear, your current project context may not have any scheduled events. Try switching your lens to see events for a different scope, or check back later.
+1. **Ticket** — choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
+2. **Your details** — check your details and address, which are filled in from your LFX profile. **Company** suggests the one on your profile; you can also type another. Changes here are used for this registration and don't change your LFX profile.
+3. **Questions and consents** — answer the event's questions. Required questions are marked with an asterisk. If the event has terms to agree to, such as a code of conduct, tick **I agree to this event's terms and policies**; the links below it open the terms. The **Summary** shows your ticket, any discount code and the total.
+
+When nothing is left to pay, select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
+
+When something is left to pay, the last step shows **Continue on Cvent**, which opens the event's registration site in a new tab; you pay and finish there, and enter your details there. If a discount code leaves an amount to pay, copy the code and enter it on that site.
+
+If you're already registered, the page shows your confirmation number instead of the steps. See [Cancel a registration](#cancel-a-registration). If an event can't be registered for in LFX yet, the page says **Registration in LFX isn't available for this event yet** and, when the event has one, links to its registration site.
+
+A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the Events page in the Foundation lens, or [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab if you cannot open that lens.
+
+## Cancel a registration
+
+If you registered for an event in LFX, open its registration page again: it shows **You're registered** with your confirmation number and, where the event allows cancelling in LFX, **Cancel registration**. Select **Cancel registration**, then **Yes, cancel registration** to confirm, or **Keep registration** to leave it as it is. When the cancellation is confirmed, the page says **Your registration is cancelled**, and **Register again** brings back the form while registration is open.
+
+If the event site takes a moment to confirm the cancellation, the page says so; check it again in a few minutes. **Cancel registration** isn't shown for a registration made on the event's own site, which you change there. If the page says a registration can only be cancelled on the event site, select **Manage your registration on the event site**.
+
+## Empty states
+
+- **Nothing under the Registered tab** — you have no upcoming registrations. The **Recommended for you** card is first, with the line _Events you register for will appear here._ under it; look there for events to join.
+- **No past events** — _Events you've attended will appear here._
+- **No results found** — _Try adjusting your filter criteria_. Select **Reset filters** to clear them.
+
+Your events are on the Me lens Events page. If you're in another lens, switch to **Me** and select **Events**.
 
 ## Related
 

@@ -5,34 +5,52 @@
 
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
+import { EventWorkspaceService } from '../services/event-workspace.service';
+import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
+
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
+import { resolveVerifiedUserEmails } from '../helpers/user-emails.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
+import { EmailVerificationService } from '../services/email-verification.service';
 import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
+  TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  EVENT_WORKSPACE_FLAG,
+  HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+  ORG_SEARCH_COMPANY_NAME_MAX_LENGTH,
+  ORG_SEARCH_COMPANY_NAME_MIN_LENGTH,
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
+  VALID_EVENT_TYPE_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
   EventSortOrder,
   EventStatusFilter,
+  EventTypeFilter,
   GetEventOrganizationsOptions,
   GetEventRequestsOptions,
   GetEventsOptions,
   GetUpcomingCountriesResponse,
+  OrgCreateRequest,
   OrgSearchResponse,
   TravelFundApplication,
+  TravelFundCommunityEvent,
+  TravelFundEmails,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
+import { isValidCompanyWebsite, parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
 import { UserService } from '../services/user.service';
@@ -44,6 +62,8 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly eventWorkspaceService = new EventWorkspaceService();
+  private readonly emailVerificationService = new EmailVerificationService();
 
   /**
    * GET /api/events
@@ -126,6 +146,37 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/recommended
+   * The Me lens "Recommended for you" card (#6536): at most three upcoming events of projects the user contributes to.
+   */
+  public async getRecommendedEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_recommended_events');
+
+    try {
+      const userEmail = getEffectiveEmail(req);
+
+      if (!userEmail) {
+        throw new AuthenticationError('User authentication required', {
+          operation: 'get_recommended_events',
+        });
+      }
+
+      // An affiliation lookup failure propagates like a warehouse failure, so the card says "unavailable" instead of claiming there is nothing to recommend.
+      const [registrant, affiliatedProjectSlugs] = await Promise.all([
+        resolveEventRegistrant(req, this.userService, userEmail),
+        this.personaDetectionService.getAffiliatedProjectSlugsOrThrow(req),
+      ]);
+
+      const response = await this.eventsService.getRecommendedEvents(req, registrant, affiliatedProjectSlugs);
+
+      logger.success(req, 'get_recommended_events', startTime, { result_count: response.data.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/events/all
    * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped)
    * Query params: isPast (bool), eventId (string), projectName (string|string[]), searchQuery (string),
@@ -151,6 +202,11 @@ export class EventsController {
       const searchQuery = req.query['searchQuery'] ? String(req.query['searchQuery']).trim() : undefined;
       const rawStatus = req.query['status'] ? String(req.query['status']) : undefined;
       const status = rawStatus && VALID_EVENT_STATUS_VALUES.has(rawStatus) ? (rawStatus as EventStatusFilter) : undefined;
+      const rawCategory = req.query['category'] ? String(req.query['category']) : undefined;
+      const category = rawCategory && VALID_EVENT_TYPE_VALUES.has(rawCategory) ? (rawCategory as EventTypeFilter) : undefined;
+      const rawFoundationSlug = req.query['foundationSlug'];
+      const foundationSlug =
+        typeof rawFoundationSlug === 'string' && HEALTH_METRICS_PROJECT_SLUG_PATTERN.test(rawFoundationSlug) ? rawFoundationSlug : undefined;
       const sortField = req.query['sortField'] ? String(req.query['sortField']) : undefined;
 
       const sortOrder: EventSortOrder = VALID_EVENT_SORT_ORDERS.includes(rawSortOrder) ? rawSortOrder : 'ASC';
@@ -167,6 +223,7 @@ export class EventsController {
         projectNames,
         searchQuery,
         status,
+        category,
         sortField,
         pageSize,
         offset,
@@ -174,6 +231,8 @@ export class EventsController {
       };
 
       const response = await this.eventsService.getEvents(req, options);
+      const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
+      response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,
@@ -439,6 +498,101 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/organizations-by-domain
+   * Companies in organization-service whose website matches the given one, checked before a company is added.
+   * Query params: website (string, required)
+   */
+  public async findOrganizationsByDomain(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const website = typeof req.query['website'] === 'string' ? req.query['website'].trim() : '';
+
+    const startTime = logger.startOperation(req, 'find_organizations_by_domain', { website_length: website.length });
+
+    try {
+      assertValidCompanyWebsite(req, 'find_organizations_by_domain', website);
+
+      const response: OrgSearchResponse = await this.eventsService.findOrganizationsByDomain(req, website);
+
+      logger.success(req, 'find_organizations_by_domain', startTime, { result_count: response.data.length });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/events/create-organization
+   * Creates a company in organization-service from the visa letter or travel fund Company field.
+   * Body: { name, website }
+   */
+  public async createOrganization(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const body = (req.body ?? {}) as Partial<Record<keyof OrgCreateRequest, unknown>>;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const website = typeof body.website === 'string' ? body.website.trim() : '';
+
+    const startTime = logger.startOperation(req, 'create_organization', { website_length: website.length });
+
+    try {
+      if (name.length < ORG_SEARCH_COMPANY_NAME_MIN_LENGTH || name.length > ORG_SEARCH_COMPANY_NAME_MAX_LENGTH) {
+        throw ServiceValidationError.forField(
+          'name',
+          `name must be ${ORG_SEARCH_COMPANY_NAME_MIN_LENGTH} to ${ORG_SEARCH_COMPANY_NAME_MAX_LENGTH} characters`,
+          { operation: 'create_organization', service: 'events_controller', path: req.path }
+        );
+      }
+      assertValidCompanyWebsite(req, 'create_organization', website);
+
+      const created = await this.eventsService.createOrganization(req, { name, website });
+
+      logger.success(req, 'create_organization', startTime, { organization_id: created.id });
+
+      res.status(201).json(created);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/events/travel-fund-online-presence
+   * The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step
+   */
+  public async getTravelFundOnlinePresence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_online_presence', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_online_presence' });
+      }
+
+      const response = await this.eventsService.getTravelFundOnlinePresence(req);
+      logger.success(req, 'get_travel_fund_online_presence', startTime, { has_github_account: !!response.githubAccount });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/events/travel-fund-emails
+   * The emails a travel fund applicant can choose from: the same list submitTravelFundApplication accepts.
+   */
+  public async getTravelFundEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_emails', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_emails' });
+      }
+
+      const response: TravelFundEmails = { emails: await resolveVerifiedUserEmails(req, this.emailVerificationService) };
+      logger.success(req, 'get_travel_fund_emails', startTime, { email_count: response.emails.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/visa-applications
    * Submit a visa letter application
    */
@@ -466,9 +620,10 @@ export class EventsController {
         throw ServiceValidationError.forField('termsAccepted', 'termsAccepted must be true', { operation: 'submit_visa_request_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
+      // Enforce the step 1 event picker rules server-side and resolve the client ID to the one user-service looks events up by.
       const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
-      if (!(await this.eventsService.isEligibleForEventRequest(req, registrant, payload.eventId, 'visa'))) {
+      const userServiceEventId = await this.eventsService.getVisaRequestEventId(req, registrant, payload.eventId);
+      if (!userServiceEventId) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for a visa letter for this event', {
           operation: 'submit_visa_request_application',
         });
@@ -477,8 +632,8 @@ export class EventsController {
       // Overwrite client-provided email with session email for data integrity
       payload.applicantInfo.email = userEmail;
 
-      const result = await this.eventsService.submitVisaRequestApplication(req, payload);
-      logger.success(req, 'submit_visa_request_application', startTime, { event_id: payload.eventId });
+      const result = await this.eventsService.submitVisaRequestApplication(req, payload, userServiceEventId);
+      logger.success(req, 'submit_visa_request_application', startTime, { event_id: userServiceEventId });
       res.json(result);
     } catch (error) {
       next(error);
@@ -517,23 +672,49 @@ export class EventsController {
         throw ServiceValidationError.forField('expenses', 'expenses is required', { operation: 'submit_travel_fund_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
-      // Travel fund eligibility is event-level and ignores the registrant, so skip the ID lookup.
-      if (!(await this.eventsService.isEligibleForEventRequest(req, { email: userEmail, userId: null }, payload.eventId, 'travel-fund'))) {
+      // Enforce the step 1 event picker rules server-side and resolve the client ID (platform or Salesforce) to the one user-service looks events up by.
+      const travelFundEvent = await this.eventsService.getOpenTravelFundEvent(req, payload.eventId);
+      if (!travelFundEvent) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for travel funding for this event', {
           operation: 'submit_travel_fund_application',
         });
       }
 
-      // Overwrite client-provided email with session email for data integrity
-      payload.aboutMe.email = userEmail;
+      if (travelFundEvent.isCommunityEvent) {
+        validateCommunityEvent(payload.communityEvent);
+      }
 
-      const result = await this.eventsService.submitTravelFundApplication(req, payload);
-      logger.success(req, 'submit_travel_fund_application', startTime, { event_id: payload.eventId });
+      // The applicant picks one of their own verified emails; the address sent upstream is the server's copy of it.
+      payload.aboutMe.email = await this.resolveTravelFundEmail(req, payload.aboutMe.email);
+
+      const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
+      logger.success(req, 'submit_travel_fund_application', startTime, {
+        event_id: travelFundEvent.userServiceEventId,
+        is_community_event: travelFundEvent.isCommunityEvent,
+      });
       res.json(result);
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
+   * alternates; only the session email when the lookup fails), as getTravelFundEmails lists them. Anything else is a 422 with its own code,
+   * so the application dialog can send the applicant back to About Me to choose again.
+   */
+  private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {
+    const chosen = typeof chosenEmail === 'string' ? chosenEmail.trim().toLowerCase() : '';
+    const verifiedEmails = chosen ? await resolveVerifiedUserEmails(req, this.emailVerificationService) : [];
+    const email = verifiedEmails.find((verified) => verified === chosen);
+
+    if (!email) {
+      throw new MicroserviceError('The email is not one of your verified email addresses', 422, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR, {
+        operation: 'submit_travel_fund_application',
+      });
+    }
+
+    return email;
   }
 
   private async handleEventRequestsEndpoint(
@@ -582,5 +763,64 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * The event ids a workspace can open for, for the page's foundation. One lookup per list page, never per row, and
+   * only when the workspace is on and the caller may see it (the guard Health Metrics uses, scoped to the foundation);
+   * otherwise no row has a workspace. Any failure reads as none.
+   */
+  private async getWorkspaceEventIds(req: Request, foundationSlug: string | undefined): Promise<ReadonlySet<string>> {
+    if (!foundationSlug) return new Set();
+
+    try {
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return new Set();
+      const personas = await this.personaDetectionService.getPersonas(req);
+      if ((await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) === 'none') return new Set();
+
+      return await this.eventWorkspaceService.listWorkspaceEventIds(req, foundationSlug);
+    } catch (error) {
+      logger.warning(req, 'get_events', 'Workspace availability could not be resolved; no row will link', { err: error });
+      return new Set();
+    }
+  }
+}
+
+/**
+ * Mirrors openprofile's community event rules: every field required, real YYYY-MM-DD dates, end not before start.
+ * The form requires a start after the local today; here the start may not precede today in UTC, which no time zone's tomorrow does.
+ */
+function validateCommunityEvent(community: TravelFundCommunityEvent | undefined): void {
+  const operation = 'submit_travel_fund_application';
+  if (!community) {
+    throw ServiceValidationError.forField('communityEvent', 'communityEvent is required for the community event', { operation });
+  }
+
+  for (const field of TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS) {
+    if (typeof community[field] !== 'string' || !community[field].trim()) {
+      throw ServiceValidationError.forField(`communityEvent.${field}`, `communityEvent.${field} is required`, { operation });
+    }
+  }
+
+  const start = typeof community.startDate === 'string' ? parseIsoDateAsUtcMidnight(community.startDate) : null;
+  const end = typeof community.endDate === 'string' ? parseIsoDateAsUtcMidnight(community.endDate) : null;
+  if (!start || !end) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent dates must be valid YYYY-MM-DD dates', { operation });
+  }
+
+  const now = new Date();
+  if (start < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent.startDate must not be in the past', { operation });
+  }
+
+  if (end < start) {
+    throw ServiceValidationError.forField('communityEvent.endDate', 'communityEvent.endDate must not be before startDate', { operation });
+  }
+}
+
+/** Refuses a company website the Add Company dialog would not accept, before it reaches organization-service. */
+function assertValidCompanyWebsite(req: Request, operation: string, website: string): void {
+  if (!isValidCompanyWebsite(website)) {
+    throw ServiceValidationError.forField('website', 'website must be a valid URL', { operation, service: 'events_controller', path: req.path });
   }
 }

@@ -39,10 +39,10 @@ features:
     details: View and share digital badges you have earned through LFX.
     link: /badges/
   - title: Profile
-    details: Update your name, photo, About Me, and public profile.
+    details: Your profile page, your public profile and what it shows.
     link: /profile/
-  - title: Account
-    details: Manage affiliations, identities, CLAs, transactions, and settings.
+  - title: Account & Settings
+    details: Manage personal information, work history, identities, CLAs, transactions, and settings.
     link: /account/
   - title: Permissions
     details: See who has access to a project and how to get access.

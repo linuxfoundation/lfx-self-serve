@@ -115,6 +115,9 @@ describe('AccountPasswordComponent', () => {
     const query = (testId: string) => host.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
 
     expect(query('account-password-recovery')?.textContent).toContain(ACCOUNT_PASSWORD_COPY.recoverySubtitle);
+    // Only the second sentence is the link.
+    expect(query('account-password-forgot-line')?.textContent).toContain('Forgot your password?');
+    expect(query('account-password-forgot')?.textContent?.trim()).toBe('Start the account recovery process.');
     expect(query('account-password-two-factor-note')?.textContent).toContain(ACCOUNT_PASSWORD_COPY.twoFactorUnavailable);
     expect(query('account-password-setup-2fa')?.querySelector('button')?.disabled).toBe(true);
     expect(query('account-password-cancel')).toBeNull();

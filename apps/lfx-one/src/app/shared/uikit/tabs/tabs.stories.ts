@@ -74,6 +74,18 @@ export const WithSpokenCount: Story = {
     ],
   },
 };
+/** `highlightCount` shows a count that asks for attention in an accent pill, in the tab row and the collapsed select. */
+export const WithHighlightedCount: Story = {
+  args: {
+    ariaLabel: 'Votes views',
+    tabs: [
+      { value: 'needs-vote', label: 'Needs your vote', count: 3, countLabel: '3 votes', highlightCount: true },
+      { value: 'active', label: 'Open', count: 5, countLabel: '5 votes' },
+      { value: 'ended', label: 'Closed', count: 12, countLabel: '12 votes' },
+    ],
+    value: 'needs-vote',
+  },
+};
 export const WithPanelIds: Story = { args: { idPrefix: 'meetings' } };
 export const SecondSelected: Story = { args: { value: 'past' } };
 /** A disabled tab keeps its place, greyed. Hover it or arrow onto it to see why. */

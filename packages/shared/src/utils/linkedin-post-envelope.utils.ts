@@ -11,6 +11,7 @@ import {
 } from '../constants/linkedin-post.constants';
 import type { LinkedinEnvelope, LinkedinOption, LinkedinProfile, LinkedinSetup } from '../interfaces/linkedin-post.interface';
 import { renderLinkedinProfileMarkdown } from './linkedin-post.utils';
+import { utf8ByteLength } from './string.utils';
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -111,7 +112,7 @@ export function isLinkedinEnvelope(value: unknown): value is LinkedinEnvelope {
     return false;
   if (
     !text(value['document_markdown']) ||
-    new TextEncoder().encode(value['document_markdown']).length > LINKEDIN_SOURCE_MAX_BYTES ||
+    utf8ByteLength(value['document_markdown']) > LINKEDIN_SOURCE_MAX_BYTES ||
     !text(value['content_sha256']) ||
     !/^[0-9a-f]{64}$/.test(value['content_sha256'])
   )

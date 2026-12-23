@@ -1,0 +1,56 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-3" data-testid="reddit-event-trackers">
+  <legend class="text-sm font-medium text-gray-900">Third-party trackers ({{ trackers().length }}/{{ maxTrackers }})</legend>
+  <p class="text-xs text-gray-500" data-testid="reddit-event-trackers-hint">
+    Called on every ad's click or impression. Each URL must be https and on a domain Reddit accepts for that kind of tracker, which Reddit checks when the
+    campaign is created.
+  </p>
+  @for (row of rows(); track $index; let i = $index) {
+    <div class="flex flex-col gap-2 md:flex-row md:items-start" [attr.data-testid]="'reddit-event-trackers-row-' + i">
+      <lfx-ui-select
+        class="md:w-44"
+        size="small"
+        [label]="'Tracker ' + (i + 1)"
+        [value]="row.type"
+        (valueChange)="onTypeChange(i, $event)"
+        [attr.data-testid]="'reddit-event-trackers-type-' + i">
+        @for (type of types; track type) {
+          <lfx-ui-option [value]="type" [label]="typeLabels[type]" />
+        }
+      </lfx-ui-select>
+      <!-- data-dd-privacy="mask": a tracker URL can carry a measurement provider's account parameters; keep it out of Session Replay. -->
+      <div class="flex-1" data-dd-privacy="mask">
+        <lfx-ui-input
+          label="Tracker URL"
+          size="small"
+          placeholder="https://"
+          [error]="row.error"
+          [value]="row.url"
+          (valueChange)="onUrlChange(i, $event)"
+          [attr.data-testid]="'reddit-event-trackers-url-' + i" />
+      </div>
+      <lfx-ui-button
+        class="self-start md:mt-6"
+        variant="secondary"
+        size="small"
+        icon="fa-light fa-trash"
+        [ariaLabel]="'Remove tracker ' + (i + 1)"
+        (click)="remove(i)"
+        [attr.data-testid]="'reddit-event-trackers-remove-' + i">
+        Remove
+      </lfx-ui-button>
+    </div>
+  }
+  <lfx-ui-button
+    class="self-start"
+    variant="secondary"
+    size="small"
+    icon="fa-light fa-plus"
+    [disabled]="trackers().length >= maxTrackers"
+    (click)="add()"
+    data-testid="reddit-event-trackers-add">
+    Add tracker
+  </lfx-ui-button>
+</fieldset>

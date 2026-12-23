@@ -10,7 +10,13 @@ import type {
   LinkedInTargetingStrategy,
   LinkedInVariantDraft,
 } from '../interfaces/campaign.interface';
-import { linkedInBriefSeed, linkedInDraftFields, linkedInDraftRestore, newLinkedInVariantDraft } from './campaign-linkedin-draft.utils';
+import {
+  linkedInAdFormatChoiceFrom,
+  linkedInBriefSeed,
+  linkedInDraftFields,
+  linkedInDraftRestore,
+  newLinkedInVariantDraft,
+} from './campaign-linkedin-draft.utils';
 
 const variant = (key: string, over: Partial<LinkedInVariantDraft> = {}): LinkedInVariantDraft => ({
   key,
@@ -51,10 +57,35 @@ describe('linkedInDraftFields', () => {
     uploadFailedBriefId: '',
     format: 'text',
     textAds: [{ key: 'text-ad-1', headline: 'h', description: 'd' }],
+    carouselCards: [{ key: 'card-1', imageAssetId: 'img', imageAssetBriefId: 'b1', headline: 'Keynote', destinationUrl: '' }],
+    carouselIntroText: 'Meet the speakers',
+    document: { assetId: 'pdf', assetBriefId: 'b1', title: 'Prospectus', introText: 'Sponsor us' },
+    boostPost: 'urn:li:share:1',
     customTargeting: true,
     targetingDraft: { clauses: [{ skills: [{ urn: 'urn:li:skill:1', name: 'Go' }] }], exclude: {}, segmentsAccountId: null },
     objectiveDraft: { objective: 'conversions', conversions: ['104012'], conversionsOwner: 'tlf|' },
+    deliveryOptions: { audienceExpansion: true, audienceNetwork: false },
+    locationFacet: 'profileLocations',
+    creativeSelection: 'ROUND_ROBIN',
   };
+
+  it('carries the location facet as chosen', () => {
+    expect(linkedInDraftFields(state).linkedInLocationFacet).toBe('profileLocations');
+  });
+
+  it('carries the creative rotation as chosen', () => {
+    expect(linkedInDraftFields(state).linkedInCreativeSelection).toBe('ROUND_ROBIN');
+  });
+
+  it('carries the boost post as typed', () => {
+    expect(linkedInDraftFields(state).linkedInBoostPost).toBe('urn:li:share:1');
+  });
+
+  it('carries a copy of the delivery options', () => {
+    const fields = linkedInDraftFields(state);
+    expect(fields.linkedInDeliveryOptions).toEqual(state.deliveryOptions);
+    expect(fields.linkedInDeliveryOptions).not.toBe(state.deliveryOptions);
+  });
 
   it('carries the objective and a copy of its conversion rules', () => {
     const fields = linkedInDraftFields(state);
@@ -74,6 +105,18 @@ describe('linkedInDraftFields', () => {
     expect(fields.linkedInTextAds?.[0]).not.toBe(state.textAds[0]);
   });
 
+  it('carries the carousel intro and a copy of each card', () => {
+    const fields = linkedInDraftFields(state);
+    expect(fields).toMatchObject({ linkedInCarouselIntroText: 'Meet the speakers', linkedInCarouselCards: state.carouselCards });
+    expect(fields.linkedInCarouselCards?.[0]).not.toBe(state.carouselCards[0]);
+  });
+
+  it('carries a copy of the document ad', () => {
+    const fields = linkedInDraftFields(state);
+    expect(fields.linkedInDocument).toEqual(state.document);
+    expect(fields.linkedInDocument).not.toBe(state.document);
+  });
+
   it('carries the budget pair and cap as held, and copies each variant', () => {
     const fields = linkedInDraftFields(state);
     expect(fields).toMatchObject({ linkedInBudgetUsd: 1000, linkedInLifetimeBudget: true, linkedInImageUploadPendingName: 'hero.png' });
@@ -90,6 +133,24 @@ describe('linkedInDraftFields', () => {
   });
 });
 
+describe('linkedInAdFormatChoiceFrom', () => {
+  it.each([
+    ['single_image', 'single_image'],
+    ['text', 'text'],
+    ['video', 'video'],
+    ['carousel', 'carousel'],
+    ['document', 'document'],
+    ['boost', 'boost'],
+    // Not a format the picker offers: a case variant, blank, another type.
+    ['Boost', undefined],
+    ['', undefined],
+    [null, undefined],
+    [3, undefined],
+  ] as const)('%s reads as %s', (value, format) => {
+    expect(linkedInAdFormatChoiceFrom(value)).toBe(format);
+  });
+});
+
 describe('linkedInDraftRestore', () => {
   it('restores nothing an older draft omits, and empty removals and slot', () => {
     expect(linkedInDraftRestore(draft({}))).toEqual({ targetingRemovals: { skills: [], groups: [] }, uploadVariantKey: '' });
@@ -99,10 +160,45 @@ describe('linkedInDraftRestore', () => {
     ['text', 'text'],
     ['single_image', 'single_image'],
     ['video', 'video'],
-    ['carousel', undefined],
+    ['carousel', 'carousel'],
+    ['document', 'document'],
+    ['boost', 'boost'],
+    ['slideshow', undefined],
   ])('restores a stored format %s as %s', (stored, expected) => {
     // A stored draft is replayed from JSON, so an unknown format is possible.
     expect(linkedInDraftRestore(draft({ linkedInFormat: stored as LinkedInDraftSnapshot['linkedInFormat'] })).format).toBe(expected);
+  });
+
+  // A malformed stored document is `linkedInDocumentDraftFromStored`'s, tested in its own spec.
+  it('restores a stored document ad, present-only', () => {
+    const stored = { assetId: 'pdf', assetBriefId: 'b1', title: 'Prospectus', introText: 'Sponsor us' };
+    expect(linkedInDraftRestore(draft({ linkedInDocument: stored })).document).toEqual(stored);
+    expect(linkedInDraftRestore(draft({})).document).toBeUndefined();
+  });
+
+  it.each([
+    ['a post', 'urn:li:share:1', 'urn:li:share:1'],
+    ['an empty post', '', ''],
+    ['none', undefined, undefined],
+    ['a post that is not text', 7, undefined],
+  ])('restores a stored boost post: %s', (_name, stored, expected) => {
+    expect(linkedInDraftRestore(draft({ linkedInBoostPost: stored as string | undefined })).boostPost).toBe(expected);
+  });
+
+  it('restores carousel cards whose fields are text, and the intro text, present-only', () => {
+    const restore = linkedInDraftRestore(
+      draft({
+        linkedInCarouselCards: [
+          { key: 'card-1', imageAssetId: 'img', imageAssetBriefId: 'b1', headline: 'Keynote', destinationUrl: 7 },
+          { headline: 'no key' },
+          { key: 'card-1', headline: 'a repeated key' },
+        ] as unknown as LinkedInDraftSnapshot['linkedInCarouselCards'],
+        linkedInCarouselIntroText: 'Hi',
+      })
+    );
+    expect(restore.carouselCards).toEqual([{ key: 'card-1', imageAssetId: 'img', imageAssetBriefId: 'b1', headline: 'Keynote', destinationUrl: '' }]);
+    expect(restore.carouselIntroText).toBe('Hi');
+    expect(linkedInDraftRestore(draft({}))).not.toHaveProperty('carouselCards');
   });
 
   it.each([
@@ -161,6 +257,36 @@ describe('linkedInDraftRestore', () => {
   ])('restores the objective: %s', (_label, stored, expected) => {
     const restore = linkedInDraftRestore(draft({ linkedInObjectiveDraft: stored as unknown as LinkedInDraftSnapshot['linkedInObjectiveDraft'] }));
     expect(restore.objectiveDraft).toEqual(expected);
+  });
+
+  // The delivery options (campaign-service#667); their stored-shape rows are in `campaign-linkedin-delivery-options-form.utils.spec.ts`.
+  it.each([
+    ['present', { audienceExpansion: true, audienceNetwork: true }, { audienceExpansion: true, audienceNetwork: true }],
+    ['absent, from an older draft', undefined, undefined],
+  ])('restores the delivery options: %s', (_label, stored, expected) => {
+    expect(linkedInDraftRestore(draft({ linkedInDeliveryOptions: stored })).deliveryOptions).toEqual(expected);
+  });
+
+  // The location facet (campaign-service#837): present-only, and anything but permanent location only reads as the default.
+  it.each([
+    ['permanent location only', 'profileLocations', 'profileLocations'],
+    ['the default', 'locations', 'locations'],
+    ['an unknown value, as the default', 'PROFILELOCATIONS', 'locations'],
+    ['absent, from an older draft', undefined, undefined],
+  ])('restores the location facet: %s', (_label, stored, expected) => {
+    const restore = linkedInDraftRestore(draft({ linkedInLocationFacet: stored as LinkedInDraftSnapshot['linkedInLocationFacet'] }));
+    expect(restore.locationFacet).toBe(expected);
+  });
+
+  // The creative rotation (campaign-service#963): present-only, and anything but a rotation campaign-service accepts reads as the default.
+  it.each([
+    ['the even rotation', 'ROUND_ROBIN', 'ROUND_ROBIN'],
+    ['the default, saved as none', null, null],
+    ['an unknown value, as the default', 'round_robin', null],
+    ['absent, from an older draft', undefined, undefined],
+  ])('restores the creative rotation: %s', (_label, stored, expected) => {
+    const restore = linkedInDraftRestore(draft({ linkedInCreativeSelection: stored as LinkedInDraftSnapshot['linkedInCreativeSelection'] }));
+    expect(restore.creativeSelection).toBe(expected);
   });
 
   it('restores a copy of each text ad', () => {

@@ -103,6 +103,9 @@ export const LF_STAFF_TEAM_ID = 'lf-staff';
  *
  * Never a read gate: `assertOrgLensRead` asks the authorizer for `b2b_org:<uid>#auditor` directly,
  * so an explicitly-granted contractor still reads that org — this list only drives the affordance.
+ * The CDP company exception is a read gate built from team membership, but not from
+ * this list: it is `LF_STAFF_TEAM_ID` alone (`resolveCdpAudience`), so `global-org-auditors` and the global org
+ * admins team never read CDP companies.
  */
 export const LF_TEAM_IDS = ['lf-staff', 'global-org-auditors'] as const;
 

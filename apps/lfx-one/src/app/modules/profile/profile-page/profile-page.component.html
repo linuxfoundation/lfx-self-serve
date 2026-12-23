@@ -38,6 +38,7 @@
             [ariaLabel]="avatarUploadLabel()"
             [lfxUiTooltip]="avatarUploadLabel()"
             [loading]="avatarUploading()"
+            [disabled]="avatarRemoving()"
             (click)="triggerAvatarUpload()"
             data-testid="profile-hero-avatar-upload" />
           <input
@@ -131,4 +132,38 @@
       </p>
     }
   </section>
+
+  <!-- The sections, 64px apart (#6071). -->
+  <div class="mt-[48px] flex flex-col gap-[64px]" data-testid="profile-sections">
+    @if (noActivity()) {
+      <lfx-ui-note variant="secondary" icon="fa-light fa-magnifying-glass" [label]="noActivityCopy.title" data-testid="profile-no-activity">
+        {{ noActivityCopy.text }}
+        <span note-action class="flex flex-row flex-wrap gap-[8px]">
+          <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-envelope" [link]="identitiesPath" data-testid="profile-no-activity-email">{{
+            noActivityCopy.addEmail
+          }}</lfx-ui-button>
+          <lfx-ui-button variant="secondary" size="small" icon="fa-brands fa-github" [link]="identitiesPath" data-testid="profile-no-activity-github">{{
+            noActivityCopy.connectGithub
+          }}</lfx-ui-button>
+        </span>
+      </lfx-ui-note>
+    }
+    <lfx-profile-recognitions (emptyChange)="recognitionsEmpty.set($event)" />
+    <lfx-profile-involvement (emptyChange)="involvementEmpty.set($event)" />
+    <lfx-profile-groups (emptyChange)="groupsEmpty.set($event)" />
+  </div>
 </div>
+
+<!-- Above 1024px only, as designed, so smaller screens make no request for it. Fixed to the right and scrolling on its own; the main
+     layout keeps a matching gutter so content and the footer stay clear. -->
+@if (railShown()) {
+  <aside
+    class="fixed bottom-0 right-0 z-40 w-[300px] overflow-y-auto border-l border-gray-200 bg-white px-[24px] pb-[40px] pt-[24px]"
+    [style.top.px]="railTop()"
+    [attr.aria-label]="railLabel"
+    data-testid="profile-aside-rail">
+    <lfx-profile-aside [username]="username()" />
+  </aside>
+}
+
+<lfx-profile-settings-drawer />

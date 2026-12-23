@@ -56,6 +56,7 @@ class SelectHostComponent {
   public readonly disabled = input<boolean>(false);
   public readonly required = input<boolean>(false);
   public readonly pill = input<boolean>(false);
+  public readonly panelMaxHeight = input<number>(320);
   public readonly prefixIcon = input<string>('');
   public readonly query = model<string>('');
   public readonly projects = input<string[]>(['Kubernetes', 'Envoy', 'Sigstore']);
@@ -124,6 +125,15 @@ describe('UiSelectComponent', () => {
     vi.restoreAllMocks();
   });
 
+  it('caps the open list at 320px by default, or at the height given', async () => {
+    const panel = (): HTMLElement => document.querySelector('[data-testid="ui-select-panel"]') as HTMLElement;
+    await open();
+    expect(panel().style.maxHeight).toBe('320px');
+
+    await set('panelMaxHeight', 340);
+    expect(panel().style.maxHeight).toBe('340px');
+  });
+
   it('is a select-only combobox named by its label', () => {
     const label = host.querySelector('[data-testid="ui-select-label"]') as HTMLElement;
 
@@ -164,6 +174,7 @@ describe('UiSelectComponent', () => {
 
   it('shows the placeholder until something is picked, then the label of the option', async () => {
     expect(host.querySelector('[data-testid="ui-select-placeholder"]')?.textContent).toContain('Pick a foundation');
+    expect(host.querySelector('[data-testid="ui-select-placeholder"]')?.classList).toContain('text-ui-neutral-400');
 
     await set('value', 'openssf');
 

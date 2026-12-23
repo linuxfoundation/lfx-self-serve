@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  GOOGLE_BASE_DRAFT,
   restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
@@ -140,6 +141,49 @@ describe('ImplementationTabComponent google geo targets', () => {
     restoreGoogleDraft(fixture, c, {});
 
     expect(c['googleGeoTargets']()).toEqual([code]);
+  });
+
+  /** The rule is `googleChannelCountryTargets`; this checks each channel's build reads it (#6899). */
+  it('sends Demand Gen its own countries and Search the main list once the option is on (#6899)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    expect(c['googleDemandGenOwnCountriesOffered']()).toBe(true);
+
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    expect(c['withGoogleChannel']('search', () => c['googleEffectiveGeoTargets']())).toEqual([main]);
+    expect(c['withGoogleChannel']('demand-gen', () => c['googleEffectiveGeoTargets']())).toEqual([own]);
+  });
+
+  it("refuses an exclusion that clashes with Demand Gen's own countries only (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    c['googleExcludedGeoTargets'].set([own]);
+
+    expect(c['googleExcludedGeoTargetsError']()).not.toBeNull();
+  });
+
+  it("round-trips Demand Gen's own countries through a draft (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['onGoogleDemandGenGeoTargetAdd'](c['googleGeoOptions'][2]);
+    const saved = emitted?.googleDemandGenGeoTargets;
+    expect(saved).toEqual([c['googleGeoOptions'][2]]);
+
+    c['googleDemandGenGeoTargets'].set(null);
+    restoreGoogleDraft(fixture, c, { googleDemandGenGeoTargets: saved });
+
+    expect(c['googleDemandGenGeoTargets']()).toEqual(saved);
   });
 });
 
@@ -589,5 +633,282 @@ describe('ImplementationTabComponent google postal-code and radius targets', () 
 
       expect(c['googleProximityTargets']()).toEqual([SYDNEY]);
     });
+  });
+});
+
+/**
+ * Who the locations reach (#6557). The values and what each sends are table rows in
+ * `campaign-google-geo-target-type.utils.spec.ts`, and the radios are tested in the child's own spec; these
+ * test the wiring, driven through the child's binding so a handler that never emits fails here.
+ */
+describe('ImplementationTabComponent google location targeting mode', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const control = () => fixture.nativeElement.querySelector('lfx-campaign-google-geo-target-type');
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers the choice only while the deployment sends it, and a pick reaches the draft and the request', () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(control()).toBeNull();
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', true);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+    fixture.debugElement.query((el) => el.name === 'lfx-campaign-google-geo-target-type').triggerEventHandler('valueChange', 'presence-or-interest');
+    expect(emitted?.googleGeoTargetType).toBe('presence-or-interest');
+    expect(c['googleTargetingPayload']()).toMatchObject({ geoTargetType: 'presence-or-interest' });
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', false);
+    fixture.detectChanges();
+    expect(control()).toBeNull();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+  });
+
+  it('restores a saved mode, ignores one campaign-service would refuse, and resets to presence', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence-or-interest');
+
+    c['resetGoogleFields']();
+    expect(c['googleGeoTargetType']()).toBe('presence');
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence');
+  });
+
+  it('holds Create on a restored Presence or interest it cannot send, until the operator uses Presence', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    // The base draft ticks no campaign type: with no Google channel there is nothing to hold yet.
+    expect(c['googleGeoTargetTypeHeldWarning']()).toBe('');
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    const notice = () => fixture.nativeElement.querySelector('[data-testid="implementation-google-geo-target-type-held"]');
+
+    expect(notice()?.textContent).toContain('Could not confirm');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the "Presence or interest" notice.');
+
+    fixture.debugElement.query((el) => el.attributes['data-testid'] === 'implementation-google-geo-target-type-use-presence').triggerEventHandler('onClick');
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
+    expect(c['createBlockedReason']() ?? '').not.toContain('Presence or interest');
+  });
+});
+
+/**
+ * The Display frequency cap (#7531): wiring only. The rules are table rows in
+ * `campaign-google-frequency-cap.utils.spec.ts`. It sits beside the location targeting mode because both are
+ * capability-flagged Google settings, and this file's test count keeps the per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google display frequency cap', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, holds and restores the Display frequency cap (#7531)', () => {
+    const c = seedChannel(fixture, { includeDisplay: true });
+    // Offered only on an explicit yes.
+    expect(c['googleFrequencyCapAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-frequency-cap-section')).not.toBeNull();
+    c['onGoogleFrequencyCapChange']({ impressions: 4, timeUnit: 'week' });
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleFrequencyCap: { impressions: 4, timeUnit: 'week' } });
+    expect(c['googleFrequencyCapHeldWarning']()).toBe('');
+
+    // Turned off while a cap is held: nothing sent, the notice says why and holds Create, and Remove frees it.
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
+    expect(query('implementation-google-frequency-cap-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the frequency cap notice.');
+    c['onGoogleFrequencyCapChange'](null);
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+
+    // A half-typed cap in a draft comes back with its error and holds Create, rather than turning into none.
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleFrequencyCap: { impressions: 0, timeUnit: 'day' } });
+    c['applyDraft']();
+    // The base draft's channel flags land with it; Display is put back so the cap is offered.
+    c['campaignForm'].patchValue({ includeSearch: false, includeDisplay: true });
+    expect(c['googleFrequencyCap']()).toEqual({ impressions: 0, timeUnit: 'day' });
+    expect(c['googleFrequencyCapError']()).toContain('from 1 to 1,000');
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the frequency cap.');
+    c['onGoogleFrequencyCapChange']({ impressions: 5, timeUnit: 'day' });
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+
+    // Off Display the cap is held quietly, as optimized targeting is: kept in the draft, not sent, not blocking.
+    c['campaignForm'].patchValue({ includeDisplay: false, includeSearch: true });
+    expect(c['googleFrequencyCap']()).toEqual({ impressions: 5, timeUnit: 'day' });
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+  });
+
+  // Advanced tracking (#7571): wiring only; the rules are table rows in `campaign-google-tracking.utils.spec.ts`.
+  it('offers, sends and holds Advanced tracking (#7571)', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(query('implementation-google-tracking-section')).toBeNull();
+    fixture.componentRef.setInput('googleTrackingEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-tracking-section')).not.toBeNull();
+    c['onGoogleTrackingChange']({ trackingUrlTemplate: '', finalUrlSuffix: 'ref=lfx', customParameters: 'src=kubecon' });
+    expect(c['googleTargetingPayload']()).toMatchObject({
+      googleTracking: { finalUrlSuffix: 'ref=lfx', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] },
+    });
+
+    // Turned off while tracking is typed: nothing sent, the notice holds Create, and Clear frees it.
+    fixture.componentRef.setInput('googleTrackingEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleTracking');
+    expect(query('implementation-google-tracking-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the advanced tracking notice.');
+    c['onGoogleTrackingChange'](c['emptyGoogleTracking']);
+    expect(c['createBlockedReason']() ?? '').not.toContain('advanced tracking');
+  });
+
+  // Content exclusions (#7592): wiring only; the rules are table rows in `campaign-google-content-suitability.utils.spec.ts`.
+  it('offers, sends and holds content exclusions (#7592)', () => {
+    const c = seedChannel(fixture, { includeDisplay: true });
+    expect(query('implementation-google-content-suitability-section')).toBeNull();
+    fixture.componentRef.setInput('googleContentSuitabilityEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-content-suitability-section')).not.toBeNull();
+    c['onGoogleExcludedContentLabelsChange'](['TRAGEDY', 'SOCIAL_ISSUES']);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleExcludedContentLabels: ['TRAGEDY', 'SOCIAL_ISSUES'] });
+
+    // Turned off while labels are ticked: nothing sent, the notice holds Create, and Remove frees it.
+    fixture.componentRef.setInput('googleContentSuitabilityEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleExcludedContentLabels');
+    expect(query('implementation-google-content-suitability-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the excluded content notice.');
+    c['onGoogleExcludedContentLabelsChange']([]);
+    expect(c['createBlockedReason']() ?? '').not.toContain('excluded content');
+  });
+});
+
+/**
+ * The Google total budget (#7574): wiring only. The rules are table rows in `campaign-google-total-budget.utils.spec.ts`.
+ * Beside the other capability-flagged Google settings, within this file's per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google total budget', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, checks the flight for, holds and restores a total budget (#7574)', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    // Offered only on an explicit yes.
+    expect(c['googleTotalBudgetAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-lifetime-budget')).not.toBeNull();
+    c['campaignForm'].patchValue({ startDate: '2027-01-01', endDate: '2027-01-31' });
+    c['onGoogleLifetimeBudgetChange'](true);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleLifetimeBudget: true });
+    expect(c['createBlockedReason']() ?? '').not.toContain('total budget');
+
+    // A flight past 90 days cannot carry it: Create waits with the reason under the budget.
+    c['campaignForm'].patchValue({ endDate: '2027-06-30' });
+    expect(c['googleTotalBudgetError']()).toContain('3 to 90 days');
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the flight for the total budget.');
+    c['campaignForm'].patchValue({ endDate: '2027-01-31' });
+
+    // Turned off while a total is chosen: nothing sent, the notice holds Create, and "Use a daily budget" frees it.
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleLifetimeBudget');
+    expect(query('implementation-google-lifetime-budget-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the total budget notice.');
+    // Still read as a total while held, until switched back.
+    expect(query('implementation-budget')?.closest('div')?.querySelector('label')?.textContent).toContain('Total Budget');
+    c['onGoogleLifetimeBudgetChange'](false);
+    expect(c['createBlockedReason']() ?? '').not.toContain('total budget');
+
+    // A switch the flight cannot convert clears the amount rather than reading it under the other period.
+    c['campaignForm'].patchValue({ budgetUsd: 3000, endDate: '' });
+    c['onGoogleLifetimeBudgetChange'](true);
+    expect(c['campaignForm'].controls.budgetUsd.value).toBeNull();
+    c['onGoogleLifetimeBudgetChange'](false);
+
+    // A draft holding a total brings it back.
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleLifetimeBudget: true });
+    c['applyDraft']();
+    expect(c['googleLifetimeBudget']()).toBe(true);
+  });
+});
+
+/**
+ * The Demand Gen channels (#7591): wiring only. The rules are table rows in
+ * `campaign-google-demand-gen-channels.utils.spec.ts`. Beside the frequency cap for the same reason it sits here: both are
+ * capability-flagged Google settings, and this file's test count keeps the per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google demand gen channels', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, holds and restores the Demand Gen channels (#7591)', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
+    // Offered only on an explicit yes.
+    expect(c['googleDemandGenChannelsAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-demand-gen-channels-section')).not.toBeNull();
+    c['onGoogleDemandGenChannelsChange'](['YOUTUBE_SHORTS', 'DISCOVER']);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleDemandGenChannels: ['YOUTUBE_SHORTS', 'DISCOVER'] });
+
+    // In-stream alone beside an image ad that is sent is refused with the rule's reason; an empty image ad is not sent,
+    // so it is not refused. (This seed's ad group has no audience, which holds Create first, so the reason is read from
+    // the error the block uses.)
+    c['onGoogleDemandGenChannelsChange'](['YOUTUBE_IN_STREAM']);
+    c['campaignForm'].controls['demandGenCreative'].reset();
+    expect(c['googleDemandGenChannelsError']()).toBeNull();
+    c['campaignForm'].controls['demandGenCreative'].patchValue({
+      headlines: 'Join us',
+      descriptions: 'Register today',
+      businessName: 'LF',
+      callToActionText: 'Go',
+    });
+    expect(c['googleDemandGenChannelsError']()).toContain('Image ads cannot serve on YouTube in-stream');
+
+    // Turned off while a choice is held: nothing sent, the notice holds Create, and serving on all channels frees it.
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleDemandGenChannels');
+    expect(query('implementation-google-demand-gen-channels-held')?.textContent).toContain('not available on this deployment');
+    c['onGoogleDemandGenChannelsChange'](null);
+    expect(c['googleDemandGenChannelsHeldWarning']()).toBe('');
+
+    // A draft's list comes back, unknown channels dropped.
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleDemandGenChannels: ['GMAIL', 'MAPS'] });
+    c['applyDraft']();
+    expect(c['googleDemandGenChannels']()).toEqual(['GMAIL']);
   });
 });

@@ -1,11 +1,54 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CREDENTIAL_REDACTION_MARKER, INVITE_TOKEN_QUERY_PARAM, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import { GW_HOST_SESSION_PROXY_API_MOUNT, GW_HOST_SESSION_PROXY_CREDENTIAL_QUERY_PARAMS } from '../constants/gw-host-session-proxy.constants';
+import {
+  CREDENTIAL_REDACTION_MARKER,
+  CREDENTIAL_REDACTION_MAX_URL_DEPTH,
+  INVITE_TOKEN_QUERY_PARAM,
+  MEETING_PASSWORD_QUERY_PARAMS,
+} from '../constants/credential-redaction.constants';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '../constants/event-service-registration.constants';
 import { isInviteLandingPath, isMentorshipMentorInvitePath } from './url.utils';
 
 const RETURN_TO_QUERY_PARAM = 'returnTo';
+
+/** `value` cut before its query string: what a nested URL past {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} becomes. */
+function withoutQuery(value: string): string {
+  const queryIndex = value.indexOf('?');
+  return queryIndex < 0 ? value : value.slice(0, queryIndex);
+}
+
+/**
+ * Passes every query entry of `parsed` through `redactValue` and writes the results back, keeping
+ * each entry in its place. A key can appear more than once, so each of its values is seen and none
+ * is dropped, which `searchParams.get`/`set` would do.
+ *
+ * `redactValue` returns the replacement value, or `null` to leave the entry alone. Any replacement
+ * counts as a redaction, even one equal to the value it replaces: a credential param that already
+ * reads as the marker is still reported, which Session Replay's gate relies on. Returns whether
+ * anything was redacted; `parsed` is left untouched when nothing was.
+ */
+function redactQueryValues(parsed: URL, redactValue: (key: string, value: string) => string | null): boolean {
+  let redacted = false;
+  const entries = [...parsed.searchParams].map(([key, value]): [string, string] => {
+    const next = redactValue(key, value);
+    if (next === null) {
+      return [key, value];
+    }
+    redacted = true;
+    return [key, next];
+  });
+  if (redacted) {
+    parsed.search = new URLSearchParams(entries).toString();
+  }
+  return redacted;
+}
+
+/** `value` with nested credentials redacted by `redactNested`, or `null` when that changes nothing. */
+function changedOrNull(value: string, redactNested: (nested: string) => string): string | null {
+  const next = redactNested(value);
+  return next === value ? null : next;
+}
 
 /**
  * Returns `url` with the invite `token` query param replaced by a marker, or unchanged when the
@@ -15,25 +58,31 @@ const RETURN_TO_QUERY_PARAM = 'returnTo';
  * Called from Datadog RUM `beforeSend` so the credential never reaches the analytics sink
  * (GH-2290), and from the server request log.
  * A relative `url` comes back relative. A `returnTo` param holding an invite URL (the login and
- * auth-error redirects carry one) is redacted the same way.
+ * auth-error redirects carry one), or any other param holding a nested URL, is redacted the same
+ * way, up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels deep; a nested URL deeper than that
+ * loses its query. Every value of a repeated param is redacted, and every entry is kept.
  */
 export function redactInviteToken(url: string, base?: string): string {
+  return redactInviteTokenAt(url, base, 0);
+}
+
+function redactInviteTokenAt(url: string, base: string | undefined, depth: number): string {
   try {
     const parsed = new URL(url, base);
-    let redacted = false;
     const isInvitePath = isInviteLandingPath(parsed.pathname) || isMentorshipMentorInvitePath(parsed.pathname);
-    if (isInvitePath && parsed.searchParams.has(INVITE_TOKEN_QUERY_PARAM)) {
-      parsed.searchParams.set(INVITE_TOKEN_QUERY_PARAM, CREDENTIAL_REDACTION_MARKER);
-      redacted = true;
-    }
-    const returnTo = parsed.searchParams.get(RETURN_TO_QUERY_PARAM);
-    if (returnTo) {
-      const redactedReturnTo = redactInviteToken(returnTo, parsed.origin);
-      if (redactedReturnTo !== returnTo) {
-        parsed.searchParams.set(RETURN_TO_QUERY_PARAM, redactedReturnTo);
-        redacted = true;
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if (isInvitePath && key === INVITE_TOKEN_QUERY_PARAM) {
+        return CREDENTIAL_REDACTION_MARKER;
       }
-    }
+      // `returnTo` is followed whatever it holds, as it always was; any other param only when it
+      // holds a nested URL with a query, as the passcode and proxy redactors do.
+      if ((key === RETURN_TO_QUERY_PARAM && value) || isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactInviteTokenAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
     if (!redacted) {
       return url;
     }
@@ -81,7 +130,7 @@ const TEXT_URL_BASE = 'https://redaction.invalid';
  * one comes back re-serialized by {@link redactMeetingPassword}, so its other params may be
  * re-encoded, and punctuation run directly onto the passcode (a trailing `.` or `,`) is redacted with
  * it. Each URL in the text goes through {@link redactMeetingPassword}, so a percent-encoded param
- * name and a passcode nested in a `returnTo` at any depth are caught; a pattern match then covers
+ * name and a passcode nested in a `returnTo` are caught; a pattern match then covers
  * anything that did not parse as a URL. For a field that holds a single URL, call
  * {@link redactMeetingPassword} directly.
  */
@@ -111,33 +160,35 @@ function isNestedUrlWithQuery(value: string): boolean {
  * Returns `url` with every meeting passcode query param (`password`, `passcode`) replaced by a
  * marker, on any path, or unchanged when none is present. A param value that is itself a URL
  * (`returnTo` on the login redirect, for one — including one nested again inside the auth-error
- * redirect's `returnTo`) is redacted the same way, at any depth.
+ * redirect's `returnTo`) is redacted the same way, up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH}
+ * levels deep; a nested URL deeper than that loses its query string.
  *
  * Sibling of {@link redactInviteToken}, called from Datadog RUM `beforeSend` so the passcode for a
  * private/restricted meeting never reaches the analytics sink through `view.url`, `view.referrer`
  * or a resource URL. A relative `url` comes back relative.
  */
 export function redactMeetingPassword(url: string, base?: string): string {
+  return redactMeetingPasswordAt(url, base, 0);
+}
+
+function redactMeetingPasswordAt(url: string, base: string | undefined, depth: number): string {
   try {
     const parsed = new URL(url, base);
-    const updates: [string, string][] = [];
-    for (const [key, value] of parsed.searchParams) {
+    const redacted = redactQueryValues(parsed, (key, value) => {
       if (isMeetingPasswordParam(key)) {
-        updates.push([key, CREDENTIAL_REDACTION_MARKER]);
-      } else if (isNestedUrlWithQuery(value)) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
         // Recurse on every nested URL, not only one whose decoded value already shows `?password=`:
         // a doubly nested passcode is still percent-encoded at this level.
-        const redactedValue = redactMeetingPassword(value, parsed.origin);
-        if (redactedValue !== value) {
-          updates.push([key, redactedValue]);
-        }
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactMeetingPasswordAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
       }
-    }
-    if (updates.length === 0) {
+      return null;
+    });
+    if (!redacted) {
       return url;
-    }
-    for (const [key, value] of updates) {
-      parsed.searchParams.set(key, value);
     }
     return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
   } catch {
@@ -147,48 +198,147 @@ export function redactMeetingPassword(url: string, base?: string): string {
   }
 }
 
+// Both route families: `/api/events/:slug/my-pass/...` and `/api/events/by-event/:eventId/my-pass/...` (a row with no usable slug).
+const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/(?:by-event\/)?[^/]+\/my-pass\/(?:apple|google)\/?$/i;
+
 /**
- * Returns `url` with the credential query params of the Gatewaze host-session proxies (a Storage
- * signed-URL `token`, an `access_token`) replaced by a marker, or unchanged when it carries none.
- * They are redacted only on a path under `/api/gatewaze` (matched case-insensitively, like the
- * mount). A param value that is itself a URL (`returnTo`, for one) is redacted the same way, at any
- * depth. A relative `url` comes back relative.
+ * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not a pass download (Apple or Google)
+ * or the param is absent. A nested URL (`returnTo` and the like) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels
+ * and a deeper one loses its query. The token is short-lived and bound to the signed-in user (#6561), but it never belongs in a log.
  */
-export function redactGatewazeProxyCredentials(url: string, base?: string): string {
+export function redactWalletPassToken(url: string, base?: string): string {
+  return redactWalletPassTokenAt(url, base, 0);
+}
+
+function redactWalletPassTokenAt(url: string, base: string | undefined, depth: number): string {
   try {
     const parsed = new URL(url, base);
-    const path = parsed.pathname.toLowerCase();
-    const isProxyPath = path === GW_HOST_SESSION_PROXY_API_MOUNT || path.startsWith(`${GW_HOST_SESSION_PROXY_API_MOUNT}/`);
-    const updates: [string, string][] = [];
-    for (const [key, value] of parsed.searchParams) {
-      if (isProxyPath && (GW_HOST_SESSION_PROXY_CREDENTIAL_QUERY_PARAMS as readonly string[]).includes(key)) {
-        updates.push([key, CREDENTIAL_REDACTION_MARKER]);
-      } else if (isNestedUrlWithQuery(value)) {
-        const redactedValue = redactGatewazeProxyCredentials(value, parsed.origin);
-        if (redactedValue !== value) {
-          updates.push([key, redactedValue]);
-        }
+    const isPassPath = WALLET_PASS_DOWNLOAD_PATH_PATTERN.test(parsed.pathname);
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if (isPassPath && key === INVITE_TOKEN_QUERY_PARAM) {
+        return CREDENTIAL_REDACTION_MARKER;
       }
-    }
-    if (updates.length === 0) {
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactWalletPassTokenAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
       return url;
-    }
-    for (const [key, value] of updates) {
-      parsed.searchParams.set(key, value);
     }
     return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
   } catch {
-    // Never throw from a log serializer or `beforeSend`; an unparseable proxy URL loses its query.
-    return url.toLowerCase().includes(GW_HOST_SESSION_PROXY_API_MOUNT) ? url.split('?')[0] : url;
+    return url.split('?')[0];
   }
 }
 
 /**
- * Returns a request URL fit for a server log: the invite `token`, any meeting passcode and the
- * Gatewaze proxies' credential params replaced by a marker. Meeting join links (and the legacy `?password=` API calls) carry the passcode in the
- * query string, so every logged `url` / `originalUrl` goes through this rather than
- * {@link redactInviteToken} alone.
+ * Search routes whose query carries text the user typed, and the params that hold it. People
+ * search takes a name or email. The campaign targeting and list searches take a place, interest,
+ * job title, audience, email or list name (GH-7500). The Project Lens ICLA search takes a name, email or username.
+ * Their other params (project, facet, type, country, nextKey) stay.
  */
+const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
+  { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
+  { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
+  { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
+  { path: /^\/api\/campaigns\/(?:meta|reddit)\/targeting-search\/?$/i, params: ['query'] },
+  { path: /^\/api\/campaigns\/(?:google|linkedin)\/geo-targets\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/linkedin\/targeting-entities\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/audience-builder\/lists\/search\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/(?:google\/audiences|(?:meta|reddit)\/custom-audiences)\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/hubspot\/emails\/?$/i, params: ['q'] },
+];
+
+/** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
+function redactSearchTextUrl(url: string, base: string, depth = 0): string {
+  try {
+    const parsed = new URL(url, base);
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(parsed.pathname))?.params ?? [];
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if (searchParams.includes(key)) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
+      return url;
+    }
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return withoutQuery(url);
+  }
+}
+
+// The register page takes `?code=` to pre-fill a discount code (#6555). Scoped to that page: `/callback?code=` is the sign-in exchange.
+const REGISTER_PAGE_PATH_PATTERN = /^\/events\/([^/]+)\/register\/?$/i;
+
+// The sign-in callback's `state` carries the page to return to, a register link's discount code included, base64 encoded (#7722).
+const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
+
+/** `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. */
+function routedPath(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
+/** The event slug when `pathname` is a register page, as the Angular router matches it; otherwise null. */
+export function registerPageSlug(pathname: string): string | null {
+  return REGISTER_PAGE_PATH_PATTERN.exec(routedPath(pathname))?.[1] ?? null;
+}
+
+/**
+ * Returns `url` with the register page's discount `code` query param, and the sign-in callback's `state`, replaced by a marker, or unchanged otherwise. A nested URL (the login
+ * redirect's `returnTo`, for one) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels and a deeper one loses its query.
+ */
+export function redactDiscountCode(url: string, base?: string): string {
+  return redactDiscountCodeAt(url, base, 0);
+}
+
+function redactDiscountCodeAt(url: string, base: string | undefined, depth: number): string {
+  try {
+    const parsed = new URL(url, base);
+    const isRegisterPage = registerPageSlug(parsed.pathname) !== null;
+    const isSignInCallback = SIGN_IN_CALLBACK_PATH_PATTERN.test(parsed.pathname);
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if ((isRegisterPage && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) || (isSignInCallback && key === 'state')) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactDiscountCodeAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
+      return url;
+    }
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return withoutQuery(url);
+  }
+}
+
+/** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactGatewazeProxyCredentials(redactMeetingPassword(redactInviteToken(url, base), base), base);
+  const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
+  return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);
 }

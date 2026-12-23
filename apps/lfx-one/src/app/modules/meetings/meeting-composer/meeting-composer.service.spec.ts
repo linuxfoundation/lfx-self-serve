@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { MEETING_RECENTLY_SAVED_WINDOW_MS } from '@lfx-one/shared/constants';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerService } from './meeting-composer.service';
 
@@ -28,6 +29,15 @@ describe('MeetingComposerService', () => {
 
     expect(service.isOpen()).toBe(true);
     expect(service.isQuickCreate()).toBe(false);
+  });
+
+  it('marks sections visited without moving the active one', () => {
+    service.open({ mode: 'edit', meetingUid: 'meeting-1', section: 'guests' });
+
+    service.markVisited(['details-access', 'platform-features']);
+
+    expect(service.activeSection()).toBe('guests');
+    expect([...service.visitedSections()].sort()).toEqual(['details-access', 'guests', 'platform-features']);
   });
 
   it('opens the quick dialog when the entry point asks for it', () => {
@@ -107,5 +117,35 @@ describe('MeetingComposerService', () => {
     service.open({ mode: 'create', variant: 'quick' });
 
     expect(service.isQuickCreate()).toBe(true);
+  });
+
+  // #7452: the meeting details read the invited total once more after a save, while new guests index.
+  describe('savedRecently', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('is true for the saved meeting only, and false before any save', () => {
+      expect(service.savedRecently('meeting-1')).toBe(false);
+
+      service.notifySaved({ mode: 'edit', meetingUid: 'meeting-1' });
+
+      expect(service.savedRecently('meeting-1')).toBe(true);
+      expect(service.savedRecently('meeting-2')).toBe(false);
+    });
+
+    it('ignores a duplicate, which leaves the original meeting as it was', () => {
+      service.notifySaved({ mode: 'duplicate', meetingUid: 'meeting-1' });
+
+      expect(service.savedRecently('meeting-1')).toBe(false);
+    });
+
+    it('turns false once the window has passed', () => {
+      service.notifySaved({ mode: 'edit', meetingUid: 'meeting-1' });
+
+      vi.advanceTimersByTime(MEETING_RECENTLY_SAVED_WINDOW_MS - 1);
+      expect(service.savedRecently('meeting-1')).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(service.savedRecently('meeting-1')).toBe(false);
+    });
   });
 });

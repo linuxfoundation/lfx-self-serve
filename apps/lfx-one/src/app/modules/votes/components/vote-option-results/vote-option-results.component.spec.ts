@@ -19,10 +19,16 @@ describe('VoteOptionResultsComponent', () => {
     fixture = TestBed.createComponent(VoteOptionResultsComponent);
   });
 
-  function render(options: VoteResultsOption[], variant?: 'live' | 'final' | 'voter-final' | 'compact', testIdPrefix?: string): void {
+  function render(
+    options: VoteResultsOption[],
+    variant?: 'live' | 'final' | 'voter-final' | 'compact',
+    testIdPrefix?: string,
+    thresholdPercent?: number | null
+  ): void {
     fixture.componentRef.setInput('options', options);
     if (variant) fixture.componentRef.setInput('variant', variant);
     if (testIdPrefix) fixture.componentRef.setInput('testIdPrefix', testIdPrefix);
+    if (thresholdPercent !== undefined) fixture.componentRef.setInput('thresholdPercent', thresholdPercent);
     fixture.detectChanges();
   }
 
@@ -150,6 +156,48 @@ describe('VoteOptionResultsComponent', () => {
     expect(row('vote-results-voter-option-c1')).toBeTruthy();
     expect(row('vote-results-voter-option-c2')).toBeTruthy();
     expect(row('vote-results-option-c1')).toBeNull();
+  });
+
+  describe('Majority winning threshold (#6485)', () => {
+    const ticks = (): HTMLElement[] => Array.from(fixture.nativeElement.querySelectorAll('[data-testid$="-threshold"]'));
+
+    it.each(['live', 'compact', 'final', 'voter-final'] as const)('draws a decorative tick on every %s bar and one legend', (variant) => {
+      render([option({ choiceId: 'c1', voteCount: 2, percentage: 67 }), option({ choiceId: 'c2', voteCount: 1, percentage: 33 })], variant, undefined, 50);
+
+      for (const choiceId of ['c1', 'c2']) {
+        const tick = row(`vote-results-option-${choiceId}-threshold`);
+        expect(tick?.style.left).toBe('50%');
+        expect(tick?.getAttribute('aria-hidden')).toBe('true');
+        expect(tick?.classList).not.toContain('h-full');
+      }
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="vote-results-option-threshold-legend"]').length).toBe(1);
+      expect(text('vote-results-option-threshold-legend')).toBe('Winning threshold: 50% or more');
+    });
+
+    it.each(['live', 'compact', 'final', 'voter-final'] as const)('keeps the %s bar below the threshold when its label rounds up', (variant) => {
+      render([option({ voteCount: 149, percentage: 75, barPercentage: 74.5 })], variant, undefined, 75);
+      const width = parseFloat(row('vote-results-option-c1')?.querySelector<HTMLElement>('.h-full')?.style.width ?? '');
+      expect(width).toBe(74.5);
+      expect(width).toBeLessThan(75);
+      expect(text('vote-results-option-c1')).toContain('75%');
+      expect(row('vote-results-option-c1-threshold')?.style.left).toBe('75%');
+    });
+
+    it('places a 100% threshold at the end of the bar, outside the clipped track', () => {
+      render([option({ choiceId: 'c1', percentage: 40 })], 'final', undefined, 100);
+
+      const tick = row('vote-results-option-c1-threshold');
+      expect(tick?.style.left).toBe('100%');
+      expect(tick?.parentElement?.classList).toContain('relative');
+      expect(tick?.parentElement?.classList).not.toContain('overflow-hidden');
+    });
+
+    it.each(['live', 'compact', 'final', 'voter-final'] as const)('draws no tick and no legend on a %s view without a threshold', (variant) => {
+      render([option({ choiceId: 'c1', voteCount: 2, percentage: 100 })], variant);
+
+      expect(ticks()).toHaveLength(0);
+      expect(row('vote-results-option-threshold-legend')).toBeNull();
+    });
   });
 
   describe('voter links (#3914, #4450)', () => {

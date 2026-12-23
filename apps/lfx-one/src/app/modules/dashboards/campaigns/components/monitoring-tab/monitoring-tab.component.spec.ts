@@ -13,7 +13,9 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   CAMPAIGN_ACT_FOUNDATION_CHANGED_MESSAGE,
+  GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
   MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE,
+  MONITOR_KEYWORD_PAGE_SIZE,
   MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
@@ -27,6 +29,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-dialog.component';
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
+
+/** Captures what `downloadCsv` would download (#7382) and its file name: jsdom has no object URLs, so they are stubbed. */
+async function captureCsvDownload(click: () => void): Promise<{ csv: string; filename: string }> {
+  const blobs: Blob[] = [];
+  let filename = '';
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    filename = this.download;
+  });
+  const create = vi.fn((blob: Blob) => {
+    blobs.push(blob);
+    return 'blob:csv';
+  });
+  const urls = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  const original = { createObjectURL: urls.createObjectURL, revokeObjectURL: urls.revokeObjectURL };
+  Object.assign(urls, { createObjectURL: create, revokeObjectURL: vi.fn() });
+  try {
+    click();
+  } finally {
+    Object.assign(urls, original);
+    anchorClick.mockRestore();
+  }
+  expect(create).toHaveBeenCalledTimes(1);
+  return { csv: await blobs[0].text(), filename };
+}
+
+/** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
+const NO_DELIVERY = { budgetDay: 0, spend: 0, impressions: 0, clicks: 0, conversions: 0, campaignCount: 0 };
 
 /**
  * The keyword totals strip, and specifically whether it says what it is.
@@ -110,6 +139,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getLinkedInMonitor: vi.fn().mockReturnValue(of(null)),
             getRedditMonitor: vi.fn().mockReturnValue(of(null)),
             getMetaMonitor: vi.fn().mockReturnValue(of(null)),
@@ -181,6 +211,37 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="keyword-currency-note"]')?.textContent?.trim()).toBe(
       "Keyword spend and CPC are in the ad account's own currency."
     );
+  });
+
+  it('exports every keyword, not only the page on screen, as a named partial file when truncated (#7382)', async () => {
+    const base = keywordsResponse();
+    const many = Array.from({ length: MONITOR_KEYWORD_PAGE_SIZE + 2 }, (_, i) => ({ ...base.keywords[0], keyword: `kw-${i}`, criterionId: `${i}` }));
+    render(keywordsResponse({ keywords: many, truncated: true }));
+    const { csv, filename } = await captureCsvDownload(() =>
+      (fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]') as HTMLButtonElement).click()
+    );
+    const lines = csv
+      .replace(/^\ufeff/, '')
+      .trim()
+      .split(/\r?\n/);
+
+    expect(filename).toBe('google-ads-keywords-last-30-days-partial.csv');
+    expect(lines[0]).toContain('Keyword,Match type,Quality score');
+    expect(lines[0]).toContain('Spend (USD)');
+    // Header, every keyword (more than one page), then the partial note.
+    expect(lines).toHaveLength(many.length + 2);
+    expect(lines[lines.length - 1]).toContain(GOOGLE_KEYWORD_CSV_PARTIAL_NOTE.slice(0, 40));
+  });
+
+  it('labels a truncated keyword export partial, and withholds it after a failed reload (#7382)', () => {
+    const button = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]');
+    render(keywordsResponse({ truncated: true }));
+    expect(button()?.textContent).toContain('Export CSV (top');
+
+    // A failed reload keeps the previous rows behind the error state; exporting them would mislabel the window.
+    (fixture.componentInstance as unknown as { keywordsError: { set(v: string): void } }).keywordsError.set('Failed to load keywords');
+    fixture.detectChanges();
+    expect(button()).toBeNull();
   });
 
   it("keeps the legacy read's dollar amounts and no currency note", () => {
@@ -289,7 +350,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       googleAdsUrl: '',
     };
 
-    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}): string[] {
+    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}, response: Record<string, unknown> = {}): string[] {
       fixture.detectChanges();
       const instance = fixture.componentInstance as unknown as { monitorData: { set(v: unknown): void } };
       instance.monitorData.set({
@@ -298,6 +359,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         campaigns: [{ ...base, ...overrides }],
         accountTotals: { budgetDay: 100, impressions: 1000, clicks: 40, spend: 25, conversions: 12.5, ...totals },
         actionItems: [],
+        ...response,
       });
       fixture.detectChanges();
       const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-row-0"]');
@@ -306,9 +368,85 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
 
     const kpiConversions = (): string => fixture.nativeElement.querySelector('[data-testid="monitoring-kpi-conversions"]')?.textContent?.trim() ?? '';
 
+    it('exports the campaign table as CSV from the Export CSV button, named by the window read (#7382)', async () => {
+      // 90 days asked, 30 read (the legacy read's clamp): the file names the 30 the rows cover.
+      (fixture.componentInstance as unknown as { selectedDays: { set(v: number): void } }).selectedDays.set(90);
+      renderRow({ conversionsMeasured: false });
+      const { csv, filename } = await captureCsvDownload(() =>
+        (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-export-csv"]') as HTMLButtonElement).click()
+      );
+
+      expect(filename).toBe('google-ads-campaigns-last-30-days.csv');
+      expect(csv).toContain('Campaign,Campaign ID,Status');
+      // An unmeasured conversion count is an empty cell, never 0.
+      expect(csv).toContain(',1000,40,4,0.63,,50,');
+    });
+
     it('keeps a measured row exactly as the legacy read renders it', () => {
       const cells = renderRow({ fetchFailed: false, pacingUnknown: false, conversionsMeasured: true });
       expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '50%']);
+    });
+
+    it('shows Google status, conversion value, ROAS and Search impression share only when reported, never 0 (#7398)', () => {
+      const testId = (id: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent?.trim();
+      const cells = renderRow(
+        { primaryStatus: 'LIMITED', primaryStatusReasons: ['BUDGET_CONSTRAINED'], conversionValue: 100, searchImpressionShare: 0.62 },
+        { conversionValue: 50 },
+        { accountWide: true }
+      );
+      expect(testId('monitoring-campaign-status')).toBe('Google status: Limited');
+      expect(testId('monitoring-campaign-status-reasons')).toBe('Google: Budget constrained');
+      expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '$100.00', '4.00x', '62%', '—', '—', '50%']);
+      expect([testId('monitoring-kpi-conversion-value'), testId('monitoring-kpi-roas')]).toEqual(['$50.00', '2.00x']);
+
+      renderRow({});
+      expect(testId('monitoring-campaign-status')).toBeUndefined();
+      expect(testId('monitoring-kpi-conversion-value')).toBeUndefined();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-roas"]')).toBeNull();
+    });
+
+    it('names a Google row by event and full campaign name, under a Report window column (#7246)', () => {
+      const cells = renderRow({ name: 'T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF', eventName: 'Evergreen' });
+      const fullName = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-full-name"]')?.textContent?.trim();
+      const headers = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="monitoring-campaign-table"] th') as NodeListOf<HTMLElement>);
+      expect(fullName).toBe('T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF');
+      expect(cells[1]).toBe('Aug 1, 2026Aug 30, 2026');
+      expect(headers.map((th) => th.textContent?.trim()).slice(0, 2)).toEqual(['Campaign', 'Report window']);
+    });
+
+    it('tags an account-wide Google row with its recording project, and a project-scoped one not at all (#6209)', () => {
+      renderRow({ recordedProjectId: 'cncf' });
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');
+      renderRow({});
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')).toBeNull();
+    });
+
+    it("offers Adopt only on a Google row created outside LFX on the project's own account, opening the adopt dialog (#7380)", () => {
+      const adopt = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]');
+      const ownAccount = { accountId: '1234567890', ownConnectionAccountId: '123-456-7890' };
+      // Recorded by a project, or a project-scoped read (no provenance at all): nothing to adopt.
+      renderRow({ recordedProjectId: 'cncf' }, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      renderRow({}, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      // Another account than the project's own connected one, or no connected one: adoption would read elsewhere.
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890', ownConnectionAccountId: '9876543210' });
+      expect(adopt()).toBeNull();
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890' });
+      expect(adopt()).toBeNull();
+
+      renderRow({ recordedProjectId: null }, {}, ownAccount);
+      vi.mocked(TestBed.inject(DialogService).open).mockReturnValue({ onClose: of(true) } as never);
+      const getMonitorData = vi.mocked(TestBed.inject(CampaignService).getMonitorData);
+      getMonitorData.mockClear();
+      (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"] button') as HTMLButtonElement).click();
+
+      expect(TestBed.inject(DialogService).open).toHaveBeenCalledWith(
+        CampaignAdoptDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ projectSlug: 'tlf', platform: 'google-ads', platformCampaignId: '555' }) })
+      );
+      // Adopted: the read is refreshed so the row shows the project that now records it.
+      expect(getMonitorData).toHaveBeenCalled();
     });
 
     it('renders every figure of an unread row as a dash', () => {
@@ -409,6 +547,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         {
           googleAccountOrigin: 'recorded_campaigns',
           message: 'This project has no Google Ads account bound of its own and no campaigns recorded yet, so there is no account to read.',
+          accountTotals: NO_DELIVERY,
         },
         []
       );
@@ -417,8 +556,18 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       );
     });
 
-    it('keeps the default empty-state text when the read gave no explanation', () => {
+    it('keeps the KPI strip and notes it when the totals show delivery but no campaign is listed (#7189)', () => {
       setMonitor({}, []);
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-kpis"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-list-note"]')?.textContent?.trim()).toBe(
+        'No campaigns are enabled right now. Totals include campaigns that ran in this window.'
+      );
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-table"]')).toBeNull();
+    });
+
+    it('keeps the default empty-state text when the read gave no explanation', () => {
+      setMonitor({ accountTotals: NO_DELIVERY }, []);
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-message"]')?.textContent?.trim()).toBe(
         'No active campaigns found for the selected date range.'
       );
@@ -535,6 +684,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -566,7 +716,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     };
   }
 
-  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}): void {
+  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}, dataOver: Record<string, unknown> = {}): void {
     fixture.detectChanges();
     const instance = fixture.componentInstance as unknown as {
       selectedPlatform: { set(v: string): void };
@@ -582,6 +732,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
       campaigns,
       accountTotals: { spend: 412.5, impressions: 52000, clicks: 610, conversions: 14, campaignCount: campaigns.length, ...totalsOver },
       actionItems: [],
+      ...dataOver,
     };
     const target = { linkedin: instance.linkedInData, reddit: instance.redditData, meta: instance.metaData }[platform];
     target.set(data);
@@ -599,11 +750,110 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     expect(text(`${platform}-kpi-conversions`)).toBe('14');
     expect(el(`${platform}-campaign-fetch-failed`)).toBeNull();
     expect(el(`${platform}-totals-note`)).toBeNull();
+    expect(el(`${platform}-campaign-provenance`)).toBeNull();
+  });
+
+  it("tags an account-wide read's row with the project that recorded it, or as created outside LFX (#6209)", () => {
+    render([campaign({ campaignId: '1', recordedProjectId: null })]);
+    expect(text(`${platform}-campaign-provenance`)).toBe('Created outside LFX');
+  });
+
+  it.runIf(platform === 'linkedin')("shows LinkedIn's ad review badge with its reason, and nothing when the review is absent (#874)", () => {
+    const creativeReview = {
+      servingState: 'all_rejected',
+      serving: 0,
+      rejected: 2,
+      inReview: 0,
+      held: 0,
+      paused: 0,
+      campaignHold: 0,
+      rejectionReasons: ['MISLEADING_CLAIMS'],
+      holdReasons: [],
+      rejectionReasonsPartial: false,
+      holdReasonsPartial: false,
+    };
+    render([campaign({ creativeReview }), campaign({ campaignId: '2' })]);
+
+    expect(text('linkedin-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('linkedin-campaign-review-detail')).toBe("All 2 ads rejected by LinkedIn's review: Misleading claims");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-review-badge"]')).toHaveLength(1);
+  });
+
+  it.runIf(platform === 'reddit')("shows Reddit's ad review badge with its reason, and nothing when the review is absent (#862)", () => {
+    render([campaign({ adReview: { rejected: 1, pendingReview: 0, rejectionReasons: ['BROKEN_URL'] } }), campaign({ campaignId: '2' })]);
+
+    expect(text('reddit-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('reddit-campaign-review-detail')).toBe("1 ad rejected by Reddit's review: Broken url");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="reddit-campaign-review-badge"]')).toHaveLength(1);
+  });
+
+  it.runIf(platform === 'meta')("shows Meta's ad review badge with its reason, and nothing when the review is absent (#919)", () => {
+    render([
+      campaign({
+        metaAdReview: { rejected: 1, pendingReview: 0, withIssues: 0, rejectionReasons: ['Alcohol'], issueSummaries: [] },
+        effectiveStatus: 'ACTIVE',
+      }),
+      campaign({ campaignId: '2' }),
+    ]);
+
+    expect(text('meta-campaign-review-badge')).toBe('Ads disapproved');
+    expect(text('meta-campaign-review-detail')).toBe("1 ad disapproved by Meta's review: Alcohol");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="meta-campaign-review-badge"]')).toHaveLength(1);
   });
 
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');
+  });
+
+  it.runIf(platform === 'linkedin')('shows the creative count campaign-service read, and leads with cost per lead in the row and the tile (#7397)', () => {
+    render([
+      campaign({ creativesMeasured: true, creativeCount: 0, leads: 5, spend: 100 }),
+      campaign({ campaignId: '2', creativesMeasured: false, spend: 300 }),
+    ]);
+
+    expect(text('linkedin-campaign-creatives')).toBe('0');
+    const leads = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-leads"]')].map((n: Element) => n.textContent?.trim());
+    expect(leads).toEqual(['5', 'Not measured']);
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('$20');
+    expect(text('linkedin-kpi-leads')).toBe('5');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
+    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')("prints a connected account's cost per lead in its named currency, cents kept (#7397)", () => {
+    (fixture.componentInstance as unknown as { linkedInAmountsInAccountCurrency: { set(v: boolean): void } }).linkedInAmountsInAccountCurrency.set(true);
+    render([campaign({ leads: 33 })], {}, { currency: 'EUR' });
+
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('€12.50');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('€12.50 per lead');
+  });
+
+  it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {
+    render([], { spend: 500, impressions: 1000 });
+    expect(el('linkedin-kpi-spend')).not.toBeNull();
+    expect(el('linkedin-kpi-leads')).toBeNull();
+  });
+
+  it.runIf(platform === 'linkedin')('adds engagement columns by format, and none when campaign-service sent no engagement (#7549)', () => {
+    render([
+      campaign({ campaignName: 'P | Ev | NA | Aw | T | Motion', engagement: { videoViews: 1200, reach: 400, frequency: 2.25 } }),
+      campaign({ campaignId: '2', campaignName: 'P | Ev | NA | Aw | T | Static', engagement: { reach: 50 } }),
+    ]);
+    expect(el('linkedin-col-videoViews')).not.toBeNull();
+    expect(el('linkedin-col-documentReads')).toBeNull();
+    const cells = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-engagement"]')].map((n: Element) => n.textContent?.trim());
+    expect(cells).toEqual(['1,200', 'Not measured', '400', '2.3', '—', '—', '50', 'Not measured']);
+
+    render([campaign({})]);
+    expect(el('linkedin-col-reach')).toBeNull();
+    expect(el('linkedin-campaign-engagement')).toBeNull();
+  });
+
+  it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {
+    render([campaign({ leads: 5 })]);
+    expect(el(`${platform}-campaign-leads`)).toBeNull();
+    expect(el(`${platform}-kpi-leads`)).toBeNull();
   });
 
   it.runIf(platform === 'linkedin')('keeps the legacy (flag-off) creative count', () => {
@@ -784,6 +1034,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       getRedditAccounts: vi.fn().mockReturnValue(of([{ key: 't2_legacy', label: 'LF Reddit (legacy)' }])),
       getMetaAccounts: vi.fn().mockReturnValue(of([{ key: 'act_1', label: 'LF Meta (legacy)' }])),
       getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+      getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
@@ -844,25 +1095,35 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(options('linkedin-account-select')).toEqual(['512345678|LF LinkedIn (legacy)']);
-      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '512345678', 30, 'legacy');
+      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '512345678', 30, 'legacy', true);
       expect(el('linkedin-connection-notice')).toBeNull();
     });
   });
 
   describe('flag on', () => {
-    it("fills each picker with the project's connection account, never the legacy lists", async () => {
+    // #7076: the connection's account first, then every account LFX lists; a pick is read account-wide.
+    it("fills each picker with the project's connection account, then the listed accounts, and reads a pick", async () => {
       await setup(allConnected);
       select('linkedin');
 
-      expect(service['getLinkedInAccounts']).not.toHaveBeenCalled();
-      expect(service['getRedditAccounts']).not.toHaveBeenCalled();
-      expect(service['getMetaAccounts']).not.toHaveBeenCalled();
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
-      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '700000001', 30, 'connection');
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
+      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '700000001', 30, 'connection', true);
+
+      const picker = el('linkedin-account-select') as HTMLSelectElement;
+      picker.value = '512345678';
+      picker.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
+
+      // A Retry re-reads the connections on the same foundation: the listed pick is restored, not dropped.
+      fixture.componentInstance['loadMonitorConnections']();
+      fixture.detectChanges();
+      expect((el('linkedin-account-select') as HTMLSelectElement).value).toBe('512345678');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
 
       select('meta');
-      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta']);
-      expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_700000001', 30, 'connection');
+      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta', 'act_1|LF Meta (legacy)']);
+      expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_700000001', 30, 'connection', true);
     });
 
     it('offers Microsoft Ads, X and HubSpot, X because it is monitorable although its create is disabled', async () => {
@@ -874,11 +1135,30 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(el('platform-twitter')?.textContent?.trim()).toBe('X Ads');
     });
 
+    // #7076: X's discovery list joins its picker, a pick is read; a Google pick the list stops offering falls back.
+    it('reads a picked X account, and drops a Google pick the list no longer offers', async () => {
+      await setup(allConnected);
+      service['getTwitterAdsAccounts'].mockReturnValue(of({ accounts: [{ key: 'abc123', label: 'LF X' }], connection: allConnected.platforms.twitter }));
+      fixture.componentInstance['loadPickerAccountLists'](allConnected.platforms);
+      select('twitter');
+      expect(options('twitter-account-select')).toEqual(['18ce54d4x5t|18ce54d4x5t', 'abc123|LF X']);
+      const picker = el('twitter-account-select') as HTMLSelectElement;
+      picker.value = 'abc123';
+      picker.dispatchEvent(new Event('change'));
+      expect(service['getTwitterMonitorData']).toHaveBeenLastCalledWith('cncf', 'abc123', 30, true);
+
+      fixture.componentInstance['selectedGoogleAccountKey'].set('1000000001');
+      service['getGoogleAdsAccounts'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      fixture.componentInstance['loadGoogleAccounts']();
+      expect(fixture.componentInstance['selectedGoogleAccountKey']()).toBe('');
+      expect(service['getMonitorData']).toHaveBeenLastCalledWith('cncf', 30, true, null);
+    });
+
     it("reads the X connection's account from the X button", async () => {
       await setup(allConnected);
       select('twitter');
 
-      expect(service['getTwitterMonitorData']).toHaveBeenCalledWith('cncf', '18ce54d4x5t', 30);
+      expect(service['getTwitterMonitorData']).toHaveBeenCalledWith('cncf', '18ce54d4x5t', 30, true);
       expect(el('twitter-monitor-panel')).not.toBeNull();
       expect(el('twitter-error')).toBeNull();
     });
@@ -950,7 +1230,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
       expect(el('linkedin-connection-notice')).toBeNull();
-      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '700000001', 30, 'connection');
+      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '700000001', 30, 'connection', true);
     });
 
     it('shows "metrics not enabled" instead of an error for the 400 the BFF marks so', async () => {
@@ -1012,7 +1292,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       await setup(allConnected);
       select('reddit');
 
-      expect(service['getRedditMonitorData']).toHaveBeenCalledWith('cncf', 't2_cncf', 30, 'connection');
+      expect(service['getRedditMonitorData']).toHaveBeenCalledWith('cncf', 't2_cncf', 30, 'connection', true);
     });
 
     /**
@@ -1042,7 +1322,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
       expect(service['getLinkedInAccounts']).toHaveBeenCalledWith('cncf');
-      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'legacy');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'legacy', true);
       expect(el('linkedin-error')).toBeNull();
       expect(options('linkedin-account-select')).toEqual(['512345678|LF LinkedIn (legacy)']);
     });
@@ -1066,7 +1346,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
         throwError(() => new HttpErrorResponse({ status: 400, error: { error: 'connection is not bound to this account' } }))
       );
       select('linkedin');
-      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '512345678', 30, 'legacy');
+      expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '512345678', 30, 'legacy', true);
       expect(text('linkedin-error')).toContain('connection is not bound to this account');
 
       service['getMonitorConnections'].mockReturnValue(of(allConnected));
@@ -1075,9 +1355,9 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
-      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000001', 30, 'connection');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000001', 30, 'connection', true);
       expect(el('linkedin-error')).toBeNull();
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
       expect(el('platform-microsoft')).not.toBeNull();
       expect(el('platform-hubspot')).not.toBeNull();
     });
@@ -1092,7 +1372,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
-      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'legacy');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'legacy', true);
       expect(el('linkedin-error')).toBeNull();
       expect(el('platform-microsoft')).toBeNull();
     });
@@ -1121,6 +1401,12 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('monitoring-google-account-1000000001')).toBe('CNCF Search (1000000001)');
       // An account with no label of its own is shown by id once, not as "id (id)".
       expect(text('monitoring-google-account-1000000002')).toBe('1000000002');
+
+      // A pick is read as the Google Ads panel's account, account-wide (#7076).
+      const picker = el('monitoring-google-account-select') as HTMLSelectElement;
+      picker.value = '1000000002';
+      picker.dispatchEvent(new Event('change'));
+      expect(service['getMonitorData']).toHaveBeenLastCalledWith('cncf', 30, true, '1000000002');
     });
 
     it('says so when the connection reaches no account', async () => {
@@ -1236,7 +1522,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       service['getGoogleAdsAccounts'].mockReturnValue(of([{ key: '1000000001', label: 'CNCF Search' }]));
       fixture.componentInstance['loadGoogleAccounts']();
       fixture.detectChanges();
-      expect(el('monitoring-google-accounts-list')).not.toBeNull();
+      expect(el('monitoring-google-account-select')).not.toBeNull();
 
       service['getMonitorConnections'].mockReturnValue(of({ viaCampaignService: false, platforms: {} }));
       fixture.componentInstance['loadMonitorConnections']();
@@ -1263,7 +1549,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       await setup({ viaCampaignService: false, platforms: {} });
       select('meta');
 
-      expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_1', 30, 'legacy');
+      expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_1', 30, 'legacy', true);
     });
 
     it.each([
@@ -1283,7 +1569,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
-      expect(service[read]).toHaveBeenLastCalledWith('cncf', connectionAccount, 30, 'connection');
+      expect(service[read]).toHaveBeenLastCalledWith('cncf', connectionAccount, 30, 'connection', true);
       expect(el(`${platform}-error`)).toBeNull();
       expect(el('platform-microsoft')).not.toBeNull();
     });
@@ -1299,7 +1585,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
-      expect(service['getRedditMonitorData']).toHaveBeenLastCalledWith('cncf', 't2_legacy', 30, 'legacy');
+      expect(service['getRedditMonitorData']).toHaveBeenLastCalledWith('cncf', 't2_legacy', 30, 'legacy', true);
       expect(el('reddit-error')).toBeNull();
     });
   });
@@ -1421,6 +1707,17 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-kpi-spend')).toBe('$100.00');
       expect(el('meta-currency-note')).toBeNull();
     });
+
+    it.each([
+      ['legacy dollars', { viaCampaignService: false, platforms: {} }, ['$1.11', '$11.11']],
+      ["a connection's unnamed currency", allConnected, ['—', '—']],
+    ] as const)('prints CPC and CPM for %s (#7412)', async (_case, connections, expected) => {
+      await setup(connections);
+      service['getMetaMonitorData'].mockReturnValue(of(euroAccount));
+      select('meta');
+
+      expect([text('meta-campaign-cpc'), text('meta-campaign-cpm')]).toEqual(expected);
+    });
   });
 
   describe('Microsoft Ads (report-backed)', () => {
@@ -1428,7 +1725,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       await setup(allConnected);
       select('microsoft');
 
-      expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('cncf', '187654321', 30);
+      expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('cncf', '187654321', 30, true);
       expect(options('microsoft-account-select')).toEqual(['187654321|CNCF Microsoft']);
       expect(text('microsoft-freshness')).toContain('Metrics as of');
       expect(text('microsoft-freshness')).toContain('covering 2026-09-13 → 2026-10-12');
@@ -1511,6 +1808,22 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
           data: { projectSlug: 'cncf', platform: 'microsoft-ads', platformCampaignId: '1', campaignName: 'KubeCon NA 2026 - Search', lever },
         })
       );
+    });
+
+    it('withholds the levers on an account-wide row another project manages, naming it, and keeps them for one created outside LFX (#6209)', async () => {
+      await setup(allConnected);
+      const base = reportBacked().campaigns[0];
+      const rows = [
+        { ...base, campaignId: 'other', recordedProjectId: 'tlf' },
+        { ...base, campaignId: 'external', recordedProjectId: null },
+      ];
+      service['getTwitterMonitorData'].mockReturnValue(of(reportBacked({ campaigns: rows })));
+      select('twitter');
+
+      expect(text('twitter-campaign-provenance')).toBe('LFX: tlf');
+      expect(text('twitter-campaign-managed-under')).toBe('Managed under tlf');
+      expect(el('monitor-act-twitter-ads-other')).toBeNull();
+      expect(el('monitor-act-twitter-ads-external')).not.toBeNull();
     });
 
     it.each([
@@ -1602,8 +1915,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(el('linkedin-campaign-row-0')).toBeNull();
       expect(el('linkedin-loading')).not.toBeNull();
-      expect(options('linkedin-account-select')).toEqual(['700000002|CNCF LinkedIn B']);
-      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000002', 30, 'connection');
+      expect(options('linkedin-account-select')).toEqual(['700000002|CNCF LinkedIn B', '512345678|LF LinkedIn (legacy)']);
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000002', 30, 'connection', true);
 
       accountB.next(adPanel('Account B campaign'));
       fixture.detectChanges();
@@ -1675,7 +1988,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(options('linkedin-account-select')).toEqual([]);
     });
 
-    it('ignores a legacy account list that lands after the connection path took over', async () => {
+    it('keeps the connection account first when a legacy-path list lands after the connection path took over', async () => {
       const lateLinkedIn = new Subject<unknown>();
       const lateReddit = new Subject<unknown>();
       const lateMeta = new Subject<unknown>();
@@ -1695,11 +2008,11 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       select('linkedin');
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
       select('reddit');
-      expect(options('reddit-account-select')).toEqual(['t2_cncf|t2_cncf']);
+      expect(options('reddit-account-select')).toEqual(['t2_cncf|t2_cncf', 't2_legacy|LF Reddit (legacy)']);
       select('meta');
-      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta']);
+      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta', 'act_1|LF Meta (legacy)']);
     });
   });
 
@@ -1714,6 +2027,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-campaign-row-0')).not.toContain('$');
       expect(text('microsoft-campaign-row-0')).toContain('100.00');
       expect(text('microsoft-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['—', '—']);
     });
 
     it('prints spend and budgets in the currency campaign-service names, and drops the note', async () => {
@@ -1724,6 +2038,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-kpi-strip')).toContain('€412.50');
       expect(text('microsoft-campaign-row-0')).toContain('€100.00');
       expect(text('microsoft-kpi-strip')).not.toContain('$');
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(el('microsoft-currency-note')).toBeNull();
     });
 
@@ -1755,6 +2070,22 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
   });
 
   describe('date-range change', () => {
+    it('shows the range buttons on a non-Google panel and re-reads that panel with the picked window (#7412)', async () => {
+      await setup(allConnected);
+      service['getMetaMonitorData'].mockReturnValue(of({ campaigns: [], accountTotals: null, actionItems: [] }));
+      select('meta');
+      expect(el('meta-loading')).toBeNull();
+
+      service['getMetaMonitorData'].mockReturnValue(new Subject<unknown>());
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(service['getMetaMonitorData'].mock.lastCall?.[2]).toBe(7);
+      expect(el('monitoring-range-7')?.getAttribute('aria-pressed')).toBe('true');
+      // The old window's figures are not left under the new button while its read is in flight.
+      expect(el('meta-loading')).not.toBeNull();
+    });
+
     it.each([
       ['hubspot', 'getHubSpotMonitorData', 'hubspot-email-table', 'hubspot-loading'],
       ['microsoft', 'getMicrosoftMonitorData', 'microsoft-campaign-table', 'microsoft-loading'],
@@ -1772,7 +2103,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(el(table)).toBeNull();
       expect(el(loading)).not.toBeNull();
-      expect(service[method]).toHaveBeenLastCalledWith(...(platform === 'hubspot' ? ['cncf', 7] : ['cncf', '187654321', 7]));
+      expect(service[method]).toHaveBeenLastCalledWith(...(platform === 'hubspot' ? ['cncf', 7] : ['cncf', '187654321', 7, true]));
     });
   });
 
@@ -1842,7 +2173,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
     it('says when the account has no campaigns', async () => {
       await setup(allConnected);
-      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [] })));
+      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [], accountTotals: NO_DELIVERY })));
       select('microsoft');
 
       expect(live()).toBe('No Microsoft Ads campaigns found for this account.');
@@ -1853,7 +2184,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
     });
     const legacyRow = (name: string): Record<string, unknown> => ({
@@ -1893,6 +2224,27 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(live()).toBe(`No active ${label} campaigns found for this account.`);
     });
 
+    // An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+    it.each(['linkedin', 'reddit', 'meta', 'microsoft'])(
+      'keeps the %s KPI strip and notes it when the totals show delivery but no campaign is listed',
+      async (platform) => {
+        await setup(allConnected);
+        const delivered = { ...legacyPanel([]), accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 } };
+        const method = { linkedin: 'getLinkedInMonitorData', reddit: 'getRedditMonitorData', meta: 'getMetaMonitorData', microsoft: 'getMicrosoftMonitorData' }[
+          platform
+        ]!;
+        service[method].mockReturnValue(of(platform === 'microsoft' ? reportBacked({ campaigns: [], accountTotals: delivered.accountTotals }) : delivered));
+        select(platform);
+
+        const note = 'No campaigns are enabled right now. Totals include campaigns that ran in this window.';
+        expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+        expect(text(`${platform}-empty-list-note`)).toBe(note);
+        expect(el(`${platform}-empty`)).toBeNull();
+        expect(el(`${platform}-campaign-table`)).toBeNull();
+        expect(live()).toBe(note);
+      }
+    );
+
     it('says nothing while the panel shows a connection notice instead of a read', async () => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, reddit: none('no_connection') } });
       select('reddit');
@@ -1922,7 +2274,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
       systemAccountRead: {
         accountId,
@@ -1950,21 +2302,45 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
     const systemAccount: MonitorConnectionAccount = { state: 'system_account', accountId: null, label: null, fallbackFrom: 'no_connection' };
     const refused = (): HttpErrorResponse => new HttpErrorResponse({ status: 404, error: { error: 'refused', upstreamCode: 'system_account_refused' } });
 
+    // CPC/CPM follow the panel's spend: Reddit's system-account spend is in `$`, LinkedIn's and Meta's carry no symbol.
     it.each([
-      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
-      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
-      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
-    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId) => {
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678', ['—', '—']],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem', ['$2.00', '$100.00']],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001', ['—', '—']],
+    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId, rates) => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
       service[method].mockReturnValue(of(systemPanel([row], accountId, label)));
       select(platform);
 
-      expect(service[method]).toHaveBeenCalledWith('cncf', null, 30, 'connection');
+      expect(service[method]).toHaveBeenCalledWith('cncf', null, 30, 'connection', true);
       expect(el(`${platform}-connection-notice`)).toBeNull();
-      expect(el(`${platform}-account-select`)).toBeNull();
+      // "Default account" (the read names none) is selected first, ahead of the listed accounts (#7076).
+      expect(options(`${platform}-account-select`)[0]).toBe('|Default account');
       expect(text(`${platform}-system-account-note`)).toBe(
         `Read from ${label} account ${accountId} through the LF system account. This project has no ${label} account bound of its own, so only the campaigns created for it are shown.`
       );
+      expect([text(`${platform}-campaign-cpc`), text(`${platform}-campaign-cpm`)]).toEqual(rates);
+    });
+
+    it.each([
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
+    ])('drops the %s system-account note while the empty-list note shows (#7189)', async (platform, method, label, accountId) => {
+      await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
+      const panel = systemPanel([], accountId, label);
+      service[method].mockReturnValue(
+        of({
+          ...panel,
+          accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 },
+          systemAccountRead: { ...(panel['systemAccountRead'] as Record<string, unknown>), accountWide: true },
+        })
+      );
+      select(platform);
+
+      expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+      expect(text(`${platform}-empty-list-note`)).toBe('No campaigns are enabled right now. Totals include campaigns that ran in this window.');
+      expect(el(`${platform}-system-account-note`)).toBeNull();
     });
 
     it('shows that no campaigns are recorded yet, with no account to name, instead of asking an administrator', async () => {
@@ -2136,6 +2512,32 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('keyword-totals')).toContain('$25.00');
     });
 
+    it('offers 60 and 90 days and says when Google keywords cover fewer (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of(keywords));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el('monitoring-range-60')).not.toBeNull();
+      expect(service['getKeywords']).toHaveBeenLastCalledWith('cncf', 90);
+      expect(text('keyword-window-note')).toContain('last 30 days');
+    });
+
+    it('drops the keyword window note when the read for a new range fails (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of({ ...keywords, days: 7 }));
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      service['getKeywords'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      // The 7-day keywords still held are not the new pick's window, so no note claims they are.
+      expect(el('keyword-window-note')).toBeNull();
+    });
+
     /**
      * Each LinkedIn row's heading, subtitle and creative count come from that row's OWN campaign.
      * The rows are built from the campaigns in one pass, so a reordered list (here a fetch-failed
@@ -2244,6 +2646,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(text('linkedin-currency-note')).toBe('The ad account did not report its currency, so amounts are shown without a currency symbol.');
       expect(text('linkedin-currency-note')).not.toContain('own currency');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['—', '—']);
       const linkedInRow = text('linkedin-campaign-row-0');
       expect(linkedInRow).toContain('KubeCon NA 2026');
       expect(linkedInRow).toContain('NA | KubeCon NA 2026 | Awareness');
@@ -2254,6 +2657,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('$412.50');
       expect(text('reddit-kpi-ctr')).toBe('1.2%');
+      // A connection's Reddit amounts are in its billing currency: unnamed, the rates are dashes.
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['—', '—']);
       expect(el('reddit-campaign-creatives')).toBeNull();
     });
 
@@ -2294,6 +2699,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('€413');
+      // Spend is in whole units, but CPC and CPM keep their cents.
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('€1,000');
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(el('linkedin-currency-note')).toBeNull();
@@ -2301,6 +2708,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('€412.50');
       expect(text('reddit-campaign-row-0')).toContain('€1,000.00');
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
     });
 
     /** The legacy (flag-off) LinkedIn panel reads the allowlisted USD accounts: whole dollars, no note. */
@@ -2338,6 +2746,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('$413');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['$0.68', '$7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('$1,000');
       expect(el('linkedin-currency-note')).toBeNull();
     });
@@ -2473,6 +2882,7 @@ describe.each([
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -2621,6 +3031,7 @@ describe('MonitoringTabComponent — campaign-service audience by platform', () 
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -2638,7 +3049,7 @@ describe('MonitoringTabComponent — campaign-service audience by platform', () 
       fixture.detectChanges();
 
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-paid-audience"]')).not.toBeNull();
-      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days');
+      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days', []);
     }
   );
 });
@@ -2669,6 +3080,7 @@ describe('MonitoringTabComponent — shared-account restriction', () => {
       getRedditAccounts: vi.fn().mockReturnValue(of([{ key: 't2_legacy', label: 'LF Reddit (legacy)' }])),
       getMetaAccounts: vi.fn().mockReturnValue(of([{ key: 'act_1', label: 'LF Meta (legacy)' }])),
       getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+      getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),

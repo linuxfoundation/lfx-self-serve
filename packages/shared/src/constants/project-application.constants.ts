@@ -73,17 +73,14 @@ export const PROJECT_APPLICATION_NAME_SEARCH_MIN_CHARS = 3;
 /** Inline note when the proposed name matches a project the submitter can see; `{name}` is the existing project's name (#5251). */
 export const PROJECT_APPLICATION_DUPLICATE_NAME_MESSAGE = 'A project named {name} already exists.';
 
-/** Placeholder for the legal contact's directory search (#5251). */
-export const PROJECT_APPLICATION_LEGAL_SEARCH_PLACEHOLDER = 'Search people by name or email';
-
 /** Lead-in to the manual-entry link under the legal contact's directory search (#5251). */
 export const PROJECT_APPLICATION_LEGAL_SEARCH_HINT = 'Not finding them?';
 
 /** Link that swaps the legal contact's directory search for a plain email input (#5251). */
 export const PROJECT_APPLICATION_LEGAL_MANUAL_ENTRY_LABEL = 'Enter an email address';
 
-/** Link that swaps the legal contact's plain email input back to the directory search (#5251). */
-export const PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL = 'Search the directory instead';
+/** Link that swaps the legal contact's plain email input back to the people search (#5251, #7346). */
+export const PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL = 'Search people you can see instead';
 
 /** Most additional formation contacts one application may list. */
 export const PROJECT_APPLICATION_FORMATION_LIST_MAX = 25;
@@ -164,21 +161,31 @@ export const PROJECT_APPLICATION_FIELD_LABELS: Record<string, string> = {
   formation_list: 'Additional formation contact emails',
   license: 'Code license',
   chat_platform: 'Chat platform',
-  mission_statement: 'Mission statement',
+  mission_statement: 'Charter Mission Statement',
   agreement_type: 'CLA/DCO',
   is_spec_project: 'Will the project publish a specification or standard?',
-  description: 'About the project',
+  description: 'Website Description',
   parent_project_uid: 'Parent project',
   project_slug: 'Project slug',
   project_uid: 'Created project',
 };
+
+/** Info-tooltip copy per answer key, shown beside the field label in the intake form. */
+export const PROJECT_APPLICATION_FIELD_TOOLTIPS: Record<string, string> = {
+  project_name: 'Put acronyms in parentheses',
+  description: 'Shown publicly on the LF website',
+  mission_statement: 'Please enter a concise, single-sentence mission statement',
+};
+
+/** Opening words a new application's mission starts with. A mission that is only this prefix is treated as empty. */
+export const PROJECT_APPLICATION_MISSION_PREFIX = 'The mission of the project is to ';
 
 /** Detail-view grouping — mirrors the intake form's section cards. */
 export const PROJECT_APPLICATION_SECTIONS: ProjectApplicationSectionConfig[] = [
   { title: 'Project', keys: ['project_name', 'project_repository_url', 'project_website', 'trademark_status'] },
   { title: 'Contributing company', keys: ['contributing_organization', 'legal_contact_email', 'formation_list'] },
   { title: 'Governance and licensing', keys: ['license', 'chat_platform', 'mission_statement', 'agreement_type', 'is_spec_project'] },
-  { title: 'About the project', keys: ['description'] },
+  { title: 'Website Description', keys: ['description'] },
 ];
 
 export const PROJECT_APPLICATION_TRADEMARK_OPTIONS: ProjectApplicationOption[] = [
@@ -273,9 +280,8 @@ export const MY_FORMATIONS_PAGE_TAB_OPTIONS: FilterPillOption[] = [
   { id: PROJECT_APPLICATION_TABS.proposals, label: 'Submitted proposals' },
 ];
 
-/** Page-level tabs on the foundation Formations queue (The Linux Foundation only). Pipeline shows to the formation team and LF staff; Project proposals only to the formation team. */
+/** Page-level tabs on the foundation Formations queue (The Linux Foundation only). Pipeline shows to the formation team and LF staff; Project proposals only to the formation team. The older "Formations" tab was retired in #7028. */
 export const FORMATIONS_QUEUE_PAGE_TAB_OPTIONS: FilterPillOption[] = [
   { id: FORMATION_PIPELINE_TAB_ID, label: 'Pipeline' },
-  { id: PROJECT_APPLICATION_TABS.formations, label: 'Formations' },
   { id: PROJECT_APPLICATION_TABS.proposals, label: 'Project proposals' },
 ];

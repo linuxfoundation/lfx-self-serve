@@ -46,6 +46,11 @@ class ComboboxHostComponent {
   public readonly freeText = input<boolean>(false);
   public readonly serverSearch = input<boolean>(false);
   public readonly loading = input<boolean>(false);
+  public readonly reportDroppedQuery = input<boolean>(false);
+  public readonly emptyText = input<string>('No projects match');
+  public readonly emptyHint = input<string>('');
+  public readonly maskEmpty = input<boolean>(false);
+  public readonly echoQueryInEmpty = input<boolean>(true);
   public readonly queries: string[] = [];
   public readonly control = new FormControl<string | null>('envoy');
 }
@@ -208,6 +213,16 @@ describe('UiComboboxComponent', () => {
     expect(activeLabel()).toBe('Kubernetes');
   });
 
+  it('highlights the first row the page adds after the list opened with none, so Enter picks it', async () => {
+    await set('options', []);
+    (host.querySelector('[data-testid="ui-combobox-chevron"]') as HTMLElement).click();
+    await set('options', OPTIONS);
+
+    expect(activeLabel()).toBe('Kubernetes');
+    await press('Enter');
+    expect(fixture.componentInstance.value()).toBe('k8s');
+  });
+
   it('filters the rows as you type, ignoring case, and highlights the first match', async () => {
     await type('kube');
 
@@ -301,6 +316,31 @@ describe('UiComboboxComponent', () => {
     expect(touched).toHaveBeenCalledTimes(1);
   });
 
+  it('reports an empty query when leaving drops typed text only when asked, and not when Escape keeps it or a pick replaces it', async () => {
+    await set('serverSearch', true);
+    field().focus();
+    await type('zz');
+    field().dispatchEvent(new FocusEvent('blur'));
+    await fixture.whenStable();
+    // Off by default: a page may keep the dropped text on purpose.
+    expect(fixture.componentInstance.queries).toEqual(['zz']);
+
+    await set('reportDroppedQuery', true);
+    await type('zz');
+    await press('Escape');
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz']);
+    field().dispatchEvent(new FocusEvent('blur'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz', '']);
+
+    await type('Kube');
+    optionEls()
+      .find((el) => el.textContent?.trim() === 'KubeEdge')
+      ?.click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz', '', 'Kube']);
+  });
+
   it('closes on Tab without picking and lets the key through', async () => {
     await type('virt');
     const event = await press('Tab');
@@ -318,6 +358,63 @@ describe('UiComboboxComponent', () => {
     expect(listbox()?.classList.contains('hidden')).toBe(true);
     expect(visibleRows()).toEqual([]);
     expect(activeId()).toBeNull();
+  });
+
+  it('leaves the empty message whole when the consumer opts out of the quoted echo', async () => {
+    await set('emptyText', 'Type at least 2 characters to search.');
+    await set('echoQueryInEmpty', false);
+    await type('z');
+
+    expect(empty()?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+  });
+
+  it('adds the empty hint under the empty message, and announces both', async () => {
+    const hint = (): HTMLElement | null => document.querySelector('[data-testid="ui-combobox-empty-hint"]');
+    await set('emptyHint', 'Try a different name.');
+    await type('zzz');
+
+    expect(hint()?.textContent?.trim()).toBe('Try a different name.');
+    // The message ends on the quoted query, so the announcement supplies the full stop between the two clauses.
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe('No projects match “zzz”. Try a different name.');
+  });
+
+  it('does not double the full stop when the empty message already ends in one', async () => {
+    await set('emptyText', 'Type at least 2 characters to search.');
+    await set('echoQueryInEmpty', false);
+    await set('emptyHint', 'Try a different name.');
+    await type('z');
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Type at least 2 characters to search. Try a different name.'
+    );
+  });
+
+  it('masks the empty message, hint and live region from Session Replay when asked', async () => {
+    const privacy = (testId: string): string | null | undefined =>
+      (document.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null)?.getAttribute('data-dd-privacy');
+    await set('emptyHint', 'Try a different name.');
+    await set('maskEmpty', true);
+    await type('zzz');
+
+    expect(privacy('ui-combobox-empty')).toBe('mask');
+    expect(privacy('ui-combobox-empty-hint')).toBe('mask');
+    expect(privacy('ui-combobox-status')).toBe('mask');
+  });
+
+  it('leaves the empty message unmasked by default', async () => {
+    await set('emptyHint', 'Try a different name.');
+    await type('zzz');
+
+    expect(empty()?.hasAttribute('data-dd-privacy')).toBe(false);
+    expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')?.hasAttribute('data-dd-privacy')).toBe(false);
+    expect(host.querySelector('[data-testid="ui-combobox-status"]')?.hasAttribute('data-dd-privacy')).toBe(false);
+  });
+
+  it('shows no empty hint by default', async () => {
+    await type('zzz');
+
+    expect(empty()).not.toBeNull();
+    expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')).toBeNull();
   });
 
   it('announces the empty message through one persistent live region', async () => {

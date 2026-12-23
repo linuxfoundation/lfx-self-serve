@@ -26,6 +26,7 @@ vi.mock('./logger.service', () => ({
 vi.mock('@lfx-one/shared/utils', () => ({}));
 
 import {
+  HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT,
   HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_TREND_UNMEASURED,
   HEALTH_METRICS_ENGAGEMENT_GROUP_ATTENDANCE_UNMEASURED,
   HEALTH_METRICS_ENGAGEMENT_LOW_ATTENDANCE_THRESHOLD,
@@ -479,8 +480,19 @@ describe('HealthMetricsEngagementService.getMeetingParticipation', () => {
     await service.getMeetingParticipation(req, { foundationSlug: 'acme', projectSlug: null, range: 'YTD' });
 
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(lastSql()).toContain('AND ((? IS NULL AND is_all_projects = TRUE) OR project_slug = ?) AND meeting_type_level IN (?, ?)');
-    expect(execute.mock.calls[0]?.[1]).toEqual(['acme', null, null, 'all', 'group']);
+    expect(lastSql()).toContain('AND ((? IS NULL AND is_all_projects = TRUE) OR project_slug = ?) AND attendance_cohort = ? AND meeting_type_level IN (?, ?)');
+    expect(execute.mock.calls[0]?.[1]).toEqual(['acme', null, null, 'total_members', 'all', 'group']);
+  });
+
+  // The view publishes one roll-up row per cohort; without the cohort the hero took whichever came back first.
+  it('reads one attendance cohort in a fixed order', async () => {
+    execute.mockResolvedValue({ rows: [participationRow()] });
+
+    await service.getMeetingParticipation(req, { foundationSlug: 'acme', projectSlug: null, range: 'YTD' });
+
+    expect(lastBinds()).toContain(HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT);
+    expect(lastSql()).toContain('ORDER BY meeting_type_level ASC, meeting_type_group ASC');
+    expect(lastBinds()).toHaveLength((lastSql().match(/\?/g) ?? []).length);
   });
 
   // A project reads that project's own rows; the roll-up row is the all-projects scope only.
@@ -489,7 +501,7 @@ describe('HealthMetricsEngagementService.getMeetingParticipation', () => {
 
     await service.getMeetingParticipation(req, { foundationSlug: 'acme', projectSlug: 'acme-core', range: 'YTD' });
 
-    expect(lastBinds()).toEqual(['acme', 'acme-core', 'acme-core', 'all', 'group']);
+    expect(lastBinds()).toEqual(['acme', 'acme-core', 'acme-core', 'total_members', 'all', 'group']);
     expect(lastBinds()).toHaveLength((lastSql().match(/\?/g) ?? []).length);
   });
 
@@ -725,6 +737,16 @@ describe('HealthMetricsEngagementService.getOrgParticipation', () => {
 
     expect(response.rows).toHaveLength(1);
     expect(response.counts).toBeNull();
+  });
+
+  // The view also publishes per-meeting-type and per-committee slices, so without this an org was listed once per slice.
+  it('reads only the row that covers every meeting type and committee', async () => {
+    await service.getOrgParticipation(req, { foundationSlug: 'acme', projectSlug: null });
+
+    expect(lastSql()).toContain(
+      'AND ((? IS NULL AND is_all_projects = TRUE) OR project_slug = ?) AND v.is_all_meeting_types = TRUE AND v.is_all_committees = TRUE ORDER BY'
+    );
+    expect(lastBinds()).toEqual(['acme', null, null]);
   });
 
   // The client sorts and searches this payload in memory, so the read carries its own ceiling.
@@ -1210,13 +1232,21 @@ describe('HealthMetricsEngagementService.getAttendanceTrend', () => {
     expect(lastSql()).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ENGAGEMENT_ATTENDANCE_MONTHLY');
     expect(lastSql()).toContain('((? IS NULL AND is_all_projects = TRUE) OR project_slug = ?)');
     expect(lastSql()).toContain('ORDER BY month_start_date ASC');
-    expect(lastBinds()).toEqual(['acme', null, null]);
+    expect(lastBinds()).toEqual(['acme', null, null, 'total_members']);
+  });
+
+  // The view publishes one row per month per cohort; without the cohort each month got three candidates.
+  it('reads one attendance cohort', async () => {
+    await service.getAttendanceTrend(req, { foundationSlug: 'acme', projectSlug: null });
+
+    expect(lastSql()).toContain('AND attendance_cohort = ? ORDER BY month_start_date ASC');
+    expect(lastBinds()).toHaveLength((lastSql().match(/\?/g) ?? []).length);
   });
 
   it('scopes to the selected project', async () => {
     await service.getAttendanceTrend(req, { foundationSlug: 'acme', projectSlug: 'acme-core' });
 
-    expect(lastBinds()).toEqual(['acme', 'acme-core', 'acme-core']);
+    expect(lastBinds()).toEqual(['acme', 'acme-core', 'acme-core', 'total_members']);
   });
 
   it('maps each month, converting the string decimals and keeping a null rate null', async () => {

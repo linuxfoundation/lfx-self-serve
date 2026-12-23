@@ -82,9 +82,10 @@ spec:
           {{- end }}
           env:
           {{- range $name, $config := .Values.environment }}
+          {{- $value := $config.value }}
           - name: {{ $name }}
-            {{- if $config.value }}
-            value: {{ $config.value | quote }}
+            {{- if $value }}
+            value: {{ $value | quote }}
             {{- else if $config.valueFrom }}
             valueFrom:
               {{- toYaml $config.valueFrom | nindent 14 }}

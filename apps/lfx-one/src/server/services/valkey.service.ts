@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_CACHE_NAMESPACE, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import { CacheCodec, CachePort, GetDelResult, LockAcquireResult } from '@lfx-one/shared/interfaces';
 import { isFilterSafeIdentifier, isFilterSafeUsername } from '@lfx-one/shared/utils/org-selector.utils';
 import { createHash, randomUUID } from 'crypto';
@@ -593,15 +593,6 @@ function keyPrefix(): string {
   return ns ? `${VALKEY_CACHE.APP_PREFIX}:${ns}` : VALKEY_CACHE.APP_PREFIX;
 }
 
-/**
- * Key prefix for the Gatewaze host-session store (#2738): `lfx-ui[:<namespace>]:gatewaze:v1:`. The
- * `@gatewaze/host-session` store appends its own `session:` / `refresh-lock:` / `create-lock:` /
- * `signed-out:` segments and an HMAC-derived id, and publishes sign-outs on `<prefix>logout`.
- */
-export function buildGatewazeHostSessionKeyPrefix(): string {
-  return `${keyPrefix()}:${VALKEY_CACHE.GATEWAZE_HOST_SESSION_NAMESPACE}:`;
-}
-
 /** Session-store cache key for an opaque session id; null (fail-closed) when the id isn't filter-safe, so it can't corrupt the `:`-delimited key. */
 export function buildSessionCacheKey(sessionId: string): string | null {
   if (!isFilterSafeIdentifier(sessionId)) return null;
@@ -767,6 +758,42 @@ export function withProjectParticipatingOrgsCache<T>(
 }
 
 /**
+ * CDP company cache key, `cdp-company:v1:<cdp id>:<sub-resource>`: unfiltered warehouse rows per CDP id,
+ * shared across callers and read or filled only behind the CDP audience check. Null (fail-closed → direct
+ * fetch) when the id isn't filter-safe, so it can't corrupt the `:`-delimited key.
+ */
+export function buildCdpCompanyCacheKey(cdpId: string, subResource: string): string | null {
+  if (!isFilterSafeIdentifier(cdpId)) return null;
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:${cdpId}:${subResource}`;
+}
+
+/**
+ * CDP search cache key for one normalized term, `cdp-company:v1:search:<digest>`. The term is sha256-hashed, not
+ * concatenated, so a typed value can't corrupt the key (as the participating-orgs search key does). One entry per
+ * term: every caller in the audience is LF staff and is offered the same companies.
+ */
+export function buildCdpCompanySearchCacheKey(normalizedTerm: string): string {
+  const digest = createHash('sha256').update(normalizedTerm).digest('hex').slice(0, 32);
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:search:${digest}`;
+}
+
+/**
+ * CDP typeahead cache key for one normalized term, `cdp-company:v1:typeahead:<digest>`: the all-users work-history
+ * company search, kept apart from the LF-staff `search` entries (a different row set: no small groups, B2B-linked
+ * companies included). Hashed like the search key, so a typed value can't corrupt the key.
+ */
+export function buildCdpCompanyTypeaheadCacheKey(normalizedTerm: string): string {
+  const digest = createHash('sha256').update(normalizedTerm).digest('hex').slice(0, 32);
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:typeahead:${digest}`;
+}
+
+/** A project slug's v2 uid, for the CDP Projects `project#viewer` check; null for an unsafe slug (direct lookup). */
+export function buildCdpProjectUidCacheKey(projectSlug: string): string | null {
+  if (!isFilterSafeIdentifier(projectSlug)) return null;
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:project-uid:${projectSlug}`;
+}
+
+/**
  * Read-through helper for the Foundation Lens participating-companies reads (the roster and the project lines). They have their
  * own namespace so `MAX_VALUE_BYTES_BY_NAMESPACE` can size them (a roster, or the lines of a flagship project, is larger than
  * the 1 MiB default at the largest foundations) without raising the cap for the per-project entries.
@@ -796,6 +823,24 @@ export function withOrgCache<T>(
   storable?: (value: T) => boolean
 ): Promise<T> {
   return valkeyService.withCache(buildOrgCacheKey(accountId, subResource), ttlSeconds, fetcher, accept, storable);
+}
+
+/**
+ * Employer name-key lookup cache key (#4314): the match keys are sha256-hashed as a set, so neither a
+ * profile-supplied company name nor its length can shape the key. No principal segment, by design —
+ * see `ORG_EMPLOYER_AFFILIATION_NAMESPACE`: the answer is a property of the key set, not of the caller.
+ */
+function buildEmployerAffiliationCacheKey(matchKeys: readonly string[]): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([...matchKeys].sort()))
+    .digest('hex')
+    .slice(0, 16);
+  return `${keyPrefix()}:${VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_NAMESPACE}:${digest}`;
+}
+
+/** Read-through helper for the employer name-key lookup (#4314). */
+export function withEmployerAffiliationCache<T>(matchKeys: readonly string[], fetcher: () => Promise<T>, accept?: (value: unknown) => boolean): Promise<T> {
+  return valkeyService.withCache(buildEmployerAffiliationCacheKey(matchKeys), VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_TTL_SECONDS, fetcher, accept);
 }
 
 /** Read-through helper for a per-org Snowflake-backed cache whose stored form differs from the caller's (GH-1906); a null key (unsafe account id) fetches directly. */

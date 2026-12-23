@@ -26,6 +26,7 @@
     [emptyFilterMessage]="emptyFilterMessage()"
     [ariaLabel]="ariaLabel()"
     [inputId]="inputId()"
+    [pt]="optionPt()"
     (onFilter)="filterChange.emit($event.filter ?? '')"
     (onPanelShow)="onPanelShow()"
     class="w-full">

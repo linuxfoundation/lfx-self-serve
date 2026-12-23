@@ -1,0 +1,146 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form [formGroup]="form" class="flex flex-col gap-4" data-testid="community-event-form">
+  <div class="flex flex-col gap-1">
+    <h3 class="text-sm font-semibold text-gray-900">Community Event</h3>
+    <p class="text-xs text-gray-500">Tell us about the event you want travel funding to attend.</p>
+  </div>
+
+  <!-- Row 1: Event Name | Country -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="community-event-name" class="text-sm font-medium text-gray-700">Event name <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="name"
+        inputId="community-event-name"
+        size="small"
+        placeholder="Event name"
+        styleClass="w-full"
+        dataTest="community-event-name" />
+      @if (form.get('name')?.invalid && form.get('name')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-name-error">Event name is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label id="community-event-country-label" class="text-sm font-medium text-gray-700"> Event location - Country <span class="text-red-500">*</span> </label>
+      <lfx-select
+        [form]="form"
+        control="country"
+        ariaLabelledBy="community-event-country-label"
+        [options]="countryOptions"
+        placeholder="Select country"
+        [filter]="true"
+        styleClass="w-full"
+        dataTest="community-event-country" />
+      @if (form.get('country')?.invalid && form.get('country')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-country-error">Country is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Row 2: Street Address | City -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="community-event-address" class="text-sm font-medium text-gray-700">Event location - Street Address <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="address"
+        inputId="community-event-address"
+        size="small"
+        placeholder="Street address"
+        styleClass="w-full"
+        dataTest="community-event-address" />
+      @if (form.get('address')?.invalid && form.get('address')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-address-error">Street address is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="community-event-city" class="text-sm font-medium text-gray-700">Event location - City <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="city"
+        inputId="community-event-city"
+        size="small"
+        placeholder="City"
+        styleClass="w-full"
+        dataTest="community-event-city" />
+      @if (form.get('city')?.invalid && form.get('city')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-city-error">City is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Row 3: State/Province | Postal Code -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="community-event-state" class="text-sm font-medium text-gray-700">Event location - State/Province <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="state"
+        inputId="community-event-state"
+        size="small"
+        placeholder="State or province"
+        styleClass="w-full"
+        dataTest="community-event-state" />
+      @if (form.get('state')?.invalid && form.get('state')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-state-error">State or province is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="community-event-zip" class="text-sm font-medium text-gray-700">Event location - Postal code <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="zip"
+        inputId="community-event-zip"
+        size="small"
+        placeholder="Postal code"
+        styleClass="w-full"
+        dataTest="community-event-zip" />
+      @if (form.get('zip')?.invalid && form.get('zip')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-zip-error">Postal code is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Row 4: Start Date | End Date -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="community-event-start-date" class="text-sm font-medium text-gray-700">Event start date <span class="text-red-500">*</span></label>
+      <lfx-calendar
+        [form]="form"
+        control="startDate"
+        inputId="community-event-start-date"
+        placeholder="MM/DD/YYYY"
+        styleClass="w-full"
+        data-testid="community-event-start-date"
+        [minDate]="minDate" />
+      @if (form.get('startDate')?.invalid && form.get('startDate')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-start-date-error">
+          @if (form.get('startDate')?.hasError('notAfterToday')) {
+            The event must start after today
+          } @else {
+            Start date is required
+          }
+        </span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="community-event-end-date" class="text-sm font-medium text-gray-700">Event end date <span class="text-red-500">*</span></label>
+      <lfx-calendar
+        [form]="form"
+        control="endDate"
+        inputId="community-event-end-date"
+        placeholder="MM/DD/YYYY"
+        styleClass="w-full"
+        data-testid="community-event-end-date"
+        [minDate]="form.controls.startDate.value ?? minDate" />
+      @if (form.get('endDate')?.invalid && form.get('endDate')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-end-date-error">End date is required</span>
+      } @else if (form.hasError('endBeforeStart') && form.get('endDate')?.touched) {
+        <span class="text-xs text-red-500" data-testid="community-event-end-date-order-error">End date must be on or after the start date</span>
+      }
+    </div>
+  </div>
+</form>

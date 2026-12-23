@@ -1,0 +1,101 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@lfx-one/shared/constants', () => ({
+  SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+  EVENTS_REGISTER_FALLBACK_PATH: '/events',
+  EVENT_REGISTER_DISCOUNT_CODE_PARAM: 'code',
+  REGISTRATION_RESOLVE_TIMEOUT_MS: 2000,
+}));
+vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
+vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn() } }));
+vi.mock('../services/events.service', () => ({ EventsService: class {} }));
+vi.mock('../services/registration-mode-source.service', () => ({ FlagBackedRegistrationModeSource: class {} }));
+
+import type { NativeRegistrationStatus } from '@lfx-one/shared/interfaces';
+import type { NextFunction, Request, Response } from 'express';
+
+import { RegistrationModeResolver } from '../services/registration-mode-resolver.service';
+import { createEventsRegisterHandler } from './events-register.route';
+
+const LINKS = { eventUrl: 'https://events.example.org/my-event/', registrationUrl: 'https://cvent.me/abc' };
+
+/** Runs the handler with the real resolver over a fake mode source and a fake warehouse lookup. */
+const run = async (
+  status: NativeRegistrationStatus,
+  { links = LINKS as typeof LINKS | null, originalUrl = '/events/my-event/register?utm_source=x&ref=y', slug = 'my-event' } = {}
+) => {
+  const getNativeStatus = vi.fn(async () => status);
+  const getEventLinksBySlug = vi.fn(async () => links);
+  const handler = createEventsRegisterHandler({
+    resolver: new RegistrationModeResolver({ getNativeStatus }),
+    events: { getEventLinksBySlug },
+  });
+  const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
+  const next = vi.fn() as unknown as NextFunction;
+  await handler({ params: { slug }, originalUrl } as unknown as Request, res, next);
+  return { res, next, getNativeStatus, getEventLinksBySlug };
+};
+
+describe('events register deep link', () => {
+  it('flagged person (native): opens the register page without asking the warehouse; the page asks the event service', async () => {
+    const { res, next, getEventLinksBySlug } = await run('native');
+    expect(next).toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(getEventLinksBySlug).not.toHaveBeenCalled();
+  });
+  it('flagged person (mixed): also opens the register page', async () => {
+    const { next, getEventLinksBySlug } = await run('mixed');
+    expect(next).toHaveBeenCalled();
+    expect(getEventLinksBySlug).not.toHaveBeenCalled();
+  });
+  it('not flagged: 302s to the Cvent link with the incoming tracking kept', async () => {
+    const { res, next, getEventLinksBySlug } = await run('off');
+    expect(next).not.toHaveBeenCalled();
+    expect(getEventLinksBySlug).toHaveBeenCalledWith(expect.anything(), 'my-event');
+    const target = new URL((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1] as string);
+    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(302);
+    expect(target.origin + target.pathname).toBe('https://cvent.me/abc');
+    expect(target.searchParams.getAll('utm_source')).toEqual(['x']);
+    expect(target.searchParams.get('ref')).toBe('y');
+  });
+  it('not flagged: uses the warehouse lookup and its Cvent link', async () => {
+    const { res, getEventLinksBySlug } = await run('off');
+    expect(getEventLinksBySlug).toHaveBeenCalledTimes(1);
+    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).toContain('https://cvent.me/abc');
+  });
+  it('not flagged and no warehouse match: sends the visitor to the events page', async () => {
+    const { res } = await run('off', { links: null });
+    expect(res.redirect).toHaveBeenCalledWith(302, '/events');
+  });
+  it('resolver reports unavailable: falls back to the warehouse Cvent link', async () => {
+    const { res } = await run('unavailable');
+    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).toContain('https://cvent.me/abc');
+  });
+  it('302s an other-host event to its page, keeping incoming tracking', async () => {
+    const { res } = await run('off', { links: { eventUrl: 'https://lu.ma/my-event', registrationUrl: null as unknown as string } });
+    const target = new URL((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1] as string);
+    expect(target.origin + target.pathname).toBe('https://lu.ma/my-event');
+    expect(target.searchParams.get('utm_source')).toBe('x');
+  });
+  it.each(['native', 'off'] as const)('a link with a code (%s): no query goes out in the Referer', async (status) => {
+    const { res } = await run(status, { originalUrl: '/events/my-event/register?CODE=SECRET' });
+    expect(res.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'strict-origin');
+  });
+  it('a link without a code keeps the default referrer policy', async () => {
+    const { res } = await run('native');
+    expect(res.setHeader).not.toHaveBeenCalled();
+  });
+  it('not flagged: the discount code is not carried to Cvent', async () => {
+    const { res } = await run('off', { originalUrl: '/events/my-event/register?code=SECRET&utm_source=x' });
+    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toContain('SECRET');
+  });
+  it('ignores an invalid slug', async () => {
+    const { res, next, getNativeStatus } = await run('off', { originalUrl: '/events/Bad_Slug/register', slug: 'Bad_Slug' });
+    expect(next).toHaveBeenCalled();
+    expect(getNativeStatus).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+});

@@ -4,7 +4,7 @@ description: How to find meetings, filter by your RSVP, and subscribe to a proje
 audience: [all]
 product_area: Meetings
 tags: [meetings, dashboard, filters, rsvp, calendar, subscribe, upcoming, past]
-last_updated: 2026-11-17
+last_updated: 2026-12-15
 intercom_collection: Meetings
 ---
 
@@ -15,7 +15,7 @@ The **Meetings** page is where you see the meetings you're invited to, organize,
 Select **Meetings** from the left navigation. What you see depends on your lens:
 
 - **Me lens** (your personal view): meetings across all of your projects. There's no way to create a meeting here. If no upcoming meetings are listed, you'll see "No upcoming meetings — Meetings from your committees and projects will appear here."
-- **Foundation or Project lens**: the foundation's or project's own meetings. To add the meetings of projects beneath it, such as a foundation's sub-projects, pick them in the project filter (see [Search and filter](#search-and-filter)). You only see the sub-project meetings you have access to. This is where **Create Meeting** appears, if you have write access. If none are scheduled, you'll see "No meetings yet — Schedule a meeting to get started."
+- **Foundation or Project lens**: the foundation's or project's own meetings, rolled up with every sub-project's beneath it by default. Use the project filter to narrow this to just a few (see [Search and filter](#search-and-filter)). You only see the sub-project meetings you have access to. This is where **Create Meeting** appears, if you have write access. If none are scheduled, you'll see "No meetings yet — Schedule a meeting to get started."
 - **Company lens**: a meeting analytics view for the company. It has no **Create Meeting** button.
 
 The Me, Foundation, and Project lenses share the same dashboard, scoped differently.
@@ -39,7 +39,7 @@ Two buttons also help you share a project's meetings:
 - **Public Calendar** opens the project's public meeting calendar. It's read-only and anyone can use it, so it's a good link to share. If a website shows it inside a frame, the cookie banner doesn't appear inside the frame and LFX collects no analytics there.
 - **Subscribe** adds the meetings to your own calendar. See [Subscribe to a calendar](#subscribe-to-a-calendar).
 
-The public calendar and the subscription cover the selected foundation or project only, not its sub-projects.
+The public calendar and the subscription cover the selected foundation or project only, not its sub-projects. In the redesigned Meetings view, both buttons appear once the project has at least one meeting.
 
 ## Search and filter
 
@@ -49,7 +49,7 @@ Use the controls above the list to narrow it:
 - **All Types** limits the list to one meeting type.
 - In the Me lens, you can also filter by foundation or project.
 - In the Foundation or Project lens, you can also choose which of its projects' meetings to show:
-  - The project filter starts on the foundation or project alone, shown as, for example, **FINOS only**. Pick one or more projects to show theirs instead, such as the foundation and a few of its sub-projects, or select all of them. It appears when there are sub-projects. A very large foundation, with more than 150 projects, can show at most 150 projects at a time: picking more, or all of them, shows the foundation's own meetings only.
+  - The project filter starts with nothing picked, rolling up the whole project tree, shown as **All projects**. Pick one or more projects to narrow the view, such as just the foundation itself or a few of its sub-projects. It appears when there are sub-projects. A very large foundation, with more than 150 projects, can show at most 150 projects at a time: picking more than that falls back to the foundation's own meetings only.
   - Your project choice is remembered for you, for each foundation or project, the next time you open its meetings. It doesn't change what other people see.
   - If the foundation or project has no meetings of its own, the page says so and offers **Show all projects**, which selects every project.
   - **All groups** limits the list to one group. A group from a sub-project shows that project's name in brackets.
@@ -59,7 +59,7 @@ Use the controls above the list to narrow it:
 
 The filters combine, and they apply to both the list and the calendar. In the Foundation or Project lens, the page address keeps your filters and your **List** or **Calendar** choice, so you can bookmark a filtered view or share its link. A link's project choice applies when someone opens it, instead of their own remembered choice. A link shows each person only the meetings they have access to.
 
-**Reset filters** also returns the project filter to the foundation or project alone.
+**Reset filters** also returns the project filter to its default, rolling up the whole project tree again.
 
 Your search and meeting type stay selected when you switch between **Upcoming** and **Past**. Your foundation or project, response, and organizer choices reset when you switch.
 

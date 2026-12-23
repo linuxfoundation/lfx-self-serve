@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { OffsetPaginatedResponse } from './api.interface';
+import type { EventRegistration } from './event-registration.interface';
 import type { OrgEventsParticipation, OrgEventsScope } from './org-events-filters.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
 import type { OrgLensRowOrganization } from './org-memberships.interface';
@@ -32,7 +33,9 @@ export interface OrgEvent {
   readonly eventCountry: string | null;
   readonly eventUrl: string | null;
   readonly eventRegistrationUrl: string | null;
-  /** Distinct Employee match people for the served `participation` (Upcoming events always count registrations). */
+  /** Resolved registration mode and URL (#6530); `eventRegistrationUrl` is kept for compatibility. */
+  readonly registration?: EventRegistration;
+  /** Distinct people whose own registration carries a company email, for the served `participation` (Upcoming events always count registrations). */
   readonly orgAttendeeCount: number;
   /**
    * Event-wide registration goal; `null` when the event has none, or when its goal is 0.
@@ -45,8 +48,10 @@ export interface OrgEvent {
    */
   readonly eventRegistrationsGoal?: number | null;
   readonly orgSpeakerAcceptedCount: number;
-  readonly orgSpeakerSubmittedCount: number;
-  readonly isOrgSponsor: boolean;
+  /** `null`: not measured for the company (a CDP company, whose submitted talks are not credited to it). */
+  readonly orgSpeakerSubmittedCount: number | null;
+  /** `null`: not measured for the company (a CDP company, whose sponsorships no account records). */
+  readonly isOrgSponsor: boolean | null;
   readonly organization?: OrgLensRowOrganization;
 }
 
@@ -170,6 +175,7 @@ export interface OrgEventSpeakersResponse {
   readonly eventId: string;
   readonly eventName: string;
   readonly acceptedCount: number;
-  readonly submittedCount: number;
+  /** `null`: not measured for the company (a CDP company lists accepted speakers only). */
+  readonly submittedCount: number | null;
   readonly data: readonly OrgEventSpeaker[];
 }

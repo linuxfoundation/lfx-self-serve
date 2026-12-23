@@ -191,11 +191,9 @@ export function combineDateTime(date: Date, time: string, timezone?: string): st
  * Adds minutes to an ISO date string and returns a new Date.
  * Defaults to 60 minutes when the value is null or undefined.
  */
-export const addMinutesToDate = (isoDate: string, minutes: number | null | undefined): Date => {
-  const d = new Date(isoDate);
-  d.setMinutes(d.getMinutes() + (minutes ?? 60));
-  return d;
-};
+export const addMinutesToDate = (isoDate: string, minutes: number | null | undefined): Date =>
+  // Elapsed time, not local setMinutes, so a span across a DST change keeps its length in any time zone.
+  new Date(new Date(isoDate).getTime() + (minutes ?? 60) * 60_000);
 
 // ============================================================================
 // Time Formatting
@@ -364,6 +362,46 @@ export function startOfTodayInTimezone(timezone: string): Date {
     today.setHours(0, 0, 0, 0);
     return today;
   }
+}
+
+/**
+ * First instant (epoch ms) of the calendar day after `nowMs`'s local date in `timeZone` (#6220) — where the viewer's "today" ends.
+ * @description `fromZonedTime` is the fast path. A zone that skips local midnight (America/Santiago's DST start) has no 00:00, and
+ * `fromZonedTime` then lands in the previous day, so a candidate is accepted only when it falls on the next local date and the
+ * millisecond before it does not; otherwise the boundary is binary-searched within six hours of the candidate. An invalid zone
+ * falls back to UTC.
+ */
+export function getStartOfNextDayInTimezone(nowMs: number, timeZone: string): number {
+  try {
+    const start = startOfNextLocalDay(nowMs, timeZone);
+    if (Number.isFinite(start)) return start;
+  } catch {
+    // Invalid zone: fall through to UTC.
+  }
+  return startOfNextLocalDay(nowMs, 'UTC');
+}
+
+function startOfNextLocalDay(nowMs: number, zone: string): number {
+  const localDate = (ms: number): string => formatInTimeZone(ms, zone, 'yyyy-MM-dd');
+  const [year, month, day] = localDate(nowMs).split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const candidate = fromZonedTime(`${next}T00:00:00`, zone).getTime();
+  if (!Number.isFinite(candidate)) return Number.NaN;
+  // ISO dates compare correctly as strings.
+  if (localDate(candidate) >= next && localDate(candidate - 1) < next) return candidate;
+
+  const searchWindowMs = 6 * 60 * 60 * 1000;
+  let before = candidate - searchWindowMs;
+  let after = candidate + searchWindowMs;
+  while (after - before > 1) {
+    const mid = Math.floor((before + after) / 2);
+    if (localDate(mid) >= next) {
+      after = mid;
+    } else {
+      before = mid;
+    }
+  }
+  return after;
 }
 
 /**
@@ -893,6 +931,17 @@ export function formatRelativeTime(date: Date): string {
   return `${diffDay} day${diffDay === 1 ? '' : 's'} ago`;
 }
 
+/** Compact age for timelines: "Today", "3d ago", "2w ago", "5mo ago", "1y ago". */
+export function formatCompactRelativeTime(date: Date, now: Date = new Date()): string {
+  const days = Math.floor((now.getTime() - date.getTime()) / MS_IN_DAY);
+  if (!Number.isFinite(days)) return '';
+  if (days < 1) return 'Today';
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
 /** Short date label for range previews, e.g. "Apr 18, 2026". */
 export function formatShortDate(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -937,6 +986,19 @@ export function formatMemberSince(iso: string | null | undefined): string {
 /** "Member since" as a full date, e.g. "March 14, 2013", hidden ('') on the same inputs as {@link formatMemberSince}. */
 export function formatMemberSinceDate(iso: string | null | undefined): string {
   return parseMemberSince(iso)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) ?? '';
+}
+
+/**
+ * "Mon YYYY" for the year and month a date string starts with, e.g. "Mar 2026" for `'2026-03-01'` or
+ * `'2026-03-01T00:00:00Z'`, read as written so neither a date-only value nor a UTC timestamp moves to another month in
+ * the viewer's time zone. Returns '' for a value that doesn't start with `YYYY-MM`.
+ */
+export function formatYearMonth(value: string | null | undefined): string {
+  const match = value ? /^(\d{4})-(\d{2})/.exec(value) : null;
+  if (!match) return '';
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return '';
+  return new Date(Date.UTC(Number(match[1]), month - 1, 1)).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
 /**
@@ -1025,7 +1087,10 @@ export function formatIsoDateShortLabel(iso: string | null | undefined): string 
 
 /** `formatIsoDateLabel`, with a `'Not set'` fallback for an absent date — shared by the project dashboard's Formation subtitle and the Formation sidebar card (GH-1955). */
 export function formatAnnouncementDateLabel(date: string | null | undefined): string {
-  return date ? formatIsoDateLabel(date) : 'Not set';
+  if (!date) return 'Not set';
+  // The summary read sends a UTC-midnight timestamp ("2026-06-01T00:00:00Z"); keep its calendar date as-is, so no timezone shifts it.
+  const calendarDate = /^(\d{4}-\d{2}-\d{2})T/.exec(date)?.[1];
+  return formatIsoDateLabel(calendarDate ?? date);
 }
 
 /**

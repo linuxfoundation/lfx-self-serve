@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { DOCUMENT } from '@angular/common';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, inject, Injector, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { ButtonComponent } from '@components/button/button.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
@@ -18,7 +19,13 @@ import {
   RecurringDonationsResponse,
   StatCardItem,
 } from '@lfx-one/shared/interfaces';
-import { DEFAULT_CROWDFUNDING_PAGE_SIZE, EMPTY_DONATION_STATS, EMPTY_MY_DONATIONS, EMPTY_RECURRING_DONATION_LIST } from '@lfx-one/shared/constants';
+import {
+  DEFAULT_CROWDFUNDING_PAGE_SIZE,
+  EMPTY_DONATION_STATS,
+  EMPTY_MY_DONATIONS,
+  EMPTY_RECURRING_DONATION_LIST,
+  MY_DONATIONS_PAYMENT_METHODS_ANCHOR,
+} from '@lfx-one/shared/constants';
 import { formatCurrency } from '@lfx-one/shared/utils';
 import { CrowdfundingService } from '@app/shared/services/crowdfunding.service';
 import { DonationHistoryTableComponent } from './components/donation-history-table/donation-history-table.component';
@@ -27,7 +34,7 @@ import { RecurringDonationsListComponent } from './components/recurring-donation
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { BehaviorSubject } from 'rxjs';
-import { finalize, map, scan, switchMap, take, tap } from 'rxjs/operators';
+import { filter, finalize, map, scan, switchMap, take, tap } from 'rxjs/operators';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
 @Component({
@@ -49,6 +56,9 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 export class MyDonationsComponent {
   // ─── Private Injections ───────────────────────────────────────────────────
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private readonly crowdfundingService = inject(CrowdfundingService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
@@ -81,6 +91,10 @@ export class MyDonationsComponent {
   private readonly donationHistoryState: Signal<MyDonationsResponse> = this.initDonationHistory();
   protected readonly donationHistory: Signal<MyDonation[]> = this.initDonationHistoryRows();
   protected readonly donationHistoryHasMore = computed(() => this.donationHistoryState().data.length < this.donationHistoryState().total);
+
+  public constructor() {
+    this.initPaymentMethodsDeepLink();
+  }
 
   // ─── Protected Methods ────────────────────────────────────────────────────
   protected onLoadMoreDonations(): void {
@@ -228,6 +242,25 @@ export class MyDonationsComponent {
       ),
       { initialValue: EMPTY_MY_DONATIONS }
     );
+  }
+
+  /**
+   * A past-due recurring donation links to `#payment-methods` (lfx-crowdfunding#512). The router's anchor scroll runs
+   * while this page still shows its loading state, before the section exists, so scroll once the loaded page has rendered.
+   */
+  private initPaymentMethodsDeepLink(): void {
+    const loaded$ = toObservable(this.isLoading).pipe(filter((loading) => !loading));
+    this.route.fragment
+      .pipe(
+        filter((fragment) => fragment === MY_DONATIONS_PAYMENT_METHODS_ANCHOR),
+        switchMap(() => loaded$.pipe(take(1))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() =>
+        afterNextRender(() => this.document.getElementById(MY_DONATIONS_PAYMENT_METHODS_ANCHOR)?.scrollIntoView({ block: 'start' }), {
+          injector: this.injector,
+        })
+      );
   }
 
   // ─── Private Helpers ──────────────────────────────────────────────────────

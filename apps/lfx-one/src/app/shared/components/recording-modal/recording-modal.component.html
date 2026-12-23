@@ -39,6 +39,21 @@
       [href]="shareUrl"
       target="_blank"
       rel="noopener noreferrer"></lfx-button>
-    <lfx-button label="Close" size="small" severity="secondary" data-testid="close-button" (click)="onClose()"></lfx-button>
+    <div class="flex gap-2">
+      @if (canDelete) {
+        <lfx-button
+          label="Delete"
+          icon="fa-light fa-trash-can"
+          size="small"
+          severity="danger"
+          [outlined]="true"
+          [loading]="deleting()"
+          data-testid="recording-modal-delete-button"
+          (onClick)="confirmDelete()"></lfx-button>
+      }
+      <lfx-button label="Close" size="small" severity="secondary" data-testid="close-button" (click)="onClose()"></lfx-button>
+    </div>
   </div>
 </div>
+
+<p-confirmDialog></p-confirmDialog>

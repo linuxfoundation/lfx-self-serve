@@ -4,7 +4,7 @@ description: Manage your crowdfunding initiatives and track your donations in LF
 audience: [all]
 product_area: Crowdfunding
 tags: [crowdfunding, initiatives, donations, funding, sponsors]
-last_updated: 2026-11-06
+last_updated: 2026-12-07
 intercom_collection: Crowdfunding
 ---
 
@@ -30,9 +30,9 @@ Users with write access to a project, foundation, or company also see that entit
 
 Go to **app.lfx.dev** and select **Crowdfunding** from the left navigation sidebar under the **Me** lens. The section expands to show **Initiatives** ([app.lfx.dev/crowdfunding/initiatives](https://app.lfx.dev/crowdfunding/initiatives)) and **Donations** ([app.lfx.dev/crowdfunding/donations](https://app.lfx.dev/crowdfunding/donations)).
 
-Under the **Projects**, **Foundation**, and **Company** lenses, select **Crowdfunding Initiatives** from the left navigation sidebar to see the initiatives run on behalf of the selected project, foundation, or company. This item appears only if you can write to that project or foundation, or are an **Admin** granted directly on that company.
+Under the **Projects** and **Foundation** lenses, select **Crowdfunding Initiatives** from the left navigation sidebar to see the initiatives run on behalf of the selected project or foundation. This item appears only if you can write to that project or foundation. Under the **Company** lens, select **Crowdfunding** and open the **Initiatives** tab; it appears only if you are an **Admin** granted directly on that company.
 
-Under the **Company** lens, select **Crowdfunding Donations** to see the donations made on behalf of the selected company. Anyone who can view the company can open it — see [Company Donations](./lens-donations/).
+Under the **Company** lens, select **Crowdfunding** and open the **Donations** tab to see the donations made on behalf of the selected company. Anyone who can view the company can open it — see [Company Donations](./lens-donations/).
 
 ## Key concepts
 
@@ -43,7 +43,7 @@ Under the **Company** lens, select **Crowdfunding Donations** to see the donatio
   - **Submitted** — the initiative has been submitted for final approval; still under review
   - **Hidden** (shown under the Archived filter) — the initiative has been archived and no longer accepts donations
   - **Declined** (shown under the Archived filter) — the initiative was not approved during review
-- **Recurring donation**: A monthly subscription that automatically charges a saved payment method each billing cycle. A recurring donation subscription can be Active, Paused, or Canceled. Canceled subscriptions stay in your list with a **Canceled** status.
+- **Recurring donation**: A monthly subscription that automatically charges a saved payment method each billing cycle. A recurring donation subscription can be Active, Past due, Pending, Paused, Canceled, or Inactive. Canceled and Inactive subscriptions stay in your list, without a **Cancel** option.
 - **Paused recurring donation**: A recurring donation subscription that is temporarily on hold. No charges are processed while a subscription is paused.
 - **One-time donation**: A single charge made to an initiative without a recurring subscription.
 - **Payment method**: A saved credit or debit card used to process donations.
@@ -54,4 +54,4 @@ Under the **Company** lens, select **Crowdfunding Donations** to see the donatio
 - [Company Donations](./lens-donations/) — donations made on behalf of a company
 - [Crowdfunding FAQ](./faq/) — answers to common questions about initiatives and donations
 - [Transactions](../account/transactions/) — view purchase and billing history across all LFX products
-- [Profile](../profile/) — manage your account details associated with your donations
+- [Account & Settings](../account/) — manage the account details associated with your donations

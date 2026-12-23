@@ -2,23 +2,35 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Rebuild scripts/frontend-test-durations.json from one Quality Checks run's Frontend Tests
-// shard logs (#5980). Read-only unless --write is passed.
+// Rebuild scripts/frontend-test-durations.json from Quality Checks runs' Frontend Tests shard
+// logs (#5980). Read-only unless --write is passed. Repeat --run (or --logs) to take each spec's
+// median time across several runs, which keeps runner-to-runner noise out of the weights (#7638);
+// the Frontend Test Weights workflow passes the last 4 green pushes to main.
 //
-//   node scripts/refresh-test-durations.mjs --run <run-id> [--write]
-//   node scripts/refresh-test-durations.mjs --logs <dir-of-job-logs> [--write]
+//   node scripts/refresh-test-durations.mjs --run <run-id> [--run <run-id> ...] [--write]
+//   node scripts/refresh-test-durations.mjs --logs <dir-of-job-logs> [--logs <dir> ...] [--write]
 //
-// --write-budget-baseline also rewrites scripts/spec-budget-baseline.json from the same run.
-// That loosens the ratchet, so do it only when resetting the budget on purpose.
+// --write-budget-baseline also rewrites scripts/spec-budget-baseline.json, from a single run only:
+// its per-test budget pairs a spec's time with its test count, which a median across runs would
+// take from different runs. That loosens the ratchet, so do it only when resetting the budget.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { discoverSpecs } from './lib/app-test-shards.mjs';
 import { buildSpecBudgetBaseline } from './lib/check-spec-budget.mjs';
-import { DRIFT_THRESHOLD, buildTestDurations, carryOver, latestAttempts, weightDrift } from './lib/refresh-test-durations.mjs';
+import {
+  DRIFT_THRESHOLD,
+  buildTestDurations,
+  carryOver,
+  describeSources,
+  hasDrifted,
+  latestAttempts,
+  medianTimings,
+  weightDrift,
+} from './lib/refresh-test-durations.mjs';
 import { attachSpecPaths, missingSpecs, parseVitestFileLines } from './lib/spec-timings.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,44 +40,58 @@ const REPO = process.env.GITHUB_REPOSITORY || 'linuxfoundation/lfx-self-serve';
 
 try {
   const args = process.argv.slice(2);
-  const option = (name) => {
-    const at = args.indexOf(name);
-    return at === -1 ? undefined : args[at + 1];
-  };
-  const runId = option('--run');
-  const logsDir = option('--logs');
-  if (Boolean(runId) === Boolean(logsDir)) throw new Error('Pass exactly one of --run <run-id> or --logs <dir>.');
-  if (runId && !/^\d+$/.test(runId)) throw new Error('--run takes a numeric workflow run id.');
+  const values = (name) => args.flatMap((arg, at) => (arg === name ? [args[at + 1]] : []));
+  const runIds = values('--run');
+  const logDirs = values('--logs');
+  if ((runIds.length > 0) === (logDirs.length > 0)) throw new Error('Pass --run <run-id> or --logs <dir> (either one repeated), not both.');
+  const badRun = runIds.findIndex((runId) => !/^\d+$/.test(runId ?? ''));
+  if (badRun !== -1) throw new Error(`--run takes a numeric workflow run id, not ${runIds[badRun] ?? 'nothing'}.`);
+  if (logDirs.some((dir) => !dir)) throw new Error('--logs takes a directory.');
+  if (new Set([...runIds, ...logDirs]).size !== runIds.length + logDirs.length) throw new Error('Each --run or --logs may be given once.');
+  if (args.includes('--write-budget-baseline') && runIds.length + logDirs.length > 1) {
+    throw new Error('--write-budget-baseline reads one run: its per-test budget needs time and test count from the same run.');
+  }
 
-  const { logs, source, sha } = runId ? fetchRunLogs(runId) : readLogDir(resolve(logsDir));
-  const parsed = logs.flatMap((text) => parseVitestFileLines(text));
+  // Newest run first, so medianTimings takes each spec's test count from the latest code.
+  const sources = runIds.length > 0 ? runIds.map(fetchRunLogs) : logDirs.map((dir) => readLogDir(resolve(dir)));
   const discovered = discoverSpecs(join(APP_ROOT, 'src/app'), APP_ROOT);
-  const { matched, unknown } = attachSpecPaths(parsed, discovered);
-  if (matched.length === 0) throw new Error('No per-file timings found in the logs. Did the Vitest output format change?');
-  if (unknown.length > 0) console.log(`[durations] ignoring ${unknown.length} spec(s) no longer in src/app: ${unknown.join(', ')}`);
+  const unknown = new Set();
+  const perRun = sources.map(({ logs, source }) => {
+    const attached = attachSpecPaths(
+      logs.flatMap((text) => parseVitestFileLines(text)),
+      discovered
+    );
+    if (attached.matched.length === 0) throw new Error(`No per-file timings found in ${source}. Did the Vitest output format change?`);
+    for (const name of attached.unknown) unknown.add(name);
+    return attached.matched;
+  });
+  const matched = medianTimings(perRun);
+  if (unknown.size > 0) console.log(`[durations] ignoring ${unknown.size} spec(s) no longer in src/app: ${[...unknown].join(', ')}`);
 
   const current = JSON.parse(readFileSync(DURATIONS, 'utf8'));
   // A spec with no readable timing line keeps its saved weight rather than being dropped (it may
-  // also be newer than the source run). The count is printed so a parser gap is visible.
+  // also be newer than the source runs). The count is printed so a parser gap is visible.
   const missing = missingSpecs(matched, discovered);
   const kept = missing.filter((file) => file in current.files);
   if (missing.length > 0) console.log(`[durations] ${missing.length} spec(s) had no timing line; kept the saved weight for ${kept.length}: ${kept.join(', ') || 'none'}`);
   const files = carryOver(buildTestDurations(matched), current.files, missing);
   const drift = weightDrift(current.files, files);
-  const drifted = drift > DRIFT_THRESHOLD;
+  const drifted = hasDrifted(drift);
+  const across = sources.length === 1 ? '' : `, median of ${sources.length} runs`;
   console.log(
-    `[durations] ${matched.length} spec timings, ${Object.keys(files).length} at 3s or more; weights moved ${(drift * 100).toFixed(1)}% ` +
-      `(${drifted ? 'over' : 'within'} the ${DRIFT_THRESHOLD * 100}% threshold).`
+    `[durations] ${matched.length} spec timings${across}, ${Object.keys(files).length} at 3s or more; weights moved ${(drift * 100).toFixed(1)}% ` +
+      `(${drifted ? 'at or over' : 'under'} the ${DRIFT_THRESHOLD * 100}% threshold).`
   );
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `drift=${drift.toFixed(3)}\ndrifted=${drifted}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `drift=${drift.toFixed(3)}\ndrifted=${drifted}\nthreshold=${DRIFT_THRESHOLD}\n`);
+  const source = sources.length === 1 ? sources[0].source : sources.map((run) => run.source);
 
   if (args.includes('--write')) {
-    const note = `Seconds of test time for every spec that ran for 3s or longer in the source run${sha ? ` (main at ${sha.slice(0, 10)})` : ''}, rounded to 0.1s. Regenerated by scripts/refresh-test-durations.mjs.`;
+    const note = `Seconds of test time for every spec that ran for 3s or longer ${describeSources(sources)}, rounded to 0.1s. Regenerated by scripts/refresh-test-durations.mjs.`;
     writeFileSync(DURATIONS, `${JSON.stringify({ source, note, files }, null, 2)}\n`);
     console.log(`[durations] wrote ${relative(process.cwd(), DURATIONS)}`);
   }
   if (args.includes('--write-budget-baseline')) {
-    const note = `Spec files over the runtime budget in the source run, at their measured time plus 25% headroom. A listed file fails only if it gets slower than this. See docs/architecture/testing/unit-testing.md.`;
+    const note = `Spec files over the runtime budget ${describeSources(sources)}, at their measured time plus 25% headroom. A listed file fails only if it gets slower than this. See docs/architecture/testing/unit-testing.md.`;
     const { files: savedBaseline } = JSON.parse(readFileSync(BASELINE, 'utf8'));
     const baseline = carryOver(buildSpecBudgetBaseline(matched), savedBaseline, missing);
     writeFileSync(BASELINE, `${JSON.stringify({ source, note, files: baseline }, null, 2)}\n`);
@@ -101,11 +127,15 @@ function fetchRunLogs(runId) {
   if (jobs.length === 0) throw new Error(`Run ${runId} has no Frontend Tests jobs.`);
   const failed = jobs.filter(([, conclusion]) => conclusion !== 'success');
   if (failed.length > 0) throw new Error(`Run ${runId} has ${failed.length} Frontend Tests job(s) that did not succeed; use a green run.`);
-  return { logs: jobs.map(([id]) => gh(`repos/${REPO}/actions/jobs/${id}/logs`)), source: run.html_url, sha: run.head_sha };
+  // Job logs carry Vitest's ANSI colours, which current gh refuses to print without this flag;
+  // parseVitestFileLines strips them.
+  const logs = jobs.map(([id]) => gh('--allow-escape-sequences', `repos/${REPO}/actions/jobs/${id}/logs`));
+  // A pull request run's head_sha is its branch head, not a main commit, so name that branch.
+  return { logs, source: run.html_url, sha: run.head_sha, ref: run.event === 'pull_request' ? `${run.head_branch} (pull request)` : run.head_branch };
 }
 
 function readLogDir(directory) {
   const names = readdirSync(directory).filter((name) => name.endsWith('.log') || name.endsWith('.txt'));
   if (names.length === 0) throw new Error(`No .log or .txt files in ${directory}.`);
-  return { logs: names.map((name) => readFileSync(join(directory, name), 'utf8')), source: `local logs (${names.length} files)`, sha: undefined };
+  return { logs: names.map((name) => readFileSync(join(directory, name), 'utf8')), source: `local logs in ${basename(directory)} (${names.length} files)`, sha: undefined, ref: undefined };
 }

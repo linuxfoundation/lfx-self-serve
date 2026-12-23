@@ -2,11 +2,28 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ORG_SEARCH_CDP_PARTIAL_PARAM,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX,
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MEETING_EXPORT_RATE_LIMIT_MAX,
+  MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_WINDOW_MS,
   NEWSLETTER_INVITE_COUNTED_LOCALS_KEY,
@@ -21,6 +38,7 @@ import {
   SHARE_KIT_PUBLIC_READ_PATTERN,
   VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
+import { Request } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 /**
@@ -116,6 +134,24 @@ export const aiRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for past meeting transcript and summary exports.
+ *
+ * Applied per-route to `GET /api/past-meetings/:uid/{transcript,summary}/export/:format`. Each call lays out the
+ * whole PDF or DOCX synchronously on the event loop, so one user looping on a long transcript would slow every
+ * request on the pod. Keyed on the authenticated user, with the /56-masked IP key as the anonymous fallback.
+ * Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const meetingExportRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: MEETING_EXPORT_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many downloads. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
  * Rate limiter for vote write endpoints (GH-2729 review m-10).
  *
  * Applied per-route to `POST /api/votes` (create), `PUT /api/votes/:uid/enable`, and
@@ -145,6 +181,24 @@ export const voteWriteRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for the batched closed-vote outcomes read (#6221).
+ *
+ * Applied per-route to `GET /api/votes/outcomes`. One request carries up to `VOTE_LIST_OUTCOMES_MAX` ids and each id costs
+ * about three upstream calls (vote read, voter-response lookup, results read) plus one batched access check, so the global
+ * 500/min/IP `apiRateLimiter` would still allow about 75,000 upstream calls per minute from one session. A server-paged list
+ * needs one request per page, the Me lens one per `VOTE_LIST_OUTCOMES_MAX` closed votes and the next-step banner one more, so
+ * 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the fallback. Per-pod
+ * MemoryStore, like `voteWriteRateLimiter`.
+ */
+export const voteOutcomesRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 30, // limit each user to 30 outcome batches per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
  * Rate limiter for survey follow-up writes (#4340).
  *
  * Applied per-route to `POST /api/surveys/:uid/reminders` and `POST /api/surveys/:uid/resync`.
@@ -156,6 +210,24 @@ export const surveyWriteRateLimiter = rateLimit({
   max: 10, // limit each user to 10 survey writes per window
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for adding a company from the visa letter and travel fund Company field (#7177).
+ *
+ * Applied per-route to `POST /api/events/create-organization`, which creates a record in
+ * organization-service's shared company data under the caller's identity. Keyed on the
+ * authenticated user, with the /56-masked IP key as the anonymous fallback. Per-pod MemoryStore
+ * like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const orgCreateRateLimiter = rateLimit({
+  windowMs: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
+  max: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've added the maximum number of companies for now. Try again later.", code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 
@@ -222,6 +294,63 @@ export const selfResendInviteRateLimiter = rateLimit({
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 
+/** Per-user, per-meeting limiter key: the authenticated `sub` (else the /56-masked IP) plus the meeting UID. */
+function userMeetingKey(req: Request): string {
+  return `${req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? '')}:${req.params['uid'] ?? ''}`;
+}
+
+/**
+ * Rate limiter for organizer messages to meeting guests (#6840).
+ *
+ * Applied per-route to `POST /api/meetings/:uid/messages`; each call can email every guest of a
+ * meeting. Keyed on the authenticated user and the meeting, so an organizer of several meetings
+ * has a budget per meeting. Test sends (`test: true`, one copy to the organizer) are skipped here
+ * and metered by `meetingMessageTestRateLimiter`. Every attempt counts, including failed ones: a
+ * refund on failure would also refund a client that drops the connection while emails still go
+ * out. Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const meetingMessageRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_MESSAGE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've sent the maximum number of messages for this meeting for now. Try again later.", code: 'RATE_LIMITED' },
+  skip: (req) => req.body?.test === true,
+  keyGenerator: userMeetingKey,
+});
+
+/**
+ * Rate limiter for test sends of an organizer message (#6840): `POST /api/meetings/:uid/messages`
+ * with `test: true`, which emails only the caller's own address. More generous than
+ * `meetingMessageRateLimiter` and keyed on the user across meetings. Per-pod MemoryStore.
+ */
+export const meetingMessageTestRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've sent the maximum number of test emails for now. Try again later.", code: 'RATE_LIMITED' },
+  skip: (req) => req.body?.test !== true,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for an organizer's bulk invite resend (#6840): `POST /api/meetings/:uid/registrants/resend`,
+ * which makes the meeting service re-email every selected guest. Keyed on the user and the meeting;
+ * every attempt counts. Per-pod MemoryStore, so the effective ceiling is `limit × pods`.
+ */
+export const meetingInviteResendRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've resent this meeting's invitations the maximum number of times for now. Try again later.", code: 'RATE_LIMITED' },
+  keyGenerator: userMeetingKey,
+});
+
 /**
  * Limits email verification sends per authenticated user, with a /56 IP fallback.
  * Every outcome consumes budget so linked state cannot be inferred from a later 429.
@@ -278,6 +407,82 @@ export const impersonationSearchRateLimiter = rateLimit({
   legacyHeaders: false,
   statusCode: 429,
   message: { error: 'Too many searches. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Budget the work-history warehouse lookup per signed-in user and pod, leaving other company searches alone.
+ * Over budget it never rejects: it marks `res.locals` and lets the request through, and the controller drops only
+ * the CDP partial-name lookup, so the directory and exact CDP suggestions still answer.
+ */
+export const orgSearchCdpPartialRateLimiter = rateLimit({
+  windowMs: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
+  max: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res, next) => {
+    res.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY] = true;
+    next();
+  },
+  skip: (req) => req.query[ORG_SEARCH_CDP_PARTIAL_PARAM] !== 'true',
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the Add Member dialog's exact-email LF account lookup
+ * (`POST /api/committees/:id/members/account-lookup`, #7229).
+ *
+ * Each call is an auth-service `email_to_username` request that spends the Auth0 Management API quota
+ * shared with login and profile flows and answers whether an address belongs to an LF account, so a
+ * script or a stolen group manager's session could otherwise probe the directory at the global
+ * 500/min/IP pace. Keyed on the authenticated user's `sub`; the /56-masked IP key is only the
+ * unauthenticated fallback. Per-pod MemoryStore like the limiters above, so the effective ceiling is
+ * `limit × pods`.
+ */
+export const committeeMemberAccountLookupRateLimiter = rateLimit({
+  windowMs: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the pasted-email name lookup (`POST /api/committees/:id/members/name-lookup`, #7154). One call can
+ * resolve up to `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses, so it is throttled per signed-in user, per pod.
+ */
+export const committeeMemberNameLookupRateLimiter = rateLimit({
+  windowMs: MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the Add Member dialog's invite account reconcile
+ * (`POST /api/committees/:id/invites/account-reconcile`, #7277).
+ *
+ * One call resolves every listed member and invite email through auth-service `email_to_username` (up to
+ * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` per list), spending the Auth0 Management API quota shared
+ * with login and profile flows. It caps requests, not lookups: at up to about 200 lookups a call, 10 calls allow
+ * up to about 2,000 lookups per user per minute per pod, far more than the single-email account lookup's 30. That
+ * bound was accepted because the call needs the group's write permission, can only revoke invites the caller could
+ * already revoke, and returns counts only. The dialog calls it at most once per Add Member submit. Keyed on the
+ * authenticated user's `sub`; the /56-masked IP key is only the unauthenticated fallback. Per-pod MemoryStore, so the effective ceiling is
+ * `limit × pods`.
+ */
+export const committeeInviteAccountReconcileRateLimiter = rateLimit({
+  windowMs: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
+  max: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many invitation checks. Please wait a moment and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

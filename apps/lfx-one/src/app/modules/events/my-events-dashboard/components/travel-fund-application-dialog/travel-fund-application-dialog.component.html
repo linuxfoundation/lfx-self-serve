@@ -23,14 +23,40 @@
             <span class="sr-only">Loading event...</span>
           </div>
         } @else {
-          <lfx-event-selection [(selectedEvent)]="selectedEvent" requestType="travel-fund" />
+          <lfx-event-selection [selectedEvent]="selectedEvent()" (selectedEventChange)="onEventSelected($event)" requestType="travel-fund" />
         }
       } @else if (step() === 'terms') {
         <lfx-travel-fund-terms />
-      } @else if (step() === 'about-me') {
-        <lfx-about-me-form (formValidityChange)="aboutMeFormValid.set($event)" (formChange)="aboutMeData.set($event)" />
-      } @else if (step() === 'expenses') {
-        <lfx-travel-expenses-form (formValidityChange)="expensesFormValid.set($event)" (formChange)="expensesData.set($event)" />
+      }
+      <!-- Kept mounted once reached so Previous Step doesn't wipe what the applicant entered -->
+      @if (aboutMeReached()) {
+        <div [class.hidden]="step() !== 'about-me'" data-testid="travel-fund-about-me-step">
+          <!-- Always mounted with the step so its values and validity stay in sync with the dialog's copy -->
+          <lfx-community-event-form
+            class="mb-6 block"
+            [class.hidden]="!isCommunityEvent()"
+            [initialValue]="initialCommunityEvent()"
+            (formValidityChange)="communityEventFormValid.set($event)"
+            (formChange)="communityEventData.set($event)" />
+          <lfx-about-me-form
+            [eventId]="selectedEvent()?.id"
+            [isCncfEvent]="isCncfEvent()"
+            [isPytorchEvent]="isPytorchEvent()"
+            [initialValue]="initialAboutMe()"
+            [githubConnectOutcome]="githubConnectOutcome"
+            (formValidityChange)="aboutMeFormValid.set($event)"
+            (formChange)="aboutMeData.set($event)"
+            (connectGithub)="onConnectGithub()" />
+        </div>
+      }
+      @if (expensesReached()) {
+        <div [class.hidden]="step() !== 'expenses'" data-testid="travel-fund-expenses-step">
+          <lfx-travel-expenses-form
+            [isCncfEvent]="isCncfEvent()"
+            [initialValue]="restoredExpenses()"
+            (formValidityChange)="expensesFormValid.set($event)"
+            (formChange)="expensesData.set($event)" />
+        </div>
       }
     </div>
 
@@ -44,14 +70,23 @@
         @if (step() === 'terms') {
           <lfx-button label="I Agree" severity="primary" size="small" (onClick)="onNextStep()" data-testid="travel-fund-agree" />
         } @else if (step() === 'expenses') {
-          <lfx-button
-            label="Submit Application"
-            severity="primary"
-            size="small"
-            [loading]="submitting()"
-            [disabled]="submitting() || !expensesFormValid()"
-            (onClick)="onSubmitApplication()"
-            data-testid="travel-fund-submit" />
+          <!-- Submitting is refused while impersonating; the note is on a focusable wrapper because a disabled button gets no hover or focus -->
+          <span
+            class="inline-flex"
+            [pTooltip]="impersonating() ? impersonationSubmitMessage : ''"
+            tooltipPosition="top"
+            [attr.tabindex]="impersonating() ? 0 : null"
+            [attr.role]="impersonating() ? 'note' : null"
+            [attr.aria-label]="impersonating() ? impersonationSubmitMessage : null">
+            <lfx-button
+              label="Submit Application"
+              severity="primary"
+              size="small"
+              [loading]="submitting()"
+              [disabled]="submitting() || !expensesFormValid() || impersonating()"
+              (onClick)="onSubmitApplication()"
+              data-testid="travel-fund-submit" />
+          </span>
         } @else {
           <lfx-button
             label="Next Step"

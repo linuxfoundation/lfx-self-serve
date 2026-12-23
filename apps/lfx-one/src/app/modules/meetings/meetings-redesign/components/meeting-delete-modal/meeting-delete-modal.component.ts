@@ -6,8 +6,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH } from '@lfx-one/shared/constants';
-import { MeetingDeleteDialogData, MeetingDialogOrigin, MeetingHomeRow } from '@lfx-one/shared/interfaces';
-import { codePointLength, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
+import { MeetingDeleteDialogData, MeetingDeleteDialogResult, MeetingDialogOrigin, MeetingHomeRow } from '@lfx-one/shared/interfaces';
+import { codePointLength, getMeetingSeriesUid, isPastMeetingCalendarRow, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
@@ -19,7 +19,7 @@ import { Observable, take } from 'rxjs';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
- * Confirms deleting a meeting, or with an occurrence cancelling that date with an optional reason, then runs it; closes with `true` once done.
+ * Confirms deleting a meeting, or with an occurrence cancelling that date, with an optional reason, then runs it; closes with the result once done.
  * @description On failure it stays open with an error toast so the organizer can retry, as the legacy delete dialog does.
  */
 @Component({
@@ -29,7 +29,7 @@ import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MeetingDeleteModalComponent {
-  private readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
+  private readonly dialogRef = inject<DialogRef<MeetingDeleteDialogResult>>(DialogRef);
   private readonly data = inject<MeetingDeleteDialogData>(DIALOG_DATA);
   private readonly meetingService = inject(MeetingService);
   private readonly toast = inject(UiToastService);
@@ -37,6 +37,8 @@ export class MeetingDeleteModalComponent {
 
   protected readonly occurrence = this.data.occurrence;
   protected readonly recurring = !!this.data.row.meeting.recurrence;
+  /** A past date's record may leave out the series' recurrence, so its delete never reads as one meeting only. */
+  protected readonly deleteScopeText: string = this.initDeleteScopeText();
   protected readonly origin: MeetingDialogOrigin = this.data.origin ?? 'page';
   /** The row as the context block shows it: on a cancel, the picked date, which can differ from the clicked row's. */
   protected readonly contextRow: MeetingHomeRow = this.occurrence
@@ -72,16 +74,18 @@ export class MeetingDeleteModalComponent {
   protected confirm(): void {
     if (this.busy() || this.reasonError()) return;
     this.busy.set(true);
-    const meetingId = this.data.row.meeting.id;
+    const meeting = this.data.row.meeting;
     const occurrence = this.occurrence;
+    const reason = this.reason().trim() || undefined;
+    // A past row's id names one past date; the delete goes to its parent meeting.
     const request$: Observable<void> = occurrence
-      ? this.meetingService.cancelOccurrence(meetingId, occurrence.occurrence_id, this.reason().trim() || undefined)
-      : this.meetingService.deleteMeeting(meetingId, this.recurring ? 'series' : undefined);
+      ? this.meetingService.cancelOccurrence(meeting.id, occurrence.occurrence_id, reason)
+      : this.meetingService.deleteMeeting(getMeetingSeriesUid(meeting), this.recurring ? 'series' : undefined, reason);
 
     request$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.busy.set(false);
-        this.dialogRef.close(true);
+        this.dialogRef.close({ withReason: !!reason });
       },
       error: (error: unknown) => {
         this.busy.set(false);
@@ -94,6 +98,12 @@ export class MeetingDeleteModalComponent {
         });
       },
     });
+  }
+
+  private initDeleteScopeText(): string {
+    if (this.recurring) return 'This will permanently delete the whole series, including every upcoming date.';
+    if (isPastMeetingCalendarRow(this.data.row.meeting)) return 'This will permanently delete this meeting, and every upcoming date if it repeats.';
+    return 'This will permanently delete this meeting.';
   }
 
   private describeDeleteFailure(status: number | null): string {

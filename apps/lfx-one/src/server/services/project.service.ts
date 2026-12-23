@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ACCESS_CHECK_BATCH_SIZE,
   CLASSIFICATION_TO_EMAIL_TYPES,
   DOCUMENT_DELETE_TYPES,
   DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
@@ -26,8 +27,20 @@ import {
   PROJECT_USER_ALREADY_ON_PROJECT_CODE,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   ROOT_PROJECT_SLUG,
+  WRITER_SUMMARY_CACHE_SWEEP_MS,
+  WRITER_SUMMARY_CACHE_TTL_MS,
+  WRITER_SUMMARY_CHILD_PAGE_SIZE,
+  WRITER_SUMMARY_MAX_CHILD_CHECKS,
+  WRITER_SUMMARY_MAX_EXPANSION_PARENTS,
   getYearForRange,
   isHealthMetricsRange,
+  KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
+  KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
+  KEYWORD_HISTORY_MAX_ROWS,
+  KEYWORD_HISTORY_MIN_CLICKS,
+  KEYWORD_HISTORY_MIN_IMPRESSIONS,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -166,13 +179,16 @@ import {
   PastMeetingRecordingQueryResult,
   PastMeetingSummaryQueryResult,
   PastMeetingTranscriptQueryResult,
+  OidcNameParts,
   UserInfo,
   WebActivitiesSummaryResponse,
   WebActivityDomainDetail,
+  DirectoryLookupOptions,
 } from '@lfx-one/shared/interfaces';
 import type {
   AccessCheckRequest,
   ApiRequestOptions,
+  KeywordHistoryRow,
   MoMDirection,
   PaidProjectPerformance,
   ResolvedPeriodRange,
@@ -181,14 +197,17 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  getMailingListDisplayName,
+  isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
+  keywordHistoryCampaignNamePattern,
+  keywordHistoryStartDate,
   maskEmailForLogs,
   maskIdentifierForLogs,
   normalizeHealthScoreCategoryV2,
   normalizeToUrl,
   nullifyEmptyStrings,
   resolvePeriodRange,
-  summarizeWriterGrants,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
@@ -206,10 +225,12 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { resolveAuditUserDisplayName } from '../utils/auth-helper';
+import { resolveRootProjectUid } from '../helpers/root-project.helper';
+import { getEffectiveEmail, getEffectiveUsername, resolveAuditUserDisplayName } from '../utils/auth-helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { ETagService } from './etag.service';
@@ -302,6 +323,28 @@ function parseSlugLookupError(reply: string): string {
     // Not JSON after all; reported as unparseable below.
   }
   return 'unparseable';
+}
+
+/**
+ * Per-user cache for {@link ProjectService.getCompleteWriterSummary} (#6419), keyed `u:<username>` /
+ * `e:<email>` by the effective (impersonated, when impersonating) identity. The promise is stored
+ * before it is awaited so concurrent page loads from one user share one lookup, and a failed lookup is evicted only while it
+ * is still the stored entry. Per pod, like the persona cache.
+ */
+const completeWriterSummaryCache = new Map<string, { promise: Promise<WriterSummary>; expiresAt: number; settled: boolean }>();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of completeWriterSummaryCache) {
+    if (now >= entry.expiresAt) {
+      completeWriterSummaryCache.delete(key);
+    }
+  }
+}, WRITER_SUMMARY_CACHE_SWEEP_MS).unref();
+
+/** Drops every cached complete writer summary. Test-only: the cache is module state shared across tests. */
+export function resetCompleteWriterSummaryCacheForTests(): void {
+  completeWriterSummaryCache.clear();
 }
 
 /**
@@ -452,43 +495,66 @@ export class ProjectService {
       if (writerProject.writer) {
         return writerProject;
       }
-      let result = writerProject;
-      // Only run the meeting_coordinator FGA check when the caller explicitly requests it.
-      // This field is consumed by exactly one branch of writer.guard.ts; running it on every
-      // GET /api/projects/:slug call would add a second sequential access-check round-trip
-      // for all non-writer callers (guards, components, etc.) that never read the field.
-      // Uses the Strict variant, which propagates upstream failures instead of degrading to
-      // `false` — checkSingleAccess's fallback would otherwise report a transient outage as a
-      // definitive "not a meeting coordinator", which the field's documented undefined-on-failure
-      // semantics promise not to do.
+      // Only run the meeting_coordinator / auditor_guard FGA checks the caller explicitly requests —
+      // the client's shared page-load lookup (PROJECT_ACCESS_LOOKUP) asks for both, FormationCardComponent's
+      // drill-down auditor probe (a uid no shared entry aliases) for auditor only, other lookups for
+      // neither. Requested checks go out as ONE batched access-check call (#6980) instead of one
+      // sequential round trip each. Uses the Strict variant, which propagates upstream failures
+      // instead of degrading to `false` — checkAccess's fallback would otherwise report a transient
+      // outage as a definitive "no role", which the fields' documented undefined-on-failure semantics
+      // promise not to do. An incomplete multi-role batch falls back to independent strict checks,
+      // so one unresolved relation cannot discard the other role's answer. Other batch failures leave
+      // every requested field undefined and log each warning; the client evicts that shape and retries.
+      const roleChecks: AccessCheckRequest[] = [];
       if (includeMeetingCoordinator) {
-        const isMeetingCoordinator = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'meeting_coordinator' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — false implies the check ran clean and found no
-            // role; undefined preserves the "unknown" semantics documented on Project.meetingCoordinator.
-            return undefined;
-          });
-        result = { ...result, meetingCoordinator: isMeetingCoordinator };
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'meeting_coordinator' });
       }
-      // Only run the auditor FGA check when the caller explicitly requests it (FormationCardComponent's
-      // admin-link guard) — same rationale, and the same Strict variant, as meeting_coordinator above.
       if (includeAuditor) {
-        const isAuditor = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'auditor_guard' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — see meeting_coordinator comment above.
-            return undefined;
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'auditor_guard' });
+      }
+      if (roleChecks.length === 0) {
+        return writerProject;
+      }
+      const roles = await this.accessCheckService.checkAccessStrict(req, roleChecks).catch(async (error) => {
+        if (error instanceof MicroserviceError && error.code === 'ACCESS_CHECK_INCOMPLETE' && roleChecks.length > 1) {
+          const resolvedRoles = new Map<string, boolean>();
+          await Promise.all(
+            roleChecks.map(async (check) => {
+              const allowed = await this.accessCheckService.checkSingleAccessStrict(req, check).catch((roleError) => {
+                const message =
+                  check.access === 'meeting_coordinator' ? 'meeting coordinator check failed, skipping field' : 'auditor check failed, skipping field';
+                logger.warning(req, 'get_project_by_id', message, { project_uid: project.uid, err: roleError });
+                return undefined;
+              });
+              if (allowed !== undefined) {
+                resolvedRoles.set(`${check.id}#${check.access}`, allowed);
+              }
+            })
+          );
+          return resolvedRoles;
+        }
+        if (includeMeetingCoordinator) {
+          logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
           });
-        result = { ...result, auditor: isAuditor };
+        }
+        if (includeAuditor) {
+          logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
+          });
+        }
+        // undefined rather than false — false implies the check ran clean and found no role;
+        // undefined preserves the "unknown" semantics documented on Project.meetingCoordinator/auditor.
+        return undefined;
+      });
+      let result = writerProject;
+      if (includeMeetingCoordinator) {
+        result = { ...result, meetingCoordinator: roles?.get(`${project.uid}#meeting_coordinator`) };
+      }
+      if (includeAuditor) {
+        result = { ...result, auditor: roles?.get(`${project.uid}#auditor_guard`) };
       }
       return result;
     }
@@ -558,10 +624,10 @@ export class ProjectService {
    * (#2795) deliberately does not, because a view-only formation invite is an `auditor` grant.
    *
    * `failOnPartial` is passed straight through to `fetchAllQueryResources`, which otherwise returns
-   * the pages it managed to read when a later one fails. The create picker tolerates that prefix
-   * (a shorter default tree, with search still reaching everything); a caller for whom this set IS
-   * the answer — the formation path, where a missing page silently drops invited formations under a
-   * `'complete'` state — must pass `true` so the failure reaches its own degrade handling.
+   * the pages it managed to read when a later one fails. A caller for whom this set IS the answer
+   * must pass `true` so the failure reaches its own degrade handling: the formation path, where a
+   * missing page silently drops invited formations under a `'complete'` state, and the create
+   * picker's tree, where a missing page can empty the tree and read as "no access".
    */
   public async getDirectGrantProjectRows(req: Request, options: { failOnPartial?: boolean } = {}): Promise<Project[]> {
     const resources = await fetchAllQueryResources<Project>(
@@ -584,51 +650,95 @@ export class ProjectService {
   /**
    * Direct-FGA-grant projects for the create picker's default tree — `getDirectGrantProjectRows`
    * narrowed to the projects the caller can create under (writer, or meeting coordinator when
-   * requested), via the same access-check pass the picker's search path uses.
+   * requested), via the same access-check pass the picker's search path uses, run strictly: a
+   * listing page or an access check that fails rejects instead of reading as "no access". The picker
+   * takes an empty tree to mean the user may have nowhere to create, so an unverified answer must not
+   * look like one.
    */
   public async getDirectGrantProjects(req: Request, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const rows = await this.getDirectGrantProjectRows(req);
-    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator);
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
+    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator, true);
   }
 
   /**
-   * Boolean writer-grant summary for `WriterGrantsService`'s bootstrap fast path (LFXV2-2857).
-   * Reduces `getDirectGrantProjects` (direct-tuple-only, cheap — see its docstring) instead of
-   * `getProjects`'s unscoped sweep + batch access-check, via the shared `summarizeWriterGrants`
-   * reducer (also used by `WriterGrantsService`'s deferred sweep, so both runtimes agree on what
-   * counts as a writer-held foundation/project — and `summarizeWriterGrants` filters to
-   * `writer === true` itself, so this stays correct even if `getDirectGrantProjects`'s
-   * `includeMeetingCoordinator` default ever changes). Not short-circuited: `getDirectGrantProjects`
-   * always fully paginates and access-checks every direct grant, even once a foundation and a
-   * non-foundation row have both already been seen — bounded by the caller's own direct-grant
-   * count, which is normally small, but not by anything this method enforces.
+   * The caller's complete writer summary for `GET /api/projects/writer-summary` (#6419) — direct,
+   * inherited (one level below a direct grant) and global-team `writer_guard` grants — resolved by
+   * {@link resolveCompleteWriterSummary} in one ROOT check, one check per direct grant (early exit;
+   * bounded by the caller's own direct-grant count, not by anything this method enforces) and at most
+   * `WRITER_SUMMARY_MAX_CHILD_CHECKS` inherited checks across at most `WRITER_SUMMARY_MAX_EXPANSION_PARENTS`
+   * child listings (stopping once the missing grant is found), instead of access-checking every visible
+   * project. Inherited grants deeper than one level are not found (see the resolver). Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
+   * concurrent callers sharing one lookup. A failed lookup rejects and is not cached; a lookup whose
+   * ROOT probe or inherited-grant step failed returns the available answer without caching it, marked
+   * `incomplete` when a boolean it could not confirm is still `false` (so the client offers a retry).
+   * With no stable identifier on the request, the lookup runs uncached, with the same marking.
    */
-  public async getWriterSummary(req: Request): Promise<WriterSummary> {
-    const projects = await this.getDirectGrantProjects(req);
-    const summary = summarizeWriterGrants(projects);
+  public async getCompleteWriterSummary(req: Request): Promise<WriterSummary> {
+    // Namespaced by identity kind, so one caller's username can never collide with another's email.
+    const username = getEffectiveUsername(req);
+    const email = getEffectiveEmail(req);
+    let cacheKey = '';
+    if (username) {
+      cacheKey = `u:${username}`;
+    } else if (email) {
+      cacheKey = `e:${email}`;
+    }
 
-    logger.debug(req, 'get_writer_summary', 'Reduced direct-grant projects to writer summary', {
-      direct_grant_count: projects.length,
-    });
+    if (!cacheKey) {
+      const { summary } = await this.resolveCompleteWriterSummary(req, 'uncached');
+      return summary;
+    }
 
-    return summary;
+    const cached = completeWriterSummaryCache.get(cacheKey);
+    if (cached) {
+      if (Date.now() < cached.expiresAt) {
+        logger.debug(req, 'get_complete_writer_summary', 'Reused cached writer summary', { cache: cached.settled ? 'hit' : 'joined' });
+        return cached.promise;
+      }
+      completeWriterSummaryCache.delete(cacheKey);
+    }
+
+    // Stored before the await so concurrent page loads from the same user share the one lookup.
+    const resolution = this.resolveCompleteWriterSummary(req, 'miss');
+    const promise = resolution.then(({ summary }) => summary);
+    const entry = { promise, expiresAt: Date.now() + WRITER_SUMMARY_CACHE_TTL_MS, settled: false };
+    completeWriterSummaryCache.set(cacheKey, entry);
+
+    // Evict only while THIS entry is still the stored one, so a slow failure can't evict a fresh entry.
+    const evict = (): void => {
+      if (completeWriterSummaryCache.get(cacheKey) === entry) {
+        completeWriterSummaryCache.delete(cacheKey);
+      }
+    };
+    resolution.then(({ cacheable }) => {
+      entry.settled = true;
+      // A degraded (direct-only) answer is served to whoever already joined, but not kept.
+      if (!cacheable) evict();
+    }, evict);
+
+    return promise;
   }
 
   /**
    * Child projects of a parent (foundation or project), for the create picker's lazy tree
    * fan-out. Reuses the same `parent=project:<uid>` query-service filter as
    * `getFoundationProjectUids`, but returns full access-checked `Project` rows instead of bare UIDs.
+   * Strict like `getDirectGrantProjects`: a listing page or an access check that fails rejects, so
+   * the picker shows a failed load it can retry rather than a row with no children.
    */
   public async getChildProjects(req: Request, parentUid: string, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const resources = await fetchAllQueryResources<Project>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'project',
-        parent: `project:${parentUid}`,
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const resources = await fetchAllQueryResources<Project>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'project',
+          parent: `project:${parentUid}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
     const filtered = resources.filter((p) => p.slug !== ROOT_PROJECT_SLUG);
-    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator);
+    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator, true);
   }
 
   /**
@@ -702,9 +812,18 @@ export class ProjectService {
    * (OR semantics on data.uid), and skips access checks — enrichment callers
    * (e.g., persona enrichment) don't need writer/organizer flags.
    *
+   * A batch that fails contributes no projects, so a failure reads as "no such project". With
+   * `lookup.strict` it rejects instead, for a caller that drops what it cannot resolve and must not
+   * mistake an outage for an answer.
+   *
    * Returns a map keyed by `uid` for O(1) lookup by the caller.
    */
-  public async getProjectsByIds(req: Request, uids: string[] | Set<string>, options?: ApiRequestOptions): Promise<Map<string, Project>> {
+  public async getProjectsByIds(
+    req: Request,
+    uids: string[] | Set<string>,
+    options?: ApiRequestOptions,
+    lookup: { strict?: boolean; onBatchFailure?: () => void } = {}
+  ): Promise<Map<string, Project>> {
     const idArray = Array.from(new Set(uids)).filter(Boolean);
     if (idArray.length === 0) return new Map();
 
@@ -714,7 +833,9 @@ export class ProjectService {
       batches.push(idArray.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
-    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options)));
+    const batchResults = await Promise.all(
+      batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false, lookup.onBatchFailure))
+    );
 
     // ROOT is an administrative pseudo-project — never surface it even if a caller accidentally passes its UID.
     const byUid = new Map<string, Project>();
@@ -1211,16 +1332,17 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param email - Email address to lookup
    * @returns Username associated with the email (used for display purposes)
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
-  public async resolveEmailToUsername(req: Request, email: string): Promise<string> {
+  public async resolveEmailToUsername(req: Request, email: string, options: DirectoryLookupOptions = {}): Promise<string> {
+    const log = this.directoryLog(options);
     const codec = this.natsService.getCodec();
 
     // Normalize email input
     const normalizedEmail = email.trim().toLowerCase();
 
-    const startTime = logger.startOperation(req, 'resolve_email_to_username', { email: maskEmailForLogs(normalizedEmail) });
+    const startTime = log.startOperation(req, 'resolve_email_to_username', { email: maskEmailForLogs(normalizedEmail) });
 
     try {
       const response = await this.natsService.request(NatsSubjects.EMAIL_TO_USERNAME, codec.encode(normalizedEmail), { timeout: NATS_CONFIG.REQUEST_TIMEOUT });
@@ -1234,9 +1356,15 @@ export class ProjectService {
 
         // Check if it's an error response
         if (typeof parsed === 'object' && parsed !== null && parsed.success === false) {
-          logger.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
+          if (!this.isDirectoryUserNotFound(parsed.error)) {
+            throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+              operation: 'resolve_email_to_username',
+              service: 'project_service',
+              path: '/nats/email-to-username',
+            });
+          }
+          log.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
             email: maskEmailForLogs(normalizedEmail),
-            error: parsed.error,
           });
 
           // Masked in the error too, not only in the log call above: `resourceId` is interpolated into
@@ -1253,11 +1381,17 @@ export class ProjectService {
           });
         }
 
-        // Extract username from JSON success response or JSON string
-        username = typeof parsed === 'string' ? parsed : parsed.username;
+        // Structured success replies are supported, but a raw LFID can also parse as a JSON primitive.
+        if (typeof parsed === 'string') {
+          username = parsed;
+        } else if (parsed !== null && typeof parsed === 'object') {
+          username = typeof parsed.username === 'string' ? parsed.username : '';
+        } else {
+          username = responseText;
+        }
       } catch (parseError) {
-        // Re-throw ResourceNotFoundError as-is
-        if (parseError instanceof ResourceNotFoundError) {
+        // Preserve classified directory errors; a non-JSON reply is a plain-text username.
+        if (!(parseError instanceof SyntaxError)) {
           throw parseError;
         }
 
@@ -1269,7 +1403,7 @@ export class ProjectService {
       username = username.trim();
 
       if (!username || username === '') {
-        logger.warning(req, 'resolve_email_to_username', 'Empty username returned from NATS', {
+        log.warning(req, 'resolve_email_to_username', 'Empty username returned from NATS', {
           email: maskEmailForLogs(normalizedEmail),
         });
 
@@ -1282,7 +1416,7 @@ export class ProjectService {
         });
       }
 
-      logger.success(req, 'resolve_email_to_username', startTime, {
+      log.success(req, 'resolve_email_to_username', startTime, {
         email: maskEmailForLogs(normalizedEmail),
         username: maskIdentifierForLogs(username),
       });
@@ -1316,10 +1450,21 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param usernameOrEmail - Username or email to lookup
    * @returns UserInfo object with name, email, username, and optional avatar
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async getUserInfo(req: Request, usernameOrEmail: string): Promise<{ name: string; email: string; username: string; avatar?: string }> {
+    const { name, email, username, avatar } = await this.getUserInfoWithNameParts(req, usernameOrEmail);
+    return avatar === undefined ? { name, email, username } : { name, email, username, avatar };
+  }
+
+  /** Directory lookup with structured names for callers that prefill separate name fields. */
+  public async getUserInfoWithNameParts(
+    req: Request,
+    usernameOrEmail: string,
+    options: DirectoryLookupOptions = {}
+  ): Promise<{ name: string; email: string; username: string; avatar?: string } & OidcNameParts> {
+    const log = this.directoryLog(options);
     const codec = this.natsService.getCodec();
 
     // For emails, resolve to username for the NATS lookup
@@ -1329,14 +1474,14 @@ export class ProjectService {
 
     if (usernameOrEmail.includes('@')) {
       originalEmail = usernameOrEmail;
-      usernameForLookup = await this.resolveEmailToUsername(req, usernameOrEmail);
-      logger.debug(req, 'get_user_info', 'Email resolved to username', {
+      usernameForLookup = await this.resolveEmailToUsername(req, usernameOrEmail, options);
+      log.debug(req, 'get_user_info', 'Email resolved to username', {
         email: maskEmailForLogs(originalEmail),
         resolved_username: maskIdentifierForLogs(usernameForLookup),
       });
     }
 
-    const startTime = logger.startOperation(req, 'get_user_info', { username: maskIdentifierForLogs(usernameForLookup) });
+    const startTime = log.startOperation(req, 'get_user_info', { username: maskIdentifierForLogs(usernameForLookup) });
 
     try {
       const response = await this.natsService.request(NatsSubjects.USER_METADATA_READ, codec.encode(usernameForLookup), {
@@ -1359,9 +1504,15 @@ export class ProjectService {
 
       // Check if it's an error response
       if (userMetadata.success === false) {
-        logger.warning(req, 'get_user_info', 'User metadata not found via NATS', {
+        if (!this.isDirectoryUserNotFound(userMetadata.error)) {
+          throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+            operation: 'get_user_info',
+            service: 'project_service',
+            path: '/nats/user-metadata-read',
+          });
+        }
+        log.warning(req, 'get_user_info', 'User metadata not found via NATS', {
           username: maskIdentifierForLogs(usernameForLookup),
-          error: userMetadata.error,
         });
 
         throw new ResourceNotFoundError('User', maskIdentifierForLogs(usernameForLookup), {
@@ -1381,11 +1532,13 @@ export class ProjectService {
         });
       }
 
-      const result: { name: string; email: string; username: string; avatar?: string } = {
+      const result: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>> = {
         // Use the name from metadata, fallback to constructed name from given_name/family_name
         name: userData.name || `${userData.given_name || ''} ${userData.family_name || ''}`.trim() || usernameForLookup,
         email: resolvedEmail,
         username: usernameForLookup,
+        given_name: typeof userData.given_name === 'string' ? userData.given_name.trim() : null,
+        family_name: typeof userData.family_name === 'string' ? userData.family_name.trim() : null,
       };
 
       // Use picture field as avatar if available
@@ -1393,7 +1546,7 @@ export class ProjectService {
         result.avatar = userData.picture;
       }
 
-      logger.success(req, 'get_user_info', startTime, { username: maskIdentifierForLogs(usernameForLookup) });
+      log.success(req, 'get_user_info', startTime, { username: maskIdentifierForLogs(usernameForLookup) });
 
       return result;
     } catch (error) {
@@ -7443,11 +7596,13 @@ export class ProjectService {
    * 100 uids per `filters_or` query, fail-soft per batch) instead of fanning out to per-project
    * `getProjectById` calls — and ungated, so callers without a direct project viewer relation
    * still resolve name/slug/tier/parent (near-live from the index rather than the live record).
+   * `onBatchFailure` reports a degraded response without changing the fail-soft result.
    */
   public async enrichWithProjectData<T extends { project_uid: string }>(
     req: Request,
     items: T[],
-    options?: ApiRequestOptions
+    options?: ApiRequestOptions,
+    onBatchFailure?: () => void
   ): Promise<(T & { project_name: string; project_slug: string; is_foundation?: boolean; parent_project_uid: string; project_logo_url: string })[]> {
     const projectUids = [...new Set(items.map((item) => item.project_uid).filter(Boolean))];
 
@@ -7456,7 +7611,8 @@ export class ProjectService {
       unique_projects: projectUids.length,
     });
 
-    const projectMap = await this.getProjectsByIds(req, projectUids, options);
+    const lookup = onBatchFailure ? { onBatchFailure } : undefined;
+    const projectMap = await this.getProjectsByIds(req, projectUids, options, lookup);
 
     logger.debug(req, 'enrich_with_project_data', 'Project enrichment complete', {
       resolved: projectMap.size,
@@ -7770,7 +7926,7 @@ export class ProjectService {
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
-    // mailing list's UUID uid, not the numeric group_id).
+    // mailing list's uid, which is a UUID or, for lists synced from v1, the numeric group_id).
     const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(
@@ -7790,26 +7946,40 @@ export class ProjectService {
         return [] as GroupsIOMailingList[];
       });
       for (const ml of mlResults) {
-        if (ml.group_id != null && ml.title) {
-          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+        const mailingListName = getMailingListDisplayName(ml);
+        if (ml.group_id != null && mailingListName) {
+          mailingListByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
         }
       }
     }
 
-    const groupsioDocs: ProjectDocument[] = (groupsioArtifacts || []).map((a) => {
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const liveGroupsioArtifacts = (groupsioArtifacts || []).filter((a) => !isArtifactDeleted(a));
+    const writableMailingListUids =
+      liveGroupsioArtifacts.length > 0
+        ? await getWritableMailingListUids(
+            req,
+            this.accessCheckService,
+            [...mailingListByGroupId.values()].map((ml) => ml.uid)
+          )
+        : new Set<string>();
+
+    const groupsioDocs: ProjectDocument[] = liveGroupsioArtifacts.map((a) => {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListTitle = mailingList?.title;
       return {
-        uid: `groupsio_artifact:${a.artifact_id}`,
+        uid: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
         type: 'link' as const,
-        name: a.filename || a.link_url || mailingListTitle || a.artifact_id,
+        name: getArtifactDisplayName(a, mailingListTitle || a.artifact_id),
         url: a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url),
         mime_type: a.media_type,
         created_at: a.last_posted_at || a.created_at,
+        updated_at: a.updated_at,
         project_uid: a.project_uid,
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',
         mailing_list_uid: mailingList?.uid,
+        mailing_list_writable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
       };
     });
@@ -7866,40 +8036,49 @@ export class ProjectService {
       document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
     }));
 
-    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || []).map((r) => ({
-      uid: `past_meeting_recording:${r.id}`,
-      type: 'link' as const,
-      name: r.title || 'Recording',
-      url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
-      created_at: r.start_time || r.created_at,
-      document_source: 'recording' as const,
-      document_source_name: r.title || '',
-      past_meeting_id: r.meeting_and_occurrence_id,
-    }));
+    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((r) => !isPastMeetingArtifactDeleted(r))
+      .map((r) => ({
+        uid: `past_meeting_recording:${r.id}`,
+        type: 'link' as const,
+        name: r.title || 'Recording',
+        url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
+        created_at: r.start_time || r.created_at,
+        document_source: 'recording' as const,
+        document_source_name: r.title || '',
+        past_meeting_id: r.meeting_and_occurrence_id,
+      }));
 
-    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || []).map((t) => ({
-      uid: `past_meeting_transcript:${t.id}`,
-      type: 'link' as const,
-      name: t.title || 'Transcript',
-      url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
-      created_at: t.start_time || t.created_at,
-      document_source: 'transcript' as const,
-      document_source_name: t.title || '',
-      past_meeting_id: t.meeting_and_occurrence_id,
-    }));
+    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((t) => !isPastMeetingArtifactDeleted(t))
+      .map((t) => ({
+        uid: `past_meeting_transcript:${t.id}`,
+        type: 'link' as const,
+        name: t.title || 'Transcript',
+        url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
+        created_at: t.start_time || t.created_at,
+        document_source: 'transcript' as const,
+        document_source_name: t.title || '',
+        past_meeting_id: t.meeting_and_occurrence_id,
+      }));
 
-    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || []).map((s) => ({
-      uid: `past_meeting_summary:${s.id}`,
-      type: 'link' as const,
-      name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
-      created_at: s.summary_start_time || s.created_at,
-      document_source: 'summary' as const,
-      document_source_name: s.zoom_meeting_topic || '',
-      past_meeting_id: s.meeting_and_occurrence_id,
-      summary_uid: s.id,
-      // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
-      summary_content: s.edited_content || s.content,
-    }));
+    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((s) => !isPastMeetingArtifactDeleted(s))
+      .map((s) => ({
+        uid: `past_meeting_summary:${s.id}`,
+        type: 'link' as const,
+        name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
+        created_at: s.summary_start_time || s.created_at,
+        document_source: 'summary' as const,
+        document_source_name: s.zoom_meeting_topic || '',
+        past_meeting_id: s.meeting_and_occurrence_id,
+        summary_uid: s.id,
+        // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
+        summary_content: s.edited_content || s.content,
+      }));
 
     logger.debug(req, 'get_project_documents', 'Fetched all project document types', {
       project_uid: projectId,
@@ -7944,7 +8123,7 @@ export class ProjectService {
     }
 
     if (data.type === 'folder') {
-      // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+      // The project service ignores X-Sync (it is deprecated there), so a list read straight after can still miss the new folder.
       const folder = await this.microserviceProxy.proxyRequest<ProjectFolder>(
         req,
         'LFX_V2_SERVICE',
@@ -8060,7 +8239,7 @@ export class ProjectService {
       formData.append('folder_uid', uploadData.folder_uid);
     }
 
-    // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+    // The project service ignores X-Sync (it is deprecated there), so a list read straight after can still miss the new file.
     const result = await this.microserviceProxy.proxyRequest<ProjectDocumentUpstreamResponse>(
       req,
       'LFX_V2_SERVICE',
@@ -8432,6 +8611,239 @@ export class ProjectService {
     }
   }
 
+  /**
+   * Google Ads keyword traffic from earlier campaigns of one event series (#6559), for the brief's keyword prompt.
+   * A campaign belongs to the series when its name contains the series ("KubeCon" matches "Events | KubeCon +
+   * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
+   * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
+   *
+   * Always scoped to the literal `FOUNDATION_SLUG`, never through `buildFoundationFilter`: its umbrella case drops the
+   * filter for `tlf`, which would let a campaign manager on `tlf` read every foundation's keyword history. A `tlf`
+   * brief therefore sees only campaigns attributed to `tlf` itself.
+   *
+   * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
+   * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
+   * and computes click-through rate. Rows are grouped on the helpers' own keyword key (case, spacing and edition
+   * year ignored, {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}) BEFORE the floors and caps, so "kubecon 2024" and
+   * "kubecon 2025" count toward one keyword rather than each falling under a floor alone; each key is returned as
+   * its most-shown daily variant. Only keys that can qualify for either list are kept (the helpers' own floors). Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
+   * impressions alone could drop a keyword with many clicks on fewer impressions.
+   *
+   * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
+   * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
+   * count toward the shared circuit breaker.
+   */
+  public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
+    try {
+      const query = `
+      WITH VARIANTS AS (
+        SELECT
+          LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT,
+          CLICKS,
+          IMPRESSIONS,
+          SPEND
+        FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+        WHERE RECORD_TYPE = 'keyword'
+          AND CHANNEL = 'google_ads'
+          AND DATE_DAY >= TO_DATE(?)
+          AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+          AND FOUNDATION_SLUG = ?
+      )
+      SELECT
+        MAX_BY(VARIANT, IMPRESSIONS) AS KEYWORD_TEXT,
+        SUM(CLICKS) AS CLICKS,
+        SUM(IMPRESSIONS) AS IMPRESSIONS,
+        SUM(SPEND) AS SPEND
+      FROM VARIANTS
+      GROUP BY REGEXP_REPLACE(VARIANT, '${KEYWORD_HISTORY_EDITION_YEAR_PATTERN}', '{year}')
+      HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
+        AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+      `;
+      const result = await this.snowflakeService.execute<KeywordHistoryRow>(
+        query,
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
+        // Never run against live Snowflake before merge (see the PR): a wrong table or column name is answered as
+        // "no history" without booking a failure on the pod-wide circuit breaker other features share.
+        {
+          timeout: KEYWORD_HISTORY_DEADLINE_MS,
+          expectTimeout: true,
+          expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE',
+          expectInvalidIdentifier: ['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'SPEND', 'RECORD_TYPE', 'CHANNEL', 'DATE_DAY', 'CAMPAIGN_NAME', 'FOUNDATION_SLUG'],
+        }
+      );
+      logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
+        foundation_slug: foundationSlug,
+        series,
+        row_count: result.rows.length,
+      });
+      return result.rows;
+    } catch (error) {
+      logger.warning(req, 'get_keyword_history_for_series', 'Keyword history unavailable, generating keywords without it', {
+        foundation_slug: foundationSlug,
+        series,
+        err: error,
+      });
+      return [];
+    }
+  }
+
+  private isDirectoryUserNotFound(error: unknown): boolean {
+    // Auth-service uses the same failure envelope for misses and provider errors, with no error code.
+    // Match exact miss messages; other text may contain private provider details and must not be logged.
+    return error === 'user not found' || error === 'not found' || error === 'user not found by criteria';
+  }
+
+  /**
+   * Resolves the complete writer summary in a fixed order, stopping once both booleans are `true`:
+   *
+   * 1. **ROOT probe** — one strict `writer_guard` check on the tenant ROOT project. Global-team
+   *    writers and ROOT-cascading writers hold `writer_guard` on every eligible foundation and
+   *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it,
+   *    prevents caching the resulting answer and marks it `incomplete` unless both booleans end up `true`.
+   * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in sequential
+   *    chunks of `ACCESS_CHECK_BATCH_SIZE` with early exit. Not capped: one check per direct row until
+   *    both booleans are known, so this step is bounded only by the caller's own direct-grant count.
+   *    `writer_guard` itself includes inheritance, so each check is complete for that project. A
+   *    failure here rejects the lookup.
+   * 3. **One-level expansion** — for the still-missing boolean only: up to
+   *    `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` writer-held direct rows, in order, one at a time. Each
+   *    parent costs one page of children (permission-filtered by the query service, counted as
+   *    `child_listings`) and one strict batch checking its children of the missing kind, drawn from a
+   *    budget of `WRITER_SUMMARY_MAX_CHILD_CHECKS` shared across parents. The walk stops once the missing
+   *    grant is found or the budget is spent. The check, not the parent grant, decides (`global_writer`
+   *    does not cascade). A failed listing or check for one parent moves on to the next, but the answer
+   *    is not cached and, if the boolean is still `false`, is marked `incomplete`.
+   *
+   * Accepted limit (#6419): inherited access is found only one level below a writer-held direct grant,
+   * among the first `WRITER_SUMMARY_CHILD_PAGE_SIZE` children of the first
+   * `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` such grants. A grant reachable only deeper (for example
+   * foundation → sub-foundation → project with no direct project child) or past those caps is not
+   * found, and that answer is cached like any other.
+   */
+  private async resolveCompleteWriterSummary(req: Request, cache: 'miss' | 'uncached'): Promise<{ summary: WriterSummary; cacheable: boolean }> {
+    const stats = { root_writer: false, direct_grant_count: 0, checks_issued: 0, child_listings: 0 };
+    const summary: WriterSummary = { hasWriterFoundation: false, hasWriterProject: false };
+    const isComplete = (): boolean => summary.hasWriterFoundation && summary.hasWriterProject;
+    const record = (project: Project): void => {
+      if (computeIsFoundation(project)) {
+        summary.hasWriterFoundation = true;
+      } else {
+        summary.hasWriterProject = true;
+      }
+    };
+    // A degraded step leaves any boolean that is still `false` unconfirmed: that answer is marked
+    // `incomplete` so the client keeps its confirmed grants and still offers a retry, and is not cached.
+    const finish = (degraded: boolean): { summary: WriterSummary; cacheable: boolean } => {
+      const incomplete = degraded && !isComplete();
+      logger.debug(req, 'get_complete_writer_summary', 'Resolved complete writer summary', {
+        ...stats,
+        cache,
+        cacheable: !degraded,
+        incomplete,
+        has_writer_foundation: summary.hasWriterFoundation,
+        has_writer_project: summary.hasWriterProject,
+      });
+      return { summary: incomplete ? { ...summary, incomplete: true } : summary, cacheable: !degraded };
+    };
+
+    // 1. ROOT probe.
+    const rootUid = await resolveRootProjectUid(req, this.natsService);
+    let rootProbeDegraded = !rootUid;
+    if (rootUid) {
+      stats.checks_issued += 1;
+      try {
+        stats.root_writer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: rootUid, access: 'writer_guard' });
+      } catch (error) {
+        rootProbeDegraded = true;
+        logger.warning(req, 'get_complete_writer_summary', 'Root-writer probe failed, continuing with direct grants', { err: error });
+      }
+      if (stats.root_writer) {
+        summary.hasWriterFoundation = true;
+        summary.hasWriterProject = true;
+        return finish(false);
+      }
+    }
+
+    // 2. Direct grants, checked chunk by chunk until both booleans are known.
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
+    stats.direct_grant_count = rows.length;
+    const writerRows: Project[] = [];
+    for (let start = 0; start < rows.length && !isComplete(); start += ACCESS_CHECK_BATCH_SIZE) {
+      const chunk = rows.slice(start, start + ACCESS_CHECK_BATCH_SIZE);
+      stats.checks_issued += chunk.length;
+      const access = await this.accessCheckService.checkAccessStrict(
+        req,
+        chunk.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+      );
+      for (const project of chunk) {
+        if (access.get(`${project.uid}#writer_guard`)) {
+          writerRows.push(project);
+          record(project);
+        }
+      }
+    }
+
+    if (isComplete() || writerRows.length === 0) {
+      return finish(rootProbeDegraded);
+    }
+
+    // 3. One level of inherited grants, for the missing boolean only. Parents are read one at a time
+    //    (each listing is itself permission-filtered by the query service), and the walk stops once
+    //    the missing grant is found or the shared child-check budget is spent.
+    const wantFoundation = !summary.hasWriterFoundation;
+    const found = (): boolean => (wantFoundation ? summary.hasWriterFoundation : summary.hasWriterProject);
+    // Direct rows were already checked, and `writer_guard` includes inheritance, so skip them.
+    const seen = new Set(rows.map((row) => row.uid));
+    let checkBudget = WRITER_SUMMARY_MAX_CHILD_CHECKS;
+    let expansionDegraded = false;
+    for (const parent of writerRows.slice(0, WRITER_SUMMARY_MAX_EXPANSION_PARENTS)) {
+      if (found() || checkBudget === 0) break;
+      stats.child_listings += 1;
+      try {
+        const page = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'project',
+          parent: `project:${parent.uid}`,
+          page_size: WRITER_SUMMARY_CHILD_PAGE_SIZE,
+        });
+
+        const candidates: Project[] = [];
+        for (const child of (page.resources ?? []).map((resource) => resource.data)) {
+          if (candidates.length >= checkBudget) break;
+          if (!child?.uid || child.slug === ROOT_PROJECT_SLUG || seen.has(child.uid)) continue;
+          seen.add(child.uid);
+          if (computeIsFoundation(child) === wantFoundation) {
+            candidates.push(child);
+          }
+        }
+        if (candidates.length === 0) continue;
+
+        checkBudget -= candidates.length;
+        stats.checks_issued += candidates.length;
+        const access = await this.accessCheckService.checkAccessStrict(
+          req,
+          candidates.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+        );
+        for (const project of candidates) {
+          if (access.get(`${project.uid}#writer_guard`)) {
+            record(project);
+          }
+        }
+      } catch (error) {
+        // One parent's failure doesn't stop the walk, but leaves the answer unconfirmed.
+        expansionDegraded = true;
+        logger.warning(req, 'get_complete_writer_summary', 'Inherited-writer expansion failed for one parent, continuing with the next', {
+          err: error,
+          parent_uid: parent.uid,
+        });
+      }
+    }
+
+    return finish(rootProbeDegraded || expansionDegraded);
+  }
+
   /** Maps upstream failures on the formation-record read/write to the #5134 error table. */
   private mapFormationRecordError(error: unknown, req: Request, uid: string, operation: string): unknown {
     const statusCode = (error as { statusCode?: number } | null)?.statusCode;
@@ -8629,10 +9041,16 @@ export class ProjectService {
   }
 
   /**
-   * Fetches one bounded UID batch and preserves the existing fail-soft behavior.
+   * Fetches one bounded UID batch and preserves the existing fail-soft behavior, unless `strict`.
    * Only fully successful paginated responses are checked for omitted UIDs.
    */
-  private async fetchProjectBatchByIds(req: Request, batch: string[], options?: ApiRequestOptions): Promise<Project[]> {
+  private async fetchProjectBatchByIds(
+    req: Request,
+    batch: string[],
+    options?: ApiRequestOptions,
+    strict: boolean = false,
+    onBatchFailure?: () => void
+  ): Promise<Project[]> {
     try {
       const projects = await fetchAllQueryResources<Project>(
         req,
@@ -8661,10 +9079,17 @@ export class ProjectService {
       this.warnOnMissingProjectUids(req, batch, projects);
       return projects;
     } catch (error) {
-      logger.warning(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, skipping', {
-        batch_size: batch.length,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.warning(
+        req,
+        'get_projects_by_ids',
+        strict ? 'Batched project fetch failed for batch, rethrowing' : 'Batched project fetch failed for batch, skipping',
+        {
+          batch_size: batch.length,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      );
+      if (strict) throw error;
+      onBatchFailure?.();
       return [];
     }
   }
@@ -9122,14 +9547,15 @@ export class ProjectService {
    * Shared writer/`meeting_coordinator` filtering for `getDirectGrantProjects`,
    * `getChildProjects`, and `searchCreatableProjects`. Mirrors `getProjectById`'s "skip
    * meeting_coordinator check for writers" shortcut, batched: only non-writers get the extra
-   * `meeting_coordinator` check when it's requested at all.
+   * `meeting_coordinator` check when it's requested at all. `strict` lets a failed access check
+   * reject (`checkAccessStrict`) instead of degrading to "no access".
    */
-  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean): Promise<Project[]> {
+  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean, strict: boolean = false): Promise<Project[]> {
     if (projects.length === 0) {
       return projects;
     }
 
-    const writerChecked = await this.accessCheckService.addProjectWriterToResources(req, projects);
+    const writerChecked = strict ? await this.addProjectWriterStrict(req, projects) : await this.accessCheckService.addProjectWriterToResources(req, projects);
     if (!includeMeetingCoordinator) {
       return writerChecked.filter((p) => p.writer === true);
     }
@@ -9140,8 +9566,19 @@ export class ProjectService {
     }
 
     const coordinatorChecks: AccessCheckRequest[] = nonWriters.map((p) => ({ resource: 'project', id: p.uid, access: 'meeting_coordinator' }));
-    const coordinatorResults = await this.accessCheckService.checkAccess(req, coordinatorChecks);
+    const coordinatorResults = strict
+      ? await this.accessCheckService.checkAccessStrict(req, coordinatorChecks)
+      : await this.accessCheckService.checkAccess(req, coordinatorChecks);
     return writerChecked.filter((p) => p.writer === true || coordinatorResults.get(`${p.uid}#meeting_coordinator`) === true);
+  }
+
+  /** `AccessCheckService.addProjectWriterToResources`, with a failed check rejecting rather than reading as "not a writer". */
+  private async addProjectWriterStrict(req: Request, projects: Project[]): Promise<(Project & { writer: boolean })[]> {
+    const results = await this.accessCheckService.checkAccessStrict(
+      req,
+      projects.map((project) => ({ resource: 'project', id: project.uid, access: 'writer_guard' }))
+    );
+    return projects.map((project) => ({ ...project, writer: results.get(`${project.uid}#writer_guard`) === true }));
   }
 
   /**
@@ -9503,5 +9940,10 @@ export class ProjectService {
       parent_uid: file.folder_uid,
       project_uid: file.project_uid,
     };
+  }
+
+  /** The request logger, or a no-op for bulk callers that may log counts only and never one line per person (#7154). */
+  private directoryLog({ quiet }: DirectoryLookupOptions): Pick<typeof logger, 'startOperation' | 'success' | 'warning' | 'debug'> {
+    return quiet ? { startOperation: () => Date.now(), success: () => undefined, warning: () => undefined, debug: () => undefined } : logger;
   }
 }

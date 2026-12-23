@@ -1,0 +1,54 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[24px]" [formGroup]="form()" data-testid="group-composer-basic-step">
+  <lfx-ui-input
+    label="Group name"
+    placeholder="Enter group name"
+    required
+    [maxlength]="nameMaxLength"
+    [error]="nameError()"
+    formControlName="name"
+    data-testid="group-composer-name" />
+
+  <lfx-ui-select
+    label="Parent group (optional)"
+    prefixIcon="fa-light fa-sitemap"
+    hint="Select a parent group to create a sub-group. Leave empty for a top-level group."
+    [error]="parentLoadFailed() ? 'Couldn’t load this project’s groups.' : ''"
+    formControlName="parent_uid"
+    data-testid="group-composer-parent">
+    @for (option of parentOptions(); track option.value) {
+      <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" [icon]="option.value ? 'fa-light fa-people-group' : 'fa-light fa-minus'" />
+    }
+  </lfx-ui-select>
+  @if (parentLoadFailed()) {
+    <lfx-ui-button
+      class="-mt-[16px] self-start"
+      variant="tertiary-accent"
+      size="small"
+      icon="fa-light fa-arrows-rotate"
+      data-testid="group-composer-parent-retry"
+      (click)="retryParents.emit()">
+      Try again
+    </lfx-ui-button>
+  }
+
+  <lfx-ui-textarea
+    label="Description (optional)"
+    placeholder="What does this group do, and who is it for?"
+    [maxlength]="2000"
+    [hint]="descriptionCount() + '/2000'"
+    formControlName="description"
+    data-testid="group-composer-description" />
+
+  <lfx-ui-input
+    label="Group website (optional)"
+    type="url"
+    placeholder="https://"
+    prefixIcon="fa-light fa-globe"
+    [error]="websiteError()"
+    formControlName="website"
+    (focusout)="trimWebsite()"
+    data-testid="group-composer-website" />
+</div>

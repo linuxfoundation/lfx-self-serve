@@ -57,6 +57,8 @@ export interface CommitteeMember {
   country?: string;
   /** Member's organization information */
   organization?: {
+    /** b2b Salesforce account id (SFID) when the committee service has one for the organization */
+    id?: string | null;
     /** Organization name */
     name: string;
     /** Organization website URL */
@@ -179,6 +181,9 @@ export interface CommitteeMemberBulkCreateResult {
   failed: number;
 }
 
+/** Client-only origin of a staged wizard member that came from a CSV import (#5529). */
+export type StagedMemberImportSource = 'csv';
+
 /** Client-only wizard state. Strip these options before sending the native member request body. */
 export interface StagedCommitteeMemberRequest extends CreateCommitteeMemberRequest {
   createOptions?: CreateCommitteeMemberOptions;
@@ -186,6 +191,14 @@ export interface StagedCommitteeMemberRequest extends CreateCommitteeMemberReque
   isSelfAddition?: boolean;
   /** Matching pending invitations to revoke only after this member is successfully created. */
   pendingInviteUids?: string[];
+  /** Client-only origin: CSV-imported rows are saved through the bulk member endpoint (#5529). */
+  importSource?: StagedMemberImportSource;
+}
+
+/** One bulk member create request built from staged members, all with one notification choice. */
+export interface StagedMemberBatch {
+  skipNotification: boolean;
+  rows: CreateCommitteeMemberRequest[];
 }
 
 /**
@@ -248,6 +261,8 @@ export interface CommitteeMemberWithState extends CommitteeMember {
   /** Retains self-add origin through wizard step remounts, independently of CSV notification choices. */
   isSelfAddition?: boolean;
   pendingInviteUids?: string[];
+  /** Client-only CSV origin, retained through edits and step remounts so the wizard saves the row in bulk. */
+  importSource?: StagedMemberImportSource;
 }
 
 /**
@@ -289,6 +304,10 @@ export interface MemberOperationResult {
   createdMember?: CommitteeMember;
   /** Creation succeeded, but at least one matching pending invitation could not be revoked. */
   cleanupWarning?: boolean;
+  /** An imported `add` that found the person already in the group; its CSV details were not applied (#5529). */
+  alreadyMember?: boolean;
+  /** An imported `add` found in the group after an unconfirmed attempt; its CSV details may or may not have been applied (#5529). */
+  unconfirmedAddition?: boolean;
 }
 
 /**
@@ -312,3 +331,18 @@ export interface SucceededMemberOperations {
  * The `rowType` discriminant drives conditional template rendering without nested ternaries.
  */
 export type CommitteeTableRow = { rowType: 'member'; data: CommitteeMember } | { rowType: 'invite'; data: CommitteeInvite };
+
+/** Column the committee Members table can be sorted by. */
+export type CommitteeMemberSortField = 'name' | 'email' | 'organization' | 'role' | 'votingStatus' | 'permission';
+
+/** Direction the committee Members table is sorted in. */
+export type CommitteeMemberSortDirection = 'asc' | 'desc';
+
+/** `aria-sort` value for a committee Members table header. */
+export type CommitteeMemberAriaSort = 'ascending' | 'descending' | 'none';
+
+/** Column and direction the committee Members table is sorted by. */
+export interface CommitteeMemberSort {
+  field: CommitteeMemberSortField;
+  direction: CommitteeMemberSortDirection;
+}

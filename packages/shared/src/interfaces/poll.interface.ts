@@ -1,7 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
+import type {
+  MY_VOTES_RESPONSE_TAB,
+  VOTE_DEADLINE_GROUP,
+  VOTE_DEADLINE_TONE,
+  VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOME_TAG,
+  VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_QUORUM_TONE,
+  VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_NEXT_STEP_KIND,
+  VOTE_STATUS_GROUP,
+} from '../constants/vote.constants';
 import type {
   CondorcetOutcome,
   IndexedVoteResponseStatus,
@@ -10,6 +22,7 @@ import type {
   PollType,
   VoteResponseStatus,
   VoteRowParticipationState,
+  VoteSort,
   VoteVoterStatus,
 } from '../enums/poll.enum';
 import type { PaginatedResponse } from './api.interface';
@@ -23,6 +36,282 @@ export interface VoteSummary {
   closing_soon: number;
   /** RFC3339 snapshot used to evaluate the closing window. */
   as_of: string;
+  /**
+   * Open votes below their quorum that close within `VOTE_DEADLINE_SOON_DAYS` of `as_of` (#6781), closing soonest first.
+   * @description Only votes the caller can manage (per-vote writer access) are listed, so the next-step banner (#6223) can name them.
+   */
+  below_quorum_closing_soon: VoteBelowQuorumSummary[];
+  /**
+   * Open votes of every voting type that close within `VOTE_DEADLINE_SOON_DAYS` of `as_of` (deadline not yet passed) and still have
+   * invited voters who haven't voted (#6223), closing soonest first. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  closing_soon_awaiting_votes: VoteAwaitingVotesSummary[];
+  /**
+   * Open votes that close within the same window but whose participation counts are unknown (counting, unavailable or count only),
+   * so they may still miss voters (#6223). An anonymous count, not writer-filtered; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unknown_counts: number;
+  /**
+   * Open votes in the same window that still miss voters but that the caller cannot manage (#6223), so the banner cannot name them.
+   * An anonymous count of the closing-soon candidates the writer check dropped; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unmanaged: number;
+  /** Responses and invited voters summed over the open votes in scope with known counts (#6223), for the average turnout. */
+  open_turnout: VoteTurnoutTotals;
+  /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */
+  next_close_time: string | null;
+  /** Drafts not sent to voters yet (#7445), oldest save first, undated ones last. Only votes the caller can manage (per-vote writer access) are listed. */
+  draft_votes: VoteDraftSummary[];
+  /**
+   * Votes whose trusted closure is less than `VOTE_RESULTS_READY_DAYS` before `as_of` (#7445), newest first; a vote closed early counts
+   * from the day it was closed. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  recently_closed_votes: VoteRecentlyClosedSummary[];
+}
+
+/** One draft (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteDraftSummary {
+  uid: string;
+  name: string;
+  /** When the draft was last saved (RFC3339), else when it was created; null when neither is known */
+  saved_at: string | null;
+}
+
+/** One recently closed vote (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteRecentlyClosedSummary {
+  uid: string;
+  name: string;
+  /** When the vote really closed (RFC3339), early closes included */
+  closed_at: string;
+}
+
+/** The votes summary's drafts and recent closes (#7445), before the writer check. */
+export interface VoteSummaryFollowUps {
+  /** Oldest save first, undated ones last */
+  drafts: VoteDraftSummary[];
+  /** Newest first */
+  recentlyClosed: VoteRecentlyClosedSummary[];
+}
+
+/** One open vote below its quorum that closes soon (#6781), as listed by `GET /api/votes/summary`. */
+export interface VoteBelowQuorumSummary {
+  uid: string;
+  name: string;
+  /** The vote's deadline as indexed (RFC3339) */
+  end_time: string;
+  /** The vote's quorum, a percentage of invited voters */
+  quorum_percentage: number;
+  /** More responses needed to reach the quorum, as the vote detail page counts them */
+  votes_needed: number;
+  /** Invited voters who have not responded yet */
+  not_responded: number;
+}
+
+/** One open vote, of any voting type, that closes soon and still has invited voters who haven't voted (#6223), as listed by `GET /api/votes/summary`. */
+export interface VoteAwaitingVotesSummary {
+  uid: string;
+  name: string;
+  /** The vote's deadline as indexed (RFC3339) */
+  end_time: string;
+  /** IANA time zone the deadline was set in, for the extend dialog; absent on legacy votes */
+  end_time_timezone?: string;
+  /** Responses received, abstentions included */
+  responses: number;
+  /** Invited electorate */
+  invited: number;
+  /** Invited voters who have not responded yet */
+  not_responded: number;
+  /** More responses needed for quorum; non-null only for a Majority vote with a quorum that it has not reached */
+  votes_needed_for_quorum: number | null;
+}
+
+/** Responses and invited voters summed over a set of votes (#6223). */
+export interface VoteTurnoutTotals {
+  responses: number;
+  invited: number;
+}
+
+/** What the votes summary needs from the drained vote set for the next-step banner (#6223), before the writer check. */
+export interface VoteSummaryAttention<T extends Vote = Vote> {
+  /** Open votes closing within `VOTE_DEADLINE_SOON_DAYS` with known counts and at least one invited voter who hasn't voted, soonest first */
+  closingSoonCandidates: T[];
+  /** Open votes in the same window whose counts are unknown */
+  closingSoonUnknownCounts: number;
+  /** Turnout over open votes with known counts against a positive electorate */
+  openTurnout: VoteTurnoutTotals;
+  /** Earliest future deadline among open votes, as indexed */
+  nextCloseTime: string | null;
+}
+
+/** Kind of the votes list's next-step banner (#6223). */
+export type VoteNextStepKind = (typeof VOTE_NEXT_STEP_KIND)[keyof typeof VOTE_NEXT_STEP_KIND];
+
+/** Me lens: open votes still need the viewer's ballot (#6223). */
+export interface VoteMePendingNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_PENDING;
+  /** The Needs your vote count */
+  needsVote: number;
+  /** The Open count */
+  openCount: number;
+  /** The needs-vote vote with the earliest deadline, or null when none has a parseable deadline */
+  nextVote: Vote | null;
+}
+
+/** Me lens: every open vote has the viewer's ballot (#6223). */
+export interface VoteMeCaughtUpNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP;
+  openCount: number;
+}
+
+/** Managers: votes close soon and still miss voters (#6223). */
+export interface VoteClosingSoonNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.CLOSING_SOON;
+  /** Soonest first; never empty */
+  votes: VoteAwaitingVotesSummary[];
+  /** Turnout summed over `votes` */
+  turnout: VoteTurnoutTotals;
+  /** Voters who haven't voted, summed over `votes` */
+  notResponded: number;
+}
+
+/** Managers: drafts have not been sent to voters yet (#7445). */
+export interface VoteDraftsNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.DRAFTS;
+  count: number;
+  oldest: VoteDraftSummary;
+}
+
+/** Managers: votes closed in the last `VOTE_RESULTS_READY_DAYS` days (#7445). */
+export interface VoteResultsReadyNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.RESULTS_READY;
+  /** Newest first; never empty */
+  votes: VoteRecentlyClosedSummary[];
+}
+
+/** Managers: open votes exist and none needs attention (#6223). */
+export interface VoteAllQuietNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ALL_QUIET;
+  openCount: number;
+  turnout: VoteTurnoutTotals;
+  /** Earliest future deadline, or null when unknown */
+  nextCloseTime: string | null;
+}
+
+/** Managers: the votes summary failed to load (#6223). */
+export interface VoteSummaryErrorNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.SUMMARY_ERROR;
+}
+
+/** One state of the votes list's next-step banner (#6223). */
+export type VoteNextStep =
+  | VoteMePendingNextStep
+  | VoteMeCaughtUpNextStep
+  | VoteClosingSoonNextStep
+  | VoteDraftsNextStep
+  | VoteResultsReadyNextStep
+  | VoteAllQuietNextStep
+  | VoteSummaryErrorNextStep;
+
+/** Round icon the next-step banner draws where a state has no ring (#7445). */
+export interface VoteNextStepIcon {
+  /** Font Awesome classes */
+  icon: string;
+  /** Background and text colour classes of the circle */
+  toneClass: string;
+}
+
+/** Ring drawn by the next-step banner (#6223): a turnout or progress gauge. */
+export interface VoteNextStepRing {
+  /** Percentage from 0 to 100 */
+  value: number;
+  /** Accessible name of the gauge */
+  label: string;
+  /** `accent` (blue) or a fixed `level` colour */
+  tone: 'accent' | 'level';
+  level: 'high' | 'mid' | null;
+}
+
+/** A closing-soon vote as the next-step banner shows it (#6223): the summary entry plus its deadline text in lower case. */
+export interface VoteNextStepClosingRow extends VoteAwaitingVotesSummary {
+  /** e.g. "closes in 7h" */
+  deadline: string;
+}
+
+/** One run of the next-step banner's detail line (#6223); vote names are `strong`. */
+export interface VoteNextStepTextPart {
+  text: string;
+  strong: boolean;
+}
+
+/** Custom fields on a next-step banner Remind menu item (#6223), read by its item template. */
+export interface VoteNextStepRemindMenuRow {
+  /** Second line, e.g. "5 haven't voted · closes in 7h" */
+  detail: string;
+  /** `data-testid` for the row */
+  testId: string;
+}
+
+/** Input of `buildVoteManagerNextStep` (#6223). */
+export interface VoteManagerNextStepInput {
+  summary: VoteSummary;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+  /** New deadlines of votes extended on this page, by uid, applied until the summary catches up */
+  extendedEndTimes: ReadonlyMap<string, string>;
+  /** Votes closed on this page: dropped from the banner even while the summary still lists them as open */
+  closedVoteUids: ReadonlySet<string>;
+  /** Indexed deadlines of votes closed on this page that the index has not confirmed as ended yet, in the current scope and filters */
+  unconfirmedClosedDeadlines: readonly string[];
+  /** Whether the viewer can see the Drafts tab (#7445); without it drafts are skipped */
+  includeDrafts?: boolean;
+  /** Votes closed on this page, in the summary's scope, that the summary may not list yet (#7445) */
+  closedHere?: readonly VoteRecentlyClosedSummary[];
+  /** Votes opened in this browser session (#7445): never counted as drafts, even while the summary still lists them as such */
+  openedVoteUids?: ReadonlySet<string>;
+}
+
+/**
+ * Extends and closes made on this page that the search index may not show yet (#7445), beside the last votes summary read.
+ * @description Immutable: `recordVoteExtended`, `recordVoteClosed` and `settleVotePendingChanges` each return a new object.
+ */
+export interface VotePendingChanges {
+  /** New deadlines of votes extended here, by uid, applied to the next-step banner until the votes summary agrees */
+  readonly extendedEndTimes: ReadonlyMap<string, string>;
+  /**
+   * While above 0 (epoch ms), a vote extended here may still have its old deadline as the votes summary's next close, so the manager
+   * banner leaves that time out. Cleared by the first summary requested at or after it.
+   */
+  readonly extendSettlesAtMs: number;
+  /** Votes closed here, by uid, dropped from the next-step banner even while the votes summary still lists them as open; a close is final */
+  readonly closedVotes: ReadonlyMap<string, Vote>;
+  /**
+   * Deadlines of votes closed here since the last votes summary landed. The status counts can confirm a close before the summary
+   * reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
+   */
+  readonly closedDeadlinesSinceSummary: readonly string[];
+  /** The last votes summary read and the scope it was read for, compared by identity: a same-scope reload keeps the banner on it */
+  readonly lastSummary: { readonly scope: object; readonly summary: VoteSummary } | null;
+}
+
+/** A votes summary that just landed, as `settleVotePendingChanges` reads it (#7445). */
+export interface VoteSummarySettlement {
+  /** Scope the summary was requested for */
+  scope: object;
+  summary: VoteSummary;
+  /** When the summary was requested, in epoch ms */
+  requestedAtMs: number;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+}
+
+/** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */
+export interface VoteMeNextStepInput {
+  /** Rows of the Needs your vote tab */
+  needsVote: readonly Vote[];
+  /** Rows of the Open tab */
+  openVotes: readonly Vote[];
+  /** The Open tab count */
+  openCount: number;
 }
 
 /**
@@ -36,11 +325,23 @@ export interface VoteStatusCounts {
   active: number;
   disabled: number;
   ended: number;
+  /** Me lens only (#6940): votes the viewer has submitted a response to, abstentions included. Management counts never set it. */
+  voted?: number;
+  /** Me lens only (#6940): votes still confirmed as awaiting the viewer's response. Votes with an unknown response count in neither field. */
+  not_voted?: number;
+}
+
+/** Management count response; reconciliation metadata is kept separate from the numeric bucket interface. */
+export interface VoteStatusCountsResponse extends VoteStatusCounts {
+  /** Requested vote IDs' authorized membership-index statuses, independently of title search; null means absent or unknown. */
+  indexed_statuses?: Record<string, PollStatus | null>;
 }
 
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
 export interface VoteListResponse extends PaginatedResponse<Vote> {
   total_records?: number;
+  /** BFF sort cutoff in epoch milliseconds; reuse when applying page-local overlays. */
+  sort_as_of?: number;
 }
 
 /**
@@ -54,6 +355,28 @@ export interface VoteFilterState {
   status: PollStatus | null;
   /** Group/committee name filter */
   group: string | null;
+  /** Several group/committee names, any of which matches (#6219 redesign, at most `VOTE_GROUP_FILTER_MAX`); when non-empty it replaces `group`. */
+  groups?: readonly string[];
+  /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
+  pollType?: PollType | null;
+  /** List order (#6568); absent means the BFF's canonical recency order. */
+  sort?: VoteSort;
+}
+
+/** One option in the votes table's Sort menu (#6568). */
+export interface VoteSortOption {
+  value: VoteSort;
+  label: string;
+}
+
+/** Custom fields on a Sort menu item, read by its item template (#6568). */
+export interface VoteSortMenuRow {
+  /** Visible option text; the item's `label` is PrimeNG's `aria-label` and also carries the selected state */
+  optionLabel: string;
+  /** `data-testid` for the row, since the template replaces PrimeNG's own item markup */
+  testId: string;
+  /** Whether this option is the current sort */
+  selected: boolean;
 }
 
 /**
@@ -277,6 +600,10 @@ export interface Vote {
   allow_abstain?: boolean;
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
+  /** Majority votes only (#6303): share of eligible voters (votes and abstentions) who must take part. Absent when no quorum is set. */
+  quorum_percentage?: number;
+  /** Majority votes only (#6303): share of the votes cast for an option the leading option needs to win. Absent means plurality (the leader wins). */
+  winning_threshold_percentage?: number;
   /** Questions in this poll */
   poll_questions?: PollQuestion[];
   /** Optional comment prompts for voter feedback */
@@ -285,8 +612,16 @@ export interface Vote {
   total_voting_request_invitations?: number;
   /** Number of responses received */
   num_response_received?: number;
-  /** Server-decorated by getMyVotes (Me-lens only) — RESPONDED iff the indexed vote_response row has IndexedVoteResponseStatus.RESPONDED. Absent on raw upstream Vote responses. */
+  /**
+   * Server-decorated by getMyVotes (Me-lens only, #6940): RESPONDED when any of the viewer's rows is submitted, AWAITING_RESPONSE when
+   * a row confirms the ballot is still uncast, and absent when the response is unknown. Absent on raw upstream Vote responses.
+   */
   response_status?: VoteResponseStatus;
+  /**
+   * Server-decorated by getMyVotes (#6220): latest submission time (RFC3339) of the viewer's own ballot. Absent when the response is
+   * not RESPONDED or its time is unknown, on a partial response scan, and in Admin Mode. Absent on raw upstream Vote responses.
+   */
+  response_submitted_at?: string;
 }
 
 /** Personal feed retains usable votes even when enumeration or required detail reads are incomplete. */
@@ -301,6 +636,194 @@ export type MyVotesApiResponse = MyVotesResponse | Vote[];
 
 /** Optional personal-feed filter shared by the summary and client-side table. */
 export type MyVotesQuickFilter = 'closing-soon' | 'needs-vote';
+
+/** Me-lens My Votes personal-response tab id (#6940), derived from `MY_VOTES_RESPONSE_TAB`. */
+export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_VOTES_RESPONSE_TAB];
+
+/**
+ * A status tab of the redesigned votes list (#6219). `needs-vote` is Active narrowed to votes still awaiting the viewer's
+ * ballot (Me lens only); `disabled` is Drafts (vote managers only).
+ */
+export type VotesListTab = 'needs-vote' | 'active' | 'disabled' | 'ended' | 'all';
+
+/** Deadline group key of the redesigned votes list (#6220), derived from `VOTE_DEADLINE_GROUP`. */
+export type VoteDeadlineGroupKey = (typeof VOTE_DEADLINE_GROUP)[keyof typeof VOTE_DEADLINE_GROUP];
+
+/** All-tab status group key of the redesigned votes list (#6220), derived from `VOTE_STATUS_GROUP`. */
+export type VoteStatusGroupKey = (typeof VOTE_STATUS_GROUP)[keyof typeof VOTE_STATUS_GROUP];
+
+/** Any group key of the redesigned votes list (#6220). */
+export type VoteListGroupKey = VoteDeadlineGroupKey | VoteStatusGroupKey;
+
+/** Colour tone of a votes-list deadline label (#6220), derived from `VOTE_DEADLINE_TONE`. */
+export type VoteDeadlineTone = (typeof VOTE_DEADLINE_TONE)[keyof typeof VOTE_DEADLINE_TONE];
+
+/** One section of the grouped redesigned votes list (#6220): its votes keep the incoming order and element type (#7101). */
+export interface VoteListGroup<T extends Vote = Vote> {
+  key: VoteListGroupKey;
+  /** Section header copy */
+  label: string;
+  /** True only for Closes today, which renders as an urgent (red) header */
+  urgent: boolean;
+  votes: T[];
+}
+
+/** What decides whether, and how, the redesigned votes list groups its rows (#6220). */
+export interface VoteListGroupingContext {
+  tab: VotesListTab;
+  sort: VoteSort;
+  /** Current search text; any non-blank value shows a flat list */
+  search: string;
+  /** Me lens (voter) grouping on the All tab: Needs your vote, Open, Closed */
+  meLens: boolean;
+  /** Evaluation instant in epoch ms; callers re-evaluate on a ticking clock */
+  nowMs: number;
+  /** Viewer's IANA time zone, which decides where "today" ends */
+  timeZone: string;
+}
+
+/** A vote's deadline label on the redesigned votes list (#6220), e.g. "Closes in 7h" in the urgent tone. */
+export interface VoteDeadlineLabel {
+  text: string;
+  tone: VoteDeadlineTone;
+}
+
+/** Kind of a redesigned votes-list row's middle column (#7101), derived from `VOTE_LIST_ROW_MIDDLE_KIND`. */
+export type VoteListRowMiddleKind = (typeof VOTE_LIST_ROW_MIDDLE_KIND)[keyof typeof VOTE_LIST_ROW_MIDDLE_KIND];
+
+/**
+ * Middle column of a redesigned votes-list row (#7101): the voter's own state in the Me lens, turnout for managers.
+ * @description `percent` and `ariaLabel` are set only for a manager's open vote with known counts, which renders a turnout bar.
+ */
+export interface VoteListRowMiddle {
+  kind: VoteListRowMiddleKind;
+  /** Main line, e.g. "Waiting for your vote" or "3 of 9 voted" */
+  primary: string | null;
+  /** Muted line below, e.g. "3 of 9 members have voted", or null */
+  secondary: string | null;
+  /** Turnout bar width (0-100), or null for no bar */
+  percent: number | null;
+  /** Screen-reader label of the turnout bar, or null */
+  ariaLabel: string | null;
+  /** Quorum progress on the turnout bar (#6781), set only for an open Majority vote with a quorum that the viewer manages */
+  quorum: VoteListRowQuorum | null;
+}
+
+/** Colour tone of a votes-list row's quorum label and turnout bar (#6781), derived from `VOTE_LIST_QUORUM_TONE`. */
+export type VoteListQuorumTone = (typeof VOTE_LIST_QUORUM_TONE)[keyof typeof VOTE_LIST_QUORUM_TONE];
+
+/** Quorum progress shown on a redesigned votes-list row's turnout bar (#6781). */
+export interface VoteListRowQuorum {
+  /** "N more for quorum" or "Quorum met" */
+  label: string;
+  /** Amber (low) when below quorum and closing soon, green (met) once reached, otherwise default */
+  tone: VoteListQuorumTone;
+  /** Where the quorum marker sits on the bar (0-100) */
+  markerPercent: number;
+  /** Marker tooltip, e.g. "Quorum 67%" */
+  markerTitle: string;
+}
+
+/** Primary action of a redesigned votes-list row (#7201), derived from `VOTE_LIST_ROW_ACTION`. */
+export type VoteListRowActionKind = (typeof VOTE_LIST_ROW_ACTION)[keyof typeof VOTE_LIST_ROW_ACTION];
+
+/** Who is looking at a redesigned votes-list row, which decides its primary action (#7201). */
+export interface VoteListRowActionContext {
+  /** The viewer manages the list's votes (the table's `hasPMOAccess`) */
+  manager: boolean;
+  /** Me lens: the row shows the viewer's own ballot state */
+  meLens: boolean;
+  /** The viewer can't change a ballot here, e.g. Admin Mode impersonation */
+  ballotReadOnly: boolean;
+}
+
+/** State of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_STATE`. */
+export type VoteListOutcomeState = (typeof VOTE_LIST_OUTCOME_STATE)[keyof typeof VOTE_LIST_OUTCOME_STATE];
+
+/** Server verdict classification of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_TAG`; the next-step banner words it (#7445), the rows don't render it (#7338). */
+export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOTE_LIST_OUTCOME_TAG];
+
+/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but `pending`; shown by the next-step banner (#7445), not by the rows (#7338). */
+export type VoteListOutcomeResultTag = Exclude<VoteListOutcomeTag, typeof VOTE_LIST_OUTCOME_TAG.PENDING>;
+
+/**
+ * One vote's compact outcome from `GET /api/votes/outcomes` (#6221)
+ * @description `tag` and `tally` are set only for `final`; `held` and `unavailable` carry nulls, so no result reaches a
+ * viewer the results gate would refuse.
+ */
+export interface VoteListOutcomeEntry {
+  uid: string;
+  state: VoteListOutcomeState;
+  tag: VoteListOutcomeResultTag | null;
+  /** Short tally, e.g. "11 Yes · 1 abstain", "Winner: Option B" or "2 questions" */
+  tally: string | null;
+}
+
+/** Response of `GET /api/votes/outcomes` (#6221): one entry per requested vote, in request order. */
+export interface VoteListOutcomesResponse {
+  outcomes: VoteListOutcomeEntry[];
+}
+
+/** Outcome shown in place of turnout in a closed redesigned votes-list row's middle column (#6221). */
+export interface VoteListRowOutcome {
+  /** "Results pending" while a pseudo-anonymous vote's results are held; null for final results, which show no verdict pill (#7338) */
+  pendingLabel: string | null;
+  /** Tally and the lens suffix joined by " · ", e.g. "11 Yes · 1 abstain · you voted"; null when there is neither */
+  line: string | null;
+}
+
+/** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
+export interface VoteListRowView<T extends Vote = Vote> {
+  row: T;
+  /** Opened in the last day and still awaiting the viewer's ballot */
+  isNew: boolean;
+  middle: VoteListRowMiddle;
+  /** Relative deadline label, or null for drafts and unparseable times */
+  deadline: VoteDeadlineLabel | null;
+  /** Deadline (or closure) date and time in the viewer's time zone, or null */
+  deadlineDate: string | null;
+  /** The instant `deadlineDate` shows, as ISO 8601, so its time-zone tooltip names the zone in effect then; null with no instant */
+  deadlineAt: string | null;
+  /** The row's primary action button (#7201) */
+  action: VoteListRowActionKind;
+  /** Non-voters the reminder bell names, or null for no bell (#7201) */
+  remindCount: number | null;
+  /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
+  needsBallot: boolean;
+  /** A closed vote's outcome, shown in place of `middle`; null keeps the middle column (#6221) */
+  outcome: VoteListRowOutcome | null;
+}
+
+/** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */
+export interface VoteListSection<T extends Vote = Vote> {
+  key: VoteListGroupKey | null;
+  label: string | null;
+  urgent: boolean;
+  rows: VoteListRowView<T>[];
+}
+
+/** Footer of the redesigned votes list (#7101): "Showing {shown} of {total} {noun}" and "Times in your time zone ({zone})". */
+export interface VoteListFooter {
+  shown: number;
+  total: number;
+  noun: string;
+  zone: string;
+}
+
+/** One tab of the redesigned votes list (#6219). */
+export interface VotesListTabDefinition {
+  value: VotesListTab;
+  label: string;
+}
+
+/** How much of its own chrome the votes table renders (#6219): `full` (tabs, toolbar, empty state) or `rows` (only the rows, for a host that renders the rest and owns the filters). */
+export type VotesTableChrome = 'full' | 'rows';
+
+/**
+ * Which empty state the redesigned votes list shows when it has no rows (#6219): `caught-up` (Me lens, nothing awaits a ballot),
+ * `no-votes` (nothing in this scope at all), `no-matches` (search or filters hide every vote), `tab-empty` (other tabs have votes) or `incomplete` (the Me lens list could not load every vote).
+ */
+export type VotesListEmptyState = 'caught-up' | 'no-votes' | 'no-matches' | 'tab-empty' | 'incomplete';
 
 /**
  * Participation summary for one votes-table row
@@ -414,7 +937,7 @@ export interface IndexedVoteResponse {
   user_role?: string;
   /** Invitee's voting eligibility status (e.g. `'Voting Rep'`) */
   user_voting_status?: string;
-  /** When the ballot was cast — empty until the invitee votes; ITX rewrites it on every ballot change */
+  /** Known indexed ballot time — empty until the invitee votes; not a verified guarantee of the latest ballot edit */
   vote_creation_time?: string;
   /** Whether the submitted ballot was an abstention */
   abstained?: boolean;
@@ -678,6 +1201,8 @@ export interface VoteLinkBallot {
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
   pseudo_anonymity?: boolean;
+  /** Meek STV seats to fill (#6669); absent when no winner count is stored upstream */
+  num_winners?: number;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];
   ballot: VoteLinkBallotState;
@@ -964,6 +1489,16 @@ export interface VoteFormValue {
   allow_abstain: boolean;
   /** Whether voters may change a submitted ballot until the vote ends */
   allow_vote_change: boolean;
+  /** Majority quorum select (#6303): a preset percentage, `'custom'`, or `null` for no quorum. Sent only for Majority votes. */
+  quorum_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own quorum, read when `quorum_percentage` is `'custom'` */
+  quorum_percentage_custom: number | null;
+  /** Majority winning-threshold select (#6303): a preset percentage, `'custom'`, or `null` for plurality. Sent only for Majority votes. */
+  winning_threshold_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own winning threshold, read when `winning_threshold_percentage` is `'custom'` */
+  winning_threshold_percentage_custom: number | null;
+  /** Meek STV Seats to fill (#6630); sent only for Meek STV votes */
+  num_winners: number | null;
   /** Array of question form values */
   questions: QuestionFormValue[];
   /** Array of comment-prompt form values (optional, creator authoring only) */
@@ -1000,6 +1535,23 @@ export interface VoteMethodOption {
   disabled?: boolean;
 }
 
+/** A Majority rule select value (#6303): a preset percentage, `'custom'` for the organizer's own number, or `null` for None. */
+export type VoteMajorityRuleChoice = number | 'custom' | null;
+
+/** One preset in the Majority Quorum or Winning Threshold select (#6303). */
+export interface VoteMajorityRuleOption {
+  /** Display label (e.g. "50% or more", "No threshold (most votes wins)") */
+  label: string;
+  /** Select value */
+  value: VoteMajorityRuleChoice;
+}
+
+/** One Voting Type filter choice on the votes table; `null` is All Voting Types. */
+export interface VotePollTypeFilterOption {
+  label: string;
+  value: PollType | null;
+}
+
 /**
  * Extra per-row fields the Create Vote dropdown renders alongside the label and icon a PrimeNG
  * `MenuItem` already carries.
@@ -1016,9 +1568,10 @@ export interface VoteCreateMenuRow {
 }
 
 /**
- * How many group members a Condorcet IRV vote would go to, as the create form knows it
- * @description `idle` when the count doesn't apply (plurality, or no group chosen yet); `error` when
- * the group's members couldn't be fetched, which never blocks the form since the backend accepts the vote.
+ * How many group members a Condorcet IRV or Majority vote would go to, as the create form knows it
+ * @description Condorcet IRV checks it against its voter minimum; Majority shows it as an advisory quorum hint (#6488).
+ * `idle` when the count doesn't apply (other methods, or no group chosen yet); `error` when the group's
+ * members couldn't be fetched, which never blocks the form since the backend accepts the vote.
  */
 export interface VoteEligibleVoterCountState {
   /** Where the count is in its fetch */
@@ -1053,6 +1606,79 @@ export interface VoteReviewCommentPrompt {
   prompt: string;
 }
 
+/** A Majority vote's stored rules (#6392); `null` means the rule is not set. */
+export interface VoteMajorityRules {
+  /** Required turnout percentage, or `null` for no quorum */
+  quorumPercentage: number | null;
+  /** Share of option votes the leader needs, or `null` for plurality */
+  winningThresholdPercentage: number | null;
+}
+
+/**
+ * Live quorum progress of an open Majority vote (#6781), from its indexed counts.
+ * @description `votersNeeded` is the vote detail page's `computeMajorityQuorumStatus` count for the same responses and invited total.
+ */
+export interface VoteQuorumProgress {
+  /** Required turnout percentage */
+  required: number;
+  /** Display turnout percentage, capped like other participation figures */
+  turnoutPercent: number;
+  /** Turnout has reached the quorum */
+  met: boolean;
+  /** More responses needed to reach the quorum; 0 once met */
+  votersNeeded: number;
+  /** Responses received, abstentions included */
+  responses: number;
+  /** Invited electorate */
+  invited: number;
+  /** Invited voters who have not responded yet */
+  notResponded: number;
+  /** The deadline is less than `VOTE_DEADLINE_SOON_DAYS` away (an overdue but still open vote included) */
+  closingSoon: boolean;
+  /** Below quorum and closing soon */
+  atRisk: boolean;
+}
+
+/** Turnout against a Majority vote's quorum (#6392). */
+export interface VoteMajorityQuorumStatus {
+  /** Required turnout percentage, or `null` when no quorum is set */
+  required: number | null;
+  /** Display turnout (votes and abstentions ÷ eligible voters), capped like other participation figures */
+  turnoutPercent: number;
+  /** The quorum rule passes — always true when no quorum is set */
+  met: boolean;
+  /** A quorum is set and turnout has reached it — false when no quorum is set */
+  reached: boolean;
+  /** Additional voters needed to reach the quorum (#6486); 0 when reached, when no quorum is set, or with no recipients */
+  votersNeeded: number;
+}
+
+/** Result of judging one Majority question (#6392). */
+export type VoteMajorityOutcomeResult = 'winner' | 'tie' | 'none';
+
+/** Why a closed Majority question has no winner (#6392). */
+export type VoteMajorityNoWinnerReason = 'quorum_not_met' | 'threshold_not_met' | 'quorum_and_threshold_not_met' | 'no_votes';
+
+/** Majority verdict for one question (#6392), judged in the frontend because upstream computes none. */
+export interface VoteMajorityQuestionOutcome {
+  /** Question identifier */
+  questionId: string;
+  /** Winner, tie, or no winner (always `'none'` while the vote is open) */
+  result: VoteMajorityOutcomeResult;
+  /** Why there is no winner on a closed vote; `null` for a winner, a tie, or an open vote */
+  reason: VoteMajorityNoWinnerReason | null;
+  /** Option texts that won or tied; empty when there is no winner */
+  winnerTexts: string[];
+  /** Leading option texts in ballot order, set for every outcome including no winner, so a missed threshold can name the leader (#6487) */
+  leaderTexts: string[];
+  /** Votes for the leading option */
+  leaderVotes: number;
+  /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
+  leaderShare: number;
+  /** Winning threshold percentage, or `null` for plurality */
+  threshold: number | null;
+}
+
 /**
  * Processed option data for vote results display
  * @description Contains computed values for displaying vote results
@@ -1064,8 +1690,10 @@ export interface VoteResultsOption {
   text: string;
   /** Number of votes received */
   voteCount: number;
-  /** Percentage of total votes (0-100) */
+  /** Share of all responses cast (0-100); on a Majority vote, share of the votes cast for an option, set by applyMajorityOutcomeToQuestions (#6485) */
   percentage: number;
+  /** Unrounded Majority share for bar geometry; other voting methods fall back to percentage. */
+  barPercentage?: number;
   /** Whether this option is the winner (highest votes, no tie) - only for closed votes */
   isWinner: boolean;
   /** Whether this option is tied for the lead - only for closed votes */
@@ -1085,14 +1713,17 @@ export interface VoteResultsQuestion {
   question: string;
   /** Processed options with vote counts and percentages */
   options: VoteResultsOption[];
-  /** Total votes cast for this question */
+  /** Sum of option votes for this question (abstentions excluded) */
   totalVotes: number;
+  /** Majority winning threshold for the bar marker (#6485); null or absent when none */
+  thresholdPercent?: number | null;
 }
 
 /**
  * One-line results summary for a question
  * @description Built by `buildVoteResultsSummary` for the vote detail Overview card, which shows the leading choice
- * instead of the full breakdown; an ended ranked vote's final outcome uses `VoteOverviewOutcome` instead (#6124).
+ * instead of the full breakdown; an ended ranked vote or a closed Majority vote shows its final outcome with `VoteOverviewOutcome`
+ * instead (#6124, #6392).
  */
 export interface VoteResultsSummaryLine {
   /** Question identifier */
@@ -1114,10 +1745,11 @@ export interface VoteOverviewStanding {
 }
 
 /**
- * Method-agnostic final outcome of a ranked question for the vote detail Overview card (#6124)
- * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV) or `buildRankedOverviewOutcome` (IRV, Meek STV)
- * and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows after the winners, capped to
- * `VOTE_OVERVIEW_STANDINGS_LIMIT`; `hiddenCount` is how many more rows the Results tab lists.
+ * Method-agnostic final outcome of a ranked (#6124) or closed Majority (#6392, #6487) question for the vote detail Overview card
+ * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV), `buildRankedOverviewOutcome` (IRV, Meek STV) or
+ * `buildMajorityOverviewOutcome` (Majority), and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows
+ * after the winners, capped to `VOTE_OVERVIEW_STANDINGS_LIMIT` (always empty for Majority); `hiddenCount` is how many more
+ * rows the Results tab lists.
  */
 export interface VoteOverviewOutcome {
   questionId: string;
@@ -1128,6 +1760,8 @@ export interface VoteOverviewOutcome {
   winnerTexts: string[];
   /** How the result was decided; null when there is nothing to explain */
   explanation: string | null;
+  /** Majority no-winner reason shown instead of "No winner could be determined"; unset for ranked outcomes (#6487) */
+  noWinnerText?: string | null;
   standings: VoteOverviewStanding[];
   hiddenCount: number;
 }
@@ -1255,8 +1889,8 @@ export interface IrvRoundSummary {
 
 /**
  * Per-choice vote count in one Meek STV round
- * @description Mirrors lfx-v2-voting-service `MeekSTVVoteCountResponseBody`. ITX computes fractional values; the voting
- * service currently declares them as integers.
+ * @description Mirrors lfx-v2-voting-service `MeekSTVVoteCountResponseBody`. Counts are decimals rounded to two places
+ * by ITX, which the voting service returns as numbers since #6629.
  */
 export interface MeekStvVoteCount {
   /** Choice identifier */
@@ -1274,7 +1908,10 @@ export interface MeekStvElectedChoice {
   choice_id: string;
   /** Votes for this choice when elected */
   vote_count: number;
-  /** Votes over the quota, transferred onward */
+  /**
+   * Votes over the quota, transferred onward. meek-stv v1.0.3 logs the elected choice before it computes the surplus, so
+   * ITX always sends 0 here; `buildMeekStvRoundsView` derives the surplus from `vote_count` and the round's `threshold` (#6050).
+   */
   surplus_votes: number;
 }
 
@@ -1779,15 +2416,213 @@ export interface RankedStandingRow extends RankedStanding {
   statusText: string | null;
 }
 
+/**
+ * One counting round (a column) of the instant-runoff round view, built by `buildIrvRoundsView` (#6152)
+ * @description `continuingBallots` is the round's `total_votes`; `exhaustedBallots` is the running total of ballots with
+ * no continuing choice left; `threshold` is the majority needed to win that round.
+ */
+export interface IrvRoundColumn {
+  roundNumber: number;
+  continuingBallots: number;
+  exhaustedBallots: number;
+  threshold: number;
+  isFinal: boolean;
+}
+
+/**
+ * One candidate's count in one round of the instant-runoff round view (#6152)
+ * @description `percentage` is a whole-number share of that round's continuing ballots. `status` is `out` (null votes
+ * and percentage) once the candidate is no longer in the race, `eliminated` in the round it is eliminated, and
+ * `winner`/`tied` in a final round that eliminates nobody.
+ */
+export interface IrvRoundCell {
+  roundNumber: number;
+  votes: number | null;
+  percentage: number | null;
+  status: 'continuing' | 'eliminated' | 'winner' | 'tied' | 'out';
+}
+
+/** One candidate row of the instant-runoff round view, with a cell per round (#6152). */
+export interface IrvRoundRow {
+  choiceId: string;
+  choiceText: string;
+  cells: IrvRoundCell[];
+}
+
+/** Ballots an eliminated candidate passed to one continuing candidate (#6152). */
+export interface IrvRoundTransfer {
+  choiceId: string;
+  choiceText: string;
+  votes: number;
+}
+
+/**
+ * What happened in one round of the instant-runoff round view, built by `buildIrvRoundsView` (#6152)
+ * @description `kind` is `eliminated` for a round with an elimination; a final round without one follows the displayed
+ * winner or tie. With no displayed winners, it is `exhausted` (no continuing ballots) or `none`. `votes` is the eliminated
+ * candidate's count, or the (first) winner's final count. `transfers` and `exhaustedFromElimination` say where an eliminated
+ * candidate's ballots went; exhaustion is null when transfer details are missing. `tieBreak` is read from the round message.
+ */
+export interface IrvRoundStep {
+  roundNumber: number;
+  kind: 'eliminated' | 'winner' | 'tie' | 'exhausted' | 'none';
+  choiceTexts: string[];
+  votes: number | null;
+  continuingBallots: number;
+  threshold: number;
+  transfers: IrvRoundTransfer[];
+  exhaustedFromElimination: number | null;
+  tieBreak: 'lower_preference' | 'random' | null;
+  tieBreakLevel: number | null;
+}
+
+/** Round-by-round instant-runoff count for a ranked question, rendered by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundsView {
+  rounds: IrvRoundColumn[];
+  rows: IrvRoundRow[];
+  steps: IrvRoundStep[];
+}
+
+/** A round cell with its display text, derived by `lfx-vote-irv-rounds`; `statusLabel` is null for a continuing or out cell (#6152). */
+export interface IrvRoundDisplayCell extends IrvRoundCell {
+  votesText: string;
+  percentageText: string;
+  statusLabel: string | null;
+}
+
+/** A candidate row with display cells, derived by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundDisplayRow extends IrvRoundRow {
+  cells: IrvRoundDisplayCell[];
+}
+
+/** One plain-language line of the round-by-round notes, derived by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundStepLine {
+  roundNumber: number;
+  text: string;
+}
+
+/**
+ * One counting round (a column) of the Meek STV round view, built by `buildMeekStvRoundsView` (#6050)
+ * @description `totalVotes` is the round's `total_votes`; `exhaustedVotes` is the running total of votes with no
+ * continuing choice left; `quota` is the round's `threshold`, the votes an option needs to be elected.
+ */
+export interface MeekStvRoundColumn {
+  roundNumber: number;
+  totalVotes: number;
+  exhaustedVotes: number;
+  quota: number;
+  isFinal: boolean;
+}
+
+/**
+ * One option's count in one round of the Meek STV round view (#6050)
+ * @description `status` is `elected` in the round the option reaches the quota (or in the final round for a winner that
+ * took a remaining seat without reaching it), `seated` in later rounds, `eliminated` in the round it is eliminated, and
+ * `out` (null votes) once it is eliminated or when the round does not count it.
+ */
+export interface MeekStvRoundCell {
+  roundNumber: number;
+  votes: number | null;
+  status: 'continuing' | 'elected' | 'seated' | 'eliminated' | 'out';
+}
+
+/** One option row of the Meek STV round view, with a cell per round (#6050). */
+export interface MeekStvRoundRow {
+  choiceId: string;
+  choiceText: string;
+  cells: MeekStvRoundCell[];
+}
+
+/** Votes one option received in a round from a surplus or an elimination (#6050). */
+export interface MeekStvRedistribution {
+  choiceId: string;
+  choiceText: string;
+  votes: number;
+}
+
+/** An option elected in a Meek STV round, with its count and surplus over that round's quota (#6050). */
+export interface MeekStvElectedStep {
+  choiceText: string;
+  votes: number;
+  surplus: number;
+}
+
+/** An option eliminated in a Meek STV round, with its count (#6050). */
+export interface MeekStvEliminatedStep {
+  choiceText: string;
+  votes: number;
+}
+
+/**
+ * What happened in one round of the Meek STV round view, built by `buildMeekStvRoundsView` (#6050)
+ * @description `surplusMoves` and `transferMoves` are the votes each option received this round from the surplus of the
+ * previous round's elected options (`surplusFrom`) and from the previous round's eliminated options (`transferFrom`).
+ * The source lists are empty when the previous round elected or eliminated nobody. `electedWithoutQuota` names, on the
+ * final step only, the winners the count seated when it ended without their reaching the quota. `eliminatedInTieBreak`
+ * is true when the round also elected an option, so its eliminated options reached the quota but lost the tie-break for
+ * the remaining seats rather than having the fewest votes (#7244).
+ */
+export interface MeekStvRoundStep {
+  roundNumber: number;
+  quota: number;
+  elected: MeekStvElectedStep[];
+  eliminated: MeekStvEliminatedStep[];
+  eliminatedInTieBreak: boolean;
+  electedWithoutQuota: string[];
+  surplusFrom: string[];
+  surplusMoves: MeekStvRedistribution[];
+  transferFrom: string[];
+  transferMoves: MeekStvRedistribution[];
+}
+
+/** Round-by-round Meek STV count for a ranked question, rendered by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundsView {
+  rounds: MeekStvRoundColumn[];
+  rows: MeekStvRoundRow[];
+  steps: MeekStvRoundStep[];
+}
+
+/** A Meek STV round column with its footer values as display text, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundDisplayColumn extends MeekStvRoundColumn {
+  totalVotesText: string;
+  exhaustedVotesText: string;
+  quotaText: string;
+}
+
+/** A Meek STV round cell with its display text, derived by `lfx-vote-meek-stv-rounds`; `statusLabel` identifies elected, previously elected and eliminated options (#6050). */
+export interface MeekStvRoundDisplayCell extends MeekStvRoundCell {
+  votesText: string;
+  statusLabel: string | null;
+}
+
+/** A Meek STV option row with display cells, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundDisplayRow extends MeekStvRoundRow {
+  cells: MeekStvRoundDisplayCell[];
+}
+
+/** The plain-language sentences for one round of the Meek STV round notes, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundStepLine {
+  roundNumber: number;
+  lines: string[];
+}
+
 /** Results view model for a ranked-choice question — projection of PollQuestionResult built by `buildRankedQuestionViews` (vote.utils) and rendered by `lfx-vote-ranked-question-results`. */
 export interface RankedQuestionView {
   questionId: string;
   prompt: string;
+  /** Rank positions 1..N, one per option, then any reported rank beyond N (#6305); every distribution row has one count per rank, in this order */
+  ranks: number[];
   choiceDistributions: RankedChoiceDistribution[];
   /** Final outcome, or null when the payload has no ranked votes */
   outcome: RankedOutcome | null;
   /** Ordered standings rows, empty when `outcome` is null */
   standings: RankedStanding[];
+  /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
+  irvRounds: IrvRoundsView | null;
+  /** Round-by-round count for a Meek STV outcome (`outcome.kind === 'meek_stv'`) with round summaries; null otherwise (#6050) */
+  meekStvRounds: MeekStvRoundsView | null;
+  /** Seats a Meek STV question fills (#6669); null for other methods or when no count is stored */
+  seatCount: number | null;
 }
 
 /** A candidate in a Condorcet IRV question, in `question.choices` order (#5969). */
@@ -1857,6 +2692,8 @@ export interface CondorcetQuestionView {
   rankSummary: CondorcetRankSummaryRow[];
   /** Distinct ballot orderings, most common first; null when individual ballots aren't available */
   ballotPatterns: CondorcetBallotPatternRow[] | null;
+  /** Round-by-round count of the instant-runoff fallback; null unless `usedIrv` and round summaries exist (#6152) */
+  irvRounds: IrvRoundsView | null;
 }
 
 /** Context for polling a named Condorcet vote's ballots on the Results tab (#5969). */

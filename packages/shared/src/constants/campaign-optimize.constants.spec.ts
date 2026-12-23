@@ -15,6 +15,21 @@ describe('CAMPAIGN_MONITOR_ACT_PLATFORMS', () => {
   });
 });
 
+describe('isValidCampaignRefId (Google Ads, #7380)', () => {
+  // Mirrors `resolve-google-ads-campaign`: digits, no leading zero, within int64.
+  it.each([
+    ['24183781329', true],
+    ['9223372036854775807', true],
+    ['', false],
+    ['0', false],
+    ['024183781329', false],
+    ['9223372036854775808', false],
+    ['12a', false],
+  ])('%j -> %s', (id, expected) => {
+    expect(isValidCampaignRefId('google-ads', id)).toBe(expected);
+  });
+});
+
 describe('isValidCampaignRefId (Microsoft Ads)', () => {
   it.each(['1', '413296582', '9223372036854775807'])('accepts %s', (id) => {
     expect(isValidCampaignRefId('microsoft-ads', id)).toBe(true);

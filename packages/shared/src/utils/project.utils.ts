@@ -4,7 +4,7 @@
 import { DRAFT_STAGE_SENTINEL, PROJECT_FORMATION_STAGE_LABELS, TEST_PROJECT_NAMES } from '../constants/project-formation.constants';
 import { ProjectFunding } from '../enums/project-funding.enum';
 import { ProjectStage } from '../enums/project-stage.enum';
-import type { EnrichedPersonaProject, LensItem, Project, ProjectContext, WriterSummary } from '../interfaces';
+import type { EnrichedPersonaProject, LensItem, Project, ProjectContext } from '../interfaces';
 
 export function toProjectContext(project: EnrichedPersonaProject): ProjectContext {
   return {
@@ -74,6 +74,21 @@ export function isFormationStage(stage: string | undefined | null): boolean {
 }
 
 /**
+ * Stages the project Dashboard shows its "Project in formation" block for (#7083): Draft (stored as `Prospect`), Exploratory, Engaged, On hold
+ * and Confidential. Not Disengaged: that project has left formation. Distinct from {@link isFormationStage}, which gates the header badge.
+ */
+export function isFormationBlockStage(stage: string | undefined | null): boolean {
+  return (
+    stage === ProjectStage.Prospect ||
+    stage === ProjectStage.FormationExploratory ||
+    stage === ProjectStage.FormationEngaged ||
+    stage === ProjectStage.FormationOnHold ||
+    stage === ProjectStage.FormationConfidential ||
+    stage === DRAFT_STAGE_SENTINEL
+  );
+}
+
+/**
  * Short display label for a project's Formation sub-stage (e.g. `'Engaged'`), or `null` when
  * `stage` isn't a Formation sub-stage. Single source of truth for every Formation UI surface —
  * the dashboard badge/subtitle, the sidebar Formation card, and the project-selector tag.
@@ -91,21 +106,4 @@ export function getFormationSubStageLabel(stage: string | undefined | null): str
     return DRAFT_STAGE_SENTINEL;
   }
   return Object.hasOwn(PROJECT_FORMATION_STAGE_LABELS, stage) ? (PROJECT_FORMATION_STAGE_LABELS[stage as ProjectStage] ?? null) : null;
-}
-
-/**
- * Reduces a project list to a {@link WriterSummary} — whether it contains at least one
- * writer-held foundation, and at least one writer-held non-foundation project. Filters to
- * `writer === true` itself so callers can't accidentally widen access by passing an
- * un-access-checked or differently-scoped list (LFXV2-2857): both `WriterGrantsService`'s
- * deferred sweep (client, over the unscoped `getProjects()` result) and
- * `ProjectService.getWriterSummary` (server, over the already writer-filtered
- * `getDirectGrantProjects()` result) call this so the two runtimes can't drift apart.
- */
-export function summarizeWriterGrants(projects: Project[]): WriterSummary {
-  const writerProjects = projects.filter((project) => project.writer === true);
-  return {
-    hasWriterFoundation: writerProjects.some((project) => computeIsFoundation(project)),
-    hasWriterProject: writerProjects.some((project) => !computeIsFoundation(project)),
-  };
 }

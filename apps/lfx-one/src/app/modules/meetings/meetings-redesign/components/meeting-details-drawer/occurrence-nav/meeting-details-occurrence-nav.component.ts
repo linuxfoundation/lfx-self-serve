@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   MeetingDetailsOccurrenceOption,
@@ -21,11 +21,13 @@ import {
   isPastMeetingCalendarRow,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
+import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
-import { distinctUntilChanged, filter, map, switchMap } from 'rxjs';
+import { distinctUntilChanged, filter, map, of, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
 
@@ -37,7 +39,7 @@ import { MeetingDetailsContext } from '../meeting-details.context';
  */
 @Component({
   selector: 'lfx-meeting-details-occurrence-nav',
-  imports: [DatePipe, UiBadgeComponent, UiButtonComponent, UiSwitchComponent, UiSwitchOptionComponent],
+  imports: [DatePipe, ScrollShadowDirective, UiBadgeComponent, UiButtonComponent, UiSwitchComponent, UiSwitchOptionComponent],
   templateUrl: './meeting-details-occurrence-nav.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
@@ -46,6 +48,11 @@ export class MeetingDetailsOccurrenceNavComponent {
   private readonly context = inject(MeetingDetailsContext);
   private readonly meetingService = inject(MeetingService);
 
+  /** Scroll edges of the open menu's dates, which place its fades. */
+  protected readonly listScroll = viewChild(ScrollShadowDirective);
+
+  /** The menu is 380px in the drawer and 340px on the meeting page. */
+  protected readonly menuWidth = inject(UiDrawerContext, { optional: true }) ? 380 : 340;
   /** The menu tab picked; null follows the shown date. */
   protected readonly menuTab = signal<'upcoming' | 'past' | null>(null);
   protected readonly timeline: Signal<OccurrenceNavItem[]> = this.initTimeline();
@@ -87,9 +94,9 @@ export class MeetingDetailsOccurrenceNavComponent {
     const series = toSignal(
       toObservable(this.context.meeting).pipe(
         filter((meeting) => !!meeting.recurrence || getMeetingSeriesUid(meeting) !== meeting.id),
-        map((meeting) => ({ id: getMeetingSeriesUid(meeting), password: meeting.password ?? null })),
+        map((meeting) => ({ id: getMeetingSeriesUid(meeting), password: meeting.password ?? null, timeline: meeting.series_timeline })),
         distinctUntilChanged((a, b) => a.id === b.id && a.password === b.password),
-        switchMap(({ id, password }) => this.meetingService.getPublicMeetingOccurrences(id, password))
+        switchMap(({ id, password, timeline }) => (timeline ? of(timeline) : this.meetingService.getPublicMeetingOccurrences(id, password)))
       ),
       { initialValue: empty }
     );

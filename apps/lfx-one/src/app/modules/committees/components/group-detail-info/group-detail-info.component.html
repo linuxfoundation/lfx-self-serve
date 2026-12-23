@@ -1,0 +1,320 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<div class="flex flex-wrap gap-[8px]" data-testid="group-detail-info-actions">
+  @if (charterUrl(); as url) {
+    <lfx-ui-button
+      class="min-w-0 flex-1"
+      fullWidth
+      size="small"
+      variant="secondary"
+      icon="fa-light fa-file-contract"
+      [href]="url"
+      [lfxUiTooltip]="charterUpdated()"
+      [lfxUiTooltipDisabled]="!charterUpdated()"
+      data-testid="group-detail-info-charter"
+      >Charter</lfx-ui-button
+    >
+  }
+  @if (canEdit()) {
+    @if (charterUrl()) {
+      <lfx-ui-button
+        size="small"
+        variant="secondary"
+        icon="fa-light fa-pen-to-square"
+        iconOnly
+        ariaLabel="Edit charter"
+        lfxUiTooltip="Edit charter"
+        (click)="editCharterRequested.emit()"
+        data-testid="group-detail-info-edit-charter" />
+    } @else {
+      <lfx-ui-button
+        class="min-w-0 flex-1"
+        fullWidth
+        size="small"
+        variant="secondary"
+        icon="fa-light fa-plus"
+        (click)="editCharterRequested.emit()"
+        data-testid="group-detail-info-edit-charter"
+        >Add charter</lfx-ui-button
+      >
+    }
+  }
+  <lfx-ui-button
+    class="w-full"
+    fullWidth
+    size="small"
+    variant="secondary"
+    icon="fa-light fa-calendar-arrow-down"
+    (click)="subscribeRequested.emit()"
+    data-testid="group-detail-info-subscribe"
+    >Subscribe to calendar</lfx-ui-button
+  >
+</div>
+
+@if (channels().length || canEdit()) {
+  <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-channels'" data-testid="group-detail-info-channels">
+    <h3 [id]="idPrefix + '-channels'" class="gd-info-title">Channels</h3>
+    @if (channels().length) {
+      <div class="flex flex-col overflow-hidden rounded-ui-md border border-gray-200 bg-white">
+        @for (channel of channels(); track channel.key) {
+          <ng-template #channelBody>
+            <span
+              class="flex size-[32px] flex-none items-center justify-center rounded-[6px] shadow-[0_0_0_1px_var(--ui-neutral-alpha-200)]"
+              [class]="channel.tileClass ?? 'bg-white text-gray-600'">
+              <i [class]="channel.icon + ' text-[15px]'" aria-hidden="true"></i>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col gap-[1px]">
+              <span class="flex min-w-0 items-center gap-[6px]">
+                <span
+                  class="min-w-0 truncate text-[13px] font-semibold text-gray-900"
+                  [lfxUiTooltip]="channel.title"
+                  [lfxUiTooltipDisabled]="!truncated().has(channel.key + '-title')"
+                  [attr.data-truncate-key]="channel.key + '-title'"
+                  >{{ channel.title }}</span
+                >
+                @if (channel.isPublic !== undefined) {
+                  <lfx-ui-badge class="flex-none" variant="line" size="sm" [tone]="channel.isPublic ? 'success' : 'neutral'">{{
+                    channel.isPublic ? 'Public' : 'Private'
+                  }}</lfx-ui-badge>
+                }
+              </span>
+              <span
+                class="truncate text-[12px] text-gray-500"
+                [lfxUiTooltip]="channel.handle"
+                [lfxUiTooltipDisabled]="!truncated().has(channel.key + '-handle')"
+                [attr.data-truncate-key]="channel.key + '-handle'"
+                >{{ channel.handle }}</span
+              >
+            </span>
+          </ng-template>
+          @if (channel.href) {
+            <a
+              class="gd-ch flex min-w-0 items-center gap-[11px] py-[10px] pl-[10px] pr-[14px] no-underline hover:bg-gray-50"
+              [href]="channel.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              [attr.data-testid]="'group-detail-info-channel-' + channel.key">
+              <ng-container [ngTemplateOutlet]="channelBody" />
+              <i class="gd-ch-arrow fa-light fa-arrow-up-right flex-none text-[12px] text-gray-500" aria-hidden="true"></i>
+            </a>
+          } @else {
+            <div
+              class="gd-ch flex min-w-0 items-center gap-[11px] py-[10px] pl-[10px] pr-[14px]"
+              [attr.data-testid]="'group-detail-info-channel-' + channel.key">
+              <ng-container [ngTemplateOutlet]="channelBody" />
+            </div>
+          }
+        }
+      </div>
+    } @else {
+      <div class="flex flex-col items-start gap-[8px]" data-testid="group-detail-info-channels-empty">
+        <p class="text-[12px] text-gray-500">No channels connected yet.</p>
+        <lfx-ui-button
+          size="small"
+          variant="tertiary-accent"
+          icon="fa-light fa-plus"
+          (click)="addChannelRequested.emit()"
+          data-testid="group-detail-info-add-channel"
+          >Add channel</lfx-ui-button
+        >
+      </div>
+    }
+  </section>
+}
+
+@if (canViewRoster()) {
+  <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-leadership'" data-testid="group-detail-info-leadership">
+    <div class="flex items-center justify-between gap-[8px]">
+      <h3 [id]="idPrefix + '-leadership'" class="gd-info-title">Leadership</h3>
+      @if (canEdit() && !membersLoading() && !membersError()) {
+        <lfx-ui-button
+          class="-my-[4px]"
+          size="tiny"
+          variant="tertiary"
+          icon="fa-light fa-pen-to-square"
+          iconOnly
+          ariaLabel="Edit chairs"
+          lfxUiTooltip="Edit chairs"
+          (click)="editChairsRequested.emit()"
+          data-testid="group-detail-info-edit-chairs" />
+      }
+    </div>
+    @if (membersLoading()) {
+      <lfx-ui-skeleton height="28px" />
+      <lfx-ui-skeleton height="28px" />
+    } @else if (membersError()) {
+      <p class="text-[12px] text-gray-400" data-testid="group-detail-info-leadership-error">Leadership couldn't be loaded.</p>
+    } @else {
+      @for (leader of leaders(); track leader.uid) {
+        @let leaderName = leader.first_name + ' ' + leader.last_name;
+        <div class="flex min-w-0 items-center gap-[10px]" data-testid="group-detail-info-leader">
+          <lfx-ui-avatar class="flex-none" [size]="28" [name]="leaderName" />
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="flex min-w-0 items-center gap-[6px]">
+              <span
+                class="min-w-0 truncate text-[13px] font-medium text-gray-900"
+                [lfxUiTooltip]="leaderName"
+                [lfxUiTooltipDisabled]="!truncated().has(leader.uid + '-name')"
+                [attr.data-truncate-key]="leader.uid + '-name'"
+                >{{ leaderName }}</span
+              >
+              <lfx-ui-badge class="flex-none" variant="line" size="sm">{{ leader.role?.name }}</lfx-ui-badge>
+            </span>
+            @if (leader.organization?.name) {
+              <span
+                class="truncate text-[11px] text-gray-400"
+                [lfxUiTooltip]="leader.organization?.name ?? ''"
+                [lfxUiTooltipDisabled]="!truncated().has(leader.uid + '-org')"
+                [attr.data-truncate-key]="leader.uid + '-org'"
+                >{{ leader.organization?.name }}</span
+              >
+            }
+          </span>
+        </div>
+      } @empty {
+        <p class="flex items-center gap-[8px] text-[12px] text-gray-400" data-testid="group-detail-info-leadership-empty">
+          <i class="fa-light fa-user-crown text-gray-300" aria-hidden="true"></i>No chairs assigned
+        </p>
+      }
+    }
+  </section>
+}
+
+@if (showEngagement()) {
+  <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-engagement'" data-testid="group-detail-info-engagement">
+    <div class="flex items-center justify-between gap-[8px]">
+      <h3 [id]="idPrefix + '-engagement'" class="gd-info-title">Engagement</h3>
+      <lfx-ui-switch
+        class="-my-[4px]"
+        size="tiny"
+        ariaLabel="Engagement window"
+        [value]="engagementWindow()"
+        (valueChange)="onWindowChange($event)"
+        data-testid="group-detail-info-engagement-window">
+        @for (option of windowOptions; track option.id) {
+          <lfx-ui-switch-option [value]="option.id" [label]="option.label" />
+        }
+      </lfx-ui-switch>
+    </div>
+    @if (engagementLoading()) {
+      <lfx-ui-skeleton height="120px" />
+    } @else if (!engagement() || !engagementAvailable()) {
+      <div class="flex flex-col items-center gap-[4px] px-[8px] py-[16px] text-center" data-testid="group-detail-info-engagement-empty">
+        <i class="fa-light fa-chart-line mb-[4px] text-[22px] text-gray-300" aria-hidden="true"></i>
+        <span class="text-[13px] font-medium text-gray-500">{{ engagement() ? 'Attendance data coming soon' : 'Attendance data unavailable' }}</span>
+        <span class="text-[12px] text-gray-400">{{
+          engagement() ? "Meeting attendance rollups for this group aren't available yet." : "Engagement metrics can't be shown right now."
+        }}</span>
+      </div>
+    } @else {
+      <dl class="flex flex-col rounded-ui-md border border-gray-200 bg-white">
+        @for (row of engagementRows(); track row.key) {
+          <div class="gd-eng-row flex items-center gap-[10px] px-[14px] py-[10px]" [attr.data-testid]="'group-detail-info-engagement-' + row.key">
+            <i [class]="row.icon + ' gd-info-icon text-gray-500'" aria-hidden="true"></i>
+            <dt class="min-w-0 flex-1">
+              <span class="gd-eng-label" tabindex="0" role="note" [lfxUiTooltip]="row.tip">{{ row.label }}</span>
+            </dt>
+            <dd class="text-[12px] font-semibold" [class.text-ui-warning-700]="row.warn" [class.text-gray-900]="!row.warn">
+              @if (row.value === null) {
+                <span aria-hidden="true">—</span><span class="sr-only">Not available</span>
+              } @else {
+                {{ row.value }}
+              }
+            </dd>
+          </div>
+        }
+      </dl>
+      @if (engagement()?.data_source === 'mock') {
+        <lfx-ui-badge class="self-start" variant="line" size="sm" tone="warning" data-testid="group-detail-info-engagement-mock">Sample data</lfx-ui-badge>
+      }
+    }
+  </section>
+}
+
+<section class="flex flex-col gap-[14px]" [attr.aria-labelledby]="idPrefix + '-details'" data-testid="group-detail-info-details">
+  <h3 [id]="idPrefix + '-details'" class="gd-info-title -mb-[12px]">Group details</h3>
+  <dl class="contents">
+    @if (parentProjectName(); as project) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i class="fa-light fa-diagram-project gd-info-icon" aria-hidden="true"></i>Parent project</dt>
+        <dd class="gd-info-value">
+          @if (group().project_uid && group().project_slug) {
+            <button type="button" class="gd-info-link" (click)="projectNavigationRequested.emit()" data-testid="group-detail-info-project">
+              {{ project }}
+            </button>
+          } @else {
+            <span data-testid="group-detail-info-project">{{ project }}</span>
+          }
+        </dd>
+      </div>
+    }
+    @if (group().category; as category) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i [class]="typeIcon() + ' gd-info-icon'" aria-hidden="true"></i>Type</dt>
+        <dd class="gd-info-value" data-testid="group-detail-info-type">{{ category }}</dd>
+      </div>
+    }
+    <div class="gd-info-row">
+      <dt class="gd-info-label">
+        <i [class]="(group().public ? 'fa-light fa-globe' : 'fa-light fa-lock') + ' gd-info-icon'" aria-hidden="true"></i>Visibility
+      </dt>
+      <dd class="gd-info-value" data-testid="group-detail-info-visibility">{{ group().public ? 'Public' : 'Private' }}</dd>
+    </div>
+    @if (group().join_mode; as joinMode) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i [class]="joinModeIcon() + ' gd-info-icon'" aria-hidden="true"></i>Join mode</dt>
+        <dd class="gd-info-value" data-testid="group-detail-info-join-mode">{{ joinMode | joinModeLabel }}</dd>
+      </div>
+    }
+    <div class="gd-info-row">
+      <dt class="gd-info-label"><i class="fa-light fa-check-to-slot gd-info-icon" aria-hidden="true"></i>Voting</dt>
+      <dd class="gd-info-value" data-testid="group-detail-info-voting">{{ group().enable_voting ? 'Enabled' : 'Disabled' }}</dd>
+    </div>
+    <div class="gd-info-row">
+      <dt class="gd-info-label"><i class="fa-light fa-arrows-repeat gd-info-icon" aria-hidden="true"></i>Meeting cadence</dt>
+      <dd class="gd-info-value" data-testid="group-detail-info-cadence">
+        @if (meetingsLoading()) {
+          <lfx-ui-skeleton width="80%" height="14px" />
+        } @else {
+          {{ cadence() }}
+        }
+      </dd>
+    </div>
+    @if (parentGroup(); as parent) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i class="fa-light fa-sitemap gd-info-icon" aria-hidden="true"></i>Parent group</dt>
+        <dd class="gd-info-value">
+          <button type="button" class="gd-info-link" (click)="parentGroupNavigationRequested.emit()" data-testid="group-detail-info-parent-group">
+            {{ parent.name }}
+          </button>
+        </dd>
+      </div>
+    }
+    @if (!subGroupsLoading() && subGroups().length) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i class="fa-light fa-sitemap gd-info-icon" aria-hidden="true"></i>Sub-groups</dt>
+        <dd class="gd-info-value flex flex-col items-start gap-[4px]">
+          @for (subGroup of subGroups(); track subGroup.uid) {
+            <button type="button" class="gd-info-link" (click)="subGroupNavigationRequested.emit(subGroup)" data-testid="group-detail-info-sub-group">
+              {{ subGroup.name }}
+            </button>
+          }
+        </dd>
+      </div>
+    }
+    @if (group().created_at; as created) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i class="fa-light fa-calendar-plus gd-info-icon" aria-hidden="true"></i>Created</dt>
+        <dd class="gd-info-value" data-testid="group-detail-info-created">{{ created | date: 'MMM d, y' : 'UTC' }}</dd>
+      </div>
+    }
+    @if (group().updated_at; as updated) {
+      <div class="gd-info-row">
+        <dt class="gd-info-label"><i class="fa-light fa-clock-rotate-left gd-info-icon" aria-hidden="true"></i>Last updated</dt>
+        <dd class="gd-info-value" data-testid="group-detail-info-updated">{{ updated | date: 'MMM d, y' : 'UTC' }}</dd>
+      </div>
+    }
+  </dl>
+</section>

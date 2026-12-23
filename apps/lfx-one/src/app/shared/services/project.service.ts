@@ -10,6 +10,7 @@ import {
   Project,
   ProjectDocument,
   ProjectDocumentType,
+  ProjectRoleCheckOptions,
   UpdateDocumentRequest,
   UpdateFormationRecordRequest,
   WriterSummary,
@@ -17,6 +18,7 @@ import {
 import { BehaviorSubject, catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
 
 import { retryTransientHttpError } from '@shared/utils/http-error.utils';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -26,8 +28,9 @@ export class ProjectService {
   public project$: BehaviorSubject<Project | null> = new BehaviorSubject<Project | null>(null);
 
   private readonly http = inject(HttpClient);
-  private readonly projectCache = new Map<string, Observable<Project | null>>();
-  private readonly strictProjectCache = new Map<string, Observable<Project>>();
+  private readonly uploadQueue = inject(UploadQueueService);
+  // One cache for getProject and getProjectStrict, keyed by identifier plus role-check suffix (#6980).
+  private readonly projectCache = new Map<string, Observable<Project>>();
   private readonly projectsCache = new Map<string, Observable<Project[]>>();
   private slugsCache$: Observable<string[] | null> | null = null;
 
@@ -106,16 +109,15 @@ export class ProjectService {
   /**
    * Fail-closed on error: emits `null` (grants nothing), which `WriterGrantsService` surfaces as a
    * failed lookup the menu can offer to retry, rather than as "no writer grants". One retry, transient errors only — this is the
-   * bootstrap-critical fast path (LFXV2-2857), so a bare blip shouldn't leave the caller's lens
-   * set narrowed until the (much slower) deferred sweep eventually resolves it instead.
+   * only writer-grant lookup on bootstrap (LFXV2-2857, #6419): the server returns the complete answer,
+   * inherited grants included, so a bare blip shouldn't leave the caller's lens set narrowed.
    *
    * `timeout()` sits downstream of `retryTransientHttpError()` in the pipe, so the attempt, the
    * retry delay, and the retried attempt all share one `WRITER_SUMMARY_TIMEOUT_MS` budget rather
    * than each attempt getting its own — a transient failure followed by a stalled retry still
-   * fails closed at that one bound, instead of running up to roughly twice it. `WriterGrantsService`
-   * only schedules its deferred sweep once this call settles, so that bound matters: an unbounded
-   * hang here would silently starve the sweep — the recovery path for a stalled fast path — for
-   * the whole session.
+   * fails closed at that one bound, instead of running up to roughly twice it. That bound matters:
+   * `WriterGrantsService.summaryResolved` waits for this call to settle, so an unbounded hang here
+   * would leave consumers that decide "no access" pending for the whole session.
    */
   public getWriterSummary(): Observable<WriterSummary | null> {
     return this.http.get<WriterSummary>('/api/projects/writer-summary').pipe(
@@ -132,55 +134,26 @@ export class ProjectService {
   /**
    * Fetches a project by slug OR uid — the BFF `GET /api/projects/:slug` route sniffs UUIDs and
    * resolves them via getProjectById, so callers holding either identifier can use this method.
-   * Note the two identifiers cache under separate keys for the same project.
+   * A null-mapping view of {@link getProjectStrict}: it shares that method's one cache (superset
+   * reuse, slug/uid aliasing and eviction included), logs and maps any HTTP failure to `null`, and
+   * with `current` writes the result to `project$` / `project` for each subscriber. A failed lookup
+   * has already evicted its cache entry, so the next call retries.
    * `strictWriter` opts into a failure-preserving writer check, isolated from ordinary cached
    * lookups. A failed check emits null and evicts the entry, so the caller can offer a retry.
    */
-  public getProject(
-    slugOrUid: string,
-    current: boolean = true,
-    options?: { meetingCoordinator?: boolean; auditor?: boolean; strictWriter?: boolean }
-  ): Observable<Project | null> {
-    const cacheKey = `${slugOrUid}:${current}${this.roleCheckCacheSuffix(options)}`;
-    if (!this.projectCache.has(cacheKey)) {
-      const params = this.buildRoleCheckParams(options);
-      const project$ = this.http.get<Project>(`/api/projects/${slugOrUid}`, { params }).pipe(
-        // Evict on source error, before catchError/shareReplay: shareReplay keeps its source
-        // subscription alive after downstream unsubscribes (refCount: false), so a canceled
-        // navigation can let the request fail with zero subscribers — a downstream eviction
-        // tap would never run and the entry would replay the catchError'd null to the next
-        // lookup instead of retrying (matches the meeting and mailing-list detail caches).
-        tap({ error: () => this.projectCache.delete(cacheKey) }),
-        catchError((error) => {
-          console.error('Failed to fetch project:', error);
-          return of(null);
-        }),
-        // Same failed-role-check eviction as getProjectStrict, upstream of shareReplay so a canceled
-        // navigation still evicts — a pinned blip would otherwise replay access-lost all session.
-        tap((project) => {
-          if (project !== null && this.roleCheckFailed(project, options)) {
-            this.projectCache.delete(cacheKey);
-          }
-        }),
-        shareReplay(1),
-        tap((project) => {
-          if (current) {
-            this.project$.next(project);
-            this.project.set(project);
-          }
-          // null only ever comes from the catchError above — evict failures so the next
-          // caller retries instead of replaying a transient error for the rest of the
-          // session (GH-1570: a poisoned entry would pin the newsletter guard and route
-          // reconciliation to a stale context). Concurrent subscribers still share this
-          // emission; only future lookups re-fetch.
-          if (!project) {
-            this.projectCache.delete(cacheKey);
-          }
-        })
-      );
-      this.projectCache.set(cacheKey, project$);
-    }
-    return this.projectCache.get(cacheKey)!;
+  public getProject(slugOrUid: string, current: boolean = true, options?: ProjectRoleCheckOptions): Observable<Project | null> {
+    return this.getProjectStrict(slugOrUid, options).pipe(
+      catchError((error) => {
+        console.error('Failed to fetch project:', error);
+        return of(null);
+      }),
+      tap((project) => {
+        if (current) {
+          this.project$.next(project);
+          this.project.set(project);
+        }
+      })
+    );
   }
 
   /**
@@ -188,37 +161,72 @@ export class ProjectService {
    * for callers that must distinguish a missing project (400/404) from an upstream
    * outage (5xx) — e.g. the newsletter reader's SSR 404 signaling, the newsletter
    * access guard's confirmed-missing degradation (GH-1570), and writerGuard's
-   * transient-vs-denial classification (GH-2176). shareReplay-cached like
-   * getProject so a deep link's stacked callers (the guard's mount- and child-route
-   * invocations, then route reconciliation) share one request per identifier; the
-   * entry evicts on error so a transient failure retries on the next lookup instead
-   * of replaying for the session. Cached separately from getProject's null-mapping
-   * entries and side-effect free (does not touch the active-project state). Note the
-   * slug and uid forms cache under separate keys for the same project.
-   * `options` mirrors getProject's role-check query params, with matching `:mc`/`:aud`
-   * cache-key suffixes so a role-scoped entry never collides with the plain one.
+   * transient-vs-denial classification (GH-2176). Side-effect free (does not touch the
+   * active-project state).
+   *
+   * One `shareReplay` cache serves this method and {@link getProject} (#6980), so a page load's
+   * stacked callers — the selected-project guards, `writerGuard`, route reconciliation and
+   * `ProjectContextService` — share one request:
+   * - **Superset reuse.** Without `strictWriter`, a cached or in-flight entry for the same
+   *   identifier whose role checks cover the requested ones answers the lookup — the
+   *   `PROJECT_ACCESS_LOOKUP` (`:mc:aud`) entry serves plain, `:mc` and `:aud` lookups, but a
+   *   plain entry never serves an `:mc` request. `strictWriter` entries match exactly, both ways:
+   *   their `writer` comes from a failure-preserving check the ordinary lookup doesn't make.
+   * - **Aliasing.** A successful entry is also registered under the project's `uid` and `slug` with
+   *   the same role-check suffix, when those keys are free, so a slug lookup answers a later uid one.
+   *   Only an entry still cached under its own key aliases: a response that lands after an eviction
+   *   (e.g. a formation-record write) serves its waiting subscribers but re-registers nothing.
+   * - **Recovery before sharing.** One transient-error retry (`retryTransientHttpError`) runs
+   *   upstream of `shareReplay`, so every subscriber of a shared entry — the retrying guard and the
+   *   null-mapping `getProject` page lookups alike — receives the recovered answer. Callers must not
+   *   add their own retry on top: it would only resubscribe an already-retried, evicted entry.
+   * - **Eviction.** A source error that outlives that retry, or a failed requested role check (a
+   *   requested field absent on HTTP 200), drops every key pointing at the entry, upstream of
+   *   `shareReplay`, so the failure retries on the next lookup instead of replaying for the session.
    */
-  public getProjectStrict(slugOrUid: string, options?: { meetingCoordinator?: boolean; auditor?: boolean; strictWriter?: boolean }): Observable<Project> {
-    const cacheKey = `${slugOrUid}${this.roleCheckCacheSuffix(options)}`;
-    if (!this.strictProjectCache.has(cacheKey)) {
-      const params = this.buildRoleCheckParams(options);
-      const project$ = this.http.get<Project>(`/api/projects/${encodeURIComponent(slugOrUid)}`, { params }).pipe(
-        // Evict on source error, before shareReplay pins it — shareReplay keeps its source
-        // subscription alive after downstream unsubscribes (refCount: false), so a canceled
-        // navigation could otherwise pin the error for the session (same race as getProject).
-        tap({ error: () => this.strictProjectCache.delete(cacheKey) }),
+  public getProjectStrict(slugOrUid: string, options?: ProjectRoleCheckOptions): Observable<Project> {
+    const suffix = this.roleCheckCacheSuffix(options);
+    const reusable = this.findReusableEntry(slugOrUid, options);
+    if (reusable) {
+      return reusable;
+    }
+
+    const params = this.buildRoleCheckParams(options);
+    const cacheKey = `${slugOrUid}${suffix}`;
+    const project$: Observable<Project> = this.http.get<Project>(`/api/projects/${encodeURIComponent(slugOrUid)}`, { params }).pipe(
+      // Recover a transient blip before sharing (#6980): a guard and a page lookup that share this
+      // request must both see the retried answer, not only the subscriber that retried.
+      retryTransientHttpError(),
+      // Evict on source error (after the retry), before shareReplay pins it — shareReplay keeps its source
+      // subscription alive after downstream unsubscribes (refCount: false), so a canceled
+      // navigation can let the request fail with zero subscribers — a downstream eviction
+      // tap would never run and the entry would replay the error for the session.
+      tap({ error: () => this.evictEntry(project$) }),
+      tap((project) => {
         // Evict the failed-role-check shape (a requested field absent on HTTP 200), or the cache
         // replays the blip all session and the guard's "try again" can't succeed.
-        tap((project) => {
-          if (this.roleCheckFailed(project, options)) {
-            this.strictProjectCache.delete(cacheKey);
+        if (this.roleCheckFailed(project, options)) {
+          this.evictEntry(project$);
+          return;
+        }
+        // Register the same entry under the other identifier only on success, and only while it is
+        // still cached under its own key — evictProjectCaches may have cleared it mid-flight, and
+        // re-registering then would replay the pre-write record for the session. So an alias never
+        // outlives or poisons its source; evictEntry drops every key that points at it.
+        if (this.projectCache.get(cacheKey) !== project$) {
+          return;
+        }
+        for (const alias of [project.uid, project.slug]) {
+          const aliasKey = `${alias}${suffix}`;
+          if (alias && !this.projectCache.has(aliasKey)) {
+            this.projectCache.set(aliasKey, project$);
           }
-        }),
-        shareReplay(1)
-      );
-      this.strictProjectCache.set(cacheKey, project$);
-    }
-    return this.strictProjectCache.get(cacheKey)!;
+        }
+      }),
+      shareReplay(1)
+    );
+    this.projectCache.set(cacheKey, project$);
+    return project$;
   }
 
   public getProjectSfid(uid: string): Observable<string | null> {
@@ -253,30 +261,6 @@ export class ProjectService {
     return this.http.get<PendingActionItem[]>('/api/projects/pending-action-surveys', { params }).pipe(
       catchError((error) => {
         console.error('Failed to fetch pending action surveys:', error);
-        return of([]);
-      })
-    );
-  }
-
-  /**
-   * Get all pending actions (surveys + meetings + votes + RSVPs) for the current user.
-   * Omit all arguments to run unscoped across all of the user's FGA grants (Me-lens — one
-   * request instead of N project-scoped fan-outs). Provide `projectSlug` and `projectUid` to
-   * scope to a single project (project/foundation-lens dashboards).
-   * @param projectSlug - Optional project slug for survey filtering
-   * @param projectUid - Optional project UID for meeting/vote filtering
-   * @param persona - Optional persona for telemetry (no longer drives behavior)
-   * @returns Observable of pending action items
-   */
-  public getPendingActions(projectSlug?: string, projectUid?: string, persona?: string): Observable<PendingActionItem[]> {
-    let params = new HttpParams();
-    if (projectSlug) params = params.set('projectSlug', projectSlug);
-    if (projectUid) params = params.set('projectUid', projectUid);
-    if (persona) params = params.set('persona', persona);
-
-    return this.http.get<PendingActionItem[]>('/api/user/pending-actions', { params }).pipe(
-      catchError((error) => {
-        console.error('Failed to fetch pending actions:', error);
         return of([]);
       })
     );
@@ -320,12 +304,14 @@ export class ProjectService {
       params = params.set('folder_uid', metadata.folder_uid);
     }
 
-    return this.http
-      .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   /**
@@ -358,7 +344,7 @@ export class ProjectService {
    * check fails (HTTP 200, not an error), so absence on a requested check means "unknown", not "no
    * role". Writers skip the checks server-side and unrequested checks legitimately omit the field.
    */
-  private roleCheckFailed(project: Project, options?: { meetingCoordinator?: boolean; auditor?: boolean; strictWriter?: boolean }): boolean {
+  private roleCheckFailed(project: Project, options?: ProjectRoleCheckOptions): boolean {
     if (project.writer === true) {
       return false;
     }
@@ -369,7 +355,7 @@ export class ProjectService {
    * Role-check query params shared by getProject/getProjectStrict — one builder so a future
    * role flag can't be added to one lookup but not the other.
    */
-  private buildRoleCheckParams(options?: { meetingCoordinator?: boolean; auditor?: boolean; strictWriter?: boolean }): HttpParams | undefined {
+  private buildRoleCheckParams(options?: ProjectRoleCheckOptions): HttpParams | undefined {
     let params: HttpParams | undefined;
     if (options?.meetingCoordinator) {
       params = new HttpParams().set('meeting_coordinator', 'true');
@@ -384,14 +370,44 @@ export class ProjectService {
   }
 
   /** Cache-key suffix for the role-check variants — a role-scoped entry never collides with the plain one. */
-  private roleCheckCacheSuffix(options?: { meetingCoordinator?: boolean; auditor?: boolean; strictWriter?: boolean }): string {
+  private roleCheckCacheSuffix(options?: ProjectRoleCheckOptions): string {
     return `${options?.meetingCoordinator ? ':mc' : ''}${options?.auditor ? ':aud' : ''}${options?.strictWriter ? ':writer-strict' : ''}`;
+  }
+
+  /**
+   * The cached or in-flight entry that can answer this lookup: the exact key first, then, unless
+   * `strictWriter` is set, the widest entry for the same identifier whose role checks cover the
+   * requested ones (`:mc:aud`, then `:mc`, `:aud`, plain). Never reuses a `strictWriter` entry, and
+   * never lets a narrower entry answer a role check it didn't make.
+   */
+  private findReusableEntry(slugOrUid: string, options?: ProjectRoleCheckOptions): Observable<Project> | undefined {
+    const exact = this.projectCache.get(`${slugOrUid}${this.roleCheckCacheSuffix(options)}`);
+    if (exact || options?.strictWriter) {
+      return exact;
+    }
+    const candidates: ProjectRoleCheckOptions[] = [{ meetingCoordinator: true, auditor: true }, { meetingCoordinator: true }, { auditor: true }, {}];
+    for (const candidate of candidates) {
+      const covers = (!options?.meetingCoordinator || candidate.meetingCoordinator === true) && (!options?.auditor || candidate.auditor === true);
+      const entry = covers ? this.projectCache.get(`${slugOrUid}${this.roleCheckCacheSuffix(candidate)}`) : undefined;
+      if (entry) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
+  /** Drops every key (the requested identifier and its uid/slug aliases) that points at `project$`. */
+  private evictEntry(project$: Observable<Project>): void {
+    for (const [key, entry] of this.projectCache) {
+      if (entry === project$) {
+        this.projectCache.delete(key);
+      }
+    }
   }
 
   // A formation-record write changes the project's stage, which role-check and slug lookups pin per session — drop them all.
   private evictProjectCaches(): void {
     this.projectCache.clear();
-    this.strictProjectCache.clear();
     this.projectsCache.clear();
   }
 }

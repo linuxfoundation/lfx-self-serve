@@ -20,9 +20,12 @@ import {
   VOTE_PRESENTER_RESULTS_HOLD_MAX_ATTEMPTS,
   VOTE_PRESENTER_RESULTS_HOLD_RETRY_MS,
 } from '@lfx-one/shared/constants';
-import { PollStatus, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
 import {
   RankedQuestionView,
+  VoteMajorityQuestionOutcome,
+  VoteMajorityQuorumStatus,
+  VoteMajorityRules,
   VotePresenterCountParts,
   VotePresenterPhase,
   VotePresenterSnapshot,
@@ -32,12 +35,21 @@ import {
   VoteResultsResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMajorityOutcomeToQuestions,
+  buildMajorityQuestionOutcomes,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
+  computeMajorityQuorumStatus,
   computeVoteParticipationStats,
+  describeMajorityNoWinner,
+  describeMajorityOutcome,
+  describeMajorityVerdictDetail,
   computeVoteRowParticipation,
+  formatMajorityVotersNeeded,
+  formatSeatCount,
   isRankedPollType,
   toAbsoluteUrl,
+  toMajorityRules,
   truncateVoteTitle,
   votePermalinkPath,
 } from '@lfx-one/shared/utils';
@@ -198,18 +210,35 @@ export class VotePresenterComponent {
   protected readonly showAbstain = computed(() => this.vote()?.allow_abstain === true);
   protected readonly isRanked = computed(() => isRankedPollType(this.vote()?.poll_type));
   protected readonly stats = computed(() => computeVoteParticipationStats(this.results()));
-  protected readonly questions: Signal<VoteResultsQuestion[]> = computed(() => buildVoteResultsQuestions(this.results(), true));
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.results(), this.vote()?.poll_type));
-  /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). */
+  /** Majority votes (#6392): the live state shows turnout against the quorum, and the ended state the verdict once final results arrive. */
+  protected readonly isMajority = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
+  private readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
+  /** Majority outcomes from final `/results` (only requested once ended); empty for other methods. */
+  protected readonly majorityOutcomes: Signal<VoteMajorityQuestionOutcome[]> = computed(() =>
+    this.isMajority() ? buildMajorityQuestionOutcomes(this.results(), this.majorityRules(), true) : []
+  );
+  protected readonly questions: Signal<VoteResultsQuestion[]> = this.initQuestions();
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
+    buildRankedQuestionViews(this.results(), this.vote()?.poll_type, this.vote()?.num_winners)
+  );
+  /** "Filling 3 seats" for a Meek STV vote with a known seat count (#6669), on the open artboard and on the ended artboard while results are held; every question shares the vote's count. */
+  protected readonly openSeatLine: Signal<string | null> = computed(() => {
+    const vote = this.vote();
+    const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
+    return seats ? `Filling ${seats}` : null;
+  });
+  /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). A Majority question carries its winning threshold for the bar tick (#6485). */
   protected readonly tally: Signal<VotePresenterTallyQuestion[]> = computed(() =>
     this.questions().map((q) => ({
       questionId: q.questionId,
       question: q.question,
+      thresholdPercent: q.thresholdPercent ?? null,
       rows: q.options.map((o) => ({
         id: o.choiceId,
         text: o.text,
         count: o.voteCount,
         percent: o.percentage,
+        barPercent: o.barPercentage ?? o.percentage,
         barClass: tallyBarClass(o),
       })),
     }))
@@ -218,6 +247,19 @@ export class VotePresenterComponent {
   protected readonly resultsHeld = computed(() => this.results()?.results_held === true);
   /** True once final `/results` has arrived; until then (or after a failure, or while held) no result-derived number is shown, since the stats default to zeros. */
   protected readonly resultsReady = computed(() => this.results() !== null && !this.resultsHeld());
+  /** The banner verdict of a single-question Majority vote, once final results are in; a multi-question vote judges each question below. */
+  protected readonly majorityVerdict = this.initMajorityVerdict();
+  /** Majority verdict sentences by question id, shown under each question of a multi-question Majority vote. */
+  protected readonly majorityVerdictText: Signal<Map<string, string>> = computed(
+    () => new Map(this.majorityOutcomes().map((outcome) => [outcome.questionId, describeMajorityOutcome(outcome)]))
+  );
+  /** Live turnout against a Majority quorum (raw ratio, as the detail page judges it); null without a quorum or counts. */
+  protected readonly liveQuorum: Signal<VoteMajorityQuorumStatus | null> = this.initLiveQuorum();
+  /** "N more voters needed to reach quorum" on the live quorum line while it is not reached (#6486); empty otherwise. */
+  protected readonly liveQuorumVotersNeeded: Signal<string> = computed(() => {
+    const quorum = this.liveQuorum();
+    return quorum && !quorum.reached && quorum.votersNeeded > 0 ? formatMajorityVotersNeeded(quorum.votersNeeded) : '';
+  });
   /** Clock time the vote closed, formatted here because a pipe inside `??` would bind to the right operand only. */
   protected readonly closedClock = computed(() => {
     const vote = this.vote();
@@ -289,6 +331,37 @@ export class VotePresenterComponent {
   }
 
   // === Private Initializers ===
+  /** Majority tallies colour a bar only for an option that met the rules (#6392); other methods keep the most-votes markers. */
+  private initQuestions(): Signal<VoteResultsQuestion[]> {
+    return computed(() => {
+      const questions = buildVoteResultsQuestions(this.results(), true);
+      return this.isMajority() ? applyMajorityOutcomeToQuestions(questions, this.majorityOutcomes()) : questions;
+    });
+  }
+
+  private initMajorityVerdict(): Signal<{ title: string; detail: string; result: VoteMajorityQuestionOutcome['result'] } | null> {
+    return computed(() => {
+      const outcomes = this.majorityOutcomes();
+      if (!this.resultsReady() || outcomes.length !== 1) return null;
+      const [outcome] = outcomes;
+      if (outcome.result === 'winner') {
+        return { title: `Winner: ${outcome.winnerTexts[0]}`, detail: describeMajorityVerdictDetail(outcome) ?? '', result: outcome.result };
+      }
+      if (outcome.result === 'tie') return { title: 'Tied', detail: describeMajorityOutcome(outcome), result: outcome.result };
+      return { title: 'No winner', detail: describeMajorityNoWinner(outcome), result: outcome.result };
+    });
+  }
+
+  /** Live turnout against the quorum, only from validated counts: a missing response or invitation count hides the line rather than reading as 0%. */
+  private initLiveQuorum(): Signal<VoteMajorityQuorumStatus | null> {
+    return computed(() => {
+      const p = this.participation();
+      if (!this.isMajority() || this.majorityRules().quorumPercentage === null) return null;
+      if (p?.state !== VoteRowParticipationState.PROGRESS || p.responses === null || p.invited === null) return null;
+      return computeMajorityQuorumStatus({ num_votes_cast: p.responses, num_recipients: p.invited }, this.majorityRules());
+    });
+  }
+
   private initPhase(): Signal<VotePresenterPhase> {
     return computed(() => {
       const vote = this.vote();

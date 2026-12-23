@@ -6,10 +6,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { MARKETING_OPS_FGA_ENABLED_FLAG, SELECTED_FOUNDATION_COOKIE_KEY, SELECTED_PROJECT_COOKIE_KEY } from '@lfx-one/shared/constants';
+import { MARKETING_OPS_FGA_ENABLED_FLAG, PROJECT_ACCESS_LOOKUP, SELECTED_FOUNDATION_COOKIE_KEY, SELECTED_PROJECT_COOKIE_KEY } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import { Lens, MeetingWriteAccess, Project, ProjectContext, ProjectSettingsAccess } from '@lfx-one/shared/interfaces';
-import { getFormationSubStageLabel, isBoardScopedPersona, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
+import { getFormationSubStageLabel, isBoardScopedPersona, isFormationBlockStage, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
 import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
@@ -118,9 +118,8 @@ export class ProjectContextService {
    * sidebar card (GH-1955) — do not add another independent `getProject`/`getProjectSettings`
    * fetch for Formation-derived state; read this signal and its siblings below
    * (`isActiveProjectInFormation`, `isActiveProjectConfidential`, `activeProjectAnnouncementDate`)
-   * instead. {@link projectSettingsAccess} is the one settings-read probe: it reuses
-   * `FormationCardComponent`'s `getProject(uid, false, { auditor: true })` cache key, and only
-   * to decide whether settings may be read (GH-2794).
+   * instead. {@link projectSettingsAccess} decides whether settings may be read (GH-2794), from the
+   * `auditor` answer this same shared `PROJECT_ACCESS_LOOKUP` fetch already carries (#6980).
    */
   public readonly activeProjectFormationSubStage: Signal<string | null> = computed(() => getFormationSubStageLabel(this.activeProject()?.stage));
 
@@ -140,7 +139,9 @@ export class ProjectContextService {
    * with that project's uid. Upstream gates the read on `auditor`, and writer implies auditor.
    * `canRead` is false when the caller is neither, or when the auditor check fails — that is
    * not an empty settings document. Shared by the announcement-date pipeline and
-   * `ProjectStaffCardComponent` so a project overview makes the check once (GH-2794).
+   * `ProjectStaffCardComponent` so a project overview makes the check once (GH-2794). Derived from
+   * {@link activeProject}, whose `PROJECT_ACCESS_LOOKUP` fetch already carries the auditor answer,
+   * so it makes no request of its own (#6980).
    */
   public readonly projectSettingsAccess: Signal<ProjectSettingsAccess | null> = this.initProjectSettingsAccess();
 
@@ -161,10 +162,11 @@ export class ProjectContextService {
   /**
    * The active context's project `stage` (e.g. `"Formation - Exploratory"`). `ProjectContext`
    * itself never carries `stage` — `projectQueryParamGuard` builds it from a `Project` response but
-   * drops that field — so this reads it via a separate `ProjectService.getProject` call keyed off
-   * `activeContext`, not a derivation of it. That call is cached per slug for the service's
-   * lifetime, separately from `projectQueryParamGuard`'s strict lookup cache, so the value reflects the project's
-   * stage as of its first fetch this session, not a live re-check on every context change. `null`
+   * drops that field — so this reads it via a `ProjectService.getProject` call keyed off
+   * `activeContext`, not a derivation of it. That call requests the shared `PROJECT_ACCESS_LOOKUP`
+   * variant, so it rides the same cached entry as `projectQueryParamGuard`'s recovery lookup and
+   * {@link activeProject} (#6980); the value reflects the project's stage as of its first fetch this
+   * session, not a live re-check on every context change. `null`
    * while resolving, absent, or unauthenticated — `activeProjectStageResolved` tells those apart.
    */
   public readonly activeProjectStage: Signal<string | null> = computed(() => this.activeProjectStageFetch() ?? null);
@@ -209,21 +211,6 @@ export class ProjectContextService {
     this.lensService.previewingMenuLens() ? (this.menuProjectFetch() ?? null) : this.activeProject()
   );
 
-  private readonly formationOverviewAllowed = signal<string | null>(null);
-  /**
-   * The Formation-stage project whose `/project/overview` `formationOverviewRedirectGuard` let stand
-   * instead of redirecting to the checklist — the flag was off, pinned off, or LaunchDarkly was not
-   * ready within `FEATURE_FLAG_REDIRECT_READY_TIMEOUT_MS` (#2754). `SidebarNavService` keeps that
-   * project's full nav while this names the selected project, so a provider that only becomes ready
-   * after the guard gave up (or a flag flipped on live) cannot collapse the nav to the formation-stage set
-   * under a dashboard the guard already admitted. The record describes that one dashboard and never
-   * outlives it: every browser run of the redirect guard clears it before deciding (only its
-   * fail-open branch writes a slug), and `formationOverviewReleaseGuard` clears it when navigation
-   * leaves the overview. Compared against the selected project, so another project's decision
-   * never applies.
-   */
-  public readonly formationOverviewAllowedSlug: Signal<string | null> = this.formationOverviewAllowed.asReadonly();
-
   /**
    * Meeting-authoring permission for the current active context, paired with the context uid it was
    * resolved against: writer *or* meeting coordinator.
@@ -262,10 +249,14 @@ export class ProjectContextService {
     // project-context.service.ts: a stale `projectSelection` can seed an unrelated/unauthorized
     // foundation, and unconditionally seeding TLF can trigger a re-probe that legitimately
     // overwrites an already-confirmed project-scoped grant with TLF's unrelated `false` result).
+    // PROJECT_ACCESS_LOOKUP (#6980): the seeded foundation becomes the active context, so
+    // activeProject's lookup for the same slug replays this entry instead of a second read.
     toObservable(this.hasMarketingOnlyGrant)
       .pipe(
         filter((hasGrant) => hasGrant && !this.foundationSelection()),
-        switchMap(() => this.projectService.getProject(this.personaService.marketingGrantSlug() || MARKETING_ONLY_DEFAULT_FOUNDATION_SLUG, false)),
+        switchMap(() =>
+          this.projectService.getProject(this.personaService.marketingGrantSlug() || MARKETING_ONLY_DEFAULT_FOUNDATION_SLUG, false, PROJECT_ACCESS_LOOKUP)
+        ),
         filter((project): project is NonNullable<typeof project> => !!project && !this.foundationSelection())
       )
       .subscribe((project) => {
@@ -312,11 +303,6 @@ export class ProjectContextService {
     this.routeLensKind.set(kind);
   }
 
-  /** Records `formationOverviewRedirectGuard`'s latest `/project/overview` landing decision — see {@link formationOverviewAllowedSlug}. */
-  public setFormationOverviewAllowedSlug(slug: string | null): void {
-    this.formationOverviewAllowed.set(slug);
-  }
-
   public clearFoundation(syncUrl = true): void {
     this.foundationSelection.set(null);
     this.persistToCookie(this.foundationStorageKey, null);
@@ -337,22 +323,15 @@ export class ProjectContextService {
    * Whether the signed-in user may author meetings in one named project.
    * @description The ambient `canWriteMeetings` answers this for the active context only, which is
    * the wrong question whenever a surface acts on a project it isn't currently sitting in — a
-   * group-scoped meeting create, or a toast offering to reopen a meeting saved somewhere else. Same
-   * two-step writer -> meeting-coordinator probe, exposed for an explicit slug or uid.
+   * group-scoped meeting create, or a toast offering to reopen a meeting saved somewhere else.
+   * One `PROJECT_ACCESS_LOOKUP` lookup answers it (#6980): writer or meeting coordinator, per
+   * `hasMeetingWriteAccess`. Upstream skips the coordinator check for writers, and runs it for
+   * everyone else on the same request, so the active project's lookup answers it from cache.
    * @param slugOrUid Project slug or uid; `ProjectService.getProject` accepts either.
    */
   public meetingWriteAccessFor(slugOrUid: string): Observable<boolean> {
-    // Upstream skips the `meeting_coordinator` FGA check outright for writers, so the second request
-    // could only echo the first for them. Only a non-writer actually needs it.
-    return this.projectService.getProject(slugOrUid, false).pipe(
-      switchMap((project) => {
-        if (project?.writer === true) {
-          return of(true);
-        }
-        return this.projectService
-          .getProject(slugOrUid, false, { meetingCoordinator: true })
-          .pipe(map((coordinatorProject) => hasMeetingWriteAccess(coordinatorProject)));
-      }),
+    return this.projectService.getProject(slugOrUid, false, PROJECT_ACCESS_LOOKUP).pipe(
+      map((project) => hasMeetingWriteAccess(project)),
       catchError(() => of(false))
     );
   }
@@ -491,7 +470,9 @@ export class ProjectContextService {
           // organizer mid-edit. Formation's badge/card briefly showing the previous project's stage
           // during a switch is an accepted, pre-existing trade-off (this is the same staleness
           // canWrite itself already had before this ticket).
-          return this.projectService.getProject(ctx.slug, false);
+          // PROJECT_ACCESS_LOOKUP (#6980): one fetch also answers projectSettingsAccess and
+          // canWriteMeetings, and replays the entry projectQueryParamGuard's recovery lookup created.
+          return this.projectService.getProject(ctx.slug, false, PROJECT_ACCESS_LOOKUP);
         })
       ),
       { initialValue: null }
@@ -499,33 +480,19 @@ export class ProjectContextService {
   }
 
   /**
-   * One auditor probe per active project, shared with `FormationCardComponent`'s
-   * `getProject(uid, false, { auditor: true })` cache key. A writer on the shared project
-   * fetch skips it. The probe's own `writer` flag is accepted too: the server omits
-   * `auditor` for writers, and that response can disagree with the session-cached project
-   * if the writer flag there goes stale.
+   * Read straight off {@link activeProject} (#6980): its `PROJECT_ACCESS_LOOKUP` fetch carries the
+   * auditor answer, so there is no separate probe. `writer === true` is load-bearing: the server
+   * skips the auditor check for writers and leaves `auditor` undefined. A failed auditor check also
+   * leaves it undefined, which reads as no access, as the separate probe's did.
    */
   private initProjectSettingsAccess(): Signal<ProjectSettingsAccess | null> {
-    return toSignal(
-      toObservable(this.activeProject).pipe(
-        switchMap((project) => {
-          if (!project?.uid) {
-            return of(null);
-          }
-          const uid = project.uid;
-          if (project.writer === true) {
-            return of({ uid, canRead: true });
-          }
-          return this.projectService.getProject(uid, false, { auditor: true }).pipe(
-            map((checked) => ({
-              uid,
-              canRead: checked?.writer === true || checked?.auditor === true,
-            }))
-          );
-        })
-      ),
-      { initialValue: null }
-    );
+    return computed(() => {
+      const project = this.activeProject();
+      if (!project?.uid) {
+        return null;
+      }
+      return { uid: project.uid, canRead: project.writer === true || project.auditor === true };
+    });
   }
 
   /**
@@ -537,7 +504,7 @@ export class ProjectContextService {
     return toSignal(
       combineLatest([toObservable(this.activeProject), toObservable(this.projectSettingsAccess)]).pipe(
         switchMap(([project, access]) => {
-          if (!project?.uid || !isFormationStage(project.stage) || access?.uid !== project.uid || !access.canRead) {
+          if (!project?.uid || !(isFormationStage(project.stage) || isFormationBlockStage(project.stage)) || access?.uid !== project.uid || !access.canRead) {
             this.clearAnnouncementDate();
             return of(null);
           }
@@ -582,7 +549,7 @@ export class ProjectContextService {
           if (!ctx?.slug || !authenticated) {
             return of(null);
           }
-          return this.projectService.getProject(ctx.slug, false).pipe(
+          return this.projectService.getProject(ctx.slug, false, PROJECT_ACCESS_LOOKUP).pipe(
             map((project): string | null => project?.stage ?? null),
             // Marks the fetch as in flight the moment the context changes; a cached slug answers
             // synchronously, so consumers never observe the marker for a project already seen.
@@ -603,7 +570,7 @@ export class ProjectContextService {
           if (!ctx?.slug || !authenticated) {
             return of(null);
           }
-          return this.projectService.getProject(ctx.slug, false).pipe(startWith(undefined));
+          return this.projectService.getProject(ctx.slug, false, PROJECT_ACCESS_LOOKUP).pipe(startWith(undefined));
         })
       ),
       { initialValue: undefined }
@@ -629,9 +596,8 @@ export class ProjectContextService {
           if (!ctx?.slug || !authenticated) {
             return of({ contextUid, canWrite: false });
           }
-          // The plain `getProject(slug, false)` lookup can share context enrichment's ordinary
-          // cache, but not projectQueryParamGuard's separate strict cache. On a cold context,
-          // both the plain lookup and the separate `:mc` role check can require a request.
+          // meetingWriteAccessFor requests the shared PROJECT_ACCESS_LOOKUP entry, so on a page load
+          // it replays the one fetch projectQueryParamGuard and activeProject already share (#6980).
           return this.meetingWriteAccessFor(ctx.slug).pipe(map((canWrite) => ({ contextUid, canWrite })));
         })
       ),

@@ -5,6 +5,19 @@
 // because AGENTS.md prohibits module-level interfaces inside apps/lfx-one/; they are NOT part of the wire contract.
 
 import type { ContributionSource } from './org-contributions.interface';
+import type { OrgScopeFilter } from './org-people.interface';
+
+/** The accounts a read serves under one organization scope; a family read has one per scope its companies are served. */
+export interface ContributionsScopeGroup {
+  scope: OrgScopeFilter;
+  accounts: string[];
+}
+
+/** A SQL fragment with its binds, in placeholder order. */
+export interface ContributionsSqlPart {
+  sql: string;
+  binds: string[];
+}
 
 /** KPI strip aggregate; under metric `code`, `COMMITS` carries the code-contribution activity total. */
 export interface ContributionsKpiRow {
@@ -15,6 +28,7 @@ export interface ContributionsKpiRow {
 
 /** One Repositories table row, with the window's total row count. */
 export interface ContributionsRepoRow {
+  ACCOUNT_ID?: string;
   REPOSITORY_URL: string;
   REPOSITORY_PATH: string;
   PROJECT_ID: string | null;
@@ -30,6 +44,7 @@ export interface ContributionsRepoRow {
 
 /** One Commits feed row, with the window's total row count. */
 export interface ContributionsCommitRow {
+  ACCOUNT_ID?: string;
   COMMIT_ID: string;
   MEMBER_ID: string | null;
   PERSON_KEY: string | null;

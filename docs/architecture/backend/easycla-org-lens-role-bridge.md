@@ -81,6 +81,8 @@ Add shows on every signed CCLA and is disabled unless both checks pass. Off the 
 
 The BFF write routes do not check the roster. EasyCLA's admin-scope refusal is the enforcement, and the refusal toast stays as the backstop.
 
+The one exception is a signed CCLA whose CLA Manager list is empty (#5525). There Add is enabled for anyone who can edit the company (`OrgEditAccessService.canEditSelected`): a roster editor, or a company-wide writer such as `global_org_admin`, so LF support can add a company's first CLA Manager. The same dialog posts to `POST …/managers/initial`, which is blocked while impersonating and re-checks edit access with `resolveOrgLensEdit` (403 denied, 503 unverifiable) before calling EasyCLA's `…/cla-manager/initial` with the caller's own API gateway token, as the regular add does. EasyCLA admits it only when that token's Self Serve client is on its first-manager allow-list, and records the token's user as the event actor. EasyCLA reads the stored signature ACL and refuses with 409 once it has anyone on it, which the tab shows as `has-managers`. For the same viewers the **View only** marker is withheld on that row (`orgClaIsViewOnly`).
+
 ## Grain
 
 CLA authority is per **project|organization pair**, not org-wide. A signatory for company A / project X cannot attestation-Continue for project Y.

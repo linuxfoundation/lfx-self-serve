@@ -45,7 +45,6 @@ describe('ImplementationTabComponent linkedin targeting facets', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   interface Internals {

@@ -91,7 +91,7 @@ export enum NatsSubjects {
 }
 ```
 
-The full list lives in `packages/shared/src/enums/nats.enum.ts`. One worth calling out: `EMAIL_SERVICE_SEND` (`lfx.email-service.send_email`) is the BFF's only direct email sender (`EmailService.sendEmail`, used by newsletter invites). lfx-v2-email-service does no templating — callers send pre-rendered HTML and text for one recipient, leaving `from`/`reply_to` to the service's allowlisted defaults. An empty reply (no `email_id`) means sending is disabled or a non-prod recipient filter skipped it; an `{error}` reply surfaces as 502 `EMAIL_SEND_FAILED`, with the reason kept in the server log only. Other email (committee invites, newsletters) is sent by the owning Go service.
+The full list lives in `packages/shared/src/enums/nats.enum.ts`. One worth calling out: `EMAIL_SERVICE_SEND` (`lfx.email-service.send_email`) is the BFF's direct email sender (`EmailService.sendEmail`), used by newsletter invites, the on-demand vote close summary, and organizer messages to meeting guests ([Meeting Messages](./meeting-messages.md)). lfx-v2-email-service does no templating — callers send pre-rendered HTML and text for one recipient, leaving `from`/`reply_to` to the service's allowlisted defaults (a caller may set `from_display_name`). An empty reply (no `email_id`) means sending is disabled or a non-prod recipient filter skipped it; an `{error}` reply surfaces as 502 `EMAIL_SEND_FAILED`, with the reason kept in the server log only. Other email (committee invites, newsletters) is sent by the owning Go service.
 
 ### Request-Reply Pattern
 
@@ -134,6 +134,17 @@ unchanged. The frontend `ProjectService` passes it as `{ strictWriter: true }`,
 caches it separately from ordinary lookups, and evicts failed entries so Retry
 can issue a fresh check. The group page uses this mode for weekly-brief email
 sharing; the send endpoint's authorization and recipients are unchanged.
+
+`?meeting_coordinator=true` and `?auditor=true` add the `meetingCoordinator` and
+`auditor` fields for non-writers; writers skip both checks. The requested checks go
+out as one `checkAccessStrict` batch (#6980). An `ACCESS_CHECK_INCOMPLETE` error
+from a multi-role batch triggers independent strict checks for the requested
+relations: resolved true/false answers survive, while failed relations remain
+undefined (unknown). Other batch failures leave every requested field undefined,
+never `false`, without extra checks. On the frontend, a page load's guards and
+`ProjectContextService` share one `PROJECT_ACCESS_LOOKUP` request that asks for
+both, and the `ProjectService` cache answers narrower lookups for the same project
+from it.
 
 The legacy `ProjectService.getProjectIdBySlug` NATS helper remains available to its
 other callers. Its contract is ambiguous: the upstream responder sends an empty

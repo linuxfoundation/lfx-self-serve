@@ -9,6 +9,7 @@ import {
   dedupeUserSearchResults,
   excludeUserSearchIdentities,
   filterUserSearchCandidates,
+  formatPeopleSearchEmptyTitle,
   hasLfAccount,
   matchesUserSearchQuery,
   rankUserSearchResults,
@@ -129,6 +130,16 @@ describe('hasLfAccount', () => {
 
   it('treats a whitespace-only username as no account (invite-by-email path)', () => {
     expect(hasLfAccount(user({ username: '   ' }))).toBe(false);
+  });
+});
+
+describe('formatPeopleSearchEmptyTitle', () => {
+  it.each([
+    ['echoes a trimmed query in curly quotes', '  Ilona  ', 'No one you can see matches “Ilona”'],
+    ['returns the bare prefix for an empty query', '', 'No one you can see matches'],
+    ['returns the bare prefix for a whitespace-only query', '   ', 'No one you can see matches'],
+  ])('%s', (_label, query, expected) => {
+    expect(formatPeopleSearchEmptyTitle(query)).toBe(expected);
   });
 });
 

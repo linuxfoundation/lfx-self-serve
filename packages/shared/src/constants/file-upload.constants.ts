@@ -100,6 +100,14 @@ export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
 export const MAX_FILE_SIZE_MB = MAX_FILE_SIZE_BYTES / (1024 * 1024);
 
 /**
+ * Upload bytes one user may be sending at once to the file upload routes.
+ * @description The server refuses an upload past this share with 503, so the upload services start a
+ * file only once it fits alongside the files the tab is already sending. One file at the size limit
+ * fits on its own; smaller files share it.
+ */
+export const UPLOAD_CALLER_MAX_BYTES = MAX_FILE_SIZE_BYTES;
+
+/**
  * Max number of files uploaded concurrently in a multi-file batch (e.g. the document form dialog).
  * @description Caps `mergeMap` concurrency so large batches upload in waves instead of all at
  * once — each upload's request body is buffered fully in memory server-side, so unbounded

@@ -6,7 +6,7 @@
 // compiler first provides that facade so the module can be imported.
 import '@angular/compiler';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeMemberVotingStatus, PollStatus, RecurrenceType } from '../enums';
 import {
@@ -35,6 +35,10 @@ import type {
   Vote,
 } from '../interfaces';
 import {
+  getLatestResetSequence,
+  resolveRsvpFreshnessOccurrenceId,
+  selectMeetingPreviousRsvp,
+  selectMeetingRsvp,
   buildCommitteeCadenceSummary,
   buildMeetingOccurrenceOptions,
   buildMeetingOccurrenceRoute,
@@ -60,6 +64,7 @@ import {
   fromMeetingApiVotingStatuses,
   getMeetingOrganizerDisplayName,
   getMeetingCommitteeSelectionKey,
+  hasUpcomingOccurrenceEnded,
   isCalendarDeadlinePast,
   isMeetingAccepted,
   isMeetingDeclinedForAllOccurrences,
@@ -72,6 +77,7 @@ import {
   isUnresolvableParticipantName,
   isBatchRegistrantOperationResponse,
   isVoteCalendarEventPast,
+  describeGuestsWithoutGroup,
   mergeBatchRegistrantResponses,
   organizerDisplayName,
   normalizeIndexedMeetingAiSummary,
@@ -95,6 +101,8 @@ import {
   sortPastMeetingsDescending,
   toMeetingApiVotingStatuses,
   meetingSelectionHasVotingFilter,
+  transformV1SummaryToV2,
+  isZoomExpiryRefusal,
 } from './meeting.utils';
 
 /**
@@ -580,6 +588,78 @@ describe('selectNextUpcomingMeeting', () => {
     selectNextUpcomingMeeting(input, now);
 
     expect(input.map((meeting) => meeting.id)).toEqual(['later', 'sooner']);
+  });
+});
+
+describe('hasUpcomingOccurrenceEnded', () => {
+  const now = new Date('2026-09-27T12:00:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is false for a meeting whose next_occurrence_start_time is still upcoming', () => {
+    const upcoming = buildMeetingFixture({
+      id: 'upcoming',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      next_occurrence_start_time: '2026-10-01T15:00:00Z',
+    });
+
+    expect(hasUpcomingOccurrenceEnded(upcoming)).toBe(false);
+  });
+
+  it('is true for a meeting whose next_occurrence_start_time has already ended', () => {
+    const ended = buildMeetingFixture({
+      id: 'ended',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 60,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      next_occurrence_start_time: '2026-09-01T15:00:00Z',
+    });
+
+    expect(hasUpcomingOccurrenceEnded(ended)).toBe(true);
+  });
+
+  it('is false for a series with a past origin start_time but a future next_occurrence_start_time (PR #7158 review)', () => {
+    const series = buildMeetingFixture({
+      id: 'series',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      next_occurrence_start_time: '2026-10-01T10:00:00Z',
+    });
+
+    expect(hasUpcomingOccurrenceEnded(series)).toBe(false);
+  });
+
+  it('is true (not rescued) when next_occurrence_start_time is absent, even if the stale start_time is a future placeholder', () => {
+    // Regression coverage for PR #7158 review (greptile-apps, cursor, copilot-pull-request-reviewer): when
+    // every cached occurrence is cancelled, start_time is frequently the very occurrence that was cancelled,
+    // so it must never be used to rescue the meeting here — only a genuine next_occurrence_start_time can.
+    const staleFuturePlaceholder = buildMeetingFixture({
+      id: 'stale-future-placeholder',
+      start_time: '2099-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+    });
+    const stalePast = buildMeetingFixture({
+      id: 'stale-past',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+    });
+    const oneOff = buildMeetingFixture({ id: 'one-off', start_time: '2099-01-01T10:00:00Z', duration: 30 });
+
+    expect(hasUpcomingOccurrenceEnded(staleFuturePlaceholder)).toBe(true);
+    expect(hasUpcomingOccurrenceEnded(stalePast)).toBe(true);
+    expect(hasUpcomingOccurrenceEnded(oneOff)).toBe(true);
   });
 });
 
@@ -1223,6 +1303,76 @@ describe('selectPrimaryPastMeetingSummary', () => {
         content: 'Newer summary',
         updated_at: '2026-03-01T10:00:00Z',
       }),
+    ];
+
+    expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
+  });
+
+  it('keeps a deleted primary summary instead of promoting an older one', () => {
+    const resources = [
+      summaryResource('older', { uid: 'older', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' }),
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-02-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+    ];
+
+    const primary = selectPrimaryPastMeetingSummary(resources);
+    expect(primary?.uid).toBe('deleted');
+    expect(primary?.deleted_at).toBe('2026-04-01T10:00:00Z');
+  });
+
+  it('keeps the same primary before and after it is deleted when an older summary was edited later', () => {
+    // A is older but was edited after B was generated; B is the newer summary and stays primary.
+    const a = { uid: 'a', content: 'Edited older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-03-02T10:00:00Z' };
+    const b = { uid: 'b', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-01T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
+  it("treats Go's zero creation date as missing and ranks by update time", () => {
+    const zero = '0001-01-01T00:00:00Z';
+    const older = { uid: 'older', content: 'Older summary', created_at: zero, updated_at: '2026-01-01T10:00:00Z' };
+    const newer = { uid: 'newer', content: 'Newer summary', created_at: zero, updated_at: '2026-02-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('newer', newer), summaryResource('older', older)])?.uid).toBe('newer');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
+  });
+
+  it("keeps a deleted primary primary when its creation date is Go's zero date", () => {
+    const zero = '0001-01-01T00:00:00Z';
+    const older = { uid: 'older', content: 'Older summary', created_at: zero, updated_at: '2026-01-01T10:00:00Z' };
+    const newer = { uid: 'newer', content: 'Newer summary', created_at: zero, updated_at: '2026-02-01T10:00:00Z' };
+    const newerDeleted = { ...newer, content: '', updated_at: '2026-03-01T10:00:00Z', deleted_at: '2026-03-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newerDeleted)])?.uid).toBe('newer');
+  });
+
+  it('keeps an edited primary before and after it is deleted', () => {
+    const a = { uid: 'a', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' };
+    const b = { uid: 'b', content: 'Edited newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-15T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
+  it('ranks a deleted summary by creation, so a genuinely newer summary still wins', () => {
+    const resources = [
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-01-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+      summaryResource('newer', { uid: 'newer', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-02-01T10:00:00Z' }),
     ];
 
     expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
@@ -2020,6 +2170,51 @@ describe('mergeBatchRegistrantResponses', () => {
     expect(merged.failures[0].error.message).toBe('Forbidden');
     expect(merged.summary).toEqual({ total: 6, successful: 3, failed: 3 });
   });
+
+  it('concatenates without_group across chunks and leaves it off when no chunk reports one', () => {
+    const guest = (email: string) => ({ email, committee_uid: 'c-1', committee_name: 'TSC' });
+    const empty = { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } };
+
+    const merged = mergeBatchRegistrantResponses<string>([
+      { ...empty, without_group: [guest('a@example.com')] },
+      empty,
+      { ...empty, without_group: [guest('b@example.com')] },
+    ]);
+    expect(merged.without_group?.map((g) => g.email)).toEqual(['a@example.com', 'b@example.com']);
+
+    expect('without_group' in mergeBatchRegistrantResponses<string>([empty, empty])).toBe(false);
+  });
+});
+
+describe('describeGuestsWithoutGroup', () => {
+  const guest = (email: string, uid = 'c-1', name?: string) => ({
+    email,
+    committee_uid: uid,
+    ...(name !== undefined || uid === 'c-1' ? { committee_name: name ?? 'TSC' } : {}),
+  });
+
+  it('returns null when there is nothing to report', () => {
+    expect(describeGuestsWithoutGroup(undefined)).toBeNull();
+    expect(describeGuestsWithoutGroup([])).toBeNull();
+  });
+
+  it('names the group and its guests', () => {
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com')]);
+    expect(message).toContain('(TSC: a@example.com, b@example.com)');
+    expect(message).toContain('direct guests');
+  });
+
+  it('lists each group separately and falls back to a generic name', () => {
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com', 'c-2', undefined)]);
+    expect(message).toContain('TSC: a@example.com; a group: b@example.com');
+  });
+
+  it('truncates a long guest list to a count and does not repeat an email', () => {
+    const emails = Array.from({ length: 8 }, (_, i) => `g${i}@example.com`);
+    const message = describeGuestsWithoutGroup([...emails.map((e) => guest(e)), guest('g0@example.com')]);
+    expect(message).toContain('g0@example.com, g1@example.com, g2@example.com, g3@example.com, g4@example.com and 3 more');
+    expect(message).not.toContain('g5@example.com');
+  });
 });
 
 describe('isBatchRegistrantOperationResponse', () => {
@@ -2147,5 +2342,93 @@ describe('getMeetingCommitteeSelectionKey', () => {
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-b', allowed_voting_statuses: ['voting_rep'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a', allowed_voting_statuses: ['observer'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a' }]));
+  });
+});
+
+describe('transformV1SummaryToV2 tombstone', () => {
+  it("keeps an organizer's deletion marker on a v1 summary", () => {
+    const v1 = {
+      id: 'sum-1',
+      content: '',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).toMatchObject({
+      uid: 'sum-1',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    });
+  });
+
+  it('adds no deletion fields to a summary that was never deleted', () => {
+    const v1 = { id: 'sum-1', content: 'Notes' } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).not.toHaveProperty('deleted_at');
+  });
+});
+
+describe('one-off meeting RSVP freshness', () => {
+  const start = '2026-12-20T15:00:00Z';
+  const startMs = String(Date.parse(start));
+  const oneOff = buildMeetingFixture({
+    id: 'm-1',
+    start_time: start,
+    response_resets: [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5 }],
+  });
+  const answer = (ics_sequence: number): MeetingRsvp => ({
+    id: `a${ics_sequence}`,
+    meeting_id: 'm-1',
+    registrant_id: 'r-1',
+    username: 'alice',
+    email: 'alice@example.com',
+    response_type: 'declined',
+    scope: 'all',
+    created_at: '2026-12-15T23:46:15Z',
+    ics_sequence,
+  });
+
+  it('judges a non-recurring meeting against its own start', () => {
+    expect(resolveRsvpFreshnessOccurrenceId(oneOff)).toBe(startMs);
+  });
+
+  it('drops an answer to an older invite and reports it as the previous answer', () => {
+    expect(selectMeetingRsvp(oneOff, undefined, [answer(4)])).toBeNull();
+    expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(4)])?.response_type).toBe('declined');
+  });
+
+  it('keeps an answer to the updated invite', () => {
+    expect(selectMeetingRsvp(oneOff, undefined, [answer(5)])?.id).toBe('a5');
+    expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(5)])).toBeNull();
+  });
+});
+
+describe('getLatestResetSequence', () => {
+  const reset = (ics_sequence?: number) => ({ from_occurrence_id: '1797552000', reset_at: '2026-12-16T00:10:40Z', ics_sequence });
+
+  it.each([
+    ['no resets', undefined, undefined],
+    ['an empty list', [], undefined],
+    ['resets recorded without a sequence', [reset(), reset(0)], undefined],
+    ['the highest sequence among several', [reset(3), reset(7), reset(5)], 7],
+  ])('returns the right value for %s', (_name, resets, expected) => {
+    expect(getLatestResetSequence({ response_resets: resets })).toBe(expected);
+  });
+});
+
+describe('isZoomExpiryRefusal', () => {
+  it('recognises the meetings API refusal', () => {
+    expect(
+      isZoomExpiryRefusal(
+        'start_time is more than 360 days after 2026-01-10: Zoom deletes meetings that are not started for 12 months, so schedule the meeting within 360 days'
+      )
+    ).toBe(true);
+  });
+
+  it('ignores other validation messages and empty values', () => {
+    expect(isZoomExpiryRefusal('start_time must be in the future')).toBe(false);
+    expect(isZoomExpiryRefusal('')).toBe(false);
+    expect(isZoomExpiryRefusal(undefined)).toBe(false);
+    expect(isZoomExpiryRefusal(null)).toBe(false);
   });
 });

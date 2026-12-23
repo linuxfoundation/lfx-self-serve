@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mirrors access-check.service.spec.ts / meeting.service.spec.ts: the `@lfx-one/shared/*` alias
 // isn't wired into this app's vitest config, so the real collaborator (ApiClientService) is
@@ -17,7 +17,7 @@ vi.mock('./api-client.service', () => ({
 
 import type { Request } from 'express';
 
-import { ServiceValidationError } from '../errors';
+import { MicroserviceError, ServiceValidationError } from '../errors';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 const req = { bearerToken: 'req-token' } as unknown as Request;
@@ -128,5 +128,62 @@ describe('MicroserviceProxyService.buildEndpoint path-traversal guard (linuxfoun
   it('does not reject a raw unencoded path containing WHATWG-re-encoded characters (e.g. a space)', async () => {
     await service.proxyRequest(req, 'LFX_V2_SERVICE', '/committees/abc def/invites/xyz', 'GET');
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MicroserviceProxyService LFX_V2_EVENT_SERVICE', () => {
+  const original = process.env['LFX_V2_EVENT_SERVICE'];
+  const originalGateway = process.env['LFX_V2_SERVICE'];
+  let service: MicroserviceProxyService;
+
+  beforeEach(() => {
+    request.mockReset();
+    request.mockResolvedValue({ data: {}, status: 200, statusText: 'OK', headers: {} });
+    service = new MicroserviceProxyService();
+  });
+
+  afterEach(() => {
+    for (const [key, value] of [
+      ['LFX_V2_EVENT_SERVICE', original],
+      ['LFX_V2_SERVICE', originalGateway],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('has no fallback to the gateway: unset (or blank) refuses the call without reaching the API client', async () => {
+    process.env['LFX_V2_SERVICE'] = 'https://gateway.example';
+    for (const value of [undefined, '', '  ']) {
+      if (value === undefined) delete process.env['LFX_V2_EVENT_SERVICE'];
+      else process.env['LFX_V2_EVENT_SERVICE'] = value;
+      await expect(service.proxyRequest(req, 'LFX_V2_EVENT_SERVICE', '/events/e1/settings', 'GET')).rejects.toMatchObject({ statusCode: 503 });
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('calls the configured base URL, trailing slash stripped', async () => {
+    process.env['LFX_V2_EVENT_SERVICE'] = 'https://events.example/';
+    await service.proxyRequest(req, 'LFX_V2_EVENT_SERVICE', '/events/e1/settings', 'GET');
+    expect(request.mock.calls[0][1]).toBe('https://events.example/events/e1/settings');
+  });
+});
+
+describe('MicroserviceProxyService error pass-through', () => {
+  it('rethrows the API client error as it came, keeping a failed body read as originalError', async () => {
+    const readError = new TypeError('terminated');
+    const cut = new MicroserviceError('Not Found', 404, 'NOT_FOUND', {
+      operation: 'api_client_request',
+      service: 'api_client_service',
+      path: '/x',
+      originalError: readError,
+    });
+    request.mockReset();
+    request.mockRejectedValue(cut);
+
+    const err = await new MicroserviceProxyService().proxyRequest(req, 'LFX_V2_SERVICE', '/path', 'GET').catch((e: unknown) => e);
+
+    expect(err).toBe(cut);
+    expect((err as MicroserviceError).originalError).toBe(readError);
   });
 });

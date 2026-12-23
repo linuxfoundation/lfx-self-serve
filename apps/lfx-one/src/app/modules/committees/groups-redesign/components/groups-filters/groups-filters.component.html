@@ -12,7 +12,7 @@
   [popover]="panel"
   [popoverWidth]="panelWidth()"
   [ariaLabel]="buttonLabel()"
-  (click)="resetDraft()"
+  (click)="measurePanel()"
   data-testid="groups-home-filters-button">
   Filters
   @if (appliedCount()) {
@@ -24,24 +24,26 @@
   <!-- Exact px design values: 344px panel (full width on phones), 6px body padding; rem undershoots at the 14px root. -->
   <div class="flex flex-col" data-testid="groups-home-filters-panel">
     <div class="flex flex-col gap-[2px] p-[6px]">
-      <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
-        <lfx-ui-select
-          label="Foundation/Project"
-          size="small"
-          [value]="draft().scope ?? ''"
-          (valueChange)="setScope($event)"
-          data-testid="groups-home-filters-scope">
-          <lfx-ui-option value="" label="All foundations and projects" />
-          @for (option of scopeOptions(); track option.value) {
-            <lfx-ui-option [value]="option.value" [label]="option.label" />
-          }
-        </lfx-ui-select>
-      </div>
+      @if (!joinModeOptions()) {
+        <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+          <lfx-ui-select
+            label="Foundation/Project"
+            size="small"
+            [value]="filters().scope ?? ''"
+            (valueChange)="setScope($event)"
+            data-testid="groups-home-filters-scope">
+            <lfx-ui-option value="" label="All foundations and projects" />
+            @for (option of scopeOptions(); track option.value) {
+              <lfx-ui-option [value]="option.value" [label]="option.label" />
+            }
+          </lfx-ui-select>
+        </div>
+      }
       <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
         <lfx-ui-select
           label="Voting capability"
           size="small"
-          [value]="draft().voting ?? ''"
+          [value]="filters().voting ?? ''"
           (valueChange)="setVoting($event)"
           data-testid="groups-home-filters-voting">
           <lfx-ui-option value="" label="All voting" />
@@ -49,14 +51,28 @@
           <lfx-ui-option value="disabled" [label]="'Voting Disabled (' + votingCounts().disabled + ')'" />
         </lfx-ui-select>
       </div>
+      @if (joinModeOptions(); as joinModeOptions) {
+        <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+          <lfx-ui-select
+            label="Join mode"
+            size="small"
+            [value]="filters().joinMode ?? ''"
+            (valueChange)="setJoinMode($event)"
+            data-testid="groups-home-filters-join-mode">
+            <lfx-ui-option value="" label="All Join Modes" />
+            @for (option of joinModeOptions; track option.value) {
+              <lfx-ui-option [value]="option.value" [label]="option.label" />
+            }
+          </lfx-ui-select>
+        </div>
+      }
     </div>
-    <div class="flex items-center justify-between gap-[8px] border-t border-gray-200 bg-gray-50 px-[12px] py-[10px]">
-      @if (draftHasValue()) {
-        <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-arrow-rotate-left" (click)="clearDraft()" data-testid="groups-home-filters-reset">
+    @if (appliedCount()) {
+      <div class="flex items-center gap-[8px] border-t border-gray-200 bg-gray-50 px-[12px] py-[10px]" data-testid="groups-home-filters-footer">
+        <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-arrow-rotate-left" (click)="reset(close)" data-testid="groups-home-filters-reset">
           Reset Filters
         </lfx-ui-button>
-      }
-      <lfx-ui-button class="ml-auto" [disabled]="!changed()" (click)="apply(close)" data-testid="groups-home-filters-apply">Apply</lfx-ui-button>
-    </div>
+      </div>
+    }
   </div>
 </ng-template>

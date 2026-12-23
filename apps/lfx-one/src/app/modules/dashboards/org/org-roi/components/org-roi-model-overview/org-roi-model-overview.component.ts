@@ -15,6 +15,6 @@ export class OrgRoiModelOverviewComponent {
   protected readonly assumptions = ORG_LENS_ROI_GLOBAL_ASSUMPTIONS;
   protected readonly surveyUrl = ORG_LENS_ROI_SURVEY_URL;
 
-  /** Empty while the staff documentation is unpublished, which leaves the link unrendered. */
+  /** The Help Center's ROI section. Guarded in the template, so the band simply renders no link if it is ever emptied again. */
   protected readonly docsUrl = ORG_LENS_ROI_DOCS_URL;
 }

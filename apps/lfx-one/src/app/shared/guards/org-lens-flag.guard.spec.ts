@@ -9,9 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 
-import { CF_ORG_DONATIONS_FLAG } from '@lfx-one/shared/constants';
+import { CF_ORG_DONATIONS_FLAG, ORG_LENS_AUDIT_LOG_FLAG } from '@lfx-one/shared/constants';
 
-import { cfOrgDonationsGuard } from './org-lens-flag.guard';
+import { cfOrgDonationsGuard, cfOrgDonationsTabGuard, orgAuditLogFlagGuard } from './org-lens-flag.guard';
 
 describe('cfOrgDonationsGuard', () => {
   let getFlagOverride: ReturnType<typeof vi.fn>;
@@ -162,5 +162,49 @@ describe('cfOrgDonationsGuard', () => {
 
     expect(result).toBe(true);
     expect(getBooleanFlag).toHaveBeenCalledWith(CF_ORG_DONATIONS_FLAG, false);
+  });
+
+  // The combined Crowdfunding page (#5838): a closed flag declines to match so a sibling redirect lands on Initiatives.
+  describe('cfOrgDonationsTabGuard', () => {
+    const runTab = (): ReturnType<typeof cfOrgDonationsTabGuard> => TestBed.runInInjectionContext(() => cfOrgDonationsTabGuard(route, segments));
+
+    it('declines to match, without redirecting out of Crowdfunding, when the flag is off', async () => {
+      getFlagOverride.mockReturnValue(false);
+
+      expect(await runTab()).toBe(false);
+      expect(router.parseUrl).not.toHaveBeenCalled();
+      expect(router.createUrlTree).not.toHaveBeenCalled();
+    });
+
+    it('declines to match when the provider never becomes ready', async () => {
+      providerReady.set(false);
+      waitForReady.mockResolvedValue(false);
+
+      expect(await runTab()).toBe(false);
+    });
+
+    it('matches when the flag is on', async () => {
+      getBooleanFlag.mockReturnValue(signal(true));
+
+      expect(await runTab()).toBe(true);
+    });
+  });
+
+  describe('orgAuditLogFlagGuard', () => {
+    const runAuditLog = (): ReturnType<typeof orgAuditLogFlagGuard> =>
+      TestBed.runInInjectionContext(() => orgAuditLogFlagGuard({ path: 'audit-log', data: { lens: 'org' } }, segments));
+
+    it('sends the address to the Overview of the company it names while the flag is off', async () => {
+      targetUrl = '/company/acme-inc/audit-log';
+
+      expect(await runAuditLog()).toEqual({ redirected: '/company/acme-inc/overview' });
+      expect(getBooleanFlag).toHaveBeenCalledWith(ORG_LENS_AUDIT_LOG_FLAG, false);
+    });
+
+    it('matches when the flag is on', async () => {
+      getBooleanFlag.mockReturnValue(signal(true));
+
+      expect(await runAuditLog()).toBe(true);
+    });
   });
 });

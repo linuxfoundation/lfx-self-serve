@@ -57,7 +57,6 @@ import { SYNTHETIC_ORG_ACCOUNT_ID } from '../../../e2e/fixtures/mock-data/synthe
 import { allOrgPeopleDirectoryNamespaces } from '../helpers/org-people-directory-cache.helper';
 import {
   buildAuthStateCacheKey,
-  buildGatewazeHostSessionKeyPrefix,
   buildMeetingInviteLockCacheKey,
   buildOrgCacheKey,
   buildPerUserOrgKey,
@@ -273,20 +272,6 @@ describe('buildAuthStateCacheKey (#1938)', () => {
 
   it('fails closed (returns null) for a nonce containing a wildcard', () => {
     expect(buildAuthStateCacheKey('abc*def')).toBeNull();
-  });
-});
-
-describe('buildGatewazeHostSessionKeyPrefix (#2738)', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('is the app prefix, the optional deployment namespace and gatewaze:v1, ending in a separator', () => {
-    vi.stubEnv('VALKEY_KEY_NAMESPACE', '');
-    expect(buildGatewazeHostSessionKeyPrefix()).toBe('lfx-ui:gatewaze:v1:');
-
-    vi.stubEnv('VALKEY_KEY_NAMESPACE', 'ui-pr-42');
-    expect(buildGatewazeHostSessionKeyPrefix()).toBe('lfx-ui:ui-pr-42:gatewaze:v1:');
   });
 });
 
@@ -510,7 +495,7 @@ describe('ValkeyService — oversize attribution and per-sub-resource caps (GH-1
       'people-contributors:v5:all:all',
       'people-former:v4:all:all',
       'people-event-attendees:v8:730d:all',
-      'people-trainees:v10:all',
+      'people-trainees:v11:all',
     ]) {
       await expect(ValkeyService.getInstance().setJson(buildOrgCacheKey(ACCOUNT_ID, subResource)!, oversized, 60)).resolves.toBe(true);
     }
@@ -540,6 +525,7 @@ describe('ValkeyService — oversize attribution and per-sub-resource caps (GH-1
       'people-trainees:v5:all',
       'people-trainees:v6:all',
       'people-trainees:v8:all',
+      'people-trainees:v10:all',
     ]) {
       await expect(ValkeyService.getInstance().setJson(buildOrgCacheKey(ACCOUNT_ID, subResource)!, oversized, 60)).resolves.toBe(false);
     }

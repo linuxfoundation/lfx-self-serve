@@ -128,7 +128,7 @@ test.describe('Admin program detail — header and tabs', () => {
     await expect(page.getByRole('menuitem')).toHaveCount(0);
 
     await page.getByTestId(`mentorship-current-mentee-actions-${adminApplicationId(3)}`).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
   });
 
   test('names the statuses the table shows in the status filter, and lists only the open terms', async ({ page }) => {
@@ -140,6 +140,9 @@ test.describe('Admin program detail — header and tabs', () => {
       'Declined',
       'Withdrawn',
       'Graduated',
+      'Dropped out',
+      'Removed',
+      'Withdrawn by admin',
     ]);
     expect(await selectOptions(page, 'mentorship-current-mentees-term')).toEqual(['All open terms', ADMIN_OPEN_TERM_NAME]);
   });

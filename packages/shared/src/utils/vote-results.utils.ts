@@ -9,6 +9,7 @@ import type {
   MeekStvRoundSummary,
   CondorcetMatrixEntry,
   PollQuestionResult,
+  RankedChoiceDistribution,
   RankedChoiceVoteResult,
   RankedOutcome,
   RankedQuestionView,
@@ -22,6 +23,8 @@ import type {
   VoteResultsResponse,
   VoteResultsSummaryLine,
 } from '../interfaces/poll.interface';
+import { buildIrvRoundsView } from './irv-rounds.utils';
+import { buildMeekStvRoundsView } from './meek-stv-rounds.utils';
 import { computeParticipationPercent } from './vote-participation.utils';
 
 /** Interprets the service's Condorcet winners: one winner, a partial tie, or no winner (none or every candidate). */
@@ -61,7 +64,9 @@ export function isRankedPollType(pollType: PollType | string | null | undefined)
  * Computes participation stats for the vote detail page from the results API payload
  * @description Upstream (itx-service-voting) counts abstentions in `num_votes_cast` but excludes them from
  * per-choice tallies, so `abstainedVoters` is a subset of `totalResponses`; `abstainedRate` is their share of all
- * responses cast — the same `num_votes_cast` base upstream uses for per-choice percentages, so the two always agree.
+ * responses cast — the same `num_votes_cast` base upstream uses for per-choice percentages, so on a plurality vote the two
+ * always agree. A Majority vote rebases option percentages onto the votes cast for an option (applyMajorityOutcomeToQuestions)
+ * and shows abstentions as a count only (#6485).
  * Participation uses the same completion-aware rounding as the table: incomplete counts cap at 99%, complete/excess counts at 100%.
  * @param results - VoteResultsResponse from the results API, or null when not yet loaded
  * @returns VoteParticipationStats for the participation card and abstain row
@@ -126,7 +131,7 @@ export function buildVoteResultsQuestions(results: VoteResultsResponse | null, i
     const choicePosition = (choiceId: string): number => choiceById.get(choiceId)?.index ?? choices.length;
     const choiceVotes = [...(pollResult.generic_choice_votes || [])].sort((a, b) => choicePosition(a.choice_id) - choicePosition(b.choice_id));
 
-    // Per-question choice-vote sum — drives the question model's totalVotes (zero-state detection), not percentages.
+    // Per-question choice-vote sum — drives totalVotes for zero-state detection and the Majority percentage base (#6485).
     const totalVotes = choiceVotes.reduce((sum, cv) => sum + cv.vote_count, 0);
 
     // Build options with vote counts from the results API
@@ -163,17 +168,26 @@ export function buildVoteResultsQuestions(results: VoteResultsResponse | null, i
 
 /**
  * Builds the ranked-choice per-question view model from the results API payload
- * @description Choice text comes from the question's own choices. `ranked_choice_winner_info.poll_choices` holds only
+ * @description Rank distribution rows follow ballot order with every rank counted (#6305). Choice text comes from the question's own choices. `ranked_choice_winner_info.poll_choices` holds only
  * the winning choices, so it only fills ids the question does not list, and the id is the last resort. The outcome and
  * winner labels follow the server-computed winners; Condorcet returning every candidate means no winner. Condorcet standings are ordered
  * by matrix head-to-head wins; runoff and Meek STV standings put server winners first and use round summaries for
- * elimination and election order. An unrecognized `pollType` yields no outcome.
+ * elimination and election order. An instant-runoff outcome (Instant Runoff, or Condorcet-IRV that fell back to
+ * eliminations) also gets the round-by-round count (`irvRounds`, #6152), its rows in standings order; every other outcome
+ * gets null. A Meek STV outcome gets its round-by-round count (`meekStvRounds`, #6050), rows in standings order; every other
+ * outcome gets null. An unrecognized `pollType` yields no outcome.
  * @param results - VoteResultsResponse from the results API, or null when not yet loaded
  * @param pollType - The vote's poll type, which selects the counting method's outcome and standings rules
+ * @param numWinners - The vote's stored `num_winners`; a Meek STV view carries a positive count as `seatCount` (#6669), every other view null
  * @returns One RankedQuestionView per poll question, in API order
  */
-export function buildRankedQuestionViews(results: VoteResultsResponse | null, pollType: PollType | string | null | undefined): RankedQuestionView[] {
+export function buildRankedQuestionViews(
+  results: VoteResultsResponse | null,
+  pollType: PollType | string | null | undefined,
+  numWinners?: number | null
+): RankedQuestionView[] {
   if (!results?.poll_results?.length) return [];
+  const seatCount = pollType === PollType.MEEK_STV && typeof numWinners === 'number' && numWinners > 0 ? numWinners : null;
 
   return results.poll_results.map((pr) => {
     const questionChoices = pr.question.choices ?? [];
@@ -185,24 +199,11 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
     const textOf = (choiceId: string): string => choiceTextById.get(choiceId) || choiceId;
 
     const rankedVotes = pr.ranked_choice_votes ?? [];
-    const choiceDistributions = rankedVotes.map((rcv) => {
-      const totalRanked = rcv.rank_counts.reduce((sum, rc) => sum + rc.count, 0);
-      const rankCounts = rcv.rank_counts.map((rc) => ({
-        rank: rc.rank,
-        count: rc.count,
-        percentage: totalRanked > 0 ? Math.round((rc.count / totalRanked) * 100) : 0,
-      }));
-      return {
-        choiceId: rcv.choice_id,
-        choiceText: textOf(rcv.choice_id),
-        totalRanked,
-        rankCounts,
-      };
-    });
+    const { ranks, choiceDistributions } = buildChoiceDistributions(questionChoices, rankedVotes, textOf);
 
-    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, choiceDistributions };
+    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, ranks, choiceDistributions, seatCount };
     const outcome = rankedVotes.length > 0 ? buildRankedOutcome(pr, pollType, textOf) : null;
-    if (!outcome) return { ...view, outcome: null, standings: [] };
+    if (!outcome) return { ...view, outcome: null, standings: [], irvRounds: null, meekStvRounds: null };
 
     // Candidates in ballot order (the question's configured order; unlisted ids keep payload order), plus any winner
     // the ranked votes do not carry, so a winner always gets a row.
@@ -233,8 +234,70 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
             );
     }
 
-    return { ...view, outcome, standings };
+    const irvRounds =
+      outcome.kind === 'irv'
+        ? buildIrvRoundsView(
+            pr.irv_round_summary ?? [],
+            standings.map((row) => row.choiceId),
+            winnerIds,
+            textOf
+          )
+        : null;
+    const meekStvRounds =
+      outcome.kind === 'meek_stv'
+        ? buildMeekStvRoundsView(
+            pr.meek_stv_round_summary ?? [],
+            standings.map((row) => row.choiceId),
+            winnerIds,
+            textOf
+          )
+        : null;
+
+    return { ...view, outcome, standings, irvRounds, meekStvRounds };
   });
+}
+
+/**
+ * Rank distribution rows in ballot order (#6305), like PCC's Candidate Rank Summary
+ * @description Rows are the question's configured choices, then any ranked choice it does not list, in payload order,
+ * because upstream's `ranked_choice_votes` order is not stable between reads. Every row counts each rank from 1 to the
+ * number of rows, zero where nobody ranked it there, because `rank_counts` can omit ranks. A reported rank beyond
+ * that adds only its own column, never the gap up to it, so an out-of-range rank cannot grow the view unboundedly.
+ * Percentages are of the ballots ranking that choice. Configured choices keep their zero-count rows even without ranked votes.
+ */
+function buildChoiceDistributions(
+  questionChoices: { choice_id: string }[],
+  rankedVotes: RankedChoiceVoteResult[],
+  textOf: (choiceId: string) => string
+): { ranks: number[]; choiceDistributions: RankedChoiceDistribution[] } {
+  const countsById = new Map<string, Map<number, number>>();
+  for (const rcv of rankedVotes) {
+    const counts = countsById.get(rcv.choice_id) ?? new Map<number, number>();
+    for (const rc of rcv.rank_counts ?? []) {
+      if (Number.isInteger(rc.rank) && rc.rank > 0) counts.set(rc.rank, (counts.get(rc.rank) ?? 0) + rc.count);
+    }
+    countsById.set(rcv.choice_id, counts);
+  }
+
+  const choiceIds = [...new Set([...questionChoices.map((choice) => choice.choice_id), ...rankedVotes.map((rcv) => rcv.choice_id)])];
+  const reportedRanks = [...countsById.values()].flatMap((counts) => [...counts.keys()]);
+  const extraRanks = [...new Set(reportedRanks.filter((rank) => rank > choiceIds.length))].sort((a, b) => a - b);
+  const ranks = [...Array.from({ length: choiceIds.length }, (_, index) => index + 1), ...extraRanks];
+
+  const choiceDistributions = choiceIds.map((choiceId) => {
+    const counts = countsById.get(choiceId);
+    const totalRanked = ranks.reduce((sum, rank) => sum + (counts?.get(rank) ?? 0), 0);
+    return {
+      choiceId,
+      choiceText: textOf(choiceId),
+      totalRanked,
+      rankCounts: ranks.map((rank) => {
+        const count = counts?.get(rank) ?? 0;
+        return { rank, count, percentage: totalRanked > 0 ? Math.round((count / totalRanked) * 100) : 0 };
+      }),
+    };
+  });
+  return { ranks, choiceDistributions };
 }
 
 /**
@@ -467,14 +530,20 @@ export function buildRankedOverviewOutcome(view: RankedQuestionView): VoteOvervi
           ? 'Not elected'
           : overviewStandingDetail(row.label === 'eliminated', row.round, row.headToHeadWins ?? 0, row.headToHeadTotal ?? 0),
     }));
-  return buildOverviewOutcome(view.questionId, view.prompt, view.outcome, runnersUp);
+  return buildOverviewOutcome(view.questionId, view.prompt, view.outcome, runnersUp, view.seatCount);
 }
 
 /**
  * Assembles a vote detail Overview outcome (#6124) from a ranked outcome and its runner-up rows; shared by the ranked
  * and Condorcet IRV adapters so both use the same labels, explanations and standings cap.
  */
-export function buildOverviewOutcome(questionId: string, prompt: string, outcome: RankedOutcome, runnersUp: VoteOverviewStanding[]): VoteOverviewOutcome {
+export function buildOverviewOutcome(
+  questionId: string,
+  prompt: string,
+  outcome: RankedOutcome,
+  runnersUp: VoteOverviewStanding[],
+  seatCount: number | null = null
+): VoteOverviewOutcome {
   const standings = runnersUp.slice(0, VOTE_OVERVIEW_STANDINGS_LIMIT);
   return {
     questionId,
@@ -482,7 +551,7 @@ export function buildOverviewOutcome(questionId: string, prompt: string, outcome
     result: outcome.result,
     label: overviewLabel(outcome),
     winnerTexts: outcome.result === 'none' ? [] : outcome.winnerTexts,
-    explanation: overviewExplanation(outcome),
+    explanation: overviewExplanation(outcome, seatCount),
     standings,
     hiddenCount: runnersUp.length - standings.length,
   };
@@ -505,10 +574,36 @@ function overviewLabel(outcome: RankedOutcome): VoteOverviewOutcome['label'] {
   return 'Winner';
 }
 
-/** How the outcome was decided, in the Results tab's words; null for no winner, whose names line already says so. */
-function overviewExplanation(outcome: RankedOutcome): string | null {
+/**
+ * Display text for a Meek STV seat count (#6669)
+ * @param n - Stored seat count
+ * @returns `'1 seat'` / `'N seats'`, or `null` when missing or not positive (PCC-created votes may store none)
+ */
+export function formatSeatCount(n: number | null | undefined): string | null {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return null;
+  return n === 1 ? '1 seat' : `${n} seats`;
+}
+
+/**
+ * Ballot line telling voters how many seats a Meek STV vote fills (#6669), shared by the cast drawer and the vote-link ballot
+ * @param pollType - The vote's poll type
+ * @param numWinners - The vote's stored `num_winners`
+ * @returns e.g. "3 seats are being filled. Rank the options you want elected.", or null for other methods or an unknown count
+ */
+export function buildMeekStvSeatNote(pollType: PollType | string | null | undefined, numWinners: number | null | undefined): string | null {
+  if (pollType !== PollType.MEEK_STV) return null;
+  const seats = formatSeatCount(numWinners);
+  if (!seats) return null;
+  return `${seats} ${numWinners === 1 ? 'is' : 'are'} being filled. Rank the options you want elected.`;
+}
+
+/** How the outcome was decided, in the Results tab's words; null for no winner, whose names line already says so. A known Meek STV seat count is named (#6669). */
+function overviewExplanation(outcome: RankedOutcome, seatCount: number | null): string | null {
   if (outcome.result === 'none') return null;
-  if (outcome.kind === 'meek_stv') return `Elected ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}`;
+  if (outcome.kind === 'meek_stv') {
+    const seats = formatSeatCount(seatCount);
+    return seats ? `Elected to fill ${seats} ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}` : `Elected ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}`;
+  }
   if (outcome.result === 'tie') return VOTE_RANKED_OUTCOME_EXPLANATIONS.tie;
   if (outcome.kind === 'condorcet') return VOTE_RANKED_OUTCOME_EXPLANATIONS.condorcetWinner;
   if (outcome.condorcetFallback) return VOTE_RANKED_OUTCOME_EXPLANATIONS.condorcetIrvFallback;

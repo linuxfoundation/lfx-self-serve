@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 // Tailwind has no background-position shimmer; the loop runs only when motion is allowed.
-@media (prefers-reduced-motion: no-preference) {
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+:host {
+  animation: skeleton-shimmer 1.4s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
   :host {
-    animation: skeleton-shimmer 1.4s ease infinite;
+    animation: none;
   }
 }
 

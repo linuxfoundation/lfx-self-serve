@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_READ_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -27,8 +30,9 @@ import {
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import type {
+  ApiRequestOptions,
   CreateVoteResponseRequest,
   IndexedVote,
   IndexedVoteResponse,
@@ -62,6 +66,7 @@ const {
   addAccessToResources,
   checkSingleAccessStrict,
   assertVoteWrite,
+  getVoteWriteAccess,
   sendEmail,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
@@ -80,30 +85,58 @@ const {
   addAccessToResources: vi.fn(async (_req: unknown, resources: unknown[]) => resources),
   checkSingleAccessStrict: vi.fn(async () => false),
   assertVoteWrite: vi.fn(),
+  getVoteWriteAccess: vi.fn<(...args: unknown[]) => Promise<Map<string, boolean>>>(async () => new Map()),
   sendEmail: vi.fn(),
 }));
 
 vi.mock('@lfx-one/shared/utils', async () => {
   // The real GH-1558 comparator — the ordering specs must exercise the service's actual sort, not
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
-  const { compareVotesByRecency, isVoteClosingSoon, computeResultPercentage, partitionVoteSummaryRecipients } =
+  const { compareVotesByRecency, sortVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
-  const { countVotesByStatus, normalizePollStatus, sortCommentResponsesByText } =
+  const { buildVoteGroupFilterClauses, countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
+  // The real #6781 quorum rules, so the summary's below-quorum list is tested against the rule the list rows use.
+  const { getVoteQuorumProgress, isVoteBelowQuorumClosingSoon } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-quorum.utils')>(
+    '@lfx-one/shared/utils/vote-quorum.utils'
+  );
+  // The real #6223 next-step collector, so the summary's closing-soon list follows the banner's rule.
+  const { collectVoteSummaryAttention, toVoteAwaitingVotesSummary } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-next-step.utils')>(
+    '@lfx-one/shared/utils/vote-next-step.utils'
+  );
+  // The real #7445 follow-ups collector, so the summary's drafts and recent closes follow the banner's rules.
+  const { collectVoteSummaryFollowUps } =
+    await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list.utils')>('@lfx-one/shared/utils/vote-list.utils');
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
+  // The real #6221 list-outcome builder, so the outcomes route is tested against the rule the list shows.
+  const { buildVoteListOutcome, countVoteListOutcomeStates } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list-outcome.utils')>(
+    '@lfx-one/shared/utils/vote-list-outcome.utils'
+  );
   return {
+    buildVoteGroupFilterClauses,
+    buildVoteListOutcome,
+    collectVoteSummaryAttention,
+    collectVoteSummaryFollowUps,
     computeIsFoundation,
     compareVotesByRecency,
+    sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
+    countVoteListOutcomeStates,
+    getVoteQuorumProgress,
+    isVoteBelowQuorumClosingSoon,
     isVoteClosingSoon,
+    isVoteSort,
+    matchesVotePollTypeFilter,
     normalizePollStatus,
+    normalizeVotePollType,
     maskIdentifierForLogs,
     escapeHtml,
     partitionVoteSummaryRecipients,
     sortCommentResponsesByRecency: vi.fn((responses: unknown[]) => responses),
     sortCommentResponsesByText,
+    toVoteAwaitingVotesSummary,
   };
 });
 vi.mock('./logger.service', () => ({
@@ -139,7 +172,7 @@ vi.mock('./email.service', () => ({
     public sendEmail = sendEmail;
   },
 }));
-vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite }));
+vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, getVoteWriteAccess }));
 vi.mock('../helpers/entity-project-enrichment.helper', () => ({
   fetchEntityProject,
   toEntityProjectFields,
@@ -247,6 +280,29 @@ describe('VoteService', () => {
       expect(vote).toMatchObject(mappedFields);
     });
 
+    it('hands the vote ETag to onEtag, keeping 0 as a real revision', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...voteFixture }, headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      await service.getVoteById(req, CANONICAL_UID, { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/votes/${CANONICAL_UID}`, 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('0');
+    });
+
+    it('does not call onEtag when upstream sent no ETag, and reads headers only when asked', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...voteFixture }, headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getVoteById(req, CANONICAL_UID, { onEtag });
+      expect(onEtag).not.toHaveBeenCalled();
+
+      proxyRequestWithResponse.mockClear();
+      proxyRequest.mockResolvedValue({ ...voteFixture });
+      await service.getVoteById(req, CANONICAL_UID);
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    });
+
     it('decorates vote#writer only when includeWriter is set', async () => {
       proxyRequest.mockResolvedValue({ ...voteFixture });
       checkSingleAccessStrict.mockResolvedValueOnce(true);
@@ -284,7 +340,27 @@ describe('VoteService', () => {
 
       await service.updateVote(req, HOSTILE_UID, voteData as never);
 
-      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, undefined);
+    });
+
+    it.each([
+      ['3', { 'If-Match': '3' }],
+      ['0', { 'If-Match': '0' }],
+      [' 5 ', { 'If-Match': '5' }],
+    ])('sends the caller ETag %j as If-Match, 0 included', async (ifMatch, headers) => {
+      const voteData = { name: 'Updated ballot' };
+
+      await service.updateVote(req, HOSTILE_UID, voteData as never, ifMatch);
+
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, headers);
+    });
+
+    it.each([undefined, '', '  ', 'W/"abc"'])('leaves the update unconditional for %j', async (ifMatch) => {
+      const voteData = { name: 'Updated ballot' };
+
+      await service.updateVote(req, HOSTILE_UID, voteData as never, ifMatch);
+
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, undefined);
     });
 
     it('rejects a dot-segment uid without proxying', async () => {
@@ -1281,6 +1357,230 @@ describe('VoteService', () => {
     });
   });
 
+  describe('getVoteOutcomes (#6221)', () => {
+    const [WRITER_UID, VOTER_UID, OTHER_UID] = ['v-outcome-writer', 'v-outcome-voter', 'v-outcome-other'];
+    const invitedRow = { uid: 'vr-outcome', vote_uid: VOTER_UID, voter_removed: false };
+    const endedVote = (uid: string, overrides: Record<string, unknown> = {}) => ({
+      ...voteFixture,
+      uid,
+      status: 'ended',
+      poll_type: PollType.GENERIC,
+      pseudo_anonymity: false,
+      poll_questions: [{ question_id: 'q-1' }],
+      ...overrides,
+    });
+    const countResults = (overrides: Record<string, unknown> = {}) => ({
+      poll_results: [
+        {
+          question: {
+            question_id: 'q-1',
+            prompt: 'Pick one',
+            type: 'single_choice',
+            choices: [
+              { choice_id: 'c-a', choice_text: 'Option A' },
+              { choice_id: 'c-b', choice_text: 'Option B' },
+            ],
+          },
+          generic_choice_votes: [
+            { choice_id: 'c-a', vote_count: 3, percentage: 75 },
+            { choice_id: 'c-b', vote_count: 1, percentage: 25 },
+          ],
+        },
+      ],
+      comment_results: [{ prompt: { prompt_id: 'p-1', prompt: 'Why?' }, responses: [{ comment_text: 'Synthetic comment' }] }],
+      num_recipients: 5,
+      num_votes_cast: 4,
+      num_abstained: 0,
+      poll_end_time: '2026-10-10T18:00:00Z',
+      ...overrides,
+    });
+    const finalEntry = (uid: string) => ({ uid, state: 'final', tag: 'decided', tally: 'Winner: Option A' });
+    const unavailable = (uid: string) => ({ uid, state: 'unavailable', tag: null, tally: null });
+    /** Routes each vote's lookup and results read by uid; an Error value is thrown. */
+    const mockVotes = (byUid: Record<string, { vote: unknown; results: unknown }>) =>
+      proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string) => {
+        const uid = path.split('/')[2];
+        const value = path.endsWith('/results') ? byUid[uid].results : byUid[uid].vote;
+        if (value instanceof Error) throw value;
+        return value;
+      });
+    const writers = (...uids: string[]) => new Map([WRITER_UID, VOTER_UID, OTHER_UID].map((uid) => [uid, uids.includes(uid)]));
+
+    beforeEach(() => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(invitedRow as never);
+    });
+
+    it('checks writer access once for every uid and returns compact outcomes in request order', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() },
+      });
+
+      const response = await service.getVoteOutcomes(req, [VOTER_UID, WRITER_UID]);
+
+      expect(getVoteWriteAccess).toHaveBeenCalledTimes(1);
+      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes', { deadlineAt: expect.any(Number) });
+      expect(response).toEqual({ outcomes: [finalEntry(VOTER_UID), finalEntry(WRITER_UID)] });
+      expect(JSON.stringify(response)).not.toContain('Synthetic comment');
+      // Only the non-writer goes through the invitation gate.
+      expect(service.getMyVoteResponse).toHaveBeenCalledTimes(1);
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTER_UID, { deadlineAt: expect.any(Number) });
+    });
+
+    it('reads held pseudo-anonymous results as held', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { pseudo_anonymity: true }), results: countResults({ results_held: true }) } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [{ uid: WRITER_UID, state: 'held', tag: null, tally: null }] });
+    });
+
+    it('marks a vote the results gate refuses as unavailable, logged at DEBUG', async () => {
+      vi.mocked(service.getMyVoteResponse).mockResolvedValue(null);
+      mockVotes({ [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [VOTER_UID])).toEqual({ outcomes: [unavailable(VOTER_UID)] });
+      expect(proxyRequest.mock.calls.some(([, , path]) => String(path).endsWith('/results'))).toBe(false);
+      expect(logger.debug).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: VOTER_UID, status_code: 403 });
+      expect(logger.warning).not.toHaveBeenCalled();
+    });
+
+    it('reads an ended named vote with no per-question results like one with no votes cast', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID, { poll_type: PollType.MAJORITY }), results: countResults({ poll_results: [], num_votes_cast: 0 }) },
+      });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({
+        outcomes: [{ uid: WRITER_UID, state: 'final', tag: 'did_not_pass', tally: 'No votes cast' }],
+      });
+    });
+
+    it("marks a writer's vote that has not ended as unavailable", async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { status: 'active' }), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [unavailable(WRITER_UID)] });
+    });
+
+    it('keeps the rest of the batch when one vote fails, logging that vote at WARN', async () => {
+      const upstream = new MicroserviceError('Upstream failed', 500, 'UPSTREAM_ERROR', { operation: 'get_vote_results' });
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID, OTHER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [OTHER_UID]: { vote: endedVote(OTHER_UID), results: upstream },
+      });
+
+      expect(await service.getVoteOutcomes(req, [OTHER_UID, WRITER_UID])).toEqual({ outcomes: [unavailable(OTHER_UID), finalEntry(WRITER_UID)] });
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: OTHER_UID, err: upstream });
+    });
+
+    it('fails the whole request with a 503 when writer access cannot be verified', async () => {
+      getVoteWriteAccess.mockRejectedValue(new MicroserviceError('Access unavailable', 503, 'ACCESS_CHECK_UNAVAILABLE'));
+
+      await expect(service.getVoteOutcomes(req, [WRITER_UID])).rejects.toMatchObject({ statusCode: 503, code: 'ACCESS_CHECK_UNAVAILABLE' });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    describe('time budget (#7344)', () => {
+      const START = new Date('2026-12-22T12:00:00Z').getTime();
+      /** An upstream read that never answers: like the API client, it is aborted at the deadline it was given, and hangs for good without one. */
+      const hang = (options?: ApiRequestOptions) =>
+        new Promise<never>((_resolve, reject) => {
+          const { deadlineAt } = options ?? {};
+          if (deadlineAt === undefined) return;
+          setTimeout(() => reject(new MicroserviceError('Request timed out', 408, 'TIMEOUT')), Math.max(0, deadlineAt - Date.now()));
+        });
+      /** The request options (eighth `proxyRequest` argument) of every upstream call so far. */
+      const sentOptions = () => proxyRequest.mock.calls.map((call) => call[7] as ApiRequestOptions | undefined);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(START);
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it('answers at the deadline with every vote unavailable, in order, when every read hangs', async () => {
+        const uids = Array.from({ length: 50 }, (_, i) => `v-hung-${i}`);
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation((...args: unknown[]) => hang(args[7] as ApiRequestOptions));
+        let settledAt = 0;
+        const pending = service.getVoteOutcomes(req, uids).finally(() => {
+          settledAt = Date.now();
+        });
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOMES_BUDGET_MS);
+
+        expect(settledAt).toBe(START + VOTE_LIST_OUTCOMES_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: uids.map(unavailable) });
+        const attempted = VOTE_LIST_OUTCOMES_CONCURRENCY * (VOTE_LIST_OUTCOMES_BUDGET_MS / VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        const skippedLogs = vi.mocked(logger.warning).mock.calls.filter(([, , , metadata]) => metadata && 'skipped_count' in metadata);
+        expect(skippedLogs.map(([, , , metadata]) => metadata)).toEqual([
+          { budget_ms: VOTE_LIST_OUTCOMES_BUDGET_MS, vote_count: 50, skipped_count: 50 - attempted },
+        ]);
+        // One line per attempted vote plus the skipped-count line, never one per skipped vote.
+        expect(logger.warning).toHaveBeenCalledTimes(attempted + 1);
+      });
+
+      it('gives up on one hung vote without holding up the others', async () => {
+        const uids = Array.from({ length: 12 }, (_, i) => `v-page-${i}`);
+        const [hungUid, ...healthyUids] = uids;
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation(async (...args: unknown[]) => {
+          const path = String(args[2]);
+          const uid = path.split('/')[2];
+          if (uid === hungUid) return hang(args[7] as ApiRequestOptions);
+          return path.endsWith('/results') ? countResults() : endedVote(uid);
+        });
+        const pending = service.getVoteOutcomes(req, uids);
+
+        await vi.advanceTimersByTimeAsync(0);
+        // Every other vote is read while the first one is still hanging.
+        const readPaths = proxyRequest.mock.calls.map(([, , path]) => path);
+        expect(readPaths).toEqual(expect.arrayContaining(healthyUids.map((uid) => `/votes/${uid}/results`)));
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: [unavailable(hungUid), ...healthyUids.map(finalEntry)] });
+      });
+
+      it("bounds every upstream call of a writer's and a voter's vote by the per-vote and request deadlines", async () => {
+        vi.mocked(service.getMyVoteResponse).mockRestore();
+        getUsernameFromAuth.mockResolvedValue('spec-user');
+        getEffectiveEmail.mockReturnValue('spec-user@example.org');
+        fetchAllQueryResources.mockImplementation(async (_req: unknown, fetchPage: () => Promise<QueryServiceResponse<unknown>>) =>
+          (await fetchPage()).resources.map((resource) => resource.data)
+        );
+        getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string, _method: unknown, query?: { filters: string[] }) => {
+          // Only the legacy `poll_id` lookup finds the invitation, so both index reads run.
+          if (path === '/query/resources') {
+            return { resources: query?.filters.includes(`poll_id:${VOTER_UID}`) ? [{ data: { uid: 'vr-1', poll_id: VOTER_UID, username: 'spec-user' } }] : [] };
+          }
+          return path.endsWith('/results') ? countResults() : endedVote(path.split('/')[2]);
+        });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID, VOTER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID), finalEntry(VOTER_UID)] });
+
+        expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [WRITER_UID, VOTER_UID], 'get_vote_outcomes', {
+          deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS,
+        });
+        // Writer: vote and results. Voter: vote, two index reads, results.
+        expect(sentOptions()).toEqual(Array.from({ length: 6 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOME_READ_BUDGET_MS })));
+      });
+
+      it('counts a slow access check against the same request deadline', async () => {
+        getVoteWriteAccess.mockImplementation(async () => {
+          vi.setSystemTime(START + VOTE_LIST_OUTCOMES_BUDGET_MS - 1000);
+          return writers(WRITER_UID);
+        });
+        mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() } });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID)] });
+        expect(sentOptions()).toEqual(Array.from({ length: 2 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS })));
+      });
+    });
+  });
+
   // The votes table's canonical edit links depend on this enrichment — pin the getProjectsByIds
   // wiring so a mapping regression cannot pass while rows silently fall back to flat URLs.
   describe('getVotes', () => {
@@ -1348,10 +1648,20 @@ describe('VoteService', () => {
           ],
         });
       try {
-        expect(await service.getVotesSummary(req, `project:${PROJECT_UID}`, 'Synthetic Board')).toEqual({
+        expect(await service.getVotesSummary(req, `project:${PROJECT_UID}`, ['Synthetic Board'])).toEqual({
           active_votes: 4,
           closing_soon: 2,
           as_of: '2026-10-09T12:00:00.000Z',
+          below_quorum_closing_soon: [],
+          closing_soon_awaiting_votes: [],
+          // The index rows carry no counts, so the open vote closing tomorrow is closing soon with unknown counts (#6223).
+          closing_soon_unknown_counts: 1,
+          closing_soon_unmanaged: 0,
+          open_turnout: { responses: 0, invited: 0 },
+          next_close_time: '2026-10-10T12:00:00Z',
+          // The draft fails the writer check, and the ended vote's future deadline is no trusted closure (#7445).
+          draft_votes: [],
+          recently_closed_votes: [],
         });
         expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           parent: `project:${PROJECT_UID}`,
@@ -1375,6 +1685,220 @@ describe('VoteService', () => {
       await expect(service.getVotesSummary(req, 'project:synthetic')).rejects.toThrow('later page failed');
     });
 
+    describe('below-quorum votes closing soon (#6781)', () => {
+      const NOW_MS = Date.parse('2026-10-09T12:00:00Z');
+      const at = (offsetMs: number): string => new Date(NOW_MS + offsetMs).toISOString();
+      const HOUR_MS = 60 * 60 * 1000;
+      const majority = (uid: string, offsetMs: number, responses: number, invited: number, extra: Partial<IndexedVote> = {}): IndexedVote =>
+        ({
+          ...indexRow,
+          vote_uid: uid,
+          poll_type: PollType.MAJORITY,
+          quorum_percentage: 50,
+          end_time: at(offsetMs),
+          num_response_received: responses,
+          total_voting_request_invitations: invited,
+          ...extra,
+        }) as IndexedVote;
+      const scan = (rows: IndexedVote[]) => {
+        drainPages();
+        proxyRequest.mockResolvedValueOnce({ resources: rows.map((data) => ({ data })) });
+      };
+
+      it('lists only the managed votes below quorum that close within three days, soonest first, with their counts', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        scan([
+          majority('later-risk', 48 * HOUR_MS, 6, 19),
+          majority('met', 24 * HOUR_MS, 6, 10),
+          majority('sooner-risk', HOUR_MS, 1, 10),
+          majority('viewer-risk', 24 * HOUR_MS, 2, 10),
+          majority('no-quorum', 24 * HOUR_MS, 1, 10, { quorum_percentage: undefined }),
+          majority('far', 72 * HOUR_MS, 1, 10),
+          majority('plurality', 24 * HOUR_MS, 1, 10, { poll_type: PollType.GENERIC }),
+          majority('ended', -HOUR_MS, 1, 10, { status: PollStatus.ENDED }),
+        ]);
+        addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+          resources.map((row) => ({ ...(row as object), writer: (row as { uid: string }).uid !== 'viewer-risk' }))
+        );
+        try {
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          // One writer check, on the union of the below-quorum, closing-soon (#6223) and recently closed (#7445) candidates, in drained order.
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'later-risk',
+            'met',
+            'sooner-risk',
+            'viewer-risk',
+            'no-quorum',
+            'plurality',
+            'ended',
+          ]);
+          expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');
+          expect(summary.below_quorum_closing_soon).toEqual([
+            { uid: 'sooner-risk', name: 'Steering Election', end_time: at(HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 9 },
+            { uid: 'later-risk', name: 'Steering Election', end_time: at(48 * HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 13 },
+          ]);
+          expect(summary).toMatchObject({ active_votes: 7, as_of: '2026-10-09T12:00:00.000Z' });
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('drops every candidate when the writer check fails closed, and skips the check with no candidates', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        try {
+          scan([majority('risk', HOUR_MS, 1, 10)]);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
+          // The dropped candidate is still tallied anonymously, so the banner never calls the scope all quiet (#6223).
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 1,
+          });
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+
+          addAccessToResources.mockClear();
+          scan([majority('all-voted', HOUR_MS, 10, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 0,
+          });
+          expect(addAccessToResources).not.toHaveBeenCalled();
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('names every voting type closing soon with missing voters, for writers only, with quorum wording only below quorum (#6223)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        scan([
+          majority('ranked', 30 * HOUR_MS, 3, 8, { poll_type: PollType.INSTANT_RUNOFF_VOTE, quorum_percentage: undefined, end_time_timezone: 'Europe/Berlin' }),
+          majority('below', HOUR_MS, 1, 10),
+          majority('met', 2 * HOUR_MS, 6, 10),
+          majority('plurality', 3 * HOUR_MS, 4, 5, { poll_type: PollType.GENERIC, quorum_percentage: undefined }),
+          majority('viewer', 4 * HOUR_MS, 1, 10, { poll_type: PollType.GENERIC }),
+          majority('all-voted', 5 * HOUR_MS, 10, 10),
+          majority('unknown', 6 * HOUR_MS, 1, 10, { total_voting_request_invitations: undefined }),
+          majority('passed', -HOUR_MS, 1, 10),
+          majority('draft', HOUR_MS, 1, 10, { status: PollStatus.DISABLED }),
+        ]);
+        addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+          resources.map((row) => ({ ...(row as object), writer: (row as { uid: string }).uid !== 'viewer' }))
+        );
+        try {
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          // 'passed' is still a below-quorum candidate (#6781 counts an overdue open vote), but never a closing-soon one.
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'ranked',
+            'below',
+            'met',
+            'plurality',
+            'viewer',
+            'passed',
+            'draft',
+          ]);
+          const entry = (uid: string, offsetMs: number, responses: number, invited: number, needed: number | null) => ({
+            uid,
+            name: 'Steering Election',
+            end_time: at(offsetMs),
+            responses,
+            invited,
+            not_responded: invited - responses,
+            votes_needed_for_quorum: needed,
+          });
+          expect(summary.closing_soon_awaiting_votes).toEqual([
+            entry('below', HOUR_MS, 1, 10, 4),
+            entry('met', 2 * HOUR_MS, 6, 10, null),
+            entry('plurality', 3 * HOUR_MS, 4, 5, null),
+            { ...entry('ranked', 30 * HOUR_MS, 3, 8, null), end_time_timezone: 'Europe/Berlin' },
+          ]);
+          // Turnout counts every open vote with known counts (viewer-only, fully voted and overdue ones included); next close is the earliest future one.
+          expect(summary.open_turnout).toEqual({ responses: 26, invited: 63 });
+          expect(summary.next_close_time).toBe(at(HOUR_MS));
+          // 'unknown' closes in the window with no invited count, so the banner must not call the scope all quiet.
+          expect(summary.closing_soon_unknown_counts).toBe(1);
+          // 'viewer' closes soon with missing voters but fails the writer check: unnamed, yet tallied so the banner never says all quiet.
+          expect(summary.closing_soon_unmanaged).toBe(1);
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('lists managed drafts and votes closed in the last 7 days from the one writer check, counting early closes from their close (#7445)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        const DAY_MS = 24 * HOUR_MS;
+        const draft = (uid: string, extra: Partial<IndexedVote>) => majority(uid, 30 * DAY_MS, 0, 0, { status: PollStatus.DISABLED, ...extra });
+        const ended = (uid: string, offsetMs: number, extra: Partial<IndexedVote> = {}) =>
+          majority(uid, offsetMs, 5, 10, { status: PollStatus.ENDED, ...extra });
+        const rows = [
+          draft('draft-new', { last_modified_time: at(-DAY_MS), creation_time: at(-20 * DAY_MS) }),
+          draft('draft-old', { creation_time: at(-6 * DAY_MS) }),
+          draft('viewer-draft', { creation_time: at(-9 * DAY_MS) }),
+          ended('scheduled', -3 * DAY_MS),
+          ended('early', 10 * DAY_MS, { early_end_time: at(-DAY_MS) }),
+          ended('early-expired', -DAY_MS, { early_end_time: at(-8 * DAY_MS) }),
+          ended('expired', -7 * DAY_MS),
+          ended('viewer-closed', -HOUR_MS),
+        ];
+        try {
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+            resources.map((row) => ({ ...(row as object), writer: !(row as { uid: string }).uid.startsWith('viewer') }))
+          );
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'draft-new',
+            'draft-old',
+            'viewer-draft',
+            'scheduled',
+            'early',
+            'viewer-closed',
+          ]);
+          expect(summary.draft_votes).toEqual([
+            { uid: 'draft-old', name: 'Steering Election', saved_at: at(-6 * DAY_MS) },
+            { uid: 'draft-new', name: 'Steering Election', saved_at: at(-DAY_MS) },
+          ]);
+          expect(summary.recently_closed_votes).toEqual([
+            { uid: 'early', name: 'Steering Election', closed_at: at(-DAY_MS) },
+            { uid: 'scheduled', name: 'Steering Election', closed_at: at(-3 * DAY_MS) },
+          ]);
+
+          // A failed check marks every row unwritable, so nothing is named.
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ draft_votes: [], recently_closed_votes: [] });
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('scopes several groups with filters_or, one group with filters', async () => {
+        scan([]);
+        await service.getVotesSummary(req, 'project:synthetic', ['Board A', ' Board B ', 'Board A']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: 'project:synthetic',
+          filters_or: ['committee_name:Board A', 'committee_name:Board B'],
+          type: 'vote',
+          page_size: 1000,
+        });
+
+        scan([]);
+        await service.getVotesSummary(req, 'project:synthetic', ['Board A']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: 'project:synthetic',
+          filters: ['committee_name:Board A'],
+          type: 'vote',
+          page_size: 1000,
+        });
+      });
+    });
+
     it('buckets every scoped page into status-tab counts, forwarding name and group upstream', async () => {
       drainPages();
       proxyRequest
@@ -1389,7 +1913,7 @@ describe('VoteService', () => {
         .mockResolvedValueOnce({
           resources: [{ data: { ...indexRow, vote_uid: 'legacy-ended', status: 'ENDED' } }, { data: { ...indexRow, vote_uid: 'ended', status: 'ended' } }],
         });
-      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'Steering', 'Synthetic Board')).toEqual({
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'Steering', ['Synthetic Board'])).toEqual({
         all: 5,
         active: 1,
         disabled: 1,
@@ -1400,6 +1924,104 @@ describe('VoteService', () => {
       expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { ...upstream, page_token: 'next' });
       expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
       expect(getProjectsByIds).not.toHaveBeenCalled();
+    });
+
+    it.each(['active', 'ENDED', 'unrecognized'])('returns indexed status evidence without altering totals (%s)', async (status) => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status } }] });
+      const counts = await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, [], undefined, ['closed-a', 'outside-scope']);
+
+      expect(counts.all).toBe(1);
+      expect(counts.active).toBe(status === 'active' ? 1 : 0);
+      expect(counts.ended).toBe(status === 'ENDED' ? 1 : 0);
+      expect(counts.indexed_statuses).toEqual({
+        'closed-a': status === 'unrecognized' ? null : status.toLowerCase(),
+        'outside-scope': null,
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+      expect(proxyRequest.mock.calls[0][4]).not.toHaveProperty('closed_vote_uid');
+    });
+
+    it.each(['active', 'ENDED', 'unrecognized'])(
+      'reconciles search-excluded closes in the authorized membership without changing totals (%s)',
+      async (status) => {
+        drainPages();
+        proxyRequest
+          .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'matching', status: 'active' } }] })
+          .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status } }], page_token: 'next' })
+          .mockResolvedValueOnce({ resources: [] });
+        const counts = await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', ['Synthetic Board', 'Synthetic TSC'], undefined, [
+          'closed-a',
+          'outside-scope',
+        ]);
+        expect(counts).toEqual({
+          all: 1,
+          active: 1,
+          disabled: 0,
+          ended: 0,
+          indexed_statuses: { 'closed-a': status === 'unrecognized' ? null : status.toLowerCase(), 'outside-scope': null },
+        });
+        const membership = {
+          parent: `project:${PROJECT_UID}`,
+          filters_or: ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC'],
+          type: 'vote',
+          page_size: 1000,
+        };
+        expect(proxyRequest).toHaveBeenNthCalledWith(1, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { ...membership, name: 'unrelated' });
+        expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', membership);
+        expect(proxyRequest).toHaveBeenNthCalledWith(3, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { ...membership, page_token: 'next' });
+      }
+    );
+
+    it('preserves searched status evidence when supplementing a second tracked close', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'active' } }] }).mockResolvedValueOnce({
+        resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ended' } }, { data: { ...indexRow, vote_uid: 'closed-b', status: 'ended' } }],
+      });
+
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'budget', [], undefined, ['closed-a', 'closed-b'])).toEqual({
+        all: 1,
+        active: 1,
+        disabled: 0,
+        ended: 0,
+        indexed_statuses: { 'closed-a': 'active', 'closed-b': 'ended' },
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('retains Voting Type in search-independent reconciliation', async () => {
+      drainPages();
+      proxyRequest
+        .mockResolvedValueOnce({ resources: [] })
+        .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ended', poll_type: PollType.INSTANT_RUNOFF_VOTE } }] });
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', [], PollType.GENERIC, ['closed-a'])).toEqual({
+        all: 0,
+        active: 0,
+        disabled: 0,
+        ended: 0,
+        indexed_statuses: { 'closed-a': null },
+      });
+    });
+
+    it('reuses search evidence when every tracked close is present', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ENDED' } }] });
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'budget', [], undefined, ['closed-a'])).toMatchObject({
+        all: 1,
+        indexed_statuses: { 'closed-a': 'ended' },
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a failed later reconciliation page instead of claiming fresh counts', async () => {
+      drainPages();
+      proxyRequest
+        .mockResolvedValueOnce({ resources: [] })
+        .mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' })
+        .mockRejectedValueOnce(new Error('reconciliation page failed'));
+      await expect(service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', [], undefined, ['closed-a'])).rejects.toThrow(
+        'reconciliation page failed'
+      );
     });
 
     it('omits unset status-count narrowing and rejects a failed later status-counts page', async () => {
@@ -1413,6 +2035,136 @@ describe('VoteService', () => {
       });
       proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
       await expect(service.getVoteStatusCounts(req, 'project:synthetic')).rejects.toThrow('later page failed');
+    });
+
+    it('sends several groups as filters_or and one group as the unchanged filters clause (#6971)', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValue({ resources: [{ data: { ...indexRow, committee_name: 'Synthetic Board' } }] });
+      try {
+        expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, ['Synthetic Board', ' Synthetic: TSC', 'Synthetic Board'])).toEqual({
+          all: 1,
+          active: 1,
+          disabled: 0,
+          ended: 0,
+        });
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: `project:${PROJECT_UID}`,
+          filters_or: ['committee_name:Synthetic Board', 'committee_name:Synthetic: TSC'],
+          type: 'vote',
+          page_size: 1000,
+        });
+        await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, ['Synthetic Board', 'Synthetic Board ']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: `project:${PROJECT_UID}`,
+          filters: ['committee_name:Synthetic Board'],
+          type: 'vote',
+          page_size: 1000,
+        });
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it('forwards multi-group filters_or on the list and both count paths, stripping only local status clauses (#6971)', async () => {
+      drainPages();
+      const filtersOr = ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC'];
+      proxyRequest.mockResolvedValue({ resources: [{ data: { ...indexRow, committee_name: 'Synthetic TSC' } }], count: 9 });
+      try {
+        const parent = `project:${PROJECT_UID}`;
+        const list = await service.getVotes(req, { parent, filters_or: filtersOr, filters: 'status:active', page_size: '10' }, { includeProject: false });
+        expect(list.data).toHaveLength(1);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters_or: filtersOr,
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(await service.getVotesCount(req, { parent, filters_or: filtersOr, filters: ['status:active'] })).toBe(1);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters_or: filtersOr,
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(await service.getVotesCount(req, { parent, filters_or: filtersOr })).toBe(9);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', { parent, filters_or: filtersOr, type: 'vote' });
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it('keeps each multi-group tab count equal to its list total with search and Voting Type combined (#6971)', async () => {
+      drainPages();
+      const row = (uid: string, committee: string, status: string, extra: Record<string, unknown> = {}) => ({
+        ...indexRow,
+        vote_uid: uid,
+        name: 'Steering Election',
+        committee_name: committee,
+        status,
+        ...extra,
+      });
+      const indexed = [
+        row('board-active', 'Synthetic Board', 'active'),
+        row('tsc-active-legacy', 'Synthetic TSC', 'AcTiVe'),
+        row('tsc-ended', 'Synthetic TSC', 'ended'),
+        row('board-draft', 'Synthetic Board', 'disabled'),
+        row('board-irv', 'Synthetic Board', 'active', { poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+        row('wg-active', 'Synthetic WG', 'active'),
+        row('board-budget', 'Synthetic Board', 'active', { name: 'Budget' }),
+      ];
+      // Upstream semantics: `filters` AND, `filters_or` OR-group ANDed with the rest (query-service template.go).
+      const matchesClause = (data: Record<string, unknown>, clause: string) => {
+        const separator = clause.indexOf(':');
+        return data[clause.slice(0, separator)] === clause.slice(separator + 1);
+      };
+      proxyRequest.mockImplementation(async (_req: Request, _service: string, path: string, _method: string, params: Record<string, unknown>) => {
+        const all = [params['filters']].flat().filter((clause): clause is string => typeof clause === 'string');
+        const any = [params['filters_or']].flat().filter((clause): clause is string => typeof clause === 'string');
+        const matches = indexed.filter(
+          (data) =>
+            params['parent'] === `project:${data.project_uid}` &&
+            (typeof params['name'] !== 'string' || data.name.includes(params['name'])) &&
+            all.every((clause) => matchesClause(data, clause)) &&
+            (any.length === 0 || any.some((clause) => matchesClause(data, clause)))
+        );
+        return path === '/query/resources/count' ? { count: matches.length } : { resources: matches.map((data) => ({ data })) };
+      });
+      try {
+        const parent = `project:${PROJECT_UID}`;
+        const groups = ['Synthetic Board', 'Synthetic TSC'];
+        const scope = { parent, name: 'Steering', filters_or: groups.map((group) => `committee_name:${group}`) };
+        const counts = await service.getVoteStatusCounts(req, parent, 'Steering', groups, PollType.GENERIC);
+        expect(counts).toEqual({ all: 4, active: 2, disabled: 1, ended: 1 });
+        for (const status of ['active', 'disabled', 'ended'] as const) {
+          const query = { ...scope, filters: [`status:${status}`, `poll_type:${PollType.GENERIC}`] };
+          expect(await service.getVotesCount(req, query)).toBe(counts[status]);
+          const page = await service.getVotes(req, { ...query, page_size: '10' }, { includeProject: false });
+          expect(page.data).toHaveLength(counts[status]);
+        }
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it.each([
+      Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `committee_name:Synthetic Group ${i}`])),
+      [],
+      ['committee_name:Synthetic Board', ' '],
+      ['committee_name:'],
+      ['committee_name: '],
+      [':Synthetic Board'],
+      ['Synthetic Board'],
+      ['committee_name:Synthetic Board', 5],
+      5,
+    ])('rejects a malformed filters_or before any upstream call (#6971): %j', async (filtersOr) => {
+      const query = { parent: `project:${PROJECT_UID}`, filters_or: filtersOr };
+      await expect(service.getVotes(req, query, { includeProject: false })).rejects.toThrow(ServiceValidationError);
+      await expect(service.getVotesCount(req, query)).rejects.toThrow(ServiceValidationError);
+      expect(proxyRequest).not.toHaveBeenCalled();
+      expect(fetchAllQueryResources).not.toHaveBeenCalled();
     });
 
     it('filters before sorting/slicing and returns a full closing count from the same snapshot', async () => {
@@ -1492,7 +2244,7 @@ describe('VoteService', () => {
       try {
         const query = { parent: `project:${PROJECT_UID}`, name: 'Steering', filters, filters_all: ['committee_name:Synthetic Board'] };
         const originalQuery = structuredClone(query);
-        expect(await service.getVotesSummary(req, query.parent, 'Synthetic Board')).toMatchObject({ active_votes: 3, closing_soon: 2 });
+        expect(await service.getVotesSummary(req, query.parent, ['Synthetic Board'])).toMatchObject({ active_votes: 3, closing_soon: 2 });
         expect(await service.getVotesCount(req, { ...query, page_token: '2', page_size: '1' })).toBe(3);
         const active = await service.getVotes(req, { ...query, page_size: '2' }, { includeProject: false });
         expect(active.data.map((vote) => vote.uid)).toEqual(['mixed', 'canonical']);
@@ -1514,7 +2266,7 @@ describe('VoteService', () => {
         expect(closingTail.page_token).toBeUndefined();
         // Every status tab's count matches that tab's normalized list total (#3687), including the
         // mixed-case `ENDED` row an exact upstream `status:ended` match would drop.
-        const statusCounts = await service.getVoteStatusCounts(req, query.parent, query.name, 'Synthetic Board');
+        const statusCounts = await service.getVoteStatusCounts(req, query.parent, query.name, ['Synthetic Board']);
         expect(statusCounts).toEqual({ all: 6, active: 3, disabled: 1, ended: 2 });
         for (const [status, expectedUids] of [
           ['ended', ['ended', 'legacy-ended']],
@@ -1592,6 +2344,98 @@ describe('VoteService', () => {
       }
     });
 
+    describe('Voting Type filter (#6361)', () => {
+      const typedRows = [
+        { ...indexRow, vote_uid: 'legacy-missing', status: 'active' },
+        { ...indexRow, vote_uid: 'legacy-blank', status: 'ENDED', poll_type: ' ' },
+        { ...indexRow, vote_uid: 'generic', status: 'ended', poll_type: 'generic' },
+        { ...indexRow, vote_uid: 'irv', status: 'active', poll_type: 'instant_runoff_vote' },
+        { ...indexRow, vote_uid: 'condorcet', status: 'ended', poll_type: 'CONDORCET_IRV' },
+        { ...indexRow, vote_uid: 'unknown', status: 'active', poll_type: 'approval' },
+      ];
+      const serve = () => {
+        drainPages();
+        proxyRequest.mockImplementation(async (_req: unknown, _service: string, path: string, _method: string, params: { page_token?: string }) => {
+          if (path !== '/query/resources') throw new Error(`unexpected ${path}`);
+          return params.page_token
+            ? { resources: typedRows.slice(3).map((data) => ({ data })) }
+            : { resources: typedRows.slice(0, 3).map((data) => ({ data })), page_token: 'next' };
+        });
+      };
+      const parent = `project:${PROJECT_UID}`;
+
+      afterEach(() => {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      });
+
+      it.each([
+        ['generic', ['generic', 'legacy-blank', 'legacy-missing']],
+        ['instant_runoff_vote', ['irv']],
+        ['condorcet_irv', ['condorcet']],
+        ['majority', []],
+        ['meek_stv', []],
+      ] as const)('drains every page and keeps only %s rows, with matching list and count totals', async (pollType, expectedUids) => {
+        serve();
+        const query = { parent, filters: [`poll_type:${pollType}`, 'committee_name:Synthetic Board'] };
+        const page = await service.getVotes(req, { ...query, page_size: '10' }, { includeProject: false });
+        expect(page.data.map((vote) => vote.uid).sort()).toEqual([...expectedUids].sort());
+        expect(await service.getVotesCount(req, { ...query, page_size: '1', page_token: 'offset:1' })).toBe(expectedUids.length);
+        // The type clause is stripped upstream (an exact match would drop legacy rows); other clauses stay.
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters: ['committee_name:Synthetic Board'],
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(proxyRequest.mock.calls.some((call) => call[2] === '/query/resources/count')).toBe(false);
+        expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
+      });
+
+      it('intersects Voting Type with a normalized status and pages the filtered set', async () => {
+        serve();
+        const query = { parent, filters: ['status:ended', 'poll_type:GENERIC'] };
+        const first = await service.getVotes(req, { ...query, page_size: '1' }, { includeProject: false });
+        const rest = await service.getVotes(req, { ...query, page_size: '1', page_token: first.page_token }, { includeProject: false });
+        expect([...first.data, ...rest.data].map((vote) => vote.uid).sort()).toEqual(['generic', 'legacy-blank']);
+        expect(rest.page_token).toBeUndefined();
+        expect(await service.getVotesCount(req, query)).toBe(2);
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { parent, type: 'vote', page_size: 1000 });
+      });
+
+      it('narrows status-tab counts by Voting Type and keeps unknown methods under All only', async () => {
+        serve();
+        expect(await service.getVoteStatusCounts(req, parent, undefined, undefined, PollType.GENERIC)).toEqual({ all: 3, active: 1, disabled: 0, ended: 2 });
+        expect(await service.getVoteStatusCounts(req, parent, undefined, undefined, PollType.CONDORCET_IRV)).toEqual({
+          all: 1,
+          active: 0,
+          disabled: 0,
+          ended: 1,
+        });
+        expect(await service.getVoteStatusCounts(req, parent)).toEqual({ all: 6, active: 3, disabled: 0, ended: 3 });
+        const all = await service.getVotes(req, { parent, page_size: '10' }, { includeProject: false });
+        expect(all.data.map((vote) => vote.uid)).toContain('unknown');
+      });
+
+      it.each(['poll_type:approval', 'poll_type:', ['poll_type: ', 'committee_name:Synthetic Board']])(
+        'forwards the unrecognized type clause %j on the ordinary upstream count path',
+        async (filters) => {
+          proxyRequest.mockResolvedValueOnce({ count: 4 });
+          const query = { parent, filters };
+          expect(await service.getVotesCount(req, query)).toBe(4);
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', { ...query, type: 'vote' });
+          expect(fetchAllQueryResources).not.toHaveBeenCalled();
+        }
+      );
+
+      it('rejects an incomplete type-only count instead of returning a partial total', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
+        await expect(service.getVotesCount(req, { parent, filters: ['poll_type:generic'] })).rejects.toThrow('later page failed');
+        expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
+      });
+    });
+
     it('rejects an incomplete Active count instead of returning a partial normalized total', async () => {
       drainPages();
       proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
@@ -1608,6 +2452,119 @@ describe('VoteService', () => {
       await expect(service.getVotes(req, { closing_soon: closingSoon })).rejects.toThrow(ServiceValidationError);
       expect(fetchAllQueryResources).not.toHaveBeenCalled();
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it.each(['bogus', '', 'CLOSING_SOONEST', ['closing_soonest'], ['closing_soonest', 'created_newest'], {}])(
+      'rejects an unrecognized sort before any upstream work: %j',
+      async (sort) => {
+        const error = await service.getVotes(req, { sort }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(ServiceValidationError);
+        expect((error as ServiceValidationError).statusCode).toBe(400);
+        expect((error as ServiceValidationError).validationErrors).toEqual([expect.objectContaining({ field: 'sort' })]);
+        expect(fetchAllQueryResources).not.toHaveBeenCalled();
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
+    );
+
+    describe('sort (#6568)', () => {
+      const sortCutoff = Date.parse('2026-06-15T12:00:00Z');
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(sortCutoff);
+      });
+
+      // Drained in name order across two upstream pages; each sort must reorder the whole set before slicing.
+      const sortRows: IndexedVote[] = [
+        { ...indexRow, vote_uid: 'a-active-late', status: 'active', end_time: '2099-03-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'b-draft', status: 'disabled', end_time: '2099-01-01T00:00:00Z', creation_time: '2025-06-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'c-ended', status: 'ended', end_time: '2025-05-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'd-active-soon', status: 'active', end_time: '2099-02-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' },
+        // Closed early (#6939): its deadline is later than c-ended's, but it actually closed before c-ended.
+        {
+          ...indexRow,
+          vote_uid: 'e-ended-early',
+          status: 'ended',
+          end_time: '2025-06-01T00:00:00Z',
+          early_end_time: '2025-04-01T00:00:00Z',
+          creation_time: '2025-04-01T00:00:00Z',
+        },
+      ] as IndexedVote[];
+
+      afterEach(() => {
+        vi.useRealTimers();
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      });
+
+      const readAllPages = async (sort: string): Promise<string[]> => {
+        drainPages();
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, _path: unknown, _method: unknown, params: { page_token?: string }) =>
+          params.page_token
+            ? { resources: sortRows.slice(2).map((data) => ({ data })), page_token: undefined }
+            : { resources: sortRows.slice(0, 2).map((data) => ({ data })), page_token: 'upstream-cursor-2' }
+        );
+        const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
+        expect(first.page_token).toBe('offset:2');
+        expect(first.sort_as_of).toBe(sortCutoff);
+        const second = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },
+          { includeProject: false }
+        );
+        expect(second.page_token).toBe('offset:4');
+        const third = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: second.page_token },
+          { includeProject: false }
+        );
+        expect(third.page_token).toBeUndefined();
+        return [...first.data, ...second.data, ...third.data].map((vote) => vote.uid);
+      };
+
+      it.each([
+        ['closing_soonest', ['d-active-soon', 'a-active-late', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['closing_latest', ['a-active-late', 'd-active-soon', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['recently_closed', ['c-ended', 'e-ended-early', 'd-active-soon', 'a-active-late', 'b-draft']],
+        ['created_newest', ['b-draft', 'e-ended-early', 'd-active-soon', 'c-ended', 'a-active-late']],
+        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'e-ended-early', 'b-draft']],
+        // #6781: no row has counts, so every vote falls back to Closing soonest order.
+        ['lowest_turnout', ['d-active-soon', 'a-active-late', 'e-ended-early', 'c-ended', 'b-draft']],
+      ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
+        expect(await readAllPages(sort)).toEqual(expected);
+      });
+
+      it('lowest_turnout ranks open votes with known counts by response rate, lowest first (#6781)', async () => {
+        drainPages();
+        const counted = sortRows.map((row) => {
+          if (row.vote_uid === 'd-active-soon') return { ...row, num_response_received: 9, total_voting_request_invitations: 10 };
+          if (row.vote_uid === 'a-active-late') return { ...row, num_response_received: 1, total_voting_request_invitations: 10 };
+          return row;
+        });
+        proxyRequest.mockResolvedValue({ resources: counted.map((data) => ({ data })), page_token: undefined });
+
+        const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort: 'lowest_turnout' }, { includeProject: false });
+
+        expect(result.data.map((vote) => vote.uid)).toEqual(['a-active-late', 'd-active-soon', 'e-ended-early', 'c-ended', 'b-draft']);
+      });
+
+      it('keeps the canonical recency order when sort is absent', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: sortRows.map((data) => ({ data })), page_token: undefined });
+
+        const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}` }, { includeProject: false });
+
+        // Active first by creation_time desc, then the rest by creation_time desc.
+        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'e-ended-early', 'c-ended']);
+      });
+
+      it('never forwards sort upstream', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: [], page_token: undefined });
+
+        await service.getVotes(req, { parent: 'project:abc', sort: 'created_newest' }, { includeProject: false });
+
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { parent: 'project:abc', type: 'vote', page_size: 1000 });
+      });
     });
 
     it('enriches an index row carrying only project_uid with the canonical project fields', async () => {
@@ -1940,6 +2897,195 @@ describe('VoteService', () => {
       expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/votes/${MY_VOTE_UID}`, 'GET');
     });
 
+    describe('response_status tri-state (#6940)', () => {
+      const SUBMITTED_AT = '2026-10-02T09:30:00Z';
+      const email = { user_email: 'spec-user@example.org' };
+      const username = { username: 'spec-user' };
+
+      it.each([
+        [
+          'ended with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'ended without a submission time (ITX: submitted before the vote closed)',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        ['responded without a submission time', [{ ...username, vote_status: IndexedVoteResponseStatus.RESPONDED }], VoteResponseStatus.RESPONDED],
+        [
+          'awaiting with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'awaiting without a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'awaiting after the poll ended',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'an email row responded and a username row awaiting',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.RESPONDED },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an email row awaiting and a username row responded',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an unknown row beside an awaiting row',
+          [
+            { ...email, vote_status: 'withdrawn' },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+      ])('decorates %s as %s', async (_label, rows, expected) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes } = await service.getMyVotes(req);
+
+        expect(votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: expected })]);
+      });
+
+      it.each([
+        ['an unknown status', [{ ...username, vote_status: 'withdrawn' }]],
+        ['no status', [{ ...username }]],
+        [
+          'a removed responded row beside a current row with no status',
+          [
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED, voter_removed: true },
+            { ...email, voter_removed: false },
+          ],
+        ],
+      ])('leaves response_status absent for %s, so neither response tab claims it', async (_label, rows) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(true);
+        expect(votes).toHaveLength(1);
+        expect(votes[0].uid).toBe(MY_VOTE_UID);
+        expect(votes[0]).not.toHaveProperty('response_status');
+      });
+    });
+
+    describe('response_submitted_at (#6220)', () => {
+      const EARLY = '2026-10-01T08:00:00Z';
+      const LATE = '2026-10-03T17:45:00Z';
+      const LATER = '2026-10-05T12:00:00Z';
+      const own = { username: 'spec-user' };
+      const ownEmail = { user_email: 'spec-user@example.org' };
+
+      const loadMyVote = async (rows: Record<string, unknown>[]): Promise<Vote> => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+        const { votes } = await service.getMyVotes(req);
+        expect(votes).toHaveLength(1);
+        return votes[0];
+      };
+
+      it('returns the latest ballot time across the viewer canonical and legacy rows', async () => {
+        fetchAllQueryResources.mockResolvedValue([
+          { vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { poll_id: MY_VOTE_UID, ...ownEmail, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE },
+        ]);
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(true);
+        expect(votes).toEqual([
+          expect.objectContaining({ uid: MY_VOTE_UID, response_status: VoteResponseStatus.RESPONDED, response_submitted_at: '2026-10-03T17:45:00.000Z' }),
+        ]);
+      });
+
+      it("ignores another voter's later ballot that the identity re-check drops", async () => {
+        const vote = await loadMyVote([
+          { ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { username: 'other-voter', user_email: 'other-voter@example.org', vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATER },
+        ]);
+
+        expect(vote.response_submitted_at).toBe('2026-10-01T08:00:00.000Z');
+      });
+
+      it('ignores a later ballot on a removed invitation', async () => {
+        const vote = await loadMyVote([
+          { ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { ...ownEmail, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATER, voter_removed: true },
+        ]);
+
+        expect(vote.response_submitted_at).toBe('2026-10-01T08:00:00.000Z');
+      });
+
+      it.each([
+        ['an awaiting ballot', [{ ...own, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }]],
+        ['an unknown response', [{ ...own, vote_status: 'withdrawn' }]],
+        ['a responded row with no ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED }]],
+        ['an ended row with no ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.ENDED }]],
+        ['a responded row with an unparseable ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: 'not-a-date' }]],
+      ])('leaves it absent for %s', async (_label, rows) => {
+        const vote = await loadMyVote(rows);
+
+        expect(vote).not.toHaveProperty('response_submitted_at');
+      });
+
+      it('leaves it absent after a partial response scan, which may hide a later change', async () => {
+        fetchAllQueryResources.mockImplementationOnce((_req: unknown, _fetchPage: unknown, options?: { onPartial?: () => void }) => {
+          options?.onPartial?.();
+          return Promise.resolve([{ vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE }]);
+        });
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(false);
+        expect(votes[0].response_status).toBe(VoteResponseStatus.RESPONDED);
+        expect(votes[0]).not.toHaveProperty('response_submitted_at');
+      });
+
+      it('leaves it absent in Admin Mode while keeping response_status', async () => {
+        req.impersonationActive = true;
+
+        const vote = await loadMyVote([{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE }]);
+
+        expect(vote.response_status).toBe(VoteResponseStatus.RESPONDED);
+        expect(vote).not.toHaveProperty('response_submitted_at');
+      });
+
+      it("still returns the viewer's own ballot time on a pseudo-anonymous vote", async () => {
+        fetchAllQueryResources.mockResolvedValue([
+          { vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE },
+        ]);
+        proxyRequest.mockResolvedValue({ ...detailVote, pseudo_anonymity: true });
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes } = await service.getMyVotes(req);
+
+        expect(votes[0]).toMatchObject({ pseudo_anonymity: true, response_submitted_at: '2026-10-03T17:45:00.000Z' });
+      });
+    });
+
     it('orders by the canonical recency comparator — active tier first, creation_time desc within it (GH-1558)', async () => {
       // end_time desc (the pre-GH-1558 inline sort) would put UID_B before UID_A; creation_time desc must win.
       const UID_A = 'v0000000-0000-0000-0000-00000000d201';
@@ -2040,9 +3186,47 @@ describe('VoteService', () => {
       await expect(service.getMyVotes(req)).resolves.toEqual({ votes: [], complete: true });
     });
 
+    it.each([true, false])('classifies awaiting responses only after a complete response scan (complete: %s)', async (scanComplete) => {
+      const actual = await vi.importActual<typeof import('../helpers/query-service.helper')>('../helpers/query-service.helper');
+      fetchAllQueryResources.mockImplementationOnce(actual.fetchAllQueryResources);
+      const submittedUid = 'submitted-vote';
+      proxyRequest.mockImplementation((_req: Request, _service: string, path: string, _method: string, params?: Record<string, unknown>) => {
+        if (path !== '/query/resources') {
+          const uid = path.endsWith(submittedUid) ? submittedUid : MY_VOTE_UID;
+          return Promise.resolve({ ...detailVote, uid });
+        }
+        if (params?.['page_token']) {
+          if (!scanComplete) return Promise.reject(Object.assign(new Error('Temporary query failure'), { statusCode: 503 }));
+          return Promise.resolve({ resources: [] });
+        }
+        return Promise.resolve({
+          resources: [
+            { data: { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED } },
+            { data: { vote_uid: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.RESPONDED } },
+          ],
+          page_token: 'cursor-2',
+        });
+      });
+      getProjectsByIds.mockResolvedValue(new Map());
+
+      const result = await service.getMyVotes(req);
+
+      expect(result.complete).toBe(scanComplete);
+      expect(result.votes).toHaveLength(2);
+      expect(result.votes.find((vote) => vote.uid === submittedUid)?.response_status).toBe(VoteResponseStatus.RESPONDED);
+      const awaitingVote = result.votes.find((vote) => vote.uid === MY_VOTE_UID)!;
+      if (scanComplete) {
+        expect(awaitingVote.response_status).toBe(VoteResponseStatus.AWAITING_RESPONSE);
+      } else {
+        expect(awaitingVote).not.toHaveProperty('response_status');
+      }
+    });
+
     it.each([401, 429, 500, 503, null])('keeps successful details but marks skipped detail reads incomplete: %s', async (statusCode) => {
       fetchAllQueryResources.mockResolvedValue([
-        { vote_uid: MY_VOTE_UID, username: 'spec-user' },
+        { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
         { vote_uid: 'unavailable-vote', username: 'spec-user' },
       ]);
       proxyRequest.mockImplementation((_req: Request, _service: string, path: string) => {
@@ -2055,7 +3239,7 @@ describe('VoteService', () => {
       const result = await service.getMyVotes(req);
 
       expect(result.complete).toBe(false);
-      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID })]);
+      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: VoteResponseStatus.AWAITING_RESPONSE })]);
     });
 
     it.each([
@@ -2372,11 +3556,30 @@ describe('VoteService', () => {
       ['no row', null],
       ['a removed row', ownRow({ voter_removed: true })],
       ['an awaiting row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE })],
+      ['an unknown row', ownRow({ vote_status: undefined })],
+      ['an unsubmitted ended row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED })],
+      ['a removed submitted row', { ...ownRow({ voter_removed: true }), vote_creation_time: detail.vote_creation_time }],
     ])('returns null without reading upstream for %s', async (_label, row) => {
       vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(row);
 
       await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toBeNull();
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it("hands the ballot's ETag to onEtag only for the caller's own ballot of this vote", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...detail }, headers: { etag: '2' } });
+      const onEtag = vi.fn();
+
+      await service.getMyVoteBallot(req, VOTE_UID, { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('2');
+
+      onEtag.mockClear();
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...detail, vote_uid: 'another-vote' }, headers: { etag: '9' } });
+      await expect(service.getMyVoteBallot(req, VOTE_UID, { onEtag })).resolves.toBeNull();
+      expect(onEtag).not.toHaveBeenCalled();
     });
 
     it('reads only the identity-matched row with the user token and allowlists the ballot', async () => {
@@ -2398,6 +3601,167 @@ describe('VoteService', () => {
         comment_responses: [{ prompt_id: 'p-1', comment_text: 'Looks good' }],
         vote_creation_time: '2026-10-20T10:00:00Z',
       });
+    });
+
+    it.each([
+      ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+      ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+    ])('reads the same owned ballot classified as submitted by My Votes: %s', async (_label, status, submittedAt) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([{ ...ownRow({ vote_status: status }), username: 'spec-user', vote_creation_time: submittedAt }]);
+      getProjectsByIds.mockResolvedValue(new Map());
+      proxyRequest.mockImplementation(async (_req, _service, path) => {
+        if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+        if (path === `/vote_responses/${OWN_ROW_UID}`) return detail;
+        throw new Error('Unexpected upstream path');
+      });
+
+      const { votes } = await service.getMyVotes(req);
+      expect(votes).toEqual([expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED })]);
+      await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({
+        vote_response_uid: OWN_ROW_UID,
+        vote_uid: VOTE_UID,
+        poll_answers: [{ user_choice: [{ choice_id: 'c-yes', choice_text: 'Yes' }] }],
+      });
+    });
+
+    describe.each(['vote_uid', 'poll_id'] as const)('duplicate owned rows via %s (#6940)', (parentKey) => {
+      describe.each([false, true])('submitted row first: %s', (submittedFirst) => {
+        it.each([
+          ['responded', IndexedVoteResponseStatus.RESPONDED, undefined],
+          ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+          ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+        ])('reviews and updates the submitted ballot for %s', async (_label, status, submittedAt) => {
+          getUsernameFromAuth.mockResolvedValue('spec-user');
+          getEffectiveEmail.mockReturnValue('spec-user@example.org');
+          const submitted = {
+            uid: OWN_ROW_UID,
+            [parentKey]: VOTE_UID,
+            user_email: 'spec-user@example.org',
+            vote_status: status,
+            vote_creation_time: submittedAt,
+          };
+          const awaiting = { uid: 'owned-awaiting', [parentKey]: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          const rows = submittedFirst ? [submitted, awaiting] : [awaiting, submitted];
+          fetchAllQueryResources.mockResolvedValue([
+            { ...submitted, uid: 'foreign-submitted', user_email: 'another-user@example.org' },
+            { ...submitted, uid: 'other-vote', [parentKey]: 'other-vote', vote_uid: 'other-vote' },
+            { ...submitted, uid: undefined },
+            { ...submitted, uid: 'removed-submitted', voter_removed: true },
+            ...rows,
+          ]);
+          getProjectsByIds.mockResolvedValue(new Map());
+          proxyRequest.mockImplementation(async (_req, _service, path, method) => {
+            if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'GET') return detail;
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'PUT') return undefined;
+            throw new Error('Unexpected upstream path');
+          });
+
+          const { votes } = await service.getMyVotes(req);
+          expect(votes).toContainEqual(expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED }));
+          await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+          const payload = { abstain: true, comment_responses: [] };
+          await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
+        });
+      });
+    });
+
+    describe('submitted response precedence across parent scopes (#6958)', () => {
+      beforeEach(() => {
+        getUsernameFromAuth.mockResolvedValue('spec-user');
+        getEffectiveEmail.mockReturnValue('spec-user@example.org');
+        fetchAllQueryResources.mockImplementation(async (_req: unknown, fetchPage: () => Promise<QueryServiceResponse<IndexedVoteResponse>>) =>
+          (await fetchPage()).resources.map((r) => r.data)
+        );
+      });
+
+      describe.each(['vote_uid', 'poll_id'] as const)('submitted row uses %s', (submittedKey) => {
+        it.each([
+          ['responded', IndexedVoteResponseStatus.RESPONDED, undefined],
+          ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+          ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+        ])('keeps My Votes, Review and updates aligned for %s', async (_label, status, submittedAt) => {
+          const submitted = { uid: OWN_ROW_UID, [submittedKey]: VOTE_UID, username: 'spec-user', vote_status: status, vote_creation_time: submittedAt };
+          const awaitingKey = submittedKey === 'vote_uid' ? 'poll_id' : 'vote_uid';
+          const awaiting = { uid: 'owned-awaiting', [awaitingKey]: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          getProjectsByIds.mockResolvedValue(new Map());
+          proxyRequest.mockImplementation(async (_req, _service, path, method, params) => {
+            if (path === '/query/resources') {
+              const rows = [awaiting, submitted].filter(
+                (row) => !params?.filters || params.filters.includes(`${row === submitted ? submittedKey : awaitingKey}:${VOTE_UID}`)
+              );
+              return { resources: rows.map((data) => ({ data })) };
+            }
+            if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'GET') return detail;
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'PUT') return undefined;
+            throw new Error('Unexpected upstream path');
+          });
+
+          const { votes } = await service.getMyVotes(req);
+          expect(votes).toContainEqual(expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED }));
+          await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+          const payload = { abstain: true, comment_responses: [] };
+          await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
+        });
+      });
+
+      it.each(['foreign', 'wrong-parent', 'missing-id', 'removed', 'awaiting', 'empty'] as const)(
+        'retains the canonical invitation when the legacy result is %s',
+        async (kind) => {
+          const canonical = { uid: 'owned-awaiting', vote_uid: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          const legacy = {
+            uid: kind === 'missing-id' ? undefined : 'legacy-submitted',
+            poll_id: VOTE_UID,
+            vote_uid: kind === 'wrong-parent' ? 'another-vote' : undefined,
+            username: kind === 'foreign' ? 'someone-else' : 'spec-user',
+            vote_status: kind === 'awaiting' ? IndexedVoteResponseStatus.AWAITING_RESPONSE : IndexedVoteResponseStatus.RESPONDED,
+            voter_removed: kind === 'removed',
+          };
+          const legacyRows = kind === 'empty' ? [] : [{ data: legacy }];
+          proxyRequest.mockImplementation(async (_req, _service, _path, _method, params) => ({
+            resources: params.filters.includes(`vote_uid:${VOTE_UID}`) ? [{ data: canonical }] : legacyRows,
+          }));
+
+          await expect(service.getMyVoteResponse(req, VOTE_UID)).resolves.toMatchObject({ uid: canonical.uid, vote_status: canonical.vote_status });
+          expect(proxyRequest).toHaveBeenCalledTimes(2);
+        }
+      );
+
+      it('fails closed when the legacy query fails after an awaiting canonical match', async () => {
+        const failure = new MicroserviceError('Synthetic legacy query failure', 503, 'UNAVAILABLE');
+        proxyRequest
+          .mockResolvedValueOnce({ resources: [{ data: { uid: 'owned-awaiting', vote_uid: VOTE_UID, username: 'spec-user' } }] })
+          .mockRejectedValueOnce(failure);
+
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).rejects.toBe(failure);
+        expect(proxyRequest).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it.each([false, true])('preserves impersonation privacy for timestamp-bearing submitted rows: named=%s', async (named) => {
+      req.impersonationActive = true;
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: detail.vote_creation_time },
+      ]);
+      vi.spyOn(service, 'getVoteById').mockResolvedValue({ pseudo_anonymity: !named } as Vote);
+      proxyRequest.mockResolvedValue(detail);
+
+      const response = await service.getMyVoteResponse(req, VOTE_UID);
+      expect(response?.vote_status).toBe(IndexedVoteResponseStatus.RESPONDED);
+      expect(response).not.toHaveProperty('vote_creation_time');
+      if (named) {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+      } else {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).rejects.toMatchObject({ code: 'IMPERSONATION_BALLOT_PRIVATE' });
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
     });
 
     it.each([null, undefined])('rejects an empty upstream ballot body (%s) instead of fabricating a blank ballot', async (body) => {
@@ -2550,6 +3914,23 @@ describe('VoteService', () => {
       ...overrides,
     });
 
+    it.each([false, true])('uses the submitted timestamp without bypassing upstream update enforcement: rejected=%s', async (rejected) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: '2026-10-20T10:00:00Z' },
+      ]);
+      const failure = Object.assign(new Error('Ballot is final'), { statusCode: 409 });
+      if (rejected) proxyRequest.mockRejectedValue(failure);
+      else proxyRequest.mockResolvedValue(undefined);
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+      if (rejected) await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toBe(failure);
+      else await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
+    });
+
     it.each([
       ['no row', 'NOT_FOUND', null],
       ['a removed row', VOTE_VOTER_REMOVED_ERROR_CODE, ownRow({ voter_removed: true })],
@@ -2568,7 +3949,18 @@ describe('VoteService', () => {
       await service.updateMyVoteResponse(req, VOTE_UID, payload);
 
       expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID);
-      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
+    });
+
+    it("sends the caller's ballot ETag as If-Match", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequest.mockResolvedValue(undefined);
+
+      await service.updateMyVoteResponse(req, VOTE_UID, payload, '4');
+
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, {
+        'If-Match': '4',
+      });
     });
 
     it('propagates an upstream 409 when the vote makes ballots final', async () => {
@@ -2801,6 +4193,20 @@ describe('VoteService', () => {
       }
     });
 
+    it.each([false, true])(
+      'counts ended responses without timestamps as submitted without exposing pseudo-anonymous ballots (abstained=%s)',
+      async (abstained) => {
+        proxyRequest.mockResolvedValue({ ...namedVote, status: 'ended', pseudo_anonymity: true });
+        fetchAllQueryResources.mockResolvedValue([
+          row({ vote_status: IndexedVoteResponseStatus.ENDED, abstained, poll_answers: [genericAnswer], comment_responses: [comment] }),
+        ]);
+
+        expect(await service.getVoteVoters(req, VOTE_UID)).toEqual([
+          { user_name: 'Avery Example', user_org_name: 'Acme Motors', user_role: 'Member', user_voting_status: 'Voting Rep', status: 'responded' },
+        ]);
+      }
+    );
+
     it('propagates a vote lookup failure without reading any ballot', async () => {
       const upstream = new MicroserviceError('vote lookup failed', 502, 'BAD_GATEWAY', {});
       proxyRequest.mockRejectedValue(upstream);
@@ -2917,6 +4323,12 @@ describe('VoteService', () => {
 
     it.each([
       { label: 'responded without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.RESPONDED }, expected: VoteVoterStatus.VOTED },
+      { label: 'ended without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.ENDED }, expected: VoteVoterStatus.VOTED },
+      {
+        label: 'an ended abstention without a submission time',
+        overrides: { vote_status: IndexedVoteResponseStatus.ENDED, abstained: true },
+        expected: VoteVoterStatus.ABSTAINED,
+      },
       {
         label: 'a submission time with an ended status',
         overrides: { vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: '2026-10-02T09:30:00Z' },

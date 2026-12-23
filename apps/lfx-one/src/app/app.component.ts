@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser, Location } from '@angular/common';
 import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, TransferState } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MAILING_LIST_ACCESS_DENIED_MESSAGE } from '@lfx-one/shared/constants';
 import { AuthContext, User } from '@lfx-one/shared/interfaces';
@@ -12,6 +12,8 @@ import { ToastModule } from 'primeng/toast';
 import { filter } from 'rxjs';
 
 import { SupportLauncherComponent } from '@components/support-launcher/support-launcher.component';
+import { GroupComposerComponent } from './modules/committees/group-composer/group-composer.component';
+import { GroupComposerService } from './modules/committees/group-composer/group-composer.service';
 import { MeetingComposerHostComponent } from './modules/meetings/meeting-composer/meeting-composer-host.component';
 import { MeetingComposerService } from './modules/meetings/meeting-composer/meeting-composer.service';
 import { ChunkLoadRecoveryComponent } from './shared/components/chunk-load-recovery/chunk-load-recovery.component';
@@ -20,6 +22,7 @@ import { AccountContextService } from './shared/services/account-context.service
 import { DataDogRumService } from './shared/services/datadog-rum.service';
 import { FeatureFlagService } from './shared/services/feature-flag.service';
 import { IntercomService } from './shared/services/intercom.service';
+import { OverlayStateService } from './shared/services/overlay-state.service';
 import { PersonaService } from './shared/services/persona.service';
 import { PlausibleService } from './shared/services/plausible.service';
 import { ProjectContextService } from './shared/services/project-context.service';
@@ -39,7 +42,7 @@ const ACCESS_DENIED_MESSAGES: Record<string, string> = {
 
 @Component({
   selector: 'lfx-root',
-  imports: [RouterOutlet, ToastModule, MeetingComposerHostComponent, SupportLauncherComponent, ChunkLoadRecoveryComponent],
+  imports: [RouterOutlet, ToastModule, MeetingComposerHostComponent, GroupComposerComponent, SupportLauncherComponent, ChunkLoadRecoveryComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
@@ -51,10 +54,12 @@ export class AppComponent {
   private readonly dataDogRumService = inject(DataDogRumService);
   private readonly accountContextService = inject(AccountContextService);
   private readonly intercomService = inject(IntercomService);
+  private readonly overlayState = inject(OverlayStateService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly personaService = inject(PersonaService);
   private readonly transcendService = inject(TranscendService);
   protected readonly meetingComposer = inject(MeetingComposerService);
+  protected readonly groupComposer = inject(GroupComposerService);
   // Mirrors writerGuard's cheap paths so the composer chunk is prefetched for the personas that
   // actually open it. Meeting-coordinator and committee-writer grants aren't known this early, so
   // those users fall back to the `when` trigger and download the chunk on click.
@@ -145,6 +150,15 @@ export class AppComponent {
 
     this.initAccessDeniedToast();
     this.initProjectQueryParamSync();
+
+    // The only caller of setLauncherHidden: Intercom's desktop bubble steps aside while a registered overlay is open or a page
+    // shows a sticky bottom bar, and comes back when the last one closes (#5676). Every <p-drawer> registers through
+    // DrawerOverlayDirective, every uikit modal or drawer through UiModalService, and other surfaces (the meeting composer,
+    // meeting join) register themselves; PrimeNG dialogs do not. SupportLauncherComponent applies the same rule to the phone
+    // launcher. setLauncherHidden is a no-op during SSR; before Intercom boots it records the request and boot() applies it.
+    toObservable(computed(() => this.overlayState.anyOpen() || this.overlayState.stickyBarVisible()))
+      .pipe(takeUntilDestroyed())
+      .subscribe((hidden) => this.intercomService.setLauncherHidden(hidden));
   }
 
   // Fails closed: missing JWT or App ID stages no identity and skips the boot.

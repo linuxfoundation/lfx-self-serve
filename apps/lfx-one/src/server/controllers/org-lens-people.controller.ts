@@ -2,48 +2,57 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  DEFAULT_ORG_EMPLOYMENT,
-  DEFAULT_ORG_EVENTS_PARTICIPATION,
   EMAIL_REGEX,
-  ORG_EMPLOYMENT_OPTIONS,
   ORG_KEY_CONTACT_EMAIL_LOOKUP_MAX_IDS,
   ORG_LENS_DEFAULT_TIME_RANGE,
-  ORG_LENS_TIME_RANGES,
+  ORG_PEOPLE_COMPANY_QUERY_PARAM,
   ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE,
-  PERSON_KEY_PATTERN,
 } from '@lfx-one/shared/constants';
-import type { OrgAllEmployeesResponse, OrgEmploymentFilter, OrgLensTimeRange, OrgProjectScope, ReassignCommitteeMemberBody } from '@lfx-one/shared/interfaces';
+import type { OrgPeopleFamilyScope, ReassignCommitteeMemberBody } from '@lfx-one/shared/interfaces';
 import {
   agreedUsername,
   isFilterSafeIdentifier,
   isFilterSafeUsername,
   isKeyContactRecordId,
   isOrgLensTimeRange,
-  normalizeLegacyOrgLensTimeRange,
-  parseOrgEmploymentFilter,
   parseOrgProjectScope,
 } from '@lfx-one/shared/utils';
+import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { assertOrgLensRead } from '../helpers/org-lens-read-access.helper';
+import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
+import { withResolvedCompanyEmailStatus } from '../helpers/org-people-company-email.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { parseOptionalOrgCommitFilters, parseOrgCommitFilters, parseOrgScope, parseOrgTeamMembers } from '../helpers/org-commit-filters.helper';
 import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
+import {
+  assertPersonKey,
+  parseContributorsEmployment,
+  parseContributorsMaintainers,
+  parsePeopleTimeRange,
+  readEventAttendeesTotal,
+  withEventAttendeesTotal,
+} from '../helpers/org-people-request.helper';
+import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
+import { OrgLensGovernanceRolesService } from '../services/org-lens-governance-roles.service';
 import { OrgLensPeopleService } from '../services/org-lens-people.service';
 import { OrgPeopleBoardMembersService } from '../services/org-people-board-members.service';
 import { OrgPeopleDirectoryService } from '../services/org-people-directory.service';
 import { OrgPeopleCommitteeMembersService } from '../services/org-people-committee-members.service';
 import { OrgPeopleContributorsService } from '../services/org-people-contributors.service';
 import { OrgPeopleEventAttendeesService } from '../services/org-people-event-attendees.service';
+import { OrgPeopleFamilyService } from '../services/org-people-family.service';
 import { OrgPeopleKeyContactsService } from '../services/org-people-key-contacts.service';
 import { OrgPeopleTraineesService } from '../services/org-people-trainees.service';
-import { liveKeyContactAddresses, uncoveredLiveUsernames, withCompanyEmailStatus } from '../services/org-people-wire.mapper';
+import { withCompanyEmailStatus } from '../services/org-people-wire.mapper';
 
 /** HTTP boundary for the OrgLensPeopleService — validation, lifecycle logging, error propagation. */
 export class OrgLensPeopleController {
+  private readonly governance = new OrgLensGovernanceRolesService();
   private readonly service: OrgLensPeopleService;
   private readonly directoryService: OrgPeopleDirectoryService;
   private readonly keyContactsService: OrgPeopleKeyContactsService;
@@ -52,6 +61,7 @@ export class OrgLensPeopleController {
   private readonly contributorsService: OrgPeopleContributorsService;
   private readonly committeeMembersService: OrgPeopleCommitteeMembersService;
   private readonly boardMembersService: OrgPeopleBoardMembersService;
+  private readonly familyService: OrgPeopleFamilyService;
 
   public constructor() {
     this.service = new OrgLensPeopleService();
@@ -62,6 +72,7 @@ export class OrgLensPeopleController {
     this.contributorsService = new OrgPeopleContributorsService();
     this.committeeMembersService = new OrgPeopleCommitteeMembersService();
     this.boardMembersService = new OrgPeopleBoardMembersService();
+    this.familyService = new OrgPeopleFamilyService(this.service, this.directoryService, this.eventAttendeesService);
   }
 
   /** GET /api/orgs/:orgUid/lens/people/all[?live][&range=30d|90d|365d|730d|all][&projectScope][&commitScope][&metric][&teamMembers=include|exclude][&orgScope=insights|all] — `live` merges the stored Snowflake roster with live committee/key-contact/access sources, matching people on their verified LF username and on email only for records without one (key contacts always match on email); omitted ⇒ Snowflake-only. `range` windows the stored roster, and the commit filters scope it and pick the code count; omitted ⇒ the unranged roster (the reassign pickers' read, and any caller that predates the range), which the commit filters do not apply to. `teamMembers=exclude` (the default) removes CDP team members' code; people with other engagement stay listed (lfx-self-serve#4685). `orgScope=insights` (the default) counts only the Insights organization's code (lfx-self-serve-ops#1219); the unranged roster is not scoped. */
@@ -71,6 +82,10 @@ export class OrgLensPeopleController {
     const live = parseLiveFlag(req);
 
     try {
+      if (typeof orgUid === 'string' && isOrgRollUpSegment(orgUid)) {
+        await this.getFamilyAllEmployees(req, res, orgUid, live, operation);
+        return;
+      }
       assertOrgUid(orgUid, operation);
       // `null` (no range) is the unranged roster, not a default range.
       const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation);
@@ -94,19 +109,17 @@ export class OrgLensPeopleController {
         : this.service.getAllEmployees(orgUid, range, filters, teamMembers, orgScope);
       const [roster, eventAttendeesTotal, companyEmailKeys] = await Promise.all([
         rosterRead,
-        this.readEventAttendeesTotal(req, orgUid, range, filters.projectScope),
+        readEventAttendeesTotal(req, operation, this.eventAttendeesService, orgUid, range, filters.projectScope),
         this.service.getCompanyEmailKeys(req, orgUid),
       ]);
-      const withAttendees = this.withEventAttendeesTotal(roster, eventAttendeesTotal);
-      // Live-only rows off the warehouse roster are read by LF account, or without one by the key-contact records at their
-      // address, as the drawer reads them, so the filter agrees with it.
-      const uncovered = companyEmailKeys ? uncoveredLiveUsernames(withAttendees, companyEmailKeys) : [];
-      const keyContactAddresses = companyEmailKeys ? liveKeyContactAddresses(withAttendees) : [];
-      const [lfUsernames, keyContactHolders] = await Promise.all([
-        uncovered.length ? this.service.getLfUsernameCompanyEmailStatuses(req, orgUid, uncovered) : null,
-        keyContactAddresses.length ? this.service.getLiveKeyContactAddressesWithCompanyEmail(req, orgUid, keyContactAddresses) : null,
-      ]);
-      const response = withCompanyEmailStatus(withAttendees, companyEmailKeys, lfUsernames, keyContactHolders);
+      const withAttendees = withEventAttendeesTotal(roster, eventAttendeesTotal);
+      const { response, uncoveredUsernames, uncoveredKeyContacts } = await withResolvedCompanyEmailStatus(
+        req,
+        this.service,
+        orgUid,
+        withAttendees,
+        companyEmailKeys
+      );
 
       logger.success(req, operation, startTime, {
         org_uid: orgUid,
@@ -115,8 +128,8 @@ export class OrgLensPeopleController {
         row_count: response.rows.length,
         foundation_count: response.foundations.length,
         active_in_oss: response.stats.activeInOss,
-        uncovered_usernames: uncovered.length,
-        uncovered_key_contacts: keyContactAddresses.length,
+        uncovered_usernames: uncoveredUsernames,
+        uncovered_key_contacts: uncoveredKeyContacts,
       });
 
       res.setHeader('Cache-Control', 'no-store');
@@ -132,6 +145,10 @@ export class OrgLensPeopleController {
     const operation = 'get_org_lens_people_former';
 
     try {
+      if (typeof orgUid === 'string' && isOrgRollUpSegment(orgUid)) {
+        await this.getFamilyFormerEmployees(req, res, orgUid, operation);
+        return;
+      }
       assertOrgUid(orgUid, operation);
       const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE;
       const filters = parseOrgCommitFilters(req, operation);
@@ -186,7 +203,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, 'get_org_lens_people_detail');
-      this.assertPersonKey(personKey, 'get_org_lens_people_detail');
+      assertPersonKey(personKey, 'get_org_lens_people_detail');
       const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', 'get_org_lens_people_detail') ?? ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE;
       const codeFilters = parseOptionalOrgCommitFilters(req, 'get_org_lens_people_detail');
       // The opener's Team members pick rides with its code filters (lfx-self-serve#4685); a code-free open counts everyone.
@@ -227,7 +244,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, operation);
-      this.assertPersonKey(personKey, operation);
+      assertPersonKey(personKey, operation);
       const startTime = logger.startOperation(req, operation, { org_uid: orgUid, person_key: personKey });
 
       const range = getStringQueryParam(req, 'range');
@@ -367,7 +384,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, operation);
-      this.assertPersonKey(personKey, operation);
+      assertPersonKey(personKey, operation);
       const startTime = logger.startOperation(req, operation, { org_uid: orgUid, person_key: personKey });
 
       const identity = await this.service.getPersonKeyContactsIdentity(req, orgUid, personKey);
@@ -506,6 +523,20 @@ export class OrgLensPeopleController {
     }
   }
 
+  public async getGovernanceRoles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_org_governance_roles';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const orgUid = req.params['orgUid'];
+      assertOrgUid(orgUid, operation);
+      const counts = await this.governance.getGovernanceRoles(req, orgUid);
+      logger.success(req, operation, startTime);
+      res.json(counts);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** GET /api/orgs/:orgUid/lens/people/board-members — org-wide Board-only roster + stats. */
   public async getBoardMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
@@ -623,7 +654,7 @@ export class OrgLensPeopleController {
     }
   }
 
-  /** GET /api/orgs/:orgUid/lens/people/contributors?timeRange=30d|90d|365d|730d|all[&projectScope][&commitScope][&metric][&employment=current|former|all][&teamMembers=include|exclude][&orgScope=insights|all] — bundled rows + projects + stats + dropdown options for the Contributors tab (LFXV2-1874); `employment` omitted ⇒ everyone (lfx-self-serve#4627); `teamMembers` omitted ⇒ CDP team members excluded, the default (lfx-self-serve#4685); `orgScope` omitted ⇒ the Insights organization only (lfx-self-serve-ops#1219). */
+  /** GET /api/orgs/:orgUid/lens/people/contributors?timeRange=30d|90d|365d|730d|all[&projectScope][&commitScope][&metric][&employment=current|former|all][&teamMembers=include|exclude][&orgScope=insights|all][&maintainers=only] — bundled rows + projects + stats + dropdown options for the Contributors tab (LFXV2-1874); `employment` omitted ⇒ everyone (lfx-self-serve#4627); `teamMembers` omitted ⇒ CDP team members excluded, the default (lfx-self-serve#4685); `orgScope` omitted ⇒ the Insights organization only (lfx-self-serve-ops#1219); `maintainers=only` keeps people holding a maintainer role, omitted ⇒ everyone (lfx-self-serve#7359). */
   public async getContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_people_contributors';
@@ -635,6 +666,7 @@ export class OrgLensPeopleController {
       const employment = parseContributorsEmployment(getStringQueryParam(req, 'employment'), operation);
       const teamMembers = parseOrgTeamMembers(req, operation);
       const orgScope = parseOrgScope(req, operation);
+      const maintainers = parseContributorsMaintainers(getStringQueryParam(req, 'maintainers'), operation);
       const startTime = logger.startOperation(req, operation, {
         org_uid: orgUid,
         time_range: timeRange,
@@ -642,11 +674,12 @@ export class OrgLensPeopleController {
         commit_scope: filters.commitScope,
         metric: filters.metric,
         employment,
+        maintainers,
         team_members: teamMembers,
         org_scope: orgScope,
       });
 
-      const response = await this.contributorsService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope);
+      const response = await this.contributorsService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope, maintainers);
 
       logger.success(req, operation, startTime, {
         org_uid: orgUid,
@@ -664,41 +697,68 @@ export class OrgLensPeopleController {
     }
   }
 
-  /**
-   * The All Employees Event Attendees tile is the number the People -> Event Attendees tab shows as Attendees at its defaults
-   * (Employee match, registered or attended; lfx-self-serve#4598, #5158, #5315): the same warehouse summary row, through the same reader and
-   * cache entry, so the two cannot drift. Events are LF constructs, so the Non-LF project scope keeps the listed-employee count
-   * (`undefined`), as does the unranged roster read. A summary that cannot be read gives `null`, which marks the tile unavailable
-   * instead of counting something else; it never fails the roster, and it never rejects.
-   */
-  private async readEventAttendeesTotal(
-    req: Request,
-    orgUid: string,
-    range: OrgLensTimeRange | null,
-    projectScope: OrgProjectScope
-  ): Promise<number | null | undefined> {
-    if (range === null || projectScope === 'non_lf') {
-      return undefined;
-    }
-    try {
-      const { attendeesCount } = await this.eventAttendeesService.readSummary(orgUid, range, DEFAULT_ORG_EVENTS_PARTICIPATION);
-      return attendeesCount;
-    } catch (error) {
-      logger.warning(req, 'get_org_lens_people_all', 'Event attendee summary read failed, the tile is marked unavailable', {
-        err: error,
-        org_uid: orgUid,
-      });
-      return null;
-    }
+  private async getFamilyAllEmployees(req: Request, res: Response, rollUpKey: string, live: boolean, operation: string): Promise<void> {
+    const scope = await this.familyScope(req, rollUpKey, operation);
+    const query = {
+      range: parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation),
+      filters: parseOrgCommitFilters(req, operation),
+      teamMembers: parseOrgTeamMembers(req, operation),
+      orgScope: parseOrgScope(req, operation),
+    };
+    const startTime = logger.startOperation(req, operation, {
+      roll_up_key: rollUpKey,
+      members: scope.members.length,
+      live,
+      time_range: query.range ?? 'roster',
+    });
+
+    const response = await this.familyService.getAllEmployees(req, scope, live, query);
+
+    logger.success(req, operation, startTime, {
+      roll_up_key: rollUpKey,
+      members: scope.members.length,
+      live,
+      row_count: response.rows.length,
+      foundation_count: response.foundations.length,
+      active_in_oss: response.stats.activeInOss,
+      roll_up_complete: scope.coverage.complete,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(response);
   }
 
-  private withEventAttendeesTotal(response: OrgAllEmployeesResponse, eventAttendeesTotal: number | null | undefined): OrgAllEmployeesResponse {
-    if (eventAttendeesTotal === undefined) {
-      return response;
+  private async getFamilyFormerEmployees(req: Request, res: Response, rollUpKey: string, operation: string): Promise<void> {
+    const scope = await this.familyScope(req, rollUpKey, operation);
+    const query = {
+      range: parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE,
+      filters: parseOrgCommitFilters(req, operation),
+      teamMembers: parseOrgTeamMembers(req, operation),
+      orgScope: parseOrgScope(req, operation),
+    };
+    const startTime = logger.startOperation(req, operation, { roll_up_key: rollUpKey, members: scope.members.length, time_range: query.range });
+
+    const response = await this.familyService.getFormerEmployees(req, scope, query);
+
+    logger.success(req, operation, startTime, {
+      roll_up_key: rollUpKey,
+      members: scope.members.length,
+      row_count: response.rows.length,
+      foundation_count: response.foundations.length,
+      roll_up_complete: scope.coverage.complete,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(response);
+  }
+
+  private async familyScope(req: Request, rollUpKey: string, operation: string): Promise<OrgPeopleFamilyScope> {
+    const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
+    const company = getStrictStringQueryParam(req, ORG_PEOPLE_COMPANY_QUERY_PARAM, operation);
+    if (company !== undefined && !rollUp.members.some((member) => member.accountId === company)) {
+      throw ServiceValidationError.forField(ORG_PEOPLE_COMPANY_QUERY_PARAM, 'company must be an organization in this roll-up', { operation });
     }
-    return eventAttendeesTotal === null
-      ? { ...response, eventAttendeesTotal }
-      : { ...response, eventAttendeesTotal, stats: { ...response.stats, eventAttendees: eventAttendeesTotal } };
+    return this.familyService.familyScope(rollUp, company);
   }
 
   /**
@@ -733,15 +793,6 @@ export class OrgLensPeopleController {
         err: error,
       });
       return { username: null, withoutLfAccount: false, currentEmails: new Set() };
-    }
-  }
-
-  private assertPersonKey(personKey: string | undefined, operation: string): asserts personKey is string {
-    if (!personKey || typeof personKey !== 'string') {
-      throw ServiceValidationError.forField('personKey', 'personKey path parameter is required', { operation });
-    }
-    if (!PERSON_KEY_PATTERN.test(personKey)) {
-      throw ServiceValidationError.forField('personKey', 'Invalid personKey format', { operation });
     }
   }
 
@@ -788,39 +839,6 @@ function parseLiveFlag(req: Request): boolean {
   const raw = Array.isArray(value) ? value[value.length - 1] : value;
   if (raw === undefined) return false;
   return raw === '' || raw === 'true' || raw === '1';
-}
-
-/**
- * Validate a People time-range query param (`range` / `timeRange`): missing → `null` (each caller picks its default);
- * the legacy `12mo` → `365d`; any other unknown value → 400 (mirrors `parseEntityType` / `assertHealthMetricsRange`).
- */
-function parsePeopleTimeRange(raw: string | undefined, field: string, operation: string): OrgLensTimeRange | null {
-  if (!raw) {
-    return null;
-  }
-  const range = normalizeLegacyOrgLensTimeRange(raw);
-  if (!isOrgLensTimeRange(range)) {
-    throw ServiceValidationError.forField(field, `Invalid ${field} value. Allowed: ${ORG_LENS_TIME_RANGES.join(', ')}`, { operation });
-  }
-  return range;
-}
-
-/** Validate the Contributors `employment` query param: missing → everyone; an unknown value → 400 (mirrors {@link parseOrgCommitFilters}). */
-function parseContributorsEmployment(raw: string | undefined, operation: string): OrgEmploymentFilter {
-  if (!raw) {
-    return DEFAULT_ORG_EMPLOYMENT;
-  }
-  const employment = parseOrgEmploymentFilter(raw);
-  if (employment === null) {
-    throw ServiceValidationError.forField(
-      'employment',
-      `Invalid employment value. Allowed: ${ORG_EMPLOYMENT_OPTIONS.map((option) => option.value).join(', ')}`,
-      {
-        operation,
-      }
-    );
-  }
-  return employment;
 }
 
 /**

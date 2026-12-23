@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { VALID_ORG_EVENT_STATUS_VALUES } from '../constants/org-events.constants';
 import {
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_EVENTS_SCOPE,
@@ -35,4 +36,9 @@ export function orgEventsScopeUrlParam(scope: OrgEventsScope): OrgEventsScope | 
  */
 export function effectiveOrgEventsParticipation(participation: OrgEventsParticipation, isPastTab: boolean): OrgEventsParticipation {
   return participation !== 'registered' && !isPastTab ? 'registered' : participation;
+}
+
+/** `status` value → the Events status filter's value, or `null` (All Statuses) when it is absent or not one of the allowed values. */
+export function parseOrgEventsStatus(value: string | null | undefined): string | null {
+  return value && VALID_ORG_EVENT_STATUS_VALUES.has(value) ? value : null;
 }

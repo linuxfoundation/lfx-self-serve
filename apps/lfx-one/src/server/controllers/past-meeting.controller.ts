@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { USER_MEETINGS_INCLUDE_ATTENDANCE, USER_PAST_MEETINGS_INCLUDE_ARTIFACTS } from '@lfx-one/shared/constants';
+import {
+  HTTP_HEADERS,
+  PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX,
+  USER_MEETINGS_INCLUDE_ATTENDANCE,
+  USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
+} from '@lfx-one/shared/constants';
 import {
   AttachmentCategory,
   AttachmentDownloadUrlResponse,
@@ -28,6 +33,7 @@ import { getStringQueryParam, validateRequiredParameter, validateUidParameter } 
 import { AccessCheckService } from '../services/access-check.service';
 import { AttendanceReconciliationService } from '../services/attendance-reconciliation.service';
 import { logger } from '../services/logger.service';
+import { MailingListMaterialsService } from '../services/mailing-list-materials.service';
 import { MeetingService } from '../services/meeting.service';
 import { UserService } from '../services/user.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
@@ -40,6 +46,7 @@ export class PastMeetingController {
   private accessCheckService: AccessCheckService = new AccessCheckService();
   private attendanceReconciliationService: AttendanceReconciliationService = new AttendanceReconciliationService();
   private userService: UserService = new UserService();
+  private mailingListMaterialsService: MailingListMaterialsService = new MailingListMaterialsService();
 
   /**
    * GET /past-meetings
@@ -90,6 +97,10 @@ export class PastMeetingController {
       // The home fields gate on `organizer`, which access checks grant on the occurrence key, not the row's uid.
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS) || include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) {
         enriched = await this.withOccurrenceOrganizer(req, enriched);
+      } else {
+        // Plain lists (project and committee Past tabs) keep each row's own `organizer`, but the card's Review Summary
+        // banner needs `can_review_summary` too, so a Meeting Host gets it there as on the other surfaces.
+        enriched = await this.withSummaryReviewAccess(req, enriched);
       }
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS)) await this.userService.attachPastMeetingArtifacts(req, enriched, 'get_past_meetings');
       if (include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) enriched = await attachPastMeetingAttendanceSummaries(req, enriched);
@@ -147,7 +158,9 @@ export class PastMeetingController {
       // past-meeting-details project-context fallback) can reconcile project context from the
       // past meeting itself, mirroring getMeetingById's includeProject option.
       const meeting = await this.meetingService.getPastMeetingById(req, uid, { includeProject: true });
-      meeting.organizer = await this.isPastMeetingOrganizer(req, meeting, uid);
+      const access = await this.resolvePastMeetingAccess(req, meeting, uid);
+      meeting.organizer = access.organizer;
+      meeting.can_review_summary = access.can_review_summary;
 
       const counts = await this.addParticipantsCount(req, uid);
       meeting.individual_registrants_count = counts.individual_registrants_count;
@@ -193,11 +206,26 @@ export class PastMeetingController {
         return;
       }
 
-      const participants = await this.meetingService.getPastMeetingParticipants(req, uid);
+      // An optional page_size reads one page for an avatar row instead of the whole list (#6978).
+      const rawPageSize = getStringQueryParam(req, 'page_size');
+      const pageSize = rawPageSize === undefined ? undefined : Number(rawPageSize);
+      if (pageSize !== undefined && (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX)) {
+        return next(
+          ServiceValidationError.forField('page_size', `page_size must be a whole number from 1 to ${PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX}`, {
+            operation: 'get_past_meeting_participants',
+            service: 'past_meeting_controller',
+          })
+        );
+      }
+      const participants =
+        pageSize === undefined
+          ? await this.meetingService.getPastMeetingParticipants(req, uid)
+          : await this.meetingService.getPastMeetingParticipantsPage(req, uid, pageSize);
 
       // Query-service lets anyone who can view the past meeting list its participants, so the
       // rows go only to organizers and the people on them. Counts stay on GET /past-meetings/:uid.
-      if (!(await this.canViewParticipantsOrHide(req, uid, participants))) {
+      // A page may not hold the caller, so the check then looks them up instead of scanning it.
+      if (!(await this.canViewParticipantsOrHide(req, uid, pageSize === undefined ? participants : undefined))) {
         logger.success(req, 'get_past_meeting_participants', startTime, {
           past_meeting_id: uid,
           participant_count: 0,
@@ -669,6 +697,52 @@ export class PastMeetingController {
   }
 
   /**
+   * GET /past-meetings/:uid/summary/:summaryUid
+   * @description Returns one summary with its `ETag` header. The summary list comes from the query
+   * service and carries no ETag, so this is read when someone starts editing a summary and the ETag
+   * is sent back as `If-Match` on the save.
+   */
+  public async getPastMeetingSummaryRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid, summaryUid } = req.params;
+    const startTime = logger.startOperation(req, 'get_past_meeting_summary_record', {
+      past_meeting_id: uid,
+      summary_uid: summaryUid,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_past_meeting_summary_record',
+          service: 'past_meeting_controller',
+        }) ||
+        !validateUidParameter(summaryUid, req, next, {
+          operation: 'get_past_meeting_summary_record',
+          service: 'past_meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const { summary, etag } = await this.meetingService.getPastMeetingSummaryWithEtag(req, uid, summaryUid);
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // The ETag is a revision to send back as If-Match, not a cache validator: never let a browser reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
+
+      logger.success(req, 'get_past_meeting_summary_record', startTime, {
+        past_meeting_id: uid,
+        summary_uid: summaryUid,
+        has_etag: etag !== undefined,
+      });
+
+      res.json(summary);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * PUT /past-meetings/:uid/summary/:summaryUid
    */
   public async updatePastMeetingSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -705,7 +779,7 @@ export class PastMeetingController {
       }
 
       // Update the summary
-      const updatedSummary = await this.meetingService.updatePastMeetingSummary(req, uid, summaryUid, body);
+      const updatedSummary = await this.meetingService.updatePastMeetingSummary(req, uid, summaryUid, body, req.get(HTTP_HEADERS.IF_MATCH));
 
       // Log the success
       logger.success(req, 'update_past_meeting_summary', startTime, {
@@ -789,6 +863,41 @@ export class PastMeetingController {
       });
 
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /past-meetings/:uid/mailing-list-materials
+   * Files emailed to a governing board's mailing lists that belong to this past meeting. Read-only; an empty list when
+   * the meeting has no governing board, nothing arrived for it, or the feature is off.
+   */
+  public async getPastMeetingMailingListMaterials(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'get_past_meeting_mailing_list_materials', {
+      past_meeting_id: uid,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_past_meeting_mailing_list_materials',
+          service: 'past_meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const materials = await this.mailingListMaterialsService.getForPastMeeting(req, uid);
+
+      logger.success(req, 'get_past_meeting_mailing_list_materials', startTime, {
+        past_meeting_id: uid,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
+      });
+
+      res.json(materials);
     } catch (error) {
       next(error);
     }
@@ -969,6 +1078,122 @@ export class PastMeetingController {
   }
 
   /**
+   * DELETE /past-meetings/:uid/recording
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingRecording(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_recording', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'delete_past_meeting_recording', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingRecording(req, uid);
+
+      logger.success(req, 'delete_past_meeting_recording', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /past-meetings/:uid/transcript
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingTranscript(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_transcript', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'delete_past_meeting_transcript', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingTranscript(req, uid);
+
+      logger.success(req, 'delete_past_meeting_transcript', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /past-meetings/:uid/recording/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingRecording(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_recording', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_recording', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingRecording(req, uid);
+
+      logger.success(req, 'restore_past_meeting_recording', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /past-meetings/:uid/transcript/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingTranscript(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_transcript', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_transcript', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingTranscript(req, uid);
+
+      logger.success(req, 'restore_past_meeting_transcript', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /past-meetings/:uid/summary/:summaryUid
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid, summaryUid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_summary', { past_meeting_id: uid, summary_uid: summaryUid });
+
+    try {
+      const validation = { operation: 'delete_past_meeting_summary', service: 'past_meeting_controller' };
+      if (!validateUidParameter(uid, req, next, validation) || !validateUidParameter(summaryUid, req, next, validation)) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingSummary(req, uid, summaryUid);
+
+      logger.success(req, 'delete_past_meeting_summary', startTime, { past_meeting_id: uid, summary_uid: summaryUid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * DELETE /past-meetings/:uid/attachments/:attachmentId
    * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
    */
@@ -1015,19 +1240,19 @@ export class PastMeetingController {
    * Helper method to add participant and registrant counts to a past meeting
    * @param req - Express request object
    * @param pastMeetingUid - UID of the past meeting
-   * @returns Promise with registrant and participant counts or defaults to 0 on error
+   * @returns Counts from a complete participant read, or no count fields when the read fails.
    */
   private async addParticipantsCount(
     req: Request,
     pastMeetingUid: string
-  ): Promise<{ individual_registrants_count: number; committee_members_count: number; participant_count: number; attended_count: number }> {
+  ): Promise<Partial<Pick<PastMeeting, 'individual_registrants_count' | 'committee_members_count' | 'participant_count' | 'attended_count'>>> {
     const startTime = logger.startOperation(req, 'add_participant_counts', {
       past_meeting_id: pastMeetingUid,
     });
 
     try {
       // Get all participants (contains both invited and attended information)
-      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid).catch(() => []);
+      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid, true);
 
       // Calculate counts based on participant data
       const invitedCount = participants.filter((p) => p.is_invited).length;
@@ -1050,17 +1275,9 @@ export class PastMeetingController {
 
       return result;
     } catch (error) {
-      // Log error but don't fail - default to 0 counts
-      logger.error(req, 'add_participant_counts', startTime, error, {
-        past_meeting_id: pastMeetingUid,
-      });
-
-      return {
-        individual_registrants_count: 0,
-        committee_members_count: 0,
-        participant_count: 0,
-        attended_count: 0,
-      };
+      // Unavailable or partial attendance is unknown, not a successful empty participant list.
+      logger.warning(req, 'add_participant_counts', 'Participant counts unavailable', { past_meeting_id: pastMeetingUid, err: error });
+      return {};
     }
   }
 
@@ -1068,7 +1285,7 @@ export class PastMeetingController {
    * Whether the caller may see the past meeting's participant rows. An unresolvable check hides
    * them (fail closed) instead of failing the request.
    */
-  private async canViewParticipantsOrHide(req: Request, uid: string, participants: PastMeetingParticipant[]): Promise<boolean> {
+  private async canViewParticipantsOrHide(req: Request, uid: string, participants: PastMeetingParticipant[] | undefined): Promise<boolean> {
     try {
       return await this.meetingService.canViewPastMeetingParticipants(req, uid, participants);
     } catch (error) {
@@ -1080,15 +1297,32 @@ export class PastMeetingController {
     }
   }
 
-  /** Sets `organizer` from the occurrence key each row's access grants use, keeping the row's own `id`. */
+  /**
+   * Sets `organizer` and `can_review_summary` (FGA `v1_past_meeting#summary_approver`, organizer or host)
+   * from the occurrence key each row's access grants use, keeping the row's own `id`.
+   */
   private async withOccurrenceOrganizer(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
-    const checked = await this.accessCheckService.addAccessToResources(
+    const checked = await this.accessCheckService.addPastMeetingSummaryAccessToResources(
       req,
-      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id })),
-      'v1_past_meeting',
-      'organizer'
+      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id }))
     );
-    return meetings.map((meeting, index) => ({ ...meeting, organizer: checked[index].organizer ?? false }));
+    return meetings.map((meeting, index) => ({
+      ...meeting,
+      organizer: checked[index].organizer ?? false,
+      can_review_summary: checked[index].can_review_summary ?? false,
+    }));
+  }
+
+  /**
+   * Sets only `can_review_summary` (FGA `v1_past_meeting#summary_approver`, organizer or host) from the occurrence
+   * key the grants use, leaving each row's own `organizer` as the list query returned it.
+   */
+  private async withSummaryReviewAccess(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
+    const checked = await this.accessCheckService.addPastMeetingSummaryAccessToResources(
+      req,
+      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id }))
+    );
+    return meetings.map((meeting, index) => ({ ...meeting, can_review_summary: checked[index].can_review_summary ?? false }));
   }
 
   /**
@@ -1110,6 +1344,26 @@ export class PastMeetingController {
       return meetingWithAccess.organizer ?? false;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Resolves whether the requesting user is the organizer of a past meeting, and whether they may review
+   * its AI summary (`can_review_summary`, FGA `v1_past_meeting#summary_approver`: organizer or host).
+   * Unauthenticated requests and access-check failures both default to false (fail closed).
+   */
+  private async resolvePastMeetingAccess(req: Request, pastMeeting: PastMeeting, uid: string): Promise<{ organizer: boolean; can_review_summary: boolean }> {
+    if (!req.oidc?.isAuthenticated()) {
+      return { organizer: false, can_review_summary: false };
+    }
+
+    try {
+      const [withAccess] = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, [
+        { ...pastMeeting, id: pastMeeting.meeting_and_occurrence_id ?? uid },
+      ]);
+      return { organizer: withAccess.organizer ?? false, can_review_summary: withAccess.can_review_summary ?? false };
+    } catch {
+      return { organizer: false, can_review_summary: false };
     }
   }
 }

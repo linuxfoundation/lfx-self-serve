@@ -4,6 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG } from '@lfx-one/shared/constants';
+import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import { MyCommittee } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,9 +31,10 @@ describe('GroupCardComponent', () => {
   let navigate: ReturnType<typeof vi.spyOn>;
   let navigateByUrl: ReturnType<typeof vi.spyOn>;
 
-  const render = async (value: MyCommittee): Promise<ComponentFixture<GroupCardComponent>> => {
+  const render = async (value: MyCommittee, projectScope = false): Promise<ComponentFixture<GroupCardComponent>> => {
     const fixture = TestBed.createComponent(GroupCardComponent);
     fixture.componentRef.setInput('group', value);
+    fixture.componentRef.setInput('projectScope', projectScope);
     await fixture.whenStable();
     return fixture;
   };
@@ -120,5 +122,20 @@ describe('GroupCardComponent', () => {
     const fixture = await render(group());
 
     expect(fixture.nativeElement.querySelector('[data-testid^="group-channel-"]')).toBeNull();
+  });
+
+  it('shows the scope link and no role badge outside a project page', async () => {
+    const fixture = await render(group({ my_role: CommitteeMemberRole.CHAIR }));
+
+    expect(fixture.nativeElement.querySelector('lfx-group-scope-link')).not.toBeNull();
+    expect(one(fixture, 'groups-home-card-role')).toBeNull();
+  });
+
+  it("shows the viewer's role badge without the scope link on a project page", async () => {
+    const fixture = await render(group({ my_role: CommitteeMemberRole.VICE_CHAIR }), true);
+
+    expect(fixture.nativeElement.querySelector('lfx-group-scope-link')).toBeNull();
+    expect(text(one(fixture, 'groups-home-card-role'))).toBe('Vice Chair');
+    expect(one(await render(group({ my_role: undefined }), true), 'groups-home-card-role')).toBeNull();
   });
 });

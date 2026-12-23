@@ -12,6 +12,8 @@ import {
 import {
   MentorshipMenteeApplicationsResponse,
   MentorshipMenteeApplyTarget,
+  MentorshipMenteeContactMessageRequest,
+  MentorshipMenteeContacts,
   MentorshipMenteeHasProfileResponse,
   MentorshipMenteeProfileResponse,
   MentorshipMenteeRegisterRequest,
@@ -20,6 +22,7 @@ import {
   MentorshipMenteeProfileUpdateResponse,
   MentorshipMenteeUpdatableTaskStatus,
   MentorshipUpstreamApplication,
+  MentorshipUpstreamApplicationContacts,
   MentorshipUpstreamListResponse,
   MentorshipUpstreamProgramTermApplyTarget,
   MentorshipUpstreamTask,
@@ -50,6 +53,7 @@ import {
   mapMentorshipMenteeApplyTarget,
   resolveMentorshipMenteeTaskDueDate,
 } from '../helpers/mentorship-mentee-application.helper';
+import { mapMentorshipMenteeContacts, toUpstreamMentorshipMenteeContactMessage } from '../helpers/mentorship-mentee-contact.helper';
 import { mapMentorshipMenteeProfile } from '../helpers/mentorship-mentee-profile.helper';
 import { resolveMentorshipGithubProfileLink, resolveMentorshipPrimaryEmail } from '../helpers/mentorship-lfx-profile.helper';
 import { buildMentorshipUpstreamMenteeProfile } from '../helpers/mentorship-mentee-register.helper';
@@ -160,6 +164,69 @@ export class MentorshipMenteeService {
   }
 
   /**
+   * Emails the signed-in user a new issue of the completion letter for one of their graduated mentee
+   * applications. The request has no body and upstream answers 204 once its email service has taken the
+   * letter. Its 404 (not the caller's mentee application), 409 (not graduated), 429 (sent within the
+   * cooldown, with a message saying when to try again) and 5xx (the send failed) propagate so the page
+   * can say why. Nothing on the page changes, so nothing is re-read.
+   */
+  public async sendMenteeCompletionLetter(req: Request, applicationId: string): Promise<void> {
+    logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Sending mentee completion letter', { applicationId });
+    await proxyMentorshipRequest<void>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_ME_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/completion-letter`,
+      'POST'
+    );
+    logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Mentee completion letter sent', { applicationId });
+  }
+
+  /**
+   * Lists who the signed-in user may message about one of their accepted or graduated mentee applications: the
+   * program's approved mentors by name, and whether it has a Program Admin. Upstream never returns an email address
+   * or the admin's name. Its 403, 404 and 409 (not accepted or graduated) propagate so the dialog can say why.
+   */
+  public async getMenteeApplicationContacts(req: Request, applicationId: string): Promise<MentorshipMenteeContacts> {
+    logger.debug(req, 'mentorship_get_mentee_contacts', 'Reading mentee application contacts', { applicationId });
+    const upstream = await proxyMentorshipRequest<MentorshipUpstreamApplicationContacts>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/contacts`,
+      'GET'
+    );
+    const contacts = mapMentorshipMenteeContacts(upstream);
+    logger.debug(req, 'mentorship_get_mentee_contacts', 'Mentee application contacts read', {
+      applicationId,
+      mentorCount: contacts.mentors.length,
+      hasProgramAdmin: contacts.hasProgramAdmin,
+    });
+    return contacts;
+  }
+
+  /**
+   * Emails the signed-in user's message to the chosen mentors and Program Admin of one of their accepted or graduated
+   * mentee applications. Upstream answers 204 once its email service has taken the emails; nothing is stored. Its 400
+   * (a mentor no longer approved, or no Program Admin), 403, 404, 409 and 503 (no email sent) propagate. The message
+   * is never logged.
+   */
+  public async sendMenteeContactMessage(req: Request, applicationId: string, request: MentorshipMenteeContactMessageRequest): Promise<void> {
+    logger.debug(req, 'mentorship_send_mentee_contact_message', 'Sending mentee contact message', {
+      applicationId,
+      mentorCount: request.mentorMemberIds.length,
+      programAdmin: request.programAdmin,
+    });
+    await proxyMentorshipRequest<void>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/contacts/message`,
+      'POST',
+      undefined,
+      toUpstreamMentorshipMenteeContactMessage(request)
+    );
+    logger.debug(req, 'mentorship_send_mentee_contact_message', 'Mentee contact message sent', { applicationId });
+  }
+
+  /**
    * Changes the status of one of the signed-in user's tasks through the assignee route,
    * `PATCH /tasks/{id}/submission`. The body is only the status: upstream refuses `file` there, and checks a
    * required file against the one already uploaded through the file route. Its 400 (a
@@ -169,7 +236,7 @@ export class MentorshipMenteeService {
    * re-read their applications instead.
    *
    * Upstream enforces no deadline, so the task is read first and the change is refused with a 400
-   * (`TASK_PAST_DUE`) once the end of its due date's UTC day has passed, when it is a submit or it reopens a
+   * (`TASK_PAST_DUE`) once its due date has ended in UTC−12, when it is a submit or it reopens a
    * submitted task, which could then never be submitted again. Starting a past-due pending task stays allowed.
    * The due date resolves as it does on the page: the task's own `due_date`, else, for a prerequisite, its
    * term's application close, read from the caller's applications because a task carries no term dates. A
@@ -385,8 +452,8 @@ export class MentorshipMenteeService {
   }
 
   /**
-   * Reads the task and refuses the change with a 400 (`TASK_PAST_DUE`) once the end of its due date's UTC day has
-   * passed. The due date resolves as it does on the page; a failed read propagates rather than skip the check.
+   * Reads the task and refuses the change with a 400 (`TASK_PAST_DUE`) once its due date has ended in UTC−12
+   * (`mentorshipDeadlineCutoffMs`). The due date resolves as it does on the page; a failed read propagates rather than skip the check.
    * `applies` limits the check to the tasks it holds for; any other task passes once read.
    */
   private async assertTaskNotPastDue(

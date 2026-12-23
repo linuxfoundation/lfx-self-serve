@@ -14,7 +14,6 @@ import {
   CAMPAIGN_SETTINGS_UNKNOWN_NOTES,
   CAMPAIGN_SETTINGS_VERDICT_LABELS,
   CAMPAIGN_SETTINGS_VERDICT_SEVERITIES,
-  CAMPAIGN_USD_COST_PLATFORMS,
 } from '../constants/campaign-optimize.constants';
 import type { CampaignBudgetPacingRead, CampaignServiceCampaignMetrics, CampaignServiceCampaignRef } from '../interfaces/campaign.interface';
 import type {
@@ -26,6 +25,8 @@ import type {
   CampaignSettingsDrift,
   CampaignSettingsDriftRow,
 } from '../interfaces/campaign-optimize.interface';
+import { linkedInLiveCostLabel } from './campaign-linkedin-monitor.utils';
+import { redditLiveCounterExtras } from './campaign-reddit-live-metrics.utils';
 
 /**
  * The live-settings drawer's view of one readback.
@@ -214,8 +215,9 @@ export function campaignBudgetPacingFromSettings(readback: CampaignServiceSettin
  *
  * Cost arrives in MICRO-units and is shown in whole units to two decimals, formatted like the tab's
  * other amounts but WITHOUT a currency symbol. Its label names the currency as far as the read
- * allows: USD on LinkedIn (`costInUsd`), "ad account currency" elsewhere, where the read names none
- * and a `$` on a EUR account would be a false claim. CTR arrives as a fraction and becomes
+ * allows: on LinkedIn the ad account's own, as `currency` names it (lfx-v2-campaign-service#825), or
+ * "currency not reported" when it names none, because an older campaign-service sends unnamed USD;
+ * "ad account currency" on every other platform, since a `$` on a EUR account would be a false claim. CTR arrives as a fraction and becomes
  * a percentage. The window is the one campaign-service reports, which may be narrower than 30 days
  * when the platform cannot serve that range (X Ads).
  *
@@ -229,11 +231,34 @@ export function buildCampaignLiveCounters(metrics: CampaignServiceCampaignMetric
     impressions: metrics.impressions,
     clicks: metrics.clicks,
     cost: isEmail ? null : (metrics.cost_micros / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    costLabel: CAMPAIGN_USD_COST_PLATFORMS.has(platform) ? CAMPAIGN_LIVE_COST_LABELS.usd : CAMPAIGN_LIVE_COST_LABELS.account,
+    costLabel: platform === 'linkedin-ads' ? linkedInLiveCostLabel(metrics.currency) : CAMPAIGN_LIVE_COST_LABELS.account,
     ctrPct: metrics.ctr * 100,
     windowLabel: CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES[metrics.window] ?? metrics.window,
     ...liveConversions(metrics, platform, isEmail),
+    ...liveConversionValue(metrics, isEmail),
+    extras: redditLiveCounterExtras(metrics, platform),
   };
+}
+
+/**
+ * The live conversion value and ROAS (#7381) from campaign-service's `conversion_value` and `roas`
+ * (lfx-v2-campaign-service#175: present only when conversions are `reported`, Google Ads only today).
+ * Each is shown only when it arrived as a finite number beside a `reported` status; absent stays
+ * `null` and hides the counter, so a value nobody measured never reads as 0. A PRESENT 0 is a real
+ * measurement and is shown. The value carries no currency symbol (the read names none), and ROAS is
+ * the ratio campaign-service derived, never recomputed here from cost.
+ */
+function liveConversionValue(metrics: CampaignServiceCampaignMetrics, isEmail: boolean): Pick<CampaignLiveCounters, 'conversionValue' | 'roas'> {
+  if (isEmail || metrics.conversions_status !== 'reported') {
+    return { conversionValue: null, roas: null };
+  }
+  const roas = twoDecimalText(metrics.roas);
+  return { conversionValue: twoDecimalText(metrics.conversion_value), roas: roas === null ? null : `${roas}x` };
+}
+
+/** A reported figure to two decimals (`4,820.50`), or `null` when it is absent or not a finite number, never 0. */
+function twoDecimalText(value: number | undefined): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
 }
 
 /**

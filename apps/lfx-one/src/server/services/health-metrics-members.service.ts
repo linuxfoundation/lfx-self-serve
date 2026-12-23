@@ -249,7 +249,8 @@ interface ChurnRow {
   MEMBERSHIPS_LOST_COUNT: number | null;
   MEMBERSHIPS_OPENING_COUNT: number | null;
   DUES_LOST_USD: number | null;
-  DUES_LOST_PRIOR_USD: number | null;
+  VALUE_LOST_USD: number | null;
+  VALUE_LOST_PRIOR_USD: number | null;
   REVENUE_NOT_RENEWED_RATE: number | null;
   TIER_CHURN_RATE: number | null;
   SHARE_OF_LOSS_PCT: number | null;
@@ -667,7 +668,8 @@ export class HealthMetricsMembersService {
         memberships_lost_count,
         memberships_opening_count,
         dues_lost_usd,
-        dues_lost_prior_usd,
+        value_lost_usd,
+        value_lost_prior_usd,
         -- The view's revenue_churn_rate is now net of upgrades; the headline is the share of dues that did not renew.
         -- Derived here until MEMBERSHIP_CHURN carries the column (#4048).
         IFF(opening_arr_usd > 0, dues_lost_usd / opening_arr_usd * 100, NULL) AS revenue_not_renewed_rate,
@@ -1251,7 +1253,8 @@ function mapChurnYear(row: ChurnRow): HealthMetricsMembersChurnYear[] {
       lostCount: toNullableNumber(row.MEMBERSHIPS_LOST_COUNT),
       openingCount: toNullableNumber(row.MEMBERSHIPS_OPENING_COUNT),
       duesLostUsd: toNullableNumber(row.DUES_LOST_USD),
-      duesLostPriorUsd: toNullableNumber(row.DUES_LOST_PRIOR_USD),
+      valueLostUsd: toNullableNumber(row.VALUE_LOST_USD),
+      valueLostPriorUsd: toNullableNumber(row.VALUE_LOST_PRIOR_USD),
       revenueNotRenewedRate: toNullableNumber(row.REVENUE_NOT_RENEWED_RATE),
       logoChurnRate: toNullableNumber(row.LOGO_CHURN_RATE),
     },

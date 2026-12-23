@@ -36,7 +36,11 @@
         </ng-template>
       </lfx-message>
     } @else if (empty()) {
-      <lfx-empty-state icon="fa-light fa-user-shield" [title]="copy.empty" data-testid="org-easycla-managers-empty" />
+      <lfx-empty-state
+        icon="fa-light fa-user-shield"
+        [title]="copy.empty"
+        [subtitle]="canAddInitial() ? copy.emptyCanAdd : ''"
+        data-testid="org-easycla-managers-empty" />
     } @else if (rows(); as rows) {
       <table class="w-full text-sm" data-testid="org-easycla-managers-table">
         <thead>

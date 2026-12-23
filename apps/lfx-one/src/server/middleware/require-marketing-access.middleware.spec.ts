@@ -50,6 +50,7 @@ const {
   requireNorthStarAccess,
   requireGoogleConversionActionsAccess,
   requireGoogleUserListsAccess,
+  requireGoogleSharedNegativeKeywordListsAccess,
   requireGoogleAudiencesAccess,
 } = await import('./require-marketing-access.middleware');
 
@@ -501,13 +502,14 @@ describe('requireMarketingAuditor / requireCampaignManager', () => {
   });
 });
 
-// The conversion-action list's (#5239), the user-list read's and the Audience read's (#5244) route guards: with
+// The conversion-action list's (#5239), the user-list read's and the Audience read's (#5244), and the shared negative keyword list read's (#6837) route guards: with
 // marketing FGA on the controller's strict `global_marketing_ops` check is the whole gate, so none may run the
 // campaign_manager middleware, whose non-strict project check would turn an access-check outage into an
 // uncoded 403.
 describe.each([
   ['requireGoogleConversionActionsAccess', requireGoogleConversionActionsAccess],
   ['requireGoogleUserListsAccess', requireGoogleUserListsAccess],
+  ['requireGoogleSharedNegativeKeywordListsAccess', requireGoogleSharedNegativeKeywordListsAccess],
   ['requireGoogleAudiencesAccess', requireGoogleAudiencesAccess],
 ])('%s', (_name, guard) => {
   beforeEach(() => {

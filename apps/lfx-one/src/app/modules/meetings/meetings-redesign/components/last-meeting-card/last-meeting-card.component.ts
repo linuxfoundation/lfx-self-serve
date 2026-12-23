@@ -4,6 +4,7 @@
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import {
   afterNextRender,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -18,7 +19,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { MEETING_VISIBILITY_BG_CLASSES } from '@lfx-one/shared/constants';
+import { MEETING_VISIBILITY_BG_CLASSES, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
 import {
   MeetingHomeAttendance,
@@ -28,6 +29,7 @@ import {
   MeetingHomeRowType,
   MeetingHomeSummaryChange,
   MeetingVisibilityInfo,
+  PastMeetingArtifactKind,
   PastMeetingSummary,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -39,25 +41,34 @@ import {
   getMeetingHomeRowType,
   getMeetingRecurrenceTooltip,
   getMeetingVisibilityBadges,
+  getPastMeetingArtifactDeletedTooltip,
   getPastMeetingSummaryContent,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
 } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
+import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
+import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
+import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingHomeAttendanceComponent } from '../meeting-home-attendance/meeting-home-attendance.component';
 import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-project-logo.component';
 
 /**
  * Last meeting card of the meetings home right column: the viewer's most recent past meeting with its recording and AI summary.
  * @description Each button shows only once its artifact has loaded and exists; a failed lookup hides it. Recording opens
- * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog.
+ * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog. A deleted artifact keeps a
+ * disabled, struck-through button, and the organizer's Recording menu then offers the restore.
  */
 @Component({
   selector: 'lfx-last-meeting-card',
@@ -68,17 +79,25 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
     UiBadgeComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
+    UiMenuComponent,
+    UiMenuItemComponent,
+    UiMenuSeparatorComponent,
     UiSkeletonComponent,
     UiSplitButtonComponent,
     UiTooltipDirective,
   ],
   templateUrl: './last-meeting-card.component.html',
+  styleUrl: './last-meeting-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // Fills a stretched grid cell, so the folded cards keep equal heights.
+  host: { class: 'flex flex-auto flex-col [&>*]:flex-auto' },
 })
 export class LastMeetingCardComponent {
   private readonly router = inject(Router);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
+  private readonly store = inject(MeetingsHomeStore, { optional: true });
   private readonly details = inject(MeetingsHomeDetailsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly platformId = inject(PLATFORM_ID);
@@ -91,6 +110,10 @@ export class LastMeetingCardComponent {
   /** Undefined while loading, null when there is none or the lookup failed. */
   public readonly summary = input<PastMeetingSummary | null | undefined>(undefined);
   public readonly recordingUrl = input<string | null | undefined>(undefined);
+  /** The fetched recording is the organizer's tombstone, so it counts as deleted even when the row's feed flag is missing. */
+  public readonly recordingTombstoned = input<boolean>(false);
+  /** Leaves out the attendance block, as the group page does. */
+  public readonly hideAttendance = input(false, { transform: booleanAttribute });
   /** The summary after an organizer edited or approved it in the dialog. */
   public readonly summaryChange = output<MeetingHomeSummaryChange>();
 
@@ -123,13 +146,35 @@ export class LastMeetingCardComponent {
   });
   protected readonly attendance: Signal<MeetingHomeAttendance | null> = computed(() => {
     const row = this.row();
-    return row ? getMeetingHomeAttendance(row, true) : null;
+    return row && !this.hideAttendance() ? getMeetingHomeAttendance(row, true) : null;
   });
   /** Raw summary text the viewer may read; organizers also see one awaiting their approval. */
   protected readonly summaryContent: Signal<string | null> = this.initSummaryContent();
   /** Only organizers see a summary that still needs approval; tell them invitees don't yet. */
   protected readonly summaryAwaitingReview: Signal<boolean> = computed(() => !!this.summaryContent() && isPastMeetingSummaryAwaitingApproval(this.summary()));
   protected readonly visibilityBg = MEETING_VISIBILITY_BG_CLASSES;
+  /** Only the organizer (write access) may delete; upstream enforces it too. */
+  protected readonly organizer: Signal<boolean> = computed(() => this.row()?.meeting.organizer === true);
+  protected readonly recordingDeleted: Signal<boolean> = computed(() => this.isDeleted('recording') || this.recordingTombstoned());
+  /** True while the recording's restore runs. */
+  protected readonly restoringRecording: Signal<boolean> = computed(() => {
+    const row = this.row();
+    return !!row && this.artifactRestore.isRestoring('recording', row.key);
+  });
+
+  protected readonly summaryDeleted: Signal<boolean> = computed(() => this.isDeleted('summary') || isPastMeetingArtifactDeleted(this.summary()));
+  protected readonly shownRecordingUrl: Signal<string | null> = computed(() => (this.recordingDeleted() ? null : (this.recordingUrl() ?? null)));
+  /** The recording was restored this session and its link is not back yet: a disabled button stands in for it. */
+  protected readonly recordingPending: Signal<boolean> = computed(() => {
+    const row = this.row();
+    return !!row && !this.recordingDeleted() && !this.recordingUrl() && !!this.store?.isRecordingLinkPending(row.key);
+  });
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
+  protected readonly shownSummary: Signal<boolean> = computed(() => !this.summaryDeleted() && !!this.summaryContent());
+  /** The organizer keeps a disabled Recording button after deleting it, whose menu offers the restore. */
+  protected readonly recordingRestorable: Signal<boolean> = computed(() => this.organizer() && this.recordingDeleted());
 
   public constructor() {
     afterNextRender(() => {
@@ -166,12 +211,34 @@ export class LastMeetingCardComponent {
     void this.router.navigateByUrl(url);
   }
 
-  protected openSummary(event: Event): void {
-    event.stopPropagation();
+  /** The split button's main half stops the click itself, so it passes no event. */
+  protected openSummary(event?: Event): void {
+    event?.stopPropagation();
     const row = this.row();
     const summary = this.summary();
     if (!row || !summary || !this.summaryContent()) return;
-    this.dialogs.openSummary(row, summary, (change) => this.summaryChange.emit({ key: row.key, summary: change }));
+    this.dialogs.openSummary(row, summary, (change) => this.summaryChange.emit({ key: row.key, summary: change }), {
+      onDeleted: () => this.store?.applyArtifactDeleted(row.key, 'summary'),
+    });
+  }
+
+  /** Organizer only: confirms and deletes, then the card and the list row show it as a disabled, struck-through button. */
+  protected deleteArtifact(kind: PastMeetingArtifactKind): void {
+    const row = this.row();
+    const summaryUid = this.summary()?.uid ?? null;
+    if (!row || !this.organizer() || (kind === 'summary' && !summaryUid)) return;
+    // The store outlives this card, so the deletion lands even if the card is gone when the delete finishes.
+    const store = this.store;
+    this.artifactDelete.delete(row.key, kind, summaryUid, () => store?.applyArtifactDeleted(row.key, kind));
+  }
+
+  /** Organizer only: restores the recording, then the card and the list row show their buttons again. */
+  protected restoreRecording(): void {
+    const row = this.row();
+    if (!row || !this.organizer()) return;
+    // The store outlives this card, so the restore lands even if the card is gone when it finishes.
+    const store = this.store;
+    this.artifactRestore.restore(row.key, 'recording', () => store?.applyArtifactRestored(row.key, 'recording'));
   }
 
   protected openRecording(shareUrl: string): void {
@@ -191,5 +258,10 @@ export class LastMeetingCardComponent {
 
   private initSummaryContent(): Signal<string | null> {
     return computed(() => getPastMeetingSummaryContent(this.row()?.meeting, this.summary()));
+  }
+
+  private isDeleted(kind: PastMeetingArtifactKind): boolean {
+    const row = this.row();
+    return !!row && !!this.store?.isArtifactDeleted(row, kind);
   }
 }

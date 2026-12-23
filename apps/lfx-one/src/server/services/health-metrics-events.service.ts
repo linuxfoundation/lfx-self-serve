@@ -42,6 +42,7 @@ import { SnowflakeService } from './snowflake.service';
 
 import type {
   HealthMetricsEventsAtAGlance,
+  HealthMetricsEventsEventSponsorship,
   HealthMetricsEventsAtAGlancePeriod,
   HealthMetricsEventsAtAGlanceQuery,
   HealthMetricsEventsForecast,
@@ -97,6 +98,7 @@ const REGISTRATION_HISTORY_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_RE
 const AT_A_GLANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_AT_A_GLANCE';
 const REGISTRATIONS_GROWTH_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATIONS_GROWTH';
 const REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REVENUE';
+const EVENTS_DIM_VIEW = 'ANALYTICS.SILVER_DIM.EVENTS';
 const OVERVIEW_REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.HEALTH_OVERVIEW_REVENUE';
 const SPEAKERS_DRILLDOWN_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_ORG_DRILLDOWN';
 const SPEAKERS_LIST_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_LIST';
@@ -522,31 +524,6 @@ export class HealthMetricsEventsService {
         AND event_id = ?
       ORDER BY week_start_date ASC
     `;
-    // Every tier in the view is USD; a line in another currency would be summed as if it were.
-    const tiersSql = `
-      SELECT
-        t.sponsorship_tier,
-        t.total_sponsorship_count AS sold,
-        t.sponsorship_count_last_7_days AS sold_7d,
-        t.sponsorship_count_last_30_days AS sold_30d,
-        t.sponsorship_count_last_90_days AS sold_90d,
-        t.total_sponsorship_revenue AS revenue_usd,
-        t.sponsorship_rev_last_7_days AS revenue_7d_usd,
-        t.sponsorship_rev_last_30_days AS revenue_30d_usd,
-        t.sponsorship_rev_last_90_days AS revenue_90d_usd,
-        TO_VARCHAR(CURRENT_DATE(), 'YYYY-MM-DD') AS today
-      FROM ${SPONSORSHIPS_BY_TIER_VIEW} t
-      WHERE t.event_id = ?
-        AND t.currency_code = 'USD'
-        AND EXISTS (
-          SELECT 1
-          FROM ${WEEK_OVER_WEEK_VIEW} w
-          WHERE w.foundation_slug = ?
-            AND w.is_all_projects = TRUE
-            AND w.event_id = t.event_id
-        )
-      ORDER BY t.sponsorship_tier ASC
-    `;
 
     const [weeks, tiers] = await Promise.all([
       executeSnowflakeViewRead<SnapshotWeekRow>(this.snowflakeService, req, weeksSql, [query.foundationSlug, query.eventId], {
@@ -554,11 +531,7 @@ export class HealthMetricsEventsService {
         operation: 'get_events_snapshot_weeks',
         clientMessage: 'The event snapshot is unavailable right now.',
       }),
-      executeSnowflakeViewRead<SnapshotTierRow>(this.snowflakeService, req, tiersSql, [query.eventId, query.foundationSlug], {
-        view: SPONSORSHIPS_BY_TIER_VIEW,
-        operation: 'get_events_snapshot_tiers',
-        clientMessage: 'The event snapshot is unavailable right now.',
-      }),
+      this.readSnapshotTiers(req, query),
     ]);
 
     if (weeks.rows.length === 0 && tiers.rows.length === 0) return HEALTH_METRICS_EVENTS_SNAPSHOT_UNMEASURED;
@@ -578,6 +551,38 @@ export class HealthMetricsEventsService {
         '90d': sum((row) => row.REVENUE_90D_USD),
       },
     };
+  }
+
+  /**
+   * One event's sponsorship totals: revenue and lines sold summed over the tiers Snapshot reads, so the workspace
+   * and Health Metrics > Events > Snapshot agree. Null when the event has no tier rows, or is another foundation's.
+   */
+  public async getEventSponsorship(req: Request, query: HealthMetricsEventsSnapshotQuery): Promise<HealthMetricsEventsEventSponsorship | null> {
+    const tiers = await this.readSnapshotTiers(req, query);
+    if (tiers.rows.length === 0) return null;
+
+    const sum = (pick: (row: SnapshotTierRow) => number | null): number => tiers.rows.reduce((total, row) => total + Number(pick(row) ?? 0), 0);
+
+    return { revenueUsd: sum((row) => row.REVENUE_USD), count: sum((row) => row.SOLD) };
+  }
+
+  /**
+   * An event's last day, from the events table the events list reads (the Health Metrics views carry no end date), so
+   * the workspace header and the list write the same range. Null when the event has no end date.
+   */
+  public async getEventEndDate(req: Request, query: HealthMetricsEventsSnapshotQuery): Promise<string | null> {
+    const sql = `
+      SELECT MAX(event_end_date) AS event_end_date
+      FROM ${EVENTS_DIM_VIEW}
+      WHERE event_id = ?
+    `;
+    const result = await executeSnowflakeViewRead<{ EVENT_END_DATE: Date | string | null }>(this.snowflakeService, req, sql, [query.eventId], {
+      operation: 'get_events_event_end_date',
+      view: EVENTS_DIM_VIEW,
+      clientMessage: 'The event dates are unavailable right now.',
+    });
+
+    return toIsoDate(result.rows[0]?.EVENT_END_DATE ?? null);
   }
 
   /**
@@ -974,7 +979,7 @@ export class HealthMetricsEventsService {
 
   /** Each period's sponsorship revenue, goal, package and add-on counts and tier breakdown, with the revenue change beside it. */
   public async getSponsorship(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<HealthMetricsEventsSponsorship> {
-    const [summary, changes] = await Promise.all([this.getSponsorshipSummary(req, query), this.getSponsorshipChanges(req, query)]);
+    const summary = await this.getSponsorshipSummary(req, query);
     const scope = summary.find((row) => row.IS_ALL_TIERS === true);
     if (!scope) {
       logger.debug(req, 'get_events_sponsorship', 'No sponsorship scope row for the foundation', { foundation_slug: query.foundationSlug });
@@ -982,7 +987,7 @@ export class HealthMetricsEventsService {
     }
 
     const tierRows = summary.filter((row) => row.IS_ALL_TIERS !== true && row.NORMALIZED_TIER_NAME);
-    return { periods: HEALTH_METRICS_L2_RANGES.map((range) => mapSponsorshipPeriod(scope, tierRows, changes, range)) };
+    return { periods: HEALTH_METRICS_L2_RANGES.map((range) => mapSponsorshipPeriod(scope, tierRows, range)) };
   }
 
   /** Each period's countries represented, from the rollup, and every country's registrations, most first. */
@@ -1050,7 +1055,42 @@ export class HealthMetricsEventsService {
     return { years };
   }
 
-  /** The foundation's all-tiers row and one row per tier, with every period's figures on each. */
+  /** The USD sponsorship tier rows for one event; the tier view carries no foundation, so the week view scopes the event. */
+  private readSnapshotTiers(req: Request, query: HealthMetricsEventsSnapshotQuery) {
+    // Every tier in the view is USD; a line in another currency would be summed as if it were.
+    const tiersSql = `
+      SELECT
+        t.sponsorship_tier,
+        t.total_sponsorship_count AS sold,
+        t.sponsorship_count_last_7_days AS sold_7d,
+        t.sponsorship_count_last_30_days AS sold_30d,
+        t.sponsorship_count_last_90_days AS sold_90d,
+        t.total_sponsorship_revenue AS revenue_usd,
+        t.sponsorship_rev_last_7_days AS revenue_7d_usd,
+        t.sponsorship_rev_last_30_days AS revenue_30d_usd,
+        t.sponsorship_rev_last_90_days AS revenue_90d_usd,
+        TO_VARCHAR(CURRENT_DATE(), 'YYYY-MM-DD') AS today
+      FROM ${SPONSORSHIPS_BY_TIER_VIEW} t
+      WHERE t.event_id = ?
+        AND t.currency_code = 'USD'
+        AND EXISTS (
+          SELECT 1
+          FROM ${WEEK_OVER_WEEK_VIEW} w
+          WHERE w.foundation_slug = ?
+            AND w.is_all_projects = TRUE
+            AND w.event_id = t.event_id
+        )
+      ORDER BY t.sponsorship_tier ASC
+    `;
+
+    return executeSnowflakeViewRead<SnapshotTierRow>(this.snowflakeService, req, tiersSql, [query.eventId, query.foundationSlug], {
+      view: SPONSORSHIPS_BY_TIER_VIEW,
+      operation: 'get_events_snapshot_tiers',
+      clientMessage: 'The event snapshot is unavailable right now.',
+    });
+  }
+
+  /** The foundation's all-tiers row and one row per tier, with every period's figures, and the compared periods' revenue change, on each. */
   private async getSponsorshipSummary(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<SponsorshipSummaryRow[]> {
     // Suffixes come from constants, never from the request, so interpolating them is safe.
     const periodColumns = HEALTH_METRICS_L2_RANGES.flatMap((range) => {
@@ -1062,7 +1102,9 @@ export class HealthMetricsEventsService {
         `add_on_count_${suffix}`,
         `sort_rank_${suffix}`,
       ];
-      return HEALTH_METRICS_EVENTS_SPONSORSHIP_PROGRESS_RANGES.includes(range) ? [...columns, `progress_to_goal_pct_${suffix}`] : columns;
+      if (HEALTH_METRICS_EVENTS_SPONSORSHIP_PROGRESS_RANGES.includes(range)) columns.push(`progress_to_goal_pct_${suffix}`);
+      if (HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.includes(range)) columns.push(`sponsorship_revenue_change_pct_${suffix}`);
+      return columns;
     }).join(',\n        ');
 
     const sql = `
@@ -1081,30 +1123,6 @@ export class HealthMetricsEventsService {
       clientMessage: 'Sponsorship is unavailable right now.',
     });
     return result.rows;
-  }
-
-  /** The foundation's sponsorship revenue change per compared period, which repeats on every revenue row; `undefined` without one. */
-  private async getSponsorshipChanges(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<Record<string, unknown> | undefined> {
-    // Suffixes come from constants, never from the request, so interpolating them is safe.
-    const changeColumns = HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.map(
-      (range) => `foundation_sponsorship_revenue_change_pct_${HEALTH_METRICS_L2_RANGE_COLUMN_SUFFIX[range]}`
-    ).join(',\n        ');
-
-    const sql = `
-      SELECT
-        ${changeColumns}
-      FROM ${REVENUE_VIEW}
-      WHERE foundation_slug = ?
-      ORDER BY event_id ASC
-      LIMIT 1
-    `;
-
-    const result = await executeSnowflakeViewRead<Record<string, unknown>>(this.snowflakeService, req, sql, [query.foundationSlug], {
-      view: REVENUE_VIEW,
-      operation: 'get_events_sponsorship',
-      clientMessage: 'Sponsorship is unavailable right now.',
-    });
-    return result.rows[0];
   }
 
   /** The foundation's all-projects rollup row: countries represented per period, and its id for the country read. */
@@ -1521,7 +1539,6 @@ function mapSpeakersPeriod(row: SpeakersDrilldownRow, range: HealthMetricsL2Rang
 function mapSponsorshipPeriod(
   scope: SponsorshipSummaryRow,
   tierRows: SponsorshipSummaryRow[],
-  changes: Record<string, unknown> | undefined,
   range: HealthMetricsL2Range
 ): HealthMetricsEventsSponsorshipPeriod {
   // The view ranks the tiers; the name breaks ties so the order is stable.
@@ -1547,7 +1564,7 @@ function mapSponsorshipPeriod(
         ? toNullableNumber(scope[periodColumn('progress_to_goal_pct', range)])
         : null,
     changes: HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.includes(range)
-      ? { revenue: toNullableNumber(changes?.[periodColumn('foundation_sponsorship_revenue_change_pct', range)]) }
+      ? { revenue: toNullableNumber(scope[periodColumn('sponsorship_revenue_change_pct', range)]) }
       : null,
     tiers,
   };

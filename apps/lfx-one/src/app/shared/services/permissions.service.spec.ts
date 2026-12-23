@@ -306,6 +306,56 @@ describe('PermissionsService', () => {
       ]);
     });
 
+    describe('pending invite', () => {
+      const load = (settings: Partial<ProjectSettings>): ProjectPermissionUser[] => {
+        let result: ProjectPermissionUser[] = [];
+        service.getProjectPermissions('project-1').subscribe((users) => {
+          result = users;
+        });
+        http.expectOne('/api/projects/project-1/permissions').flush({ uid: 'project-1', announcement_date: '', created_at: '', updated_at: '', ...settings });
+        return result;
+      };
+
+      it('marks a role holder identified only by email as pending', () => {
+        const [user] = load({ auditors: [], writers: [{ name: 'Pat Lee', email: 'plee@example.test' }] });
+
+        expect(user.pendingInvite).toBe(true);
+        expect(user.username).toBe('plee@example.test');
+      });
+
+      it('leaves a role holder with a username unmarked', () => {
+        const [user] = load({ auditors: [], writers: [{ name: 'Sam Roy', email: 'sroy@example.test', username: 'samroy' }] });
+
+        expect(user.pendingInvite).toBeUndefined();
+      });
+
+      it('does not mark a person pending when one of their entries carries a username', () => {
+        const users = load({
+          auditors: [{ name: 'Sam Roy', email: 'sroy@example.test' }],
+          writers: [{ name: 'Sam Roy', email: 'sroy@example.test', username: 'samroy' }],
+        });
+
+        expect(users).toHaveLength(1);
+        expect(users[0].pendingInvite).toBeUndefined();
+      });
+
+      it('marks a person pending when every entry is email-only', () => {
+        const users = load({
+          auditors: [{ name: 'Pat Lee', email: 'plee@example.test' }],
+          writers: [{ name: 'Pat Lee', email: 'plee@example.test' }],
+        });
+
+        expect(users).toHaveLength(1);
+        expect(users[0].pendingInvite).toBe(true);
+      });
+
+      it('does not mark an entry with neither a username nor an email', () => {
+        const [user] = load({ auditors: [{ name: 'No Contact', email: '' }], writers: [] });
+
+        expect(user.pendingInvite).toBeUndefined();
+      });
+    });
+
     describe('meeting coordinators', () => {
       const settingsWith = (overrides: Partial<ProjectSettings>): ProjectSettings => ({
         uid: 'project-1',

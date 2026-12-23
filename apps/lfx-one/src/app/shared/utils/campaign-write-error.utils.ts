@@ -7,6 +7,7 @@ import {
   CAMPAIGN_RESUME_REFUSED_ADOPTED_CODE,
   CAMPAIGN_RESUME_REFUSED_CODE,
   ERROR_CODES,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   MAX_PLAIN_TEXT_BODY_LENGTH,
 } from '@lfx-one/shared/constants';
 import type { CampaignBudgetOutcome, CampaignNegativeKeywordsBatchOutcome, CampaignWriteFailureMessages } from '@lfx-one/shared/interfaces';
@@ -94,6 +95,20 @@ export function isCampaignResumeRefusal(error: unknown): boolean {
   }
   const code = (error.error as { code: string }).code;
   return code === CAMPAIGN_RESUME_REFUSED_CODE || code === CAMPAIGN_RESUME_REFUSED_ADOPTED_CODE;
+}
+
+/**
+ * Whether a failed write is the BFF's impersonation refusal (`blockDuringImpersonation`, #7508): a 403 in its envelope
+ * with code `IMPERSONATION_READ_ONLY`. Nothing was sent, and retrying cannot work until impersonation ends, so a
+ * caller with its own failure copy shows the BFF's sentence instead.
+ */
+export function isImpersonationReadOnlyRefusal(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status === 403 &&
+    isBffErrorEnvelope(error.error) &&
+    (error.error as { code: string }).code === IMPERSONATION_READ_ONLY_ERROR_CODE
+  );
 }
 
 /**

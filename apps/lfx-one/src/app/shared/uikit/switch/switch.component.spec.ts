@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { UiSwitchSize } from '@lfx-one/shared/interfaces';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UiSwitchOptionComponent } from './switch-option.component';
 import { UiSwitchComponent } from './switch.component';
@@ -33,9 +33,20 @@ class FormHostComponent {
   public readonly control = new FormControl<string | null>(null);
 }
 
+@Component({
+  selector: 'lfx-ui-test-collapse-host',
+  imports: [UiSwitchComponent, UiSwitchOptionComponent, ReactiveFormsModule],
+  template:
+    '<lfx-ui-switch ariaLabel="Status" size="small" [collapseToSelect]="collapse()" [formControl]="control"><lfx-ui-switch-option value="all" label="All" /><lfx-ui-switch-option value="active" label="Active" icon="fa-light fa-circle" [count]="3" /><lfx-ui-switch-option value="ended" label="Ended" [disabled]="true" /></lfx-ui-switch>',
+})
+class CollapseHostComponent {
+  public readonly collapse = signal(true);
+  public readonly control = new FormControl<string | null>('all');
+}
+
 describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent, CollapseHostComponent] }).compileComponents();
   });
 
   describe('with [(value)]', () => {
@@ -218,6 +229,144 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
 
     it('keeps two switches independent', () => {
       expect(inputs(0)[0].name).not.toBe(inputs(1)[0].name);
+    });
+  });
+
+  describe('collapseToSelect', () => {
+    let observers: (() => void)[] = [];
+    const resize = (): void => observers.forEach((callback) => callback());
+    let trackWidth = 300;
+    let hostWidth = 200;
+    let fixture: ComponentFixture<CollapseHostComponent>;
+    let switchHost: HTMLElement | null = null;
+
+    beforeEach(async () => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          public observe = vi.fn();
+          public disconnect = vi.fn();
+          public constructor(callback: () => void) {
+            observers.push(callback);
+          }
+        }
+      );
+      // The track reports its content width; the switch host reports the room it has.
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'radiogroup' ? trackWidth : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return this === switchHost ? hostWidth : 0;
+      });
+      observers = [];
+      trackWidth = 300;
+      hostWidth = 200;
+      fixture = TestBed.createComponent(CollapseHostComponent);
+      switchHost = fixture.nativeElement.querySelector('lfx-ui-switch');
+      await fixture.whenStable();
+    });
+
+    afterEach(() => {
+      fixture.destroy();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+    const trigger = (): HTMLElement => el('ui-select-trigger') as HTMLElement;
+
+    it('creates no ResizeObserver for a switch without collapseToSelect', async () => {
+      observers = [];
+      const plain = TestBed.createComponent(ModelHostComponent);
+      await plain.whenStable();
+      expect(observers).toHaveLength(0);
+      plain.destroy();
+    });
+
+    it('marks the form control touched when focus moves from the radios to another field, not to the select', () => {
+      const track = el('ui-switch-track') as HTMLElement;
+      track.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: trigger() }));
+      expect(fixture.componentInstance.control.touched).toBe(false);
+    });
+
+    it('keeps the options when the input is off, however narrow the host', async () => {
+      fixture.componentInstance.collapse.set(false);
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).toBeNull();
+      expect(el('ui-switch-track')?.hasAttribute('inert')).toBe(false);
+      expect(switchHost?.classList).not.toContain('relative');
+    });
+
+    it('shows a count after the label only on the option that has one', () => {
+      const counts = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-switch-option-count"]')) as HTMLElement[];
+      expect(counts.map((c) => c.textContent?.trim())).toEqual(['3']);
+    });
+
+    it('swaps the options for a select of the same size, named by ariaLabel, when they do not fit', () => {
+      expect(trigger().getAttribute('aria-label')).toBe('Status');
+      expect(trigger().className).toContain('h-ui-small');
+      const track = el('ui-switch-track') as HTMLElement;
+      expect(track.hasAttribute('inert')).toBe(true);
+      for (const name of ['invisible', 'absolute', 'w-max', 'max-w-none']) expect(track.classList).toContain(name);
+    });
+
+    it('lists every option with its icon and disabled state, and picking one updates the form control', async () => {
+      trigger().click();
+      await fixture.whenStable();
+      const options = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-option"]'));
+      expect(options.map((o) => o.textContent?.trim())).toEqual(['All', 'Active (3)', 'Ended']);
+      expect(options[1].querySelector('[data-testid="ui-option-icon"] i')?.className).toContain('fa-circle');
+      expect(options[2].getAttribute('aria-disabled')).toBe('true');
+
+      options[1].click();
+      await fixture.whenStable();
+      expect(fixture.componentInstance.control.value).toBe('active');
+      expect((el('ui-switch-track')?.querySelectorAll('input')[1] as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('shows the aria label as the placeholder when no option is chosen or the chosen one is gone', async () => {
+      fixture.componentInstance.control.setValue('gone');
+      await fixture.whenStable();
+      expect(trigger().querySelector('[data-testid="ui-select-placeholder"]')?.textContent?.trim()).toBe('Status');
+    });
+
+    it('marks the form control touched when focus leaves the select, including for a sibling field', () => {
+      const select = el('ui-switch-select') as HTMLElement;
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: trigger() }));
+      expect(fixture.componentInstance.control.touched).toBe(false);
+      const sibling = document.createElement('input');
+      document.body.appendChild(sibling);
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: sibling }));
+      expect(fixture.componentInstance.control.touched).toBe(true);
+      sibling.remove();
+    });
+
+    it("measures against the host's content box and keeps the expanded track at its full width", async () => {
+      hostWidth = 310;
+      resize();
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).toBeNull();
+      for (const name of ['w-max', 'max-w-none']) expect(el('ui-switch-track')?.classList).toContain(name);
+
+      (switchHost as HTMLElement).style.padding = '0 8px';
+      resize();
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).not.toBeNull();
+    });
+
+    it('brings the options back when the host widens, handing focus to the checked radio', async () => {
+      trigger().focus();
+      hostWidth = 300;
+      resize();
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).toBeNull();
+      expect(document.activeElement).toBe(el('ui-switch-track')?.querySelector('input'));
+      expect(fixture.componentInstance.control.touched).toBe(false);
+
+      hostWidth = 299;
+      resize();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(trigger());
     });
   });
 });

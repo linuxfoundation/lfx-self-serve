@@ -1,22 +1,34 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, provideRouter } from '@angular/router';
-import { ACCOUNT_PERSONAL_INFORMATION_PATH, AVATAR_UPLOAD_COPY, PENDING_PROFILE_SAVE_KEY, PROFILE_PAGE_COPY } from '@lfx-one/shared/constants';
-import { CombinedProfile, EnrichedIdentity } from '@lfx-one/shared/interfaces';
+import {
+  ACCOUNT_IDENTITIES_PATH,
+  ACCOUNT_PERSONAL_INFORMATION_PATH,
+  PROFILE_NO_ACTIVITY_COPY,
+  AVATAR_UPLOAD_COPY,
+  PENDING_PROFILE_SAVE_KEY,
+  PROFILE_PAGE_COPY,
+} from '@lfx-one/shared/constants';
+import { CombinedProfile, EnrichedIdentity, MyCommittee } from '@lfx-one/shared/interfaces';
 import { AccountProfileService } from '@services/account-profile.service';
 import { ProfileAuthReturnService } from '@services/profile-auth-return.service';
 import { ProfileSaveSyncService } from '@services/profile-save-sync.service';
+import { BadgesService } from '@services/badges.service';
+import { CommitteeService } from '@services/committee.service';
+import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { MessageService } from 'primeng/api';
 import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ProfileVisibilityDrawerService } from '../components/profile-visibility-drawer/profile-visibility-drawer.service';
 import { ProfilePageComponent } from './profile-page.component';
 
 const PROFILE = {
@@ -29,7 +41,7 @@ const EMPTY_PROFILE = { user: PROFILE.user, profile: {} } as unknown as Combined
 const GITHUB = { platform: 'github', value: 'ada', inAuth0: true } as EnrichedIdentity;
 
 /** State-only: no template, so these tests cost no render. Providers are not inherited, so the page's own are repeated. */
-@Component({ selector: 'lfx-test-profile-page', template: '', providers: [AccountProfileService, ProfileAuthReturnService] })
+@Component({ selector: 'lfx-test-profile-page', template: '', providers: [AccountProfileService, ProfileAuthReturnService, ProfileVisibilityDrawerService] })
 class StateProfilePageComponent extends ProfilePageComponent {}
 
 describe('ProfilePageComponent', () => {
@@ -40,6 +52,8 @@ describe('ProfilePageComponent', () => {
       upload?: () => Observable<unknown>;
       avatar?: string;
       impersonating?: boolean;
+      wide?: boolean;
+      groups?: MyCommittee[];
     } = {}
   ) {
     const show = vi.fn();
@@ -53,6 +67,8 @@ describe('ProfilePageComponent', () => {
       getCurrentUserProfile: vi.fn(options.profile ?? (() => of(PROFILE))),
       getIdentities: vi.fn(() => of(options.identities ?? [GITHUB])),
       getWorkHistoryLogo: vi.fn(() => of('https://cdn.example/acme.png')),
+      getProfileVisibility: vi.fn(() => of({ isPublic: false, sections: {} })),
+      readCdpProjectAffiliations: vi.fn(() => of([])),
       uploadProfilePicture: vi.fn(options.upload ?? (() => of({ public_url: 'https://cdn.example/ada.png' }))),
     };
     TestBed.configureTestingModule({
@@ -65,6 +81,10 @@ describe('ProfilePageComponent', () => {
         { provide: ProfileSaveSyncService, useValue: { apply } },
         { provide: UiToastService, useValue: { show } },
         { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: BadgesService, useValue: { getBadges: () => of([]) } },
+        { provide: ProjectService, useValue: { getProjectSlugs: () => of(null) } },
+        { provide: CommitteeService, useValue: { getMyCommitteesOrError: () => of(options.groups ?? []) } },
+        { provide: BreakpointObserver, useValue: { observe: () => of({ matches: options.wide ?? true, breakpoints: {} }) } },
       ],
     });
     return { show, apply, userService };
@@ -98,6 +118,40 @@ describe('ProfilePageComponent', () => {
 
     expect(github?.getAttribute('href')).toBe('https://github.com/ada');
     expect(github?.getAttribute('aria-label')).toBe('GitHub: ada');
+  });
+
+  it('pins the openprofile rail to the right on a wide screen, below the impersonation banner', async () => {
+    setup({ impersonating: true });
+    const { query } = await render();
+    const rail = query('profile-aside-rail');
+
+    expect(rail?.classList).toContain('fixed');
+    expect(rail?.style.top).toBe('36px');
+    expect(query('profile-openprofile-link')?.textContent).toContain('ada');
+  });
+
+  it('leaves the rail out on a narrow screen, so it reads nothing for it', async () => {
+    const { userService } = setup({ wide: false });
+    const { query } = await render();
+
+    expect(query('profile-aside-rail')).toBeNull();
+    expect(userService.getProfileVisibility).not.toHaveBeenCalled();
+  });
+
+  it('asks for the emails and accounts that bring in work when every section is empty', async () => {
+    setup();
+    const { query } = await render();
+
+    expect(query('profile-no-activity')?.textContent).toContain(PROFILE_NO_ACTIVITY_COPY.title);
+    expect(query('profile-no-activity-email')?.querySelector('a')?.getAttribute('href')).toBe(ACCOUNT_IDENTITIES_PATH);
+    expect(query('profile-no-activity-github')?.querySelector('a')?.getAttribute('href')).toBe(ACCOUNT_IDENTITIES_PATH);
+  });
+
+  it('leaves the note out once any section has something', async () => {
+    setup({ groups: [{ uid: 'g1', name: 'Board', category: 'Board', total_members: 3, my_role: 'Member' } as MyCommittee] });
+    const { query } = await render();
+
+    expect(query('profile-no-activity')).toBeNull();
   });
 
   it('leaves GitHub out when no owned account is linked', async () => {
@@ -138,6 +192,13 @@ describe('ProfilePageComponent', () => {
     const { query } = await render();
 
     expect(query('profile-hero-avatar-image')?.getAttribute('src')).toBe('https://cdn.example/stored.png');
+  });
+
+  it('keeps a removed photo (an empty stored picture) as the initials, not the sign-in picture', async () => {
+    setup({ profile: () => of({ ...PROFILE, profile: { ...PROFILE.profile, picture: '' } } as CombinedProfile) });
+    const { query } = await render();
+
+    expect(query('profile-hero-avatar-image')).toBeNull();
   });
 
   it('holds the empty prompts back when no stored record came back, which a failed read also gives', async () => {

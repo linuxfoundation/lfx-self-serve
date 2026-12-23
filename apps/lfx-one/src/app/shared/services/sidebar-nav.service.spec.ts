@@ -7,25 +7,28 @@ import {
   AKRITES_ENABLED_FLAG,
   COMMITTEE_LABEL,
   FORMATION_ENABLED_FLAG,
-  GATEWAZE_EMBED_ENABLED_FLAG,
-  GW_EMBED_FOUNDATION_NEWSLETTERS_LINK,
-  GW_EMBED_PROJECT_NEWSLETTERS_LINK,
   MAILING_LIST_LABEL,
   MKTG_OS_AGENTS_ENABLED_FLAG,
   MKTG_OS_AGENTS_LABEL,
   CF_ORG_DONATIONS_FLAG,
+  ORG_LENS_AUDIT_LOG_FLAG,
   MARKETING_OPS_FGA_ENABLED_FLAG,
   MENTORSHIP_ENABLED_FLAG,
+  ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
-import { Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -40,28 +43,34 @@ describe('SidebarNavService', () => {
   const menuLensPreview = signal<Lens | null>(null);
   const mktgOsEnabled = signal(false);
   const cfOrgDonationsEnabled = signal(false);
+  const orgAuditLogEnabled = signal(false);
   const mentorshipEnabled = signal(false);
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
+  // Null off CDP routes, which is every test but the CDP navigation one.
+  const cdpContext = signal<CdpCompanyNavContext | null>(null);
   const akritesEnabled = signal(false);
+  const easyclaMenuEntryVisible = signal(false);
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
   const activeProjectStageResolved = signal(true);
-  const formationOverviewAllowedSlug = signal<string | null>(null);
   const hasFullFoundationAccess = signal(true);
   const currentPersona = signal('executive-director');
   const personaProjects = signal<Record<string, { projectUid: string; projectSlug: string; projectName: string | null }[]>>({});
   const isAuditor = signal(false);
-  const gatewazeEmbedEnabled = signal(false);
   const canWrite = signal(false);
   const selectedOrgUid = signal<string | null>(null);
+  const employeeViewOrgUids = signal<ReadonlySet<string>>(new Set());
   const orgWriterSet = signal(new Set<string>());
+  const orgAuditorSet = signal(new Set<string>());
+  const orgStaff = signal(false);
   const claManagerOrgSet = signal(new Set<string>());
-  /** Settable so the Gatewaze embed's tenant gate can be exercised; the embed is AAIF-only. */
+  /** Settable so tests can pick the selected project. */
   const selectedProject = signal<{ slug: string } | null>(null);
   const activeProject = signal<{ uid: string; parent_uid?: string } | null>(null);
   const selectedFoundation = signal<{ slug: string } | null>(null);
+  let pipelineAccess = { isFormationTeam: true, isLfStaff: false };
   const hasBoardRole = signal(false);
   const getSocialListeningAccess = vi.fn(() => of({ canView: false, reason: 'none' }));
   const personaLoaded = signal(true);
@@ -78,8 +87,8 @@ describe('SidebarNavService', () => {
 
   const findByLink = (items: SidebarMenuItem[], routerLink: string): SidebarMenuItem | undefined => items.find((item) => item.routerLink === routerLink);
 
-  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059), in order. */
-  const formationStageLabels = ['Formation', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
+  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059, #7028), in order. */
+  const formationStageLabels = ['Dashboard', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
 
   const sectionItems = (items: SidebarMenuItem[], label: string): SidebarMenuItem[] =>
     items.find((item) => item.isSection && item.label === label)?.items ?? [];
@@ -96,25 +105,30 @@ describe('SidebarNavService', () => {
     selectedProject.set(null);
     activeProject.set(null);
     selectedFoundation.set(null);
+    pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
+    orgAuditLogEnabled.set(false);
     mentorshipEnabled.set(false);
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
+    cdpContext.set(null);
     akritesEnabled.set(false);
+    easyclaMenuEntryVisible.set(false);
     formationEnabled.set(false);
     activeProjectStage.set(null);
     activeProjectStageResolved.set(true);
-    formationOverviewAllowedSlug.set(null);
     hasFullFoundationAccess.set(true);
     currentPersona.set('executive-director');
     personaProjects.set({});
     isAuditor.set(false);
-    gatewazeEmbedEnabled.set(false);
     canWrite.set(false);
     selectedOrgUid.set(null);
+    employeeViewOrgUids.set(new Set());
     orgWriterSet.set(new Set());
+    orgAuditorSet.set(new Set());
+    orgStaff.set(false);
     claManagerOrgSet.set(new Set());
     hasBoardRole.set(false);
     getSocialListeningAccess.mockReset().mockReturnValue(of({ canView: false, reason: 'none' }));
@@ -131,22 +145,24 @@ describe('SidebarNavService', () => {
     TestBed.configureTestingModule({
       providers: [
         SidebarNavService,
+        { provide: ProjectApplicationService, useValue: { getAccessState: vi.fn(() => of(pipelineAccess)) } },
         {
           provide: FeatureFlagService,
           useValue: {
             getBooleanFlag: vi.fn((key: string) => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
+              if (key === ORG_LENS_AUDIT_LOG_FLAG) return orgAuditLogEnabled;
               if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
               if (key === FORMATION_ENABLED_FLAG) return formationEnabled;
-              if (key === GATEWAZE_EMBED_ENABLED_FLAG) return gatewazeEmbedEnabled;
               if (key === MARKETING_OPS_FGA_ENABLED_FLAG) return marketingOpsEnabled;
               return signal(false);
             }),
           },
         },
         { provide: LensService, useValue: { activeLens, menuLens: computed(() => menuLensPreview() ?? activeLens()) } },
+        { provide: CdpCompanyContextService, useValue: { context: cdpContext } },
         {
           provide: PersonaService,
           useValue: {
@@ -176,7 +192,6 @@ describe('SidebarNavService', () => {
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
-            formationOverviewAllowedSlug,
           },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
@@ -210,16 +225,17 @@ describe('SidebarNavService', () => {
         {
           provide: OrgRoleGrantsService,
           useValue: {
-            isStaff: signal(false),
+            isStaff: orgStaff,
             writerSet: orgWriterSet,
-            auditorSet: signal(new Set<string>()),
+            auditorSet: orgAuditorSet,
             inheritedWriterSet: signal(new Set<string>()),
             inheritedAuditorSet: signal(new Set<string>()),
             claManagerOrgSet,
             claManagerLookupFailed: signal(false),
+            lookupOutcome: signal('ok'),
             employeeViewLookupFailed: signal(false),
             employeeViewOrgUid: signal<string | null>(null),
-            employeeViewOrgUids: signal<ReadonlySet<string>>(new Set()),
+            employeeViewOrgUids,
             fullAccessOrgUid: signal<string | null>(null),
             fullAccessOrgUids: signal<ReadonlySet<string>>(new Set()),
             noteEmployeeViewAddressed: vi.fn(),
@@ -227,6 +243,7 @@ describe('SidebarNavService', () => {
           },
         },
         { provide: SocialListeningService, useValue: { getAccess: getSocialListeningAccess } },
+        { provide: ProjectEasyclaService, useValue: { menuEntryVisible: easyclaMenuEntryVisible } },
       ],
     });
   });
@@ -383,6 +400,49 @@ describe('SidebarNavService', () => {
     expect(findByLink(service.sidebarItems(), '/project/participating-orgs')).toBeUndefined();
   });
 
+  describe('project-lens EasyCLA entry (#6710)', () => {
+    it('shows EasyCLA after Participating companies and before Crowdfunding Initiatives when the project allows it', () => {
+      const service = TestBed.inject(SidebarNavService);
+      activeLens.set('project');
+      canWrite.set(true);
+      grantParticipatingOrgs();
+      easyclaMenuEntryVisible.set(true);
+
+      const items = service.sidebarItems();
+      const itemLabels = labels(items);
+      expect(findByLink(items, '/project/easycla')).toEqual(
+        expect.objectContaining({ label: 'EasyCLA', icon: 'fa-light fa-file-signature', activeOnSubpaths: true, testId: 'sidebar-project-easycla' })
+      );
+      expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Participating companies') + 1);
+      expect(itemLabels.indexOf('Crowdfunding Initiatives')).toBe(itemLabels.indexOf('EasyCLA') + 1);
+    });
+
+    it('hides EasyCLA when the project does not allow it', () => {
+      activeLens.set('project');
+
+      expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), '/project/easycla')).toBeUndefined();
+    });
+
+    it('never shows EasyCLA outside the project lens', () => {
+      const service = TestBed.inject(SidebarNavService);
+      easyclaMenuEntryVisible.set(true);
+
+      for (const lens of ['foundation', 'me'] as Lens[]) {
+        activeLens.set(lens);
+        expect(findByLink(service.sidebarItems(), '/project/easycla')).toBeUndefined();
+      }
+    });
+
+    it('leaves EasyCLA out of a Formation-stage project’s reduced menu', () => {
+      activeLens.set('project');
+      formationEnabled.set(true);
+      activeProjectStage.set('Formation - Engaged');
+      easyclaMenuEntryVisible.set(true);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
+    });
+  });
+
   it('shows Participating companies to LF staff on any project', () => {
     activeLens.set('project');
     lfStaff.set(true);
@@ -482,7 +542,7 @@ describe('SidebarNavService', () => {
     expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
   });
 
-  it('reduces the project-lens nav to Formation, Meetings, Mailing Lists and Groups when the flag is on and the project is in a Formation stage', () => {
+  it('reduces the project-lens nav to Dashboard, Meetings, Mailing Lists and Groups, with no formation checklist entry, when the flag is on and the project is in a Formation stage', () => {
     activeLens.set('project');
     formationEnabled.set(true);
     activeProjectStage.set('Formation - Exploratory');
@@ -490,11 +550,7 @@ describe('SidebarNavService', () => {
     const items = TestBed.inject(SidebarNavService).sidebarItems();
 
     expect(items).toEqual([
-      expect.objectContaining({
-        label: 'Formation',
-        routerLink: '/project/formation',
-        testId: 'sidebar-project-formation',
-      }),
+      expect.objectContaining({ label: 'Dashboard', routerLink: '/project/overview' }),
       expect.objectContaining({ label: 'Meetings', routerLink: '/project/meetings' }),
       expect.objectContaining({ label: MAILING_LIST_LABEL.plural, routerLink: '/project/mailing-lists' }),
       expect.objectContaining({ label: COMMITTEE_LABEL.plural, routerLink: '/project/groups' }),
@@ -522,29 +578,6 @@ describe('SidebarNavService', () => {
     activeProjectStage.set(null);
 
     expect(TestBed.inject(SidebarNavService).sidebarItems()).toEqual([]);
-  });
-
-  it('keeps the full project-lens nav for a Formation-stage project whose dashboard the redirect guard let stand, so a late flag cannot collapse it under that page', () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('forming');
-
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-    expect(findByLink(items, '/project/formation')).toBeUndefined();
-    expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
-  });
-
-  it("still reduces to the formation-stage nav when the redirect guard's fail-open was for a different project", () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('other-project');
-
-    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
   });
 
   it('keeps the full project-lens nav while the stage is still resolving when the flag is off', () => {
@@ -623,6 +656,39 @@ describe('SidebarNavService', () => {
     expect(labels(sectionItems(items, 'Company Engagement'))).toContain('People');
   });
 
+  // #5856 — the People page is hidden in the all employee view (epic #5845): no left-nav link, and the Company Engagement
+  // section keeps its other pages. The full view is unchanged.
+  it('drops the People nav item in the all employee view only', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000Te2ovAAB');
+    const service = TestBed.inject(SidebarNavService);
+
+    expect(labels(sectionItems(service.sidebarItems(), 'Company Engagement'))).toContain('People');
+
+    (TestBed.inject(OrgRoleGrantsService) as unknown as { employeeViewOrgUids: { set(uids: ReadonlySet<string>): void } }).employeeViewOrgUids.set(
+      new Set(['0014100000Te2ovAAB'])
+    );
+    const items = service.sidebarItems();
+
+    expect(findByLink(items, '/company/people')).toBeUndefined();
+    expect(labels(sectionItems(items, 'Company Engagement'))).not.toContain('People');
+    expect(labels(items)).toContain('Dashboard');
+  });
+
+  // Epic #5845 / #5859: the all employee view has no Groups link; the full view keeps it.
+  it('drops the Groups link in the all employee view only', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000Te2ovAAB');
+
+    expect(labels(sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Company Engagement'))).toContain(COMMITTEE_LABEL.plural);
+
+    employeeViewOrgUids.set(new Set(['0014100000Te2ovAAB']));
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    expect(labels(sectionItems(items, 'Company Engagement'))).not.toContain(COMMITTEE_LABEL.plural);
+    expect(labels(items)).toContain('Dashboard');
+  });
+
   // EasyCLA is single-company for the same reason as Profile: a corporate CLA belongs to one
   // company, so `/company/family-{id}/easycla` could only error (#4415, Copilot).
   it('drops EasyCLA in roll-up mode', () => {
@@ -635,15 +701,94 @@ describe('SidebarNavService', () => {
     expect(findByLink(items, '/company/family-0014100000RootAAAA/easycla')).toBeUndefined();
   });
 
-  // Crowdfunding Donations is single-company too: its endpoint takes one `orgUid` (#4415, Copilot).
-  it('drops Crowdfunding Donations in roll-up mode even with the flag on', () => {
+  // Epic #5845 (#5857): the all employee view hides EasyCLA entirely; the full view keeps it.
+  it('drops the EasyCLA item in the all employee view and keeps it in the full view', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+    const grants = TestBed.inject(OrgRoleGrantsService);
+
+    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('EasyCLA');
+
+    (grants.employeeViewOrgUids as unknown as { set(uids: ReadonlySet<string>): void }).set(new Set(['0014100000MgaAAAAA']));
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+
+    expect(labels(items)).not.toContain('EasyCLA');
+    expect(findByLink(items, '/company/easycla')).toBeUndefined();
+    expect(labels(items)).toContain('Dashboard');
+  });
+
+  // An employee who is also the company's CLA Manager keeps EasyCLA (the server admits them by their `cla-manager` scope); the other hidden pages stay hidden.
+  it('keeps the EasyCLA item in the all employee view for a CLA Manager of the selected company', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+    const grants = TestBed.inject(OrgRoleGrantsService);
+    (grants.employeeViewOrgUids as unknown as { set(uids: ReadonlySet<string>): void }).set(new Set(['0014100000MgaAAAAA']));
+    claManagerOrgSet.set(new Set(['0014100000MgaAAAAA']));
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+
+    expect(labels(items)).toContain('EasyCLA');
+    expect(labels(items)).toContain('Dashboard');
+    expect(labels(items)).not.toContain('Company Profile');
+  });
+
+  // Epic #5845: Crowdfunding is hidden entirely in the all employee view. An employee holds no writer grant, but the
+  // Donations tab lists to every viewer, so the single link must be dropped by the view itself.
+  it('drops the Crowdfunding link in the all employee view and keeps it for a writer in the full view', () => {
+    const uid = '0014100000MgaAAAAA';
+    const engagement = (): SidebarMenuItem[] => sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Company Engagement');
+    activeLens.set('org');
+    orgSegment.set('acme-inc');
+    cfOrgDonationsEnabled.set(true);
+    selectedOrgUid.set(uid);
+    const grants = TestBed.inject(OrgRoleGrantsService);
+    (grants.writerSet as unknown as { set(uids: ReadonlySet<string>): void }).set(new Set([uid]));
+
+    expect(findByLink(engagement(), '/company/acme-inc/crowdfunding')).toBeDefined();
+
+    (grants.writerSet as unknown as { set(uids: ReadonlySet<string>): void }).set(new Set());
+    (grants.employeeViewOrgUids as unknown as { set(uids: ReadonlySet<string>): void }).set(new Set([uid]));
+
+    expect(findByLink(engagement(), '/company/acme-inc/crowdfunding')).toBeUndefined();
+  });
+
+  // Both Crowdfunding tabs are single-company: their endpoints take one `orgUid` (#4415, Copilot).
+  it('drops Crowdfunding in roll-up mode even with the flag on', () => {
     activeLens.set('org');
     cfOrgDonationsEnabled.set(true);
     selectedOrgUid.set('family-0014100000RootAAAA');
 
     const items = TestBed.inject(SidebarNavService).sidebarItems();
 
-    expect(labels(items)).not.toContain('Crowdfunding Donations');
+    expect(labels(sectionItems(items, 'Company Engagement'))).not.toContain('Crowdfunding');
+  });
+
+  it('drops Meetings, Groups and ROI Metrics in roll-up mode, closing Company Engagement on Training & Certification', () => {
+    activeLens.set('org');
+    orgSegment.set('family-0014100000RootAAAA');
+    selectedOrgUid.set('family-0014100000RootAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(findByLink(items, '/company/family-0014100000RootAAAA/memberships')).toBeDefined();
+    expect(engagement).not.toContain('Meetings');
+    expect(engagement).not.toContain(COMMITTEE_LABEL.plural);
+    expect(engagement[engagement.length - 1]).toBe('Training & Certification');
+    expect(engagement).not.toContain('ROI Metrics');
+    for (const page of ['meetings', 'groups', 'roi']) {
+      expect(findByLink([...items, ...sectionItems(items, 'Company Engagement')], `/company/family-0014100000RootAAAA/${page}`)).toBeUndefined();
+    }
+  });
+
+  it('keeps Meetings, Groups and ROI Metrics for a concrete organization', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(engagement.slice(-3)).toEqual(['Meetings', COMMITTEE_LABEL.plural, 'ROI Metrics']);
   });
 
   it('keeps Company Profile for a concrete organization', () => {
@@ -651,6 +796,19 @@ describe('SidebarNavService', () => {
     selectedOrgUid.set('0014100000MgaAAAAA');
 
     expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Company Profile');
+  });
+
+  // Epic #5845 (#5858): the all employee view hides the company Profile page entirely.
+  it('drops Company Profile in the all employee view, and keeps it for a caller who holds a grant', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+    employeeViewOrgUids.set(new Set(['0014100000MgaAAAAA']));
+
+    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Company Profile');
+
+    orgWriterSet.set(new Set(['0014100000MgaAAAAA']));
+    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Company Profile');
+    orgWriterSet.set(new Set());
   });
 
   it('places EasyCLA as a top-level item directly before Company Profile, under the org-admin divider', () => {
@@ -664,6 +822,7 @@ describe('SidebarNavService', () => {
       expect.objectContaining({ label: 'EasyCLA', icon: 'fa-light fa-file-signature', testId: 'sidebar-org-easycla', dividerBefore: true })
     );
     expect(easycla?.isSection).toBeFalsy();
+    // ROI Metrics closes Company Engagement, so the org-admin divider opens on EasyCLA right after the section (#6682).
     expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Company Engagement') + 1);
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
     expect(items.find((item) => item.label === 'Company Profile')?.dividerBefore).toBe(false);
@@ -674,6 +833,7 @@ describe('SidebarNavService', () => {
       'Training & Certification',
       'Meetings',
       COMMITTEE_LABEL.plural,
+      'ROI Metrics',
     ]);
   });
 
@@ -696,14 +856,79 @@ describe('SidebarNavService', () => {
     expect(aliased).toEqual([expect.objectContaining({ label: 'EasyCLA', routerLink: '/company/acme-inc/easycla', activeAliases: ['/company/easycla'] })]);
   });
 
-  it('keeps EasyCLA directly above Company Profile and closes the menu with the LF Staff Only section', () => {
+  it('keeps EasyCLA directly above Company Profile, which closes the menu', () => {
     activeLens.set('org');
-    lfStaff.set(true);
 
     const itemLabels = labels(TestBed.inject(SidebarNavService).sidebarItems());
 
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
-    expect(itemLabels[itemLabels.length - 1]).toBe('LF Staff Only');
+    expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
+  });
+
+  describe('Audit Log', () => {
+    const ORG_UID = '0014100000MgaAAAAA';
+
+    beforeEach(() => {
+      activeLens.set('org');
+      orgSegment.set('acme-inc');
+      selectedOrgUid.set(ORG_UID);
+      orgAuditLogEnabled.set(true);
+    });
+
+    it('sits directly under Company Profile, in its group, for an Editor', () => {
+      orgWriterSet.set(new Set([ORG_UID]));
+
+      const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
+
+      expect(itemLabels.indexOf('Audit Log')).toBe(itemLabels.indexOf('Company Profile') + 1);
+      expect(itemLabels[itemLabels.length - 1]).toBe('Audit Log');
+      expect(findByLink(items, '/company/acme-inc/audit-log')).toEqual({
+        label: 'Audit Log',
+        icon: 'fa-light fa-clock-rotate-left',
+        routerLink: '/company/acme-inc/audit-log',
+        testId: 'sidebar-org-audit-log',
+      });
+    });
+
+    it('shows for a Viewer and for LF staff', () => {
+      orgAuditorSet.set(new Set([ORG_UID]));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Audit Log');
+
+      orgAuditorSet.set(new Set());
+      orgStaff.set(true);
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Audit Log');
+    });
+
+    it('stays hidden while the flag is off', () => {
+      orgWriterSet.set(new Set([ORG_UID]));
+      orgAuditLogEnabled.set(false);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden from a caller with no Editor or Viewer grant on the company, including the all employee view', () => {
+      orgWriterSet.set(new Set(['0014100000OtherOrg']));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+
+      orgWriterSet.set(new Set());
+      employeeViewOrgUids.set(new Set([ORG_UID]));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden from LF staff while no company is selected', () => {
+      orgStaff.set(true);
+      selectedOrgUid.set(null);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden on a family roll-up, even for LF staff', () => {
+      orgStaff.set(true);
+      selectedOrgUid.set('family-0014100000RootAAAA');
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
   });
 
   describe('a CLA-only company (M3)', () => {
@@ -730,24 +955,22 @@ describe('SidebarNavService', () => {
     });
   });
 
-  it('addresses every Company Lens item to the selected company, with ROI Metrics under LF Staff Only', () => {
+  it('addresses every Company Lens item to the selected company, ROI Metrics among them', () => {
     activeLens.set('org');
-    lfStaff.set(true);
     orgSegment.set('acme-inc');
 
     const items = TestBed.inject(SidebarNavService).sidebarItems();
     const engagement = sectionItems(items, 'Company Engagement');
-    const lfStaffOnly = sectionItems(items, 'LF Staff Only');
     const itemLabels = labels(items);
 
     expect(findByLink(items, '/company/acme-inc/overview')).toEqual(expect.objectContaining({ label: 'Dashboard' }));
-    expect(findByLink(lfStaffOnly, '/company/acme-inc/roi')).toEqual(expect.objectContaining({ label: 'ROI Metrics', testId: 'sidebar-org-roi' }));
+    expect(findByLink(engagement, '/company/acme-inc/roi')).toEqual(expect.objectContaining({ label: 'ROI Metrics', testId: 'sidebar-org-roi' }));
     expect(findByLink(engagement, '/company/acme-inc/people')).toEqual(expect.objectContaining({ label: 'People' }));
     // Phase 2 (lfx-self-serve#2743): EasyCLA is addressed like every other Company Lens item.
     expect(findByLink(items, '/company/acme-inc/easycla')).toEqual(expect.objectContaining({ label: 'EasyCLA', testId: 'sidebar-org-easycla' }));
-    const orgLinks = [...items, ...engagement, ...lfStaffOnly].map((item) => item.routerLink).filter((link): link is string => !!link);
+    const orgLinks = [...items, ...engagement].map((item) => item.routerLink).filter((link): link is string => !!link);
     expect(orgLinks.filter((link) => !link.startsWith('/company/acme-inc/'))).toEqual([]);
-    expect(itemLabels[itemLabels.length - 1]).toBe('LF Staff Only');
+    expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
   });
 
@@ -776,7 +999,7 @@ describe('SidebarNavService', () => {
     expect(findByLink(engagement, '/company/acme-inc/contributions')?.carryQueryParams).not.toContain('participation');
   });
 
-  it('shows Initiatives right below Groups on the org lens only for a direct writer on the selected company', () => {
+  it('shows one Crowdfunding link right below Groups on the org lens for a direct writer on the selected company (#5838)', () => {
     const orgUid = '001000000000000AAA';
     activeLens.set('org');
     orgSegment.set('acme-inc');
@@ -784,20 +1007,36 @@ describe('SidebarNavService', () => {
     const service = TestBed.inject(SidebarNavService);
 
     orgWriterSet.set(new Set(['001000000000000BBB']));
-    expect(findByLink(sectionItems(service.sidebarItems(), 'Company Engagement'), '/company/acme-inc/initiatives')).toBeUndefined();
+    expect(findByLink(sectionItems(service.sidebarItems(), 'Company Engagement'), '/company/acme-inc/crowdfunding')).toBeUndefined();
 
     orgWriterSet.set(new Set([orgUid]));
     const items = service.sidebarItems();
-    const itemLabels = labels(items);
-    expect(findByLink(sectionItems(items, 'Company Engagement'), '/company/acme-inc/initiatives')).toEqual(
-      expect.objectContaining({ label: 'Crowdfunding Initiatives', testId: 'sidebar-org-initiatives' })
+    const engagement = sectionItems(items, 'Company Engagement');
+    expect(findByLink(engagement, '/company/acme-inc/crowdfunding')).toEqual(
+      expect.objectContaining({ label: 'Crowdfunding', testId: 'sidebar-org-crowdfunding' })
     );
-    expect(itemLabels).not.toContain('Crowdfunding Initiatives');
-    const engagement = labels(sectionItems(items, 'Company Engagement'));
-    expect(engagement.indexOf('Crowdfunding Initiatives')).toBe(engagement.indexOf(COMMITTEE_LABEL.plural) + 1);
+    expect(labels(engagement).slice(-3)).toEqual([COMMITTEE_LABEL.plural, 'Crowdfunding', 'ROI Metrics']);
+    expect(labels(items)).not.toContain('Crowdfunding');
+    expect(labels(engagement)).not.toContain('Crowdfunding Initiatives');
+    expect(labels(engagement)).not.toContain('Crowdfunding Donations');
   });
 
-  describe('the LF Staff Only section', () => {
+  it('shows the single Crowdfunding link with the donations flag on, without a writer grant (#415, #5838)', () => {
+    activeLens.set('org');
+    orgSegment.set('acme-inc');
+    selectedOrgUid.set('001000000000000AAA');
+    const service = TestBed.inject(SidebarNavService);
+
+    expect(findByLink(sectionItems(service.sidebarItems(), 'Company Engagement'), '/company/acme-inc/crowdfunding')).toBeUndefined();
+
+    cfOrgDonationsEnabled.set(true);
+    const engagement = labels(sectionItems(service.sidebarItems(), 'Company Engagement'));
+    expect(engagement.filter((label) => label.startsWith('Crowdfunding'))).toEqual(['Crowdfunding']);
+    expect(engagement.slice(-3)).toEqual([COMMITTEE_LABEL.plural, 'Crowdfunding', 'ROI Metrics']);
+  });
+
+  // #6682: ROI Metrics is an ordinary Company Lens page, open to every caller the lens admits.
+  describe('ROI Metrics', () => {
     const ROI_LINK = '/company/acme-inc/roi';
 
     beforeEach(() => {
@@ -805,61 +1044,118 @@ describe('SidebarNavService', () => {
       orgSegment.set('acme-inc');
     });
 
-    it('is shown to LF staff, closing the menu with ROI Metrics inside', () => {
-      lfStaff.set(true);
+    it('is the last row of Company Engagement, so it keeps the section row spacing, above EasyCLA', () => {
       const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
 
-      expect(items[items.length - 1]).toEqual(expect.objectContaining({ label: 'LF Staff Only', isSection: true }));
-      expect(findByLink(sectionItems(items, 'LF Staff Only'), ROI_LINK)).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
+      expect(labels(items.filter((item) => !item.isSection))).not.toContain('ROI Metrics');
+      expect(labels(sectionItems(items, 'Company Engagement')).slice(-1)).toEqual(['ROI Metrics']);
+      expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+      expect(itemLabels.filter((label) => label.includes('Staff'))).toEqual([]);
     });
 
-    it('is hidden from callers who are not LF staff', () => {
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('LF Staff Only');
+    const roiItem = (): SidebarMenuItem | undefined =>
+      findByLink(sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Company Engagement'), ROI_LINK);
+
+    it('is shown to a caller who is not LF staff', () => {
+      expect(roiItem()).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
     });
 
-    it('is hidden from a session acting as another user, even when that user is LF staff', () => {
+    it('is shown to a session acting as another user', () => {
       lfStaff.set(true);
       impersonating.set(true);
 
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('LF Staff Only');
+      expect(roiItem()).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
+    });
+
+    it('keeps that place on a CDP company page, linked to its "no linked company account" page as EasyCLA is', () => {
+      cdpContext.set({
+        cdpId: 'cdp-0001',
+        settled: true,
+        page: {
+          state: 'ok',
+          company: { cdpId: 'cdp-0001', name: 'Acme Motors' },
+          sections: [{ key: 'overview', state: 'on' }],
+        },
+      } as CdpCompanyNavContext);
+
+      const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
+      const roi = sectionItems(items, 'Company Engagement').find((item) => item.label === 'ROI Metrics');
+      const easycla = items.find((item) => item.label === 'EasyCLA');
+
+      expect(labels(sectionItems(items, 'Company Engagement')).slice(-1)).toEqual(['ROI Metrics']);
+      expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+      expect(roi).toEqual(expect.objectContaining({ routerLink: '/company/cdp-0001/roi', testId: 'sidebar-cdp-roi' }));
+      expect(roi?.disabled).toBeFalsy();
+      expect(easycla).toEqual(expect.objectContaining({ routerLink: '/company/cdp-0001/easycla', testId: 'sidebar-cdp-easycla', dividerBefore: true }));
+      expect(easycla?.disabled).toBeFalsy();
     });
   });
 
-  it('shows Donations right below Groups on the org lens with the flag on, without a writer grant (#415)', () => {
+  // #6611: a CDP company's People page reuses the account People page.
+  it('links People on a CDP company page when the page reports it on', () => {
+    const cdpId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
     activeLens.set('org');
-    orgSegment.set('acme-inc');
-    selectedOrgUid.set('001000000000000AAA');
+    cdpContext.set({
+      cdpId,
+      settled: true,
+      page: {
+        state: 'ok',
+        company: { cdpId, name: 'Acme Motors' },
+        sections: [
+          { key: 'overview', state: 'on' },
+          { key: 'people', state: 'on' },
+        ],
+      },
+    } as CdpCompanyNavContext);
+
+    const flatten = (items: SidebarMenuItem[]): SidebarMenuItem[] => items.flatMap((item) => [item, ...flatten(item.items ?? [])]);
+    const people = flatten(TestBed.inject(SidebarNavService).sidebarItems()).find((item) => item.testId === 'sidebar-cdp-people');
+
+    expect(people).toEqual(expect.objectContaining({ label: 'People', routerLink: `/company/${cdpId}/people` }));
+    expect(people?.disabled).toBeFalsy();
+  });
+
+  describe('the all employee view hides Memberships (#5855)', () => {
+    const MEMBERSHIPS_LINK = '/company/acme-inc/memberships';
+
+    const itemsFor = (employeeView: boolean): SidebarMenuItem[] => {
+      TestBed.overrideProvider(OrgLensViewModeService, {
+        useValue: { isEmployeeView: signal(employeeView), hiddenPages: signal(employeeView ? ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES : []) },
+      });
+      activeLens.set('org');
+      orgSegment.set('acme-inc');
+      return TestBed.inject(SidebarNavService).sidebarItems();
+    };
+
+    it('drops the Memberships link in the employee view', () => {
+      const items = itemsFor(true);
+
+      expect(findByLink(items, MEMBERSHIPS_LINK)).toBeUndefined();
+      expect(labels(items)).not.toContain('Memberships');
+      expect(findByLink(items, '/company/acme-inc/overview')).toBeDefined();
+    });
+
+    it('keeps the Memberships link in the full view', () => {
+      expect(findByLink(itemsFor(false), MEMBERSHIPS_LINK)).toEqual(expect.objectContaining({ label: 'Memberships' }));
+    });
+  });
+
+  /** The access read feeds the nav through an effect-driven stream, so flush it before reading the items. */
+  const formationItems = (): SidebarMenuItem[] => {
+    authenticated.set(true);
     const service = TestBed.inject(SidebarNavService);
-
-    expect(findByLink(sectionItems(service.sidebarItems(), 'Company Engagement'), '/company/acme-inc/donations')).toBeUndefined();
-
-    cfOrgDonationsEnabled.set(true);
-    const items = service.sidebarItems();
-    expect(findByLink(sectionItems(items, 'Company Engagement'), '/company/acme-inc/donations')).toEqual(
-      expect.objectContaining({ label: 'Crowdfunding Donations', testId: 'sidebar-org-donations' })
-    );
-    expect(findByLink(sectionItems(items, 'Company Engagement'), '/company/acme-inc/initiatives')).toBeUndefined();
-    expect(labels(items)).not.toContain('Crowdfunding Donations');
-    const engagement = labels(sectionItems(items, 'Company Engagement'));
-    expect(engagement.indexOf('Crowdfunding Donations')).toBe(engagement.indexOf(COMMITTEE_LABEL.plural) + 1);
-  });
-
-  it('orders Groups, Crowdfunding Initiatives, then Crowdfunding Donations at the end of Company Engagement', () => {
-    activeLens.set('org');
-    orgSegment.set('acme-inc');
-    selectedOrgUid.set('001000000000000AAA');
-    orgWriterSet.set(new Set(['001000000000000AAA']));
-    cfOrgDonationsEnabled.set(true);
-
-    const engagement = labels(sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Company Engagement'));
-
-    expect(engagement.slice(-3)).toEqual([COMMITTEE_LABEL.plural, 'Crowdfunding Initiatives', 'Crowdfunding Donations']);
-  });
+    service.sidebarItems();
+    TestBed.tick();
+    return service.sidebarItems();
+  };
 
   it('inserts Formations between Events and Mailing Lists on foundation lens for a full-access user when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
     const itemLabels = labels(items);
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
@@ -875,11 +1171,12 @@ describe('SidebarNavService', () => {
 
   it('still shows Formations for an auditor without full foundation sidebar access when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
     hasFullFoundationAccess.set(false);
     currentPersona.set('contributor');
     isAuditor.set(true);
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
       expect.objectContaining({
@@ -888,6 +1185,30 @@ describe('SidebarNavService', () => {
       })
     );
     expect(labels(items)).not.toContain('Dashboard');
+  });
+
+  it('shows Formations to LF staff, who read the Pipeline', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    pipelineAccess = { isFormationTeam: false, isLfStaff: true };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeDefined();
+  });
+
+  it('hides Formations from an auditor outside the formation team and LF staff, who cannot see the Pipeline (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    isAuditor.set(true);
+    pipelineAccess = { isFormationTeam: false, isLfStaff: false };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
+  });
+
+  it('hides Formations on a foundation other than The Linux Foundation, even for the formation team (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'cncf' });
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
   });
 
   it('hides Formations on foundation lens when the flag is off, even for an auditor', () => {
@@ -909,71 +1230,29 @@ describe('SidebarNavService', () => {
 
     expect(findByLink(items, '/foundation/formations')).toBeUndefined();
   });
-  describe('foundation-lens Communications (Gatewaze embed pilot)', () => {
-    // The foundation lens reads `selectedFoundation` ONLY — a project slot holding AAIF while the
-    // foundation is something else is not the allowed tenant at this level, and must not open the
-    // embed under the wrong foundation's chrome.
+  describe('foundation-lens Communications', () => {
     beforeEach(() => {
       activeLens.set('foundation');
-      selectedFoundation.set({ slug: 'agentic-ai-foundation' } as never);
-    });
-
-    it("points Newsletters at LFX's own page when the embed flag is off", () => {
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, '/foundation/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('points Newsletters at the embed and adds Broadcasts when the flag is on', () => {
-      gatewazeEmbedEnabled.set(true);
-
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeDefined();
-      // Broadcasts is out of pilot scope (#2260/#2261), so the embed being on must not add it.
-      expect(items.some((i) => i.label === 'Broadcasts')).toBe(false);
-      expect(findByLink(items, '/foundation/newsletters')).toBeUndefined();
-    });
-
-    it('keeps the embed out of a foundation Gatewaze cannot serve, even with the flag on', () => {
-      gatewazeEmbedEnabled.set(true);
       selectedFoundation.set({ slug: 'tlf' } as never);
-
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, '/foundation/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
     });
 
-    it('does not let an allowed project slot open the embed under a different foundation', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set({ slug: 'tlf' } as never);
-      selectedProject.set({ slug: 'agentic-ai-foundation' } as never);
-
+    it("points Newsletters at LFX's own page", () => {
       const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
 
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
+      expect(findByLink(items, '/foundation/newsletters')).toEqual(expect.objectContaining({ testId: 'sidebar-foundation-newsletters' }));
     });
 
-    it('keeps the embed out when the foundation context is not yet known', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set(null as never);
+    it('hides Communications from a non-ED without write access', () => {
+      currentPersona.set('contributor');
 
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Communications');
     });
   });
 
-  describe('project-lens Newsletters (Gatewaze embed pilot)', () => {
+  describe('project-lens Newsletters', () => {
     beforeEach(() => {
       activeLens.set('project');
-      // The embed is gated on tenant as well as flag — Gatewaze serves one tenant's content, so
-      // every "flag on" case below also has to be in the allowed foundation to be meaningful.
-      selectedProject.set({ slug: 'agentic-ai-foundation' } as never);
+      selectedProject.set({ slug: 'tlf' } as never);
     });
 
     it('lists Newsletters directly after Mailing Lists, with no Communications section', () => {
@@ -985,77 +1264,7 @@ describe('SidebarNavService', () => {
       expect(findByLink(items, '/project/newsletters')).toEqual(expect.objectContaining({ testId: 'sidebar-project-newsletters' }));
     });
 
-    it("points Newsletters at LFX's own page when the embed flag is off", () => {
-      // The embed's routes only MATCH while the flag is on — linking to them unconditionally sent
-      // every ED and writer to the dashboard and took LFX's newsletters page out of the sidebar.
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-    });
-
-    it('offers no Broadcasts entry when the embed flag is off, since LFX has no such page', () => {
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('keeps the embed out of a foundation Gatewaze cannot serve, even with the flag on', () => {
-      // Data isolation, not rollout: showing it here would render AAIF's newsletters inside
-      // another foundation's chrome.
-      gatewazeEmbedEnabled.set(true);
-      selectedProject.set({ slug: 'tlf' } as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('does not let a stale allowed foundation open the embed for an unrelated project', () => {
-      // selectedFoundation persists across lens switches, so visiting AAIF in the Foundation Lens
-      // and then opening another project used to retarget Newsletters and add Broadcasts there.
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set({ slug: 'agentic-ai-foundation' } as never);
-      selectedProject.set({ slug: 'tlf' } as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('keeps the embed out when the project context is not yet known', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedProject.set(null as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-    });
-
-    it('points Newsletters at the embed and adds Broadcasts when the flag is on', () => {
-      gatewazeEmbedEnabled.set(true);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeDefined();
-      // Broadcasts is out of pilot scope (#2260/#2261), so the embed being on must not add it.
-      expect(items.some((i) => i.label === 'Broadcasts')).toBe(false);
-    });
-
-    it('hides Newsletters from a non-ED without write access, even with the flag on', () => {
-      // The flag decides where the links POINT, never who may see them — both mounts are guarded by
-      // newsletterAccessGuard, so a widened sidebar would only ever offer a dead end.
-      currentPersona.set('contributor');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Newsletters');
-    });
-
-    it('keeps the persona gate when the flag is off', () => {
+    it('hides Newsletters from a non-ED without write access', () => {
       currentPersona.set('contributor');
 
       expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Newsletters');
@@ -1066,29 +1275,14 @@ describe('SidebarNavService', () => {
       // ED branch, so without this the writer half is never exercised.
       currentPersona.set('contributor');
       canWrite.set(true);
-      gatewazeEmbedEnabled.set(true);
 
       const items = TestBed.inject(SidebarNavService).sidebarItems();
 
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Newsletters');
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeDefined();
-    });
-
-    it('shows Newsletters to an ED with the flag on', () => {
-      currentPersona.set('executive-director');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Newsletters');
-    });
-
-    it('leaves the Foundation Lens gate untouched', () => {
-      activeLens.set('foundation');
-      currentPersona.set('contributor');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Communications');
+      expect(labels(items)).toContain('Newsletters');
+      expect(findByLink(items, '/project/newsletters')).toBeDefined();
     });
   });
+
   describe('foundation-lens Metrics for group members (lfx-self-serve-ops#387)', () => {
     beforeEach(() => {
       authenticated.set(true);

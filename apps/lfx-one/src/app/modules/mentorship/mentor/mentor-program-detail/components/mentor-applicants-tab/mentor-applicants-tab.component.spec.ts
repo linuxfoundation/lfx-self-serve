@@ -236,6 +236,9 @@ describe('MentorApplicantsTabComponent', () => {
           { programName: 'Thanos', status: 'graduated' },
           { programName: 'Declined Program', status: 'declined' },
           { programName: 'Withdrawn Program', status: 'withdrawn' },
+          { programName: 'Dropped Program', status: 'dropped_out' },
+          { programName: 'Removed Program', status: 'removed' },
+          { programName: 'Ended Program', status: 'admin_withdrawn' },
         ],
       }),
     ]);
@@ -243,7 +246,13 @@ describe('MentorApplicantsTabComponent', () => {
     const shown = Array.from(element().querySelectorAll('[data-testid="mentorship-mentor-applicant-other-application"]')).map((entry) =>
       (entry.textContent ?? '').replace(/\s+/g, ' ').trim()
     );
-    expect(shown).toEqual(['Apicurio Registry Applied', 'Thanos Graduated']);
+    expect(shown).toEqual([
+      'Apicurio Registry Applied',
+      'Thanos Graduated',
+      'Dropped Program Dropped out',
+      'Removed Program Removed',
+      'Ended Program Withdrawn by admin',
+    ]);
   });
 
   it("colours each other application's status with the applicant status badge", () => {

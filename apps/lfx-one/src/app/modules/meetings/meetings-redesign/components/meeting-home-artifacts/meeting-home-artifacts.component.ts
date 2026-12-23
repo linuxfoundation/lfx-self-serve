@@ -4,26 +4,32 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MEETINGS_HOME_SUMMARY_ARTIFACT } from '@lfx-one/shared/constants';
-import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting } from '@lfx-one/shared/interfaces';
-import { getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
+import { MEETINGS_HOME_SUMMARY_ARTIFACT, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
+import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
+import { getPastMeetingArtifactDeletedTooltip, getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
+import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
+import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, Observable, take } from 'rxjs';
 
+import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
 /**
- * Recording and AI Summary buttons of a past meetings home row, each shown only when the past feed has it.
+ * Recording and AI Summary buttons of a past meetings home row, each shown only when the past feed has it or says it was deleted.
  * @description Recording opens the feed's share link in a new tab, and its split half copies it. AI Summary fetches the
  * summary on click and opens its dialog; an organizer sees "Review summary" until it is approved. Both stay labelled at every width.
+ * A deleted artifact's button is disabled and struck through; the recording's restore is in the row's options menu.
  */
 @Component({
   selector: 'lfx-meeting-home-artifacts',
-  imports: [UiButtonComponent, UiSplitButtonComponent],
+  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiSplitButtonComponent, UiTooltipDirective],
   templateUrl: './meeting-home-artifacts.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
@@ -31,6 +37,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 export class MeetingHomeArtifactsComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly store = inject(MeetingsHomeStore);
@@ -41,11 +48,31 @@ export class MeetingHomeArtifactsComponent {
   // Comes with the feed so the copy runs within the click; no link (or a failed lookup) hides the button.
   protected readonly recordingUrl: Signal<string | null> = computed(() => {
     const meeting: Partial<PastMeeting> = this.row().meeting;
-    return meeting.recording_share_url || null;
+    if (this.store.isArtifactDeleted(this.row(), 'recording')) return null;
+    // A recording restored this session: the feed row lacks its link until it is re-indexed.
+    return meeting.recording_share_url || this.store.restoredRecordingUrl(this.row().key);
   });
+  protected readonly recordingDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'recording'));
+  /** The recording was restored this session and its link is not back yet: a disabled button stands in for it. */
+  protected readonly recordingPending: Signal<boolean> = computed(() => {
+    const meeting: Partial<PastMeeting> = this.row().meeting;
+    return !this.recordingUrl() && !meeting.recording_share_url && this.store.isRecordingLinkPending(this.row().key);
+  });
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
+
+  protected readonly summaryDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'summary'));
   protected readonly hasSummary: Signal<boolean> = computed(() => {
     const meeting: Meeting | PastMeeting = this.row().meeting;
-    return 'has_ai_summary' in meeting && meeting.has_ai_summary === true;
+    return !this.summaryDeleted() && 'has_ai_summary' in meeting && meeting.has_ai_summary === true;
+  });
+  /** Only the organizer (write access) may delete; upstream enforces it too. */
+  protected readonly organizer: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
+  /** The feed's summary uid, which the delete needs. */
+  protected readonly summaryUid: Signal<string | null> = computed(() => {
+    const meeting: Partial<PastMeeting> = this.row().meeting;
+    return meeting.ai_summary_uid ?? null;
   });
   /** The organizer's summary awaits approval: the Last card's copy, else false once the feed's summary was approved this session, else the feed. */
   protected readonly summaryPending: Signal<boolean> = computed(() => {
@@ -65,13 +92,28 @@ export class MeetingHomeArtifactsComponent {
     this.dialogs.copyRecordingLink(shareUrl);
   }
 
+  /** Organizer only: confirms and deletes, then the row shows it as a disabled, struck-through button. */
+  protected deleteArtifact(kind: PastMeetingArtifactKind): void {
+    const row = this.row();
+    if (!this.organizer()) return;
+    const summaryUid = this.summaryUid();
+    if (kind === 'summary' && !summaryUid) return;
+    // The store outlives this row, so the deletion lands even if the row is gone when the delete finishes.
+    const store = this.store;
+    this.artifactDelete.delete(row.key, kind, summaryUid, () => store.applyArtifactDeleted(row.key, kind));
+  }
+
   protected openSummary(): void {
     const row = this.row();
     this.load(this.loadingSummary, this.meetingService.getPastMeetingSummary(row.key), MEETINGS_HOME_SUMMARY_ARTIFACT, (summary) => {
       // The dialog leaves the visibility check to its caller.
       const visible = getPastMeetingSummaryContent(row.meeting, summary) !== null;
       // The Last meeting card shows this summary too when the row is the last meeting.
-      if (visible) this.dialogs.openSummary(row, summary, (change) => this.store.applySummaryChange(row.key, change));
+      if (visible) {
+        this.dialogs.openSummary(row, summary, (change) => this.store.applySummaryChange(row.key, change), {
+          onDeleted: () => this.store.applyArtifactDeleted(row.key, 'summary'),
+        });
+      }
       return visible;
     });
   }

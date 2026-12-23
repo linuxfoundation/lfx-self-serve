@@ -18,13 +18,15 @@ import {
   RECURRENCE_WEEKLY_ORDINALS,
   SURVEY_COLOR,
   VOTE_COLOR,
+  ZOOM_EXPIRY_REFUSAL_MARKER,
 } from '../constants';
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
 import { PollStatus } from '../enums/poll.enum';
-import { isSameOccurrenceId, selectApplicableRsvp } from './rsvp-calculator.util';
+import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
+  GuestWithoutGroup,
   BuildMeetingOccurrenceRouteOptions,
   CalendarColor,
   CardSelectorOption,
@@ -59,6 +61,7 @@ import type {
   V1SummaryDetail,
   Vote,
 } from '../interfaces';
+import { firstValidTimestampMs } from './iso-timestamp.utils';
 import { normalizePollStatus } from './poll.utils';
 
 const RECURRENCE_NEVER_ENDS_YEARS_OFFSET = 100;
@@ -718,6 +721,59 @@ export function hasMeetingEnded(meeting: Meeting, occurrence?: MeetingOccurrence
 export const MEETING_END_BUFFER_MS = 40 * 60_000;
 
 /**
+ * Whether a meeting's upstream-resolved `next_occurrence_start_time` has already ended.
+ *
+ * Used as a fallback when a meeting's cached `occurrences` array yields no still-active entry — either
+ * because it's empty, or because every cached occurrence is cancelled. That cached array isn't guaranteed
+ * to carry every future occurrence (LFXV2-2054), so before treating such a series as ended, this checks
+ * the upstream-resolved `next_occurrence_start_time`.
+ *
+ * Deliberately does NOT fall back further to the series' own `start_time` the way
+ * {@link getUpcomingMeetingStartTime} does for display/sort: `start_time` is the series' origin date, and
+ * when every cached occurrence is cancelled that origin is frequently the very date that was cancelled —
+ * falling back to it would resurrect a cancelled/ended series into Upcoming (PR #7158 review: greptile-apps,
+ * cursor, copilot-pull-request-reviewer all flagged this). A missing `next_occurrence_start_time` is
+ * therefore treated as ended/not-rescued, matching the exclude-by-default behavior of {@link hasMeetingEnded}.
+ */
+export function hasUpcomingOccurrenceEnded(meeting: Meeting): boolean {
+  const start = meeting?.next_occurrence_start_time;
+  const startMs = start ? Date.parse(start) : Number.NaN;
+  if (Number.isNaN(startMs)) {
+    return true;
+  }
+  // next_occurrence_start_time is a bare timestamp — it carries no cancelled state of its own. If the
+  // cache already knows this exact date was cancelled (either cancellation signal — see
+  // isMeetingOccurrenceCancelled), trust that over the raw timestamp instead of resurrecting a cancelled
+  // occurrence just because its date hasn't passed yet (#7209 review: greptile-apps).
+  const occurrenceId = String(Math.floor(startMs / 1000));
+  const cancelledDirectly = meeting?.cancelled_occurrences?.includes(occurrenceId) ?? false;
+  const cancelledByStatus = meeting?.occurrences?.some((o) => o.occurrence_id === occurrenceId && o.status === 'cancel') ?? false;
+  if (cancelledDirectly || cancelledByStatus) {
+    return true;
+  }
+  const endMs = startMs + resolveUpcomingMeetingDurationMinutes(meeting) * 60_000 + MEETING_END_BUFFER_MS;
+  return Date.now() > endMs;
+}
+
+/**
+ * Whether a meeting still belongs in an "Upcoming" list: a cached occurrence is still active, or — when
+ * the cache has nothing active (empty, or every cached entry cancelled) — the upstream-resolved
+ * `next_occurrence_start_time` hasn't ended either. Shared by the Me/Project/Foundation lens and committee
+ * upcoming-meetings filters so the fallback logic lives in one place instead of four (#7209 review: lfx-one).
+ */
+export function isMeetingStillUpcoming(meeting: Meeting): boolean {
+  if (meeting.occurrences && meeting.occurrences.length > 0) {
+    const activeOccurrences = getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences);
+    if (activeOccurrences.some((occurrence) => !hasMeetingEnded(meeting, occurrence))) {
+      return true;
+    }
+  } else if (!hasMeetingEnded(meeting)) {
+    return true;
+  }
+  return !hasUpcomingOccurrenceEnded(meeting);
+}
+
+/**
  * Picks the meeting a "Next Meeting" card should show: the one whose upcoming start is soonest.
  *
  * Recurring series keep their origin in `start_time`, which is often months in the past. Sorting
@@ -1037,17 +1093,16 @@ export function transformV1SummaryToV2(summary: PastMeetingSummary): PastMeeting
 
     created_at: summary.created_at || raw.summary_created_time || '',
     updated_at: summary.updated_at || raw.summary_last_modified_time || raw.modified_at || '',
+
+    // An organizer's deletion keeps the record as a tombstone; drop these and the summary reads as never deleted.
+    ...(summary.deleted_at ? { deleted_at: summary.deleted_at } : {}),
+    ...(summary.deleted_by ? { deleted_by: summary.deleted_by } : {}),
   };
 }
 
 function summaryRecency(summary: PastMeetingSummary): number {
-  // Try updated_at first, but fall back to created_at when it's missing or unparsable
-  const updated = summary.updated_at ? Date.parse(summary.updated_at) : NaN;
-  if (!Number.isNaN(updated)) {
-    return updated;
-  }
-  const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
-  return Number.isNaN(created) ? 0 : created;
+  // Try updated_at first, but fall back to created_at when it's missing, unparsable or Go's zero date
+  return firstValidTimestampMs(summary.updated_at, summary.created_at) ?? 0;
 }
 
 function summaryHasContent(summary: PastMeetingSummary): boolean {
@@ -1063,14 +1118,27 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
   }
 
   const transformed = resources.map((resource) => transformV1SummaryToV2(resource.data));
-  const withContent = transformed.filter(summaryHasContent);
+  // An organizer-deleted summary has no content but stays a candidate, so deleting the primary summary
+  // shows it as deleted instead of promoting an older summary of the same occurrence.
+  const candidates = transformed.filter((summary) => summaryHasContent(summary) || !!summary.deleted_at);
 
-  // No content-bearing record: preserve input (query-service UID) order — legacy resources[0] behavior.
-  if (withContent.length === 0) {
+  // No content-bearing or deleted record: preserve input (query-service UID) order — legacy resources[0] behavior.
+  if (candidates.length === 0) {
     return transformed[0];
   }
 
-  return withContent.reduce((best, current) => (summaryRecency(current) > summaryRecency(best) ? current : best));
+  return candidates.reduce((best, current) => (candidateOrder(current) > candidateOrder(best) ? current : best));
+}
+
+/**
+ * Ranks candidates by when each summary was generated, which neither an edit nor a delete changes, so the same
+ * summary stays primary before and after it is deleted. A record without a creation time falls back to its update
+ * time. For a deleted one that is the delete, which ranks it newest; organizers only delete the primary summary,
+ * so it stays primary and shows as deleted instead of promoting an older one.
+ */
+function candidateOrder(summary: PastMeetingSummary): number {
+  // Go's zero date ("0001-01-01T00:00:00Z") marks an unset creation time, so it counts as missing.
+  return firstValidTimestampMs(summary.created_at) ?? summaryRecency(summary);
 }
 
 /**
@@ -1208,6 +1276,52 @@ export function getApplicableMeetingRsvp(meeting: Meeting | null | undefined): M
     return meeting.my_rsvp.scope === 'all' ? meeting.my_rsvp : null;
   }
   return selectApplicableRsvp(occurrenceId, [meeting.my_rsvp]);
+}
+
+/**
+ * The SEQUENCE of the newest invite that asked guests to answer again, if any reset recorded one.
+ * @description An answer the viewer has just saved answers the latest invite, so a save that came back
+ * without its own SEQUENCE can be treated as made at this one instead of being judged against the reset.
+ */
+export function getLatestResetSequence(meeting: Pick<Meeting, 'response_resets'>): number | undefined {
+  const sequences = (meeting.response_resets ?? [])
+    .map((reset) => reset.ics_sequence)
+    .filter((sequence): sequence is number => typeof sequence === 'number' && sequence > 0);
+  return sequences.length > 0 ? Math.max(...sequences) : undefined;
+}
+
+/**
+ * The occurrence an answer is checked against for staleness after a schedule change. A recurring meeting uses the
+ * occurrence {@link resolveRsvpOccurrenceId} resolves (none for a series view, which is never judged stale). A
+ * non-recurring meeting has exactly one occurrence, which starts at the meeting start, so answers to it are checked
+ * against that date even though no occurrence id is ever named.
+ *
+ * Use it for staleness checks only: answer selection still takes {@link resolveRsvpOccurrenceId}, because a one-off
+ * meeting's answers are stored without an occurrence id.
+ */
+export function resolveRsvpFreshnessOccurrenceId(
+  meeting: Meeting,
+  options?: { occurrence?: MeetingOccurrence | null; occurrenceId?: string | null }
+): string | undefined {
+  const resolved = resolveRsvpOccurrenceId(meeting, options);
+  if (resolved || meeting.recurrence) return resolved;
+  const startMs = Date.parse(meeting.start_time);
+  return Number.isFinite(startMs) ? String(startMs) : undefined;
+}
+
+/**
+ * {@link selectApplicableRsvp} over a meeting's answers, ignoring the ones a schedule change has made stale for the
+ * occurrence. Takes the meeting so a one-off meeting is judged against its own start (see
+ * {@link resolveRsvpFreshnessOccurrenceId}).
+ */
+export function selectMeetingRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  const fresh = filterStaleRsvps(rsvps, occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), meeting.response_resets);
+  return selectApplicableRsvp(occurrenceId, fresh);
+}
+
+/** {@link selectPreviousRsvp} for a meeting: the answer a schedule change made stale for the occurrence, if any. */
+export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  return selectPreviousRsvp(occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), rsvps, meeting.response_resets);
 }
 
 /**
@@ -1811,9 +1925,42 @@ export function mergeBatchRegistrantResponses<T>(responses: BatchRegistrantOpera
         successful: merged.summary.successful + response.summary.successful,
         failed: merged.summary.failed + response.summary.failed,
       },
+      // Only present once a chunk reports one, so a batch without any keeps the exact shape it had before.
+      ...(merged.without_group || response.without_group ? { without_group: [...(merged.without_group ?? []), ...(response.without_group ?? [])] } : {}),
     }),
     { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } }
   );
+}
+
+/** How many guests the group notice names before it falls back to a count. */
+const GUESTS_WITHOUT_GROUP_NAMED_LIMIT = 5;
+
+/**
+ * The organizer-facing sentence for guests who were added without their group link.
+ * @description Names each group and its guests (up to `GUESTS_WITHOUT_GROUP_NAMED_LIMIT` per group, then a count),
+ * and says the guests are on the meeting as direct guests. Returns null when there is nothing to report.
+ */
+export function describeGuestsWithoutGroup(guests: GuestWithoutGroup[] | undefined): string | null {
+  if (!guests || guests.length === 0) {
+    return null;
+  }
+
+  const byGroup = new Map<string, { name: string; emails: string[] }>();
+  for (const guest of guests) {
+    const entry = byGroup.get(guest.committee_uid) ?? { name: guest.committee_name?.trim() || 'a group', emails: [] };
+    if (!entry.emails.includes(guest.email)) {
+      entry.emails.push(guest.email);
+    }
+    byGroup.set(guest.committee_uid, entry);
+  }
+
+  const parts = [...byGroup.values()].map(({ name, emails }) => {
+    const named = emails.slice(0, GUESTS_WITHOUT_GROUP_NAMED_LIMIT).join(', ');
+    const rest = emails.length - GUESTS_WITHOUT_GROUP_NAMED_LIMIT;
+    return `${name}: ${rest > 0 ? `${named} and ${rest} more` : named}`;
+  });
+
+  return `Added to the meeting as direct guests, without being linked to their group (${parts.join('; ')}). They still receive the invitation, but will not show under the group.`;
 }
 
 /**
@@ -1863,4 +2010,12 @@ export function getMeetingSelfRemovalNotes(options: { viaCommittee?: boolean; or
 /** The question of the Resend Your Invitation dialog shown before an invitee resends their own invite, with curly quotes. */
 export function getMeetingOwnResendQuestion(title: string): string {
   return `Resend your invitation to “${title}”? We'll email it to your own address again.`;
+}
+
+/**
+ * Whether an API error message is the meetings API refusing a start beyond Zoom's 12-month expiry (PCC-1739).
+ * @description The API's reason is a sentence, so the shared sentence in `ZOOM_EXPIRY_REFUSAL_MARKER` is what is matched.
+ */
+export function isZoomExpiryRefusal(message: string | null | undefined): boolean {
+  return !!message && message.includes(ZOOM_EXPIRY_REFUSAL_MARKER);
 }

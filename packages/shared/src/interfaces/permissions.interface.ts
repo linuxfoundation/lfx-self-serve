@@ -172,6 +172,12 @@ export interface ProjectPermissionUser {
    * refresh (#3245/#3244/GH-3276).
    */
   duplicateIdentifiers?: string[];
+  /**
+   * True when the role holder is identified by email only, with no LFID username yet. The role
+   * was granted by email and only takes effect once the person has an account linked to that
+   * address. Left unset for a row that carries a real username.
+   */
+  pendingInvite?: boolean;
 }
 
 /**

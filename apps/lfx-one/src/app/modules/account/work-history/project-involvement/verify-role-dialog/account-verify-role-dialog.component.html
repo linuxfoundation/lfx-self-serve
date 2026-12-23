@@ -1,0 +1,26 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<lfx-ui-modal [heading]="copy.verifyRoleTitle" [width]="380" closable data-testid="account-verify-role-dialog">
+  <div class="flex flex-col items-center gap-[20px] py-[4px] text-center">
+    <span class="grid size-[48px] place-items-center rounded-ui-md bg-ui-background-100 shadow-small" aria-hidden="true">
+      <i class="fa-light fa-badge-check text-[20px] text-ui-accent-600"></i>
+    </span>
+    <div class="flex flex-col gap-[8px]">
+      <h3 class="m-0 text-[16px] font-semibold leading-[24px] text-ui-neutral-900">{{ copy.verifyRoleHeading }}</h3>
+      <p class="m-0 text-[14px] leading-[20px] text-ui-neutral-600" data-testid="account-verify-role-text">
+        {{ copy.verifyRoleTextBefore }} <strong class="font-semibold text-ui-neutral-800">{{ projectName }}</strong
+        >{{ copy.verifyRoleTextAfter }}
+      </p>
+    </div>
+    <div class="flex w-full flex-col gap-[12px]">
+      <lfx-ui-button data-autofocus fullWidth (click)="dialogRef.close('maintainer')" data-testid="account-verify-role-yes">{{
+        copy.verifyRoleYes
+      }}</lfx-ui-button>
+      <lfx-ui-button variant="secondary" fullWidth (click)="dialogRef.close('contributor')" data-testid="account-verify-role-no">{{
+        copy.verifyRoleNo
+      }}</lfx-ui-button>
+    </div>
+  </div>
+</lfx-ui-modal>

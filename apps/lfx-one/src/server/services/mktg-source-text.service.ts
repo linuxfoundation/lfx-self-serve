@@ -7,7 +7,6 @@ import { Request } from 'express';
 
 import { MktgDocumentReadGate } from '../helpers/mktg-document-read-gate.helper';
 import { MktgDocumentText } from '../helpers/mktg-document-text.helper';
-import { getEffectiveUsername } from '../utils/auth-helper';
 import { logger } from './logger.service';
 
 /**
@@ -25,8 +24,8 @@ import { logger } from './logger.service';
  * documents slows itself down rather than the BFF.
  */
 export class MktgSourceTextService {
-  /** Shared by every instance: the bounds are per process. */
-  private static readonly gate = new MktgDocumentReadGate(8, 4, 12);
+  /** Shared by every instance and with the LinkedIn source reader: the bounds are per process. */
+  private static readonly gate = MktgDocumentReadGate.marketing;
 
   /** Read an uploaded file to text, capped at `maxChars` with an explicit marker. */
   public async readFile(req: Request, fileName: string, bytes: Buffer, maxChars: number): Promise<MktgReadText> {
@@ -37,7 +36,7 @@ export class MktgSourceTextService {
     if (bytes.byteLength > FOUNDATION_MESSAGE_MAX_FILE_BYTES) {
       return this.none('too-large');
     }
-    const read = await MktgSourceTextService.gate.withSlot(this.user(req), async () => this.cap(await this.parse(bytes), maxChars));
+    const read = await MktgSourceTextService.gate.withSlot(MktgDocumentReadGate.userKey(req), async () => this.cap(await this.parse(bytes), maxChars));
     if (read === null) {
       logger.debug(req, 'mktg_source_text', 'Refused a file read as busy — the user has too many waiting', {});
       return this.none('busy');
@@ -48,11 +47,6 @@ export class MktgSourceTextService {
   /** Parse bytes to text through the gate, one document at a time on the event loop. */
   private async parse(bytes: Buffer): Promise<MktgReadText> {
     return MktgSourceTextService.gate.parse(() => MktgDocumentText.read(bytes));
-  }
-
-  /** Whose slots a read takes: the signed-in user, else the client address. */
-  private user(req: Request): string {
-    return getEffectiveUsername(req) ?? `ip:${req.ip ?? 'unknown'}`;
   }
 
   private cap(read: MktgReadText, maxChars: number): MktgReadText {

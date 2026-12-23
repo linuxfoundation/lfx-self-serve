@@ -7,10 +7,12 @@ import { BackendInitiative, BackendMyTransaction, BackendOrgDonation, BackendSub
 import {
   mapMyTransactionToMyDonation,
   mapOrgDonation,
+  isKnownCfSubscriptionStatus,
   mapSubscriptionToRecurringDonation,
   mapToInitiativeBase,
   mapToInitiativeDetail,
   mapToTransaction,
+  toRecurringDonationStatus,
 } from './crowdfunding-mapper';
 
 function backend(overrides: Partial<BackendInitiative> = {}): BackendInitiative {
@@ -130,5 +132,42 @@ describe('crowdfunding mapper donor anonymity (lfx-crowdfunding#466)', () => {
     const tx: BackendTransaction = { id: 't1', type: 'donations', amount_cents: 100, date: '2026-10-01', donor_name: 'Anonymous', anonymous: true };
     expect(mapToTransaction(tx)).toMatchObject({ donorName: 'Anonymous', anonymous: true });
     expect(mapToTransaction({ ...tx, anonymous: undefined }).anonymous).toBe(false);
+  });
+});
+
+describe('crowdfunding mapper subscription status (lfx-crowdfunding#512)', () => {
+  it.each([
+    ['active', 'active'],
+    ['past_due', 'past_due'],
+    ['incomplete', 'pending'],
+    ['paused', 'paused'],
+    ['canceled', 'canceled'],
+  ] as const)('maps the CF status %s to %s', (cfStatus, shown) => {
+    expect(isKnownCfSubscriptionStatus(cfStatus)).toBe(true);
+    expect(toRecurringDonationStatus(cfStatus)).toBe(shown);
+  });
+
+  // The legacy `inactive` rows used to fall through to Active with a Cancel action.
+  it.each(['inactive', 'trialing', 'unpaid', 'incomplete_expired', 'ACTIVE', '', 'constructor', 'toString', undefined, null, 42])(
+    'shows the unrecognised status %s as inactive, never active',
+    (cfStatus) => {
+      expect(isKnownCfSubscriptionStatus(cfStatus)).toBe(false);
+      expect(toRecurringDonationStatus(cfStatus)).toBe('inactive');
+    }
+  );
+
+  it('applies the mapping on the subscription the list and detail page read', () => {
+    const sub: BackendSubscription = {
+      id: 'synthetic-subscription-1',
+      initiative_id: 'synthetic-initiative-1',
+      initiative_name: 'Synthetic Fund',
+      status: 'inactive',
+      amount_cents: 500,
+      frequency: 'monthly',
+      created_on: '2026-10-01T00:00:00Z',
+    };
+    expect(mapSubscriptionToRecurringDonation(sub).status).toBe('inactive');
+    expect(mapSubscriptionToRecurringDonation({ ...sub, status: 'past_due' }).status).toBe('past_due');
+    expect(mapSubscriptionToRecurringDonation({ ...sub, status: 'incomplete' }).status).toBe('pending');
   });
 });

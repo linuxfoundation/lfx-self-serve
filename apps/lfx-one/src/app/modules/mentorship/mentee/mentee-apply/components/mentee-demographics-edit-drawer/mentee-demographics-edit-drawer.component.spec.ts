@@ -17,6 +17,7 @@ import { MentorshipMenteeProfileUpdateRequest, MentorshipMenteeProfileUpdateResp
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,7 +92,7 @@ describe('MenteeDemographicsEditDrawerComponent', () => {
       ],
     })
       .overrideComponent(MenteeDemographicsEditDrawerComponent, {
-        remove: { imports: [DrawerModule, ButtonComponent, MenteeDemographicsSectionComponent] },
+        remove: { imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, MenteeDemographicsSectionComponent] },
         add: { imports: [StubDrawerComponent, StubButtonComponent, StubDemographicsSectionComponent] },
       })
       .compileComponents();

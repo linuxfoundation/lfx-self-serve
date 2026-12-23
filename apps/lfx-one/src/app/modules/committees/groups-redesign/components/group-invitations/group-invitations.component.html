@@ -3,9 +3,9 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 @if (invitations().length) {
-  <!-- Full width under the title at 640px and below; busy during the company step so the drawer can't cover its dialog. -->
+  <!-- Busy during the company step so the drawer can't cover its dialog; an icon button replaces it at 640px and below. -->
   <lfx-ui-button
-    class="max-[640px]:order-1 max-[640px]:!block max-[640px]:basis-full max-[640px]:[&>button]:w-full"
+    class="max-[640px]:hidden"
     variant="secondary"
     icon="fa-light fa-envelope"
     [ariaLabel]="'Invitations (' + invitations().length + ')'"
@@ -15,6 +15,23 @@
     data-testid="groups-redesign-invitations-button">
     Invitations
     <lfx-ui-badge tone="warning" size="sm" data-testid="groups-redesign-invitations-count">{{ invitations().length }}</lfx-ui-badge>
+  </lfx-ui-button>
+  <lfx-ui-button
+    class="min-[641px]:hidden"
+    variant="secondary"
+    icon="fa-light fa-envelope"
+    iconOnly
+    [ariaLabel]="'Invitations (' + invitations().length + ')'"
+    [ariaExpanded]="drawerOpen()"
+    [loading]="accepting().size > 0"
+    (click)="openDrawer()"
+    data-testid="groups-redesign-invitations-icon-button">
+    <span
+      class="absolute -right-[6px] -top-[6px] min-w-[16px] rounded-full px-[4px] text-center text-[10px] font-semibold leading-[16px] text-white ring-2 ring-white bg-amber-600"
+      aria-hidden="true"
+      data-testid="groups-redesign-invitations-icon-count"
+      >{{ invitations().length }}</span
+    >
   </lfx-ui-button>
 }
 

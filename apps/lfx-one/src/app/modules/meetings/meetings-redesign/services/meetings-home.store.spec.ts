@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { computed, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MEETINGS_HOME_DEFAULT_FILTERS, MEETINGS_HOME_NO_PAST_FILTERS, MEETINGS_HOME_PAGE_SIZE } from '@lfx-one/shared/constants';
 import { MeetingVisibility, RecurrenceType } from '@lfx-one/shared/enums';
@@ -10,6 +10,7 @@ import {
   Meeting,
   MeetingRollupFilterOptions,
   MeetingRsvp,
+  MeetingRsvpSummaryPatch,
   MeetingsHomePastFilters,
   MeetingsHomePastPage,
   PastMeeting,
@@ -20,10 +21,11 @@ import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { getLocalDayKey } from '@lfx-one/shared/utils';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeFeed, UserMeetingsHomeFeed } from './meetings-home-feed';
+import { MeetingsHomeJoinService } from './meetings-home-join.service';
 import { MeetingsHomeStore } from './meetings-home.store';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -100,6 +102,7 @@ describe('MeetingsHomeStore', () => {
   let upcoming$: Subject<Meeting[]>;
   let past$: Subject<PastMeeting[]>;
   let latestPast$: Subject<PastMeeting[]>;
+  let recentPast: ReturnType<typeof vi.fn<() => Subject<PastMeeting[]>>>;
   let summary$: Subject<PastMeetingSummary>;
   let meetingService: Record<string, unknown>;
   let identity: ReturnType<typeof signal<string>>;
@@ -130,6 +133,7 @@ describe('MeetingsHomeStore', () => {
     upcoming$ = new Subject();
     past$ = new Subject();
     latestPast$ = new Subject();
+    recentPast = vi.fn(() => new Subject<PastMeeting[]>());
     summary$ = new Subject();
     identity = signal('viewer-a');
     confirmed = signal<MeetingRsvp[]>([]);
@@ -163,14 +167,26 @@ describe('MeetingsHomeStore', () => {
       getUserMeetings: vi.fn(() => upcoming$),
       getUserPastMeetings: vi.fn(() => past$),
       getUserLatestPastMeetings: vi.fn(() => latestPast$),
+      getUserLatestPastMeetingsWithDetails: recentPast,
       meetingsRefresh$,
       pastMeetingsRefresh$,
       confirmedMeetingRsvps: vi.fn(() => confirmed()),
       isMeetingRsvpCurrent: vi.fn(() => true),
       authenticated: signal(true),
       refreshUserMeetings: vi.fn(() => meetingsRefresh$.next()),
+      refreshUserPastMeetings: vi.fn(() => pastMeetingsRefresh$.next()),
+      markUserPastMeetingsStale: vi.fn(),
       meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }),
     };
+  });
+
+  it('asks for no organizer counts in the Me lens, whose feed brings them', () => {
+    meetingService['getMeetingRsvpSummaries'] = vi.fn();
+    create();
+    upcoming$.next([buildMeeting({ organizer: true })]);
+    TestBed.tick();
+
+    expect(meetingService['getMeetingRsvpSummaries']).not.toHaveBeenCalled();
   });
 
   describe('self-invite reconciliation', () => {
@@ -663,8 +679,172 @@ describe('MeetingsHomeStore', () => {
     });
   });
 
+  describe('ended dates in the join buffer', () => {
+    // A 30-minute 5:30 PM weekly date, with next week's still to come.
+    const today = new Date(2026, 10, 30, 17, 30);
+    const nextWeek = new Date(2026, 11, 7, 17, 30);
+    const weekly = (): Meeting => {
+      const meeting = weeklyMeeting([today, nextWeek], { duration: 30 });
+      return { ...meeting, occurrences: meeting.occurrences?.map((occurrence) => ({ ...occurrence, duration: 30 })) };
+    };
+    const record = (start: Date, overrides: Partial<Meeting> = {}): PastMeeting => ({
+      ...buildPastMeeting(`m-1-${start.getTime()}`, start, overrides),
+      meeting_id: 'm-1',
+      occurrence_id: seconds(start),
+    });
+    const older = buildPastMeeting('older', new Date(2026, 10, 20, 10));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      vi.setSystemTime(new Date(2026, 10, 30, 17, 50));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('moves a date to the top of Past at its scheduled end, joinable through the buffer, then leaves a normal past row', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      const live = computed(() => store.pastListRows().find((row) => row.inJoinBuffer) ?? null);
+      const joinable = TestBed.inject(MeetingsHomeJoinService).joinable(live, store.now);
+
+      expect(store.upcomingListRows().map((row) => row.startTime)).toEqual([today.toISOString(), nextWeek.toISOString()]);
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([older]);
+
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(store.upcomingListRows().map((row) => row.startTime)).toEqual([nextWeek.toISOString()]);
+      expect(store.pastListRows().map((row) => row.startTime)).toEqual([today.toISOString(), older.scheduled_start_time]);
+      expect(joinable()).toBe(true);
+
+      // The past feed lists the same date: still one row, now with its artifacts.
+      const sameDate = record(today, { has_ai_summary: true } as Partial<PastMeeting>);
+      past$.next([sameDate, older]);
+      expect(store.pastListRows()).toHaveLength(2);
+      expect(store.pastListRows()[0].pastRow?.meeting).toBe(sameDate);
+      expect(joinable()).toBe(true);
+
+      // 6:41 PM: past 6:00 PM plus the 40-minute buffer.
+      vi.advanceTimersByTime(36 * 60_000);
+      expect(live()).toBeNull();
+      expect(joinable()).toBe(false);
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([sameDate, older]);
+    });
+
+    it('keeps the tab counts apart, with the ended date counted once on Past', () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 18, 5));
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([record(today), older]);
+
+      expect(store.upcomingListRows()).toHaveLength(1);
+      expect(store.pastListRows()).toHaveLength(2);
+    });
+
+    it('applies the Past search and filters to the ended date', () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 18, 5));
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      store.setTab('past');
+
+      expect(store.filteredRows().map((row) => row.startTime)).toContain(today.toISOString());
+      store.setSearch('no such meeting');
+      expect(store.filteredRows()).toEqual([]);
+      store.setSearch('');
+      store.setFilters({ ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' });
+      expect(store.filteredRows()).toEqual([]);
+    });
+
+    it('polls only the recent past meetings every 90 seconds while a date is in its buffer, skipping hidden ticks, and stops after', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      TestBed.tick();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+
+      vi.advanceTimersByTime(9 * 60_000);
+      expect(recentPast).not.toHaveBeenCalled();
+
+      // 5:59 to 6:01: the date ends, and the poll starts.
+      vi.advanceTimersByTime(2 * 60_000);
+      TestBed.tick();
+      expect(store.pastListRows()[0].startTime).toBe(today.toISOString());
+      vi.advanceTimersByTime(90_000);
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      expect(userService['refreshUserPastMeetings']).not.toHaveBeenCalled();
+      expect(userService['getUserPastMeetings']).toHaveBeenCalledTimes(1);
+
+      hidden.mockReturnValue(true);
+      vi.advanceTimersByTime(90_000);
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      hidden.mockReturnValue(false);
+
+      vi.advanceTimersByTime(45 * 60_000);
+      TestBed.tick();
+      const calls = recentPast.mock.calls.length;
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(recentPast).toHaveBeenCalledTimes(calls);
+      hidden.mockRestore();
+    });
+
+    it('polls once when a tab hidden through the end of the buffer is shown again', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      TestBed.tick();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      // Hidden from 5:50 to 6:45 PM: the date ends, every tick is skipped, and the buffer closes.
+      vi.advanceTimersByTime(11 * 60_000);
+      TestBed.tick();
+      vi.advanceTimersByTime(44 * 60_000);
+      TestBed.tick();
+      expect(store.pastListRows().some((row) => row.inJoinBuffer)).toBe(false);
+      expect(recentPast).not.toHaveBeenCalled();
+
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      hidden.mockRestore();
+    });
+
+    it("puts a polled record's artifacts and attendance on the ended date and the Last card, and keeps it after the buffer", () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      latestPast$.next([older]);
+      const response$ = new Subject<PastMeeting[]>();
+      recentPast.mockReturnValue(response$);
+
+      // 6:01 PM: the date has ended, and the first poll reads the recent records.
+      vi.advanceTimersByTime(11 * 60_000);
+      TestBed.tick();
+      vi.advanceTimersByTime(90_000);
+      const polled = record(today, { has_ai_summary: true, attendance_summary: { invited: 4, attended: 3 } } as Partial<PastMeeting>);
+      const olderWithRecording = { ...older, has_recording: true } as PastMeeting;
+      response$.next([polled, olderWithRecording]);
+      TestBed.tick();
+
+      expect(store.pastListRows()).toHaveLength(2);
+      expect(store.pastListRows()[0].pastRow?.meeting).toEqual(polled);
+      expect(store.pastListRows()[1].meeting).toEqual(olderWithRecording);
+      expect(store.lastMeeting()?.meeting).toEqual(polled);
+      expect(userService['markUserPastMeetingsStale']).toHaveBeenCalledOnce();
+
+      // 6:41 PM: the buffer is over, and the polled record stays a past row.
+      vi.advanceTimersByTime(40 * 60_000);
+      TestBed.tick();
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([polled, olderWithRecording]);
+
+      // The full feed loading again takes over from the poll's copies.
+      past$.next([older]);
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([older]);
+    });
+  });
+
   describe('pending RSVPs', () => {
-    it('lists every unanswered date the viewer can answer, whatever the search and filters', () => {
+    it('lists each meeting the viewer can answer once, at its soonest unanswered date, whatever the search and filters', () => {
       const [first, second] = [inDays(2), inDays(9)];
       const store = create();
       upcoming$.next([
@@ -677,19 +857,44 @@ describe('MeetingsHomeStore', () => {
       removed.set(new Set(['removed']));
       store.setSearch('no match');
 
-      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`, `series:${seconds(second)}`]);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`]);
     });
 
-    it('drops a date once answered, and every covered date after a recurring answer', () => {
+    it('surfaces the next unanswered date after a single answer, and clears the series after a recurring one', () => {
       const [first, second, third] = [inDays(2), inDays(9), inDays(16)];
       const store = create();
       upcoming$.next([weeklyMeeting([first, second, third], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
 
       confirmed.set([rsvp({ meeting_id: 'series', scope: 'single', occurrence_id: seconds(first) })]);
-      expect(store.pendingRsvpRows()).toHaveLength(2);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(second)}`]);
 
       confirmed.update((answers) => [...answers, rsvp({ id: 'r-2', meeting_id: 'series', scope: 'this_and_following', occurrence_id: seconds(second) })]);
       expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('clears the series after an answer for all occurrences', () => {
+      const store = create();
+      upcoming$.next([weeklyMeeting([inDays(2), inDays(9)], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+
+      confirmed.set([rsvp({ meeting_id: 'series', scope: 'all' })]);
+      expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('moves a series to its next date once the soonest one ends', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const [today, nextWeek] = [new Date(2026, 10, 30, 17, 30), new Date(2026, 11, 7, 17, 30)];
+        vi.setSystemTime(new Date(2026, 10, 30, 18, 0));
+        const store = create();
+        upcoming$.next([weeklyMeeting([today, nextWeek], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(today)}`]);
+
+        // 6:31 PM: today's hour-long date has ended but is still in its join buffer.
+        vi.advanceTimersByTime(31 * 60_000);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(nextWeek)}`]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -791,14 +996,16 @@ describe('MeetingsHomeStore', () => {
       expect(store.filteredRows()).toHaveLength(2);
     });
 
-    it('passes over a date that is over but still in its join buffer for the one starting next', () => {
+    it('passes over a date that is over but still in its join buffer for the one starting next, and lists it on Past', () => {
       const store = create();
       const ended = new Date(Date.now() - 70 * 60_000);
       upcoming$.next([buildMeeting({ id: 'over', start_time: ended.toISOString() }), buildMeeting({ id: 'up' })]);
 
       expect(store.upcomingRows().map((row) => row.meeting.id)).toEqual(['over', 'up']);
       expect(store.nextRow()?.meeting.id).toBe('up');
-      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['over', 'up']);
+      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['up']);
+      store.setTab('past');
+      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['over']);
     });
 
     it('builds the join link for the real viewer inside the join window only', () => {
@@ -909,6 +1116,14 @@ describe('MeetingsHomeStore', () => {
 
       expect(store.nextRow()?.meeting.id).toBe('live');
       expect(store.concurrentNextRows().map((row) => row.meeting.id)).toEqual(['live']);
+    });
+
+    it('is null when the only date left has ended, which Past lists', () => {
+      const store = create();
+      upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+
+      expect(store.nextRow()).toBeNull();
+      expect(store.pastListRows().map((row) => row.meeting.id)).toEqual(['over']);
     });
 
     it('is null without upcoming dates and keeps the Past list whole', () => {
@@ -1070,6 +1285,26 @@ describe('MeetingsHomeStore', () => {
       expect(store.lastMeetingSummary()?.approved).toBe(false);
     });
 
+    it('refetches only the recording after a restore, so a saved summary edit is not overwritten', () => {
+      const store = create();
+      latestPast$.next([buildPastMeeting('b', inDays(-1))]);
+      TestBed.tick();
+      const key = store.lastMeeting()?.key ?? '';
+      summary$.next(summary);
+      store.applySummaryChange(key, { ...summary, approved: false });
+      const summarySpy = meetingService['getPastMeetingSummary'] as ReturnType<typeof vi.fn>;
+      const recordingSpy = meetingService['getPastMeetingRecording'] as ReturnType<typeof vi.fn>;
+      const summaryCalls = summarySpy.mock.calls.length;
+      const recordingCalls = recordingSpy.mock.calls.length;
+
+      store.applyArtifactRestored(key, 'recording');
+      TestBed.tick();
+
+      expect(summarySpy).toHaveBeenCalledTimes(summaryCalls);
+      expect(recordingSpy.mock.calls.length).toBeGreaterThan(recordingCalls);
+      expect(store.lastMeetingSummary()?.approved).toBe(false);
+    });
+
     it('lets an approval confirmed this session outrank the index, for that summary only', () => {
       const store = create();
       latestPast$.next([buildPastMeeting('b', inDays(-1))]);
@@ -1132,8 +1367,10 @@ describe('MeetingsHomeStore', () => {
         upcomingRefresh$: meetingsRefresh$,
         pastRefresh$: pastMeetingsRefresh$,
         upcoming: () => upcoming$,
+        lastMeetingCard: false,
         past,
         latestPast: () => latestPast$,
+        recentPast,
         filterOptions: () => scope$,
       };
       TestBed.configureTestingModule({
@@ -1159,11 +1396,120 @@ describe('MeetingsHomeStore', () => {
       pageToken,
     });
 
+    describe('organizer counts on screen', () => {
+      const SUMMARY = { invited: 4, yes: 1, maybe: 0, no: 0, no_response: 3 };
+      let summaries: ReturnType<typeof vi.fn>;
+      const organized = (count: number, extra: Partial<Meeting> = {}): Meeting[] =>
+        Array.from({ length: count }, (_, index) => buildMeeting({ id: `o-${index}`, organizer: true, start_time: inDays(index + 1).toISOString(), ...extra }));
+
+      beforeEach(() => {
+        summaries = vi.fn((ids: string[]) => of(Object.fromEntries(ids.map((id) => [id, { rsvp_summary: SUMMARY, occurrences: {} }]))));
+        meetingService['getMeetingRsvpSummaries'] = summaries;
+      });
+
+      it('asks only for the organized meetings the list shows, then for each page Show more adds', () => {
+        const store = createPaged();
+        const guests = Array.from({ length: 5 }, (_, index) => buildMeeting({ id: `g-${index}`, start_time: inDays(index + 1).toISOString() }));
+        upcoming$.next([...organized(30), ...guests]);
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledTimes(1);
+        const firstPage = summaries.mock.calls[0][0] as string[];
+        expect(firstPage.length).toBeLessThan(MEETINGS_HOME_PAGE_SIZE);
+        expect(firstPage.every((id) => id.startsWith('o-'))).toBe(true);
+        const shown = store.groups().flatMap((group) => group.rows);
+        expect(shown.filter((row) => row.meeting.id.startsWith('o-')).every((row) => row.meeting.rsvp_summary === SUMMARY)).toBe(true);
+
+        store.loadMore();
+        TestBed.tick();
+        expect(summaries).toHaveBeenCalledTimes(2);
+        expect((summaries.mock.calls[1][0] as string[]).some((id) => firstPage.includes(id))).toBe(false);
+      });
+
+      it('asks nothing for meetings without RSVPs, and again for the rows on screen after the list reloads', () => {
+        createPaged();
+        upcoming$.next(organized(3, { is_invite_responses_enabled: false }));
+        TestBed.tick();
+        expect(summaries).not.toHaveBeenCalled();
+
+        upcoming$.next(organized(3));
+        TestBed.tick();
+        upcoming$.next(organized(3));
+        TestBed.tick();
+        expect(summaries).toHaveBeenCalledTimes(2);
+        expect(summaries).toHaveBeenLastCalledWith(['o-0', 'o-1', 'o-2']);
+      });
+
+      it('stops showing counts for a meeting that no longer takes RSVPs, and keeps them when a later batch fails', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const store = createPaged();
+        upcoming$.next(organized(2));
+        TestBed.tick();
+        summaries.mockReturnValue(throwError(() => new Error('down')));
+        upcoming$.next([organized(1, { is_invite_responses_enabled: false })[0], organized(2)[1]]);
+        TestBed.tick();
+
+        expect(store.upcomingRows().map((row) => row.meeting.rsvp_summary)).toEqual([undefined, SUMMARY]);
+        consoleError.mockRestore();
+      });
+
+      it('asks for a date still in its join buffer that the Past tab lists', () => {
+        const store = createPaged();
+        store.setTab('past');
+        const started = new Date(Date.now() - 70 * 60_000).toISOString();
+        upcoming$.next([buildMeeting({ id: 'o-live', organizer: true, start_time: started, duration: 60 })]);
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledWith(['o-live']);
+      });
+
+      it('asks only for the overlapping date the Next card shows, not the ones it hides', () => {
+        const store = createPaged();
+        store.setTab('past');
+        const start = new Date(Date.now() + 5 * 60_000).toISOString();
+        upcoming$.next(['o-a', 'o-b', 'o-c'].map((id) => buildMeeting({ id, organizer: true, start_time: start })));
+        TestBed.tick();
+
+        expect(store.concurrentNextRows().length).toBe(3);
+        expect(summaries).toHaveBeenCalledWith([store.nextCardRow()?.meeting.id]);
+      });
+
+      it('drops a response for an older load of the list', () => {
+        const first = new Subject<Record<string, MeetingRsvpSummaryPatch>>();
+        summaries.mockReturnValueOnce(first);
+        const store = createPaged();
+        upcoming$.next(organized(1));
+        TestBed.tick();
+        summaries.mockReturnValueOnce(of({}));
+        upcoming$.next(organized(1));
+        TestBed.tick();
+
+        first.next({ 'o-0': { rsvp_summary: SUMMARY, occurrences: {} } });
+        TestBed.tick();
+        expect(store.upcomingRows()[0].meeting.rsvp_summary).toBeUndefined();
+      });
+
+      it('leaves the rows without counts when the request fails, without asking again until the list reloads', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        summaries.mockReturnValue(throwError(() => new Error('down')));
+        const store = createPaged();
+        upcoming$.next(organized(2));
+        TestBed.tick();
+        store.setSearch('o');
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledTimes(1);
+        expect(store.upcomingRows().every((row) => row.meeting.rsvp_summary === undefined)).toBe(true);
+        consoleError.mockRestore();
+      });
+    });
+
     it('loads the next server page once the loaded rows are shown, and stops when the cursor ends', () => {
       const store = createPaged();
       store.setTab('past');
       pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
       TestBed.tick();
+      expect(store.pastPartial()).toBe(true);
 
       expect(store.hasMore()).toBe(true);
       store.loadMore();
@@ -1174,6 +1520,120 @@ describe('MeetingsHomeStore', () => {
       TestBed.tick();
       expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
       expect(store.hasMore()).toBe(false);
+      expect(store.pastPartial()).toBe(false);
+    });
+
+    it('overlays an ended-date poll on the loaded pages without reloading them, and keeps the Last card empty', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 5, 'cursor-2'));
+        TestBed.tick();
+        const calls = past.mock.calls.length;
+        const response$ = new Subject<PastMeeting[]>();
+        recentPast.mockReturnValue(response$);
+
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        expect(recentPast).toHaveBeenCalledTimes(1);
+        expect(past).toHaveBeenCalledTimes(calls);
+
+        const updated = { ...pastPage('a', 1).meetings[0], has_recording: true } as PastMeeting;
+        response$.next([buildPastMeeting('new', inDays(-0.5)), updated]);
+        TestBed.tick();
+        expect(store.loading()).toBe(false);
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 6);
+        expect(store.pastRows()[0].meeting.id).toBe('new');
+        expect(store.pastRows().find((row) => row.meeting.id === 'a0')?.meeting).toEqual(updated);
+        expect(store.hasMore()).toBe(true);
+        expect(store.lastMeeting()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('swaps in polled copies but adds no new rows while the loaded past list is searched', async () => {
+      vi.useFakeTimers();
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', 2));
+        TestBed.tick();
+        store.setSearch('Past a');
+        await vi.advanceTimersByTimeAsync(300);
+        TestBed.tick();
+        expect(past).toHaveBeenLastCalledWith('Past a', MEETINGS_HOME_NO_PAST_FILTERS);
+        pastPages.at(-1)?.next(pastPage('a', 2));
+        TestBed.tick();
+        const response$ = new Subject<PastMeeting[]>();
+        recentPast.mockReturnValue(response$);
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+
+        const restored = pastPage('a', 1).meetings[0];
+        response$.next([buildPastMeeting('other', inDays(-0.5)), restored]);
+        TestBed.tick();
+        expect(store.pastRows().map((row) => row.meeting.id)).toEqual(['a0', 'a1']);
+        expect(store.pastRows()[0].meeting).toBe(restored);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops a poll that a newer past load overtook', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', 2));
+        TestBed.tick();
+        const response$ = new Subject<PastMeeting[]>();
+        recentPast.mockReturnValue(response$);
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+
+        // A delete refreshes the past list while the poll is in flight; the poll's copy of the deleted meeting is dropped.
+        pastMeetingsRefresh$.next();
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('a', 1));
+        response$.next(pastPage('a', 2).meetings);
+        TestBed.tick();
+        expect(store.pastRows().map((row) => row.meeting.id)).toEqual(['a0']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops a poll that answers after a scope change', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', 2));
+        TestBed.tick();
+        const response$ = new Subject<PastMeeting[]>();
+        recentPast.mockReturnValue(response$);
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+
+        identity.set('viewer-b');
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('c', 2));
+        response$.next([buildPastMeeting('stale', inDays(-0.5))]);
+        TestBed.tick();
+        expect(store.pastRows().map((row) => row.meeting.id)).toEqual(['c0', 'c1']);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('reloads from the first page with the search, and drops a next page of the earlier query', async () => {
@@ -1411,6 +1871,25 @@ describe('MeetingsHomeStore', () => {
         TestBed.tick();
 
         expect(store.filterOptionRows().map((row) => row.meeting.id)).toEqual([]);
+      });
+
+      it('marks the past rows partial until an unfiltered, last first page loads after the filters clear', () => {
+        const store = createPaged();
+        loadPast(store);
+        expect(store.pastPartial()).toBe(false);
+
+        store.setFilters({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-2' });
+        TestBed.tick();
+        pastPages[1].next({ meetings: [] });
+        TestBed.tick();
+        store.setFilters(MEETINGS_HOME_DEFAULT_FILTERS);
+        TestBed.tick();
+
+        expect(store.hasActiveQuery()).toBe(false);
+        expect(store.pastPartial()).toBe(true);
+        pastPages[2].next({ meetings: [] });
+        TestBed.tick();
+        expect(store.pastPartial()).toBe(false);
       });
 
       it('offers values from the narrowed rows too, beside the last unfiltered load', () => {
@@ -2032,6 +2511,58 @@ describe('MeetingsHomeStore', () => {
       TestBed.tick();
 
       expect(past).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('artifact restore', () => {
+    type Row = Parameters<MeetingsHomeStore['isArtifactDeleted']>[0];
+    const deletedRow = { key: 'pm-1', meeting: { id: 'pm-1', recording_deleted: true } } as unknown as Row;
+
+    it('stops counting a restored artifact as deleted whatever the feed says, until it is deleted again', () => {
+      const store = create();
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(false);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(true);
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(false);
+    });
+
+    it('moves a restore out of the session deletes, one artifact at a time', () => {
+      const store = create();
+      store.applyArtifactDeleted('pm-1', 'recording');
+      store.applyArtifactDeleted('pm-1', 'transcript');
+
+      store.applyArtifactRestored('pm-1', 'transcript');
+
+      expect(store.deletedArtifacts().get('pm-1')).toEqual(new Set(['recording']));
+    });
+
+    it('counts a restored recording as waiting for its link until the lookup returns it', () => {
+      const store = create();
+      expect(store.isRecordingLinkPending('pm-1')).toBe(false);
+
+      meetingService['getPastMeetingRecording'] = vi.fn(() => NEVER);
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(store.isRecordingLinkPending('pm-1')).toBe(true);
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.isRecordingLinkPending('pm-1')).toBe(false);
+    });
+
+    it("keeps a restored recording's link from a fresh lookup, and drops it when the recording is deleted again", () => {
+      const store = create();
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('pm-1', { waitForRestoredLink: true });
+      expect(store.restoredRecordingUrl('pm-1')).toBe('https://zoom.example/large');
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
     });
   });
 });

@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, profile, lfx-profile, github, linkedin, identities]
 last_generated: 2026-10-30
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -40,11 +40,11 @@ A field your LFX profile leaves empty shows "Not provided".
 
 The card updates straight away. Your new name, email and picture are also copied onto your mentor and mentee profiles, if you have them. On a register page, the details on the card when you select **Submit** are the ones your new profile uses.
 
-The first time you save in a session, or after your authorization has expired, you may be asked to authorize the change first. When you do, you land on **Profile & Account** rather than back on the mentorship page, and your save finishes there. A new name is still copied onto your mentorship profiles. Anything you had typed into the mentorship form and not submitted is lost. To avoid losing a half-filled form, edit your LFX profile before you start a register form.
+The first time you save in a session, or after your authorization has expired, you may be asked to authorize the change first. When you do, you land on your [**Profile**](https://app.lfx.dev/profile) page rather than back on the mentorship page, and your save finishes there. A new name is still copied onto your mentorship profiles. Anything you had typed into the mentorship form and not submitted is lost. To avoid losing a half-filled form, edit your LFX profile before you start a register form.
 
-Changes you save on **Profile & Account** are copied the same way: a new name or picture reaches your mentor and mentee profiles. See [Edit Your Profile](../../profile/edit-profile/).
+Changes you save on [**Account & Settings › Personal information**](https://app.lfx.dev/account/personal-information) are copied the same way: a new name or picture reaches your mentor and mentee profiles. See [Edit Your Profile](../../profile/edit-profile/).
 
-The panel is the same one used under **Profile & Account**. See [Edit Your Profile](../../profile/edit-profile/) for its fields and limits.
+The panel holds the same fields as **Account & Settings › Personal information**, plus a **Primary Email Address** section. See [Edit Your Profile](../../profile/edit-profile/) for the other fields and their limits. Choosing a different primary email in the panel saves straight away, separately from **Save Changes**, so **Cancel** doesn't undo it. On Account & Settings, your primary email is chosen with **Make Primary** on [Email settings](../../account/settings/#email-settings).
 
 ## Connect GitHub or LinkedIn
 
@@ -57,7 +57,7 @@ The panel is the same one used under **Profile & Account**. See [Edit Your Profi
 You leave the page to sign in. Where you come back to depends on the page you started from:
 
 - From **Become a Mentor**, you come back to the same page with the account on the card and the message "Identity linked successfully." A connected GitHub account is also added to your mentorship profiles as a link.
-- From any other page, you land on **Profile & Account → Identities**, which shows the new account. Your GitHub link is not added to your mentorship profiles yet. Go back to the mentorship page, select **Edit LFX Profile**, then **Save Changes** to add it. A register form you submit afterwards picks it up on its own.
+- From any other page, you land on [**Account & Settings › Identities**](https://app.lfx.dev/account/identities), which shows the new account. Your GitHub link is not added to your mentorship profiles yet. Go back to the mentorship page, select **Edit LFX Profile**, then **Save Changes** to add it. A register form you submit afterwards picks it up on its own.
 
 Anything you have typed into a form on the page and not yet submitted is lost when you leave to sign in. Connect your accounts before you fill in a register form.
 
@@ -68,7 +68,7 @@ Anything you have typed into a form on the page and not yet submitted is lost wh
 | **Edit LFX Profile** is disabled                          | Your profile could not be loaded. Reload the page.                                                                                |
 | **Connect** is disabled                                   | You are viewing as another user. Connecting would link the account to you, not to them.                                           |
 | No **Connect** button, and the row says "Not provided"    | Your connected accounts could not be loaded. Reload the page.                                                                     |
-| "That account is already linked to another LFX profile."  | Open **Profile & Account → Identities** to sort it out. See [Identities](../../account/identities/).                              |
+| "That account is already linked to another LFX profile."  | Open **Account & Settings › Identities** to sort it out. See [Identities](../../account/identities/).                             |
 | "Authorization finished, but the account was not linked." | Select **Connect** to try again.                                                                                                  |
 | "Mentorship profile not updated"                          | Your LFX profile or account saved, but your mentorship profile still shows the old details. Save your LFX profile again to retry. |
 

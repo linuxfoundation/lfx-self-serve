@@ -98,6 +98,16 @@ describe('UiToastComponent', () => {
     expect(toast().classList).not.toContain('w-[420px]');
   });
 
+  it('grows past 420px, up to the window, when wide', async () => {
+    const wide = TestBed.createComponent(UiToastComponent);
+    wide.componentRef.setInput('wide', true);
+    await wide.whenStable();
+    const classes = (wide.nativeElement as HTMLElement).classList;
+    expect(classes).toContain('max-w-[calc(100vw-32px)]');
+    expect(classes).not.toContain('max-w-[min(420px,calc(100vw-32px))]');
+    wide.destroy();
+  });
+
   describe('dark', () => {
     it('shows a success-400 check, a medium title and a neutral-300 description', async () => {
       await setup((instance) => {
@@ -119,6 +129,25 @@ describe('UiToastComponent', () => {
       await setup((instance) => instance.description.set('Second line.'));
       expect(toast().querySelector('[data-testid="ui-toast-icon"]')).toBeNull();
       expect(toast().querySelector('[data-testid="ui-toast-description"]')?.className).toBe('block copy-13');
+    });
+
+    it('draws its actions as small filled buttons with hover, pressed and focus states, 16px off the text', async () => {
+      await setup((instance) => {
+        instance.variant.set('dark');
+        instance.actions.set([{ label: 'View meeting', run: vi.fn() }]);
+      });
+      const action = toast().querySelector('[data-testid="ui-toast-action"]') as HTMLElement;
+      expect(Array.from(action.classList)).toEqual(
+        expect.arrayContaining([
+          'h-ui-xsmall',
+          'bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)]',
+          'hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)]',
+          'active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)]',
+          'text-ui-background-100',
+          'focus-visible:shadow-ui-accent-400',
+        ])
+      );
+      expect(toast().querySelector('[data-testid="ui-toast-actions"]')?.classList).toContain('ml-[16px]');
     });
 
     it('dismisses itself after 3 seconds', async () => {
@@ -394,6 +423,16 @@ describe('UiToastService', () => {
     const pane = region()?.closest('.cdk-overlay-pane') as HTMLElement;
     expect(pane.style.marginBottom).toBe('16px');
     expect(pane.style.marginRight).toBe('16px');
+  });
+
+  it('masks a toast from Session Replay only when asked, for text that names people', async () => {
+    service.show({ message: 'Resent to 1 of 2 guests', description: "1 couldn't be resent: Ada.", mask: true });
+    service.show({ message: 'Saved.' });
+    await flush();
+
+    const toast = (message: string) => toasts().find((item) => item.textContent?.includes(message));
+    expect(toast('Resent to 1 of 2 guests')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(toast('Saved.')?.hasAttribute('data-dd-privacy')).toBe(false);
   });
 
   it('stacks dark toasts bottom-centre and the rest bottom-right, unless a position is given', async () => {

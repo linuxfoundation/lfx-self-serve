@@ -6,12 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { debounceTime, distinctUntilChanged, map } from 'rxjs';
 
-import {
-  AUDIENCE_CUSTOM_CREATABLE_SIGNALS,
-  AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS,
-  AUDIENCE_SIGNAL_INFO,
-  AUDIENCE_SPEAKER_SCOPES,
-} from '@lfx-one/shared/constants';
+import { AUDIENCE_CUSTOM_CREATABLE_SIGNALS, AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS, AUDIENCE_SIGNAL_INFO } from '@lfx-one/shared/constants';
 import type { AudienceListRef, AudienceListSearchResult, AudienceSignal } from '@lfx-one/shared/interfaces';
 
 /**
@@ -54,9 +49,6 @@ export class AudienceMissingSignalsComponent {
 
   // === Forms ===
   protected readonly searchControl = new FormControl('', { nonNullable: true });
-
-  // === Constants ===
-  protected readonly speakerScopes = AUDIENCE_SPEAKER_SCOPES;
 
   // === Computed Signals ===
   /** Each missing signal with the same label and guidance the review grid uses for its buckets. */

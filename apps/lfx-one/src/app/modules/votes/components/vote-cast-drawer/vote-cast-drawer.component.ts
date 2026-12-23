@@ -17,6 +17,7 @@ import { PollType } from '@lfx-one/shared';
 import {
   INVITATION_NOT_FOUND,
   VOTE_BALLOT_ENDED_STATE,
+  VOTE_BALLOT_STALE_STATE,
   VOTE_BALLOT_FINAL_NOTICE,
   VOTE_BALLOT_FINAL_STATE,
   VOTE_BALLOT_NOT_FOUND,
@@ -45,6 +46,7 @@ import {
 import {
   buildBallotCommentPrompts,
   buildCommentResponses,
+  buildMeekStvSeatNote,
   buildVoteBallotQuestions,
   canChangeSubmittedBallot,
   getCommentPromptsData,
@@ -66,6 +68,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
 import {
@@ -92,6 +95,7 @@ import { ExternalLinksDirective } from '@shared/directives/external-links.direct
   selector: 'lfx-vote-cast-drawer',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     ExternalLinksDirective,
     LinkifyHtmlPipe,
     VoteDescriptionPipe,
@@ -124,6 +128,8 @@ export class VoteCastDrawerComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
+  /** The ballot's ETag as read together with the ballot the change editor shows; sent as `If-Match` so a change after someone else's is refused. */
+  private ballotEtag: string | null = null;
   private readonly platformId = inject(PLATFORM_ID);
   private readonly document = inject(DOCUMENT);
 
@@ -195,6 +201,8 @@ export class VoteCastDrawerComponent {
   });
   protected readonly ballotFinalText = VOTE_BALLOT_FINAL_STATE;
   protected readonly isRankedPoll: Signal<boolean> = this.initIsRankedPoll();
+  /** Meek STV ballots say how many seats are being filled (#6669); null for other methods or an unknown count. */
+  protected readonly seatNote: Signal<string | null> = computed(() => buildMeekStvSeatNote(this.vote()?.poll_type, this.vote()?.num_winners));
   protected readonly questions: Signal<PollQuestion[]> = this.initQuestions();
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.vote()?.allow_abstain);
   protected readonly submitDisabled: Signal<boolean> = this.initSubmitDisabled();
@@ -556,6 +564,8 @@ export class VoteCastDrawerComponent {
                 this.ballotError.set(true);
                 return null;
               }
+              // Taken with the ballot the editor shows, so a later read of the same ballot cannot change what a change sends.
+              this.ballotEtag = this.voteService.getBallotEtag(id);
               return ballot;
             }),
             catchError(() => {
@@ -796,7 +806,7 @@ export class VoteCastDrawerComponent {
     commentResponses: CommentResponseInput[] | undefined
   ): void {
     this.voteService
-      .updateMyResponse(voteUid, { abstain, user_vote_content: userVoteContent, comment_responses: commentResponses ?? [] })
+      .updateMyResponse(voteUid, { abstain, user_vote_content: userVoteContent, comment_responses: commentResponses ?? [] }, this.ballotEtag)
       .pipe(
         takeUntil(this.cancelSubmit$),
         takeUntilDestroyed(this.destroyRef),
@@ -850,6 +860,12 @@ export class VoteCastDrawerComponent {
           }
           if (status === 429) {
             this.messageService.add({ severity: 'warn', summary: 'Too many requests', detail: VOTE_RATE_LIMITED_MESSAGE, life: 5000 });
+            return;
+          }
+          // The ballot changed after this editor read it. Reopening reads it again; a retry from here would be refused again.
+          if (status === 412) {
+            this.messageService.add({ severity: 'warn', summary: 'Ballot changed', detail: VOTE_BALLOT_STALE_STATE, life: 5000 });
+            this.visible.set(false);
             return;
           }
           this.messageService.add({

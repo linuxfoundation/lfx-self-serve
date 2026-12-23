@@ -19,8 +19,10 @@
       @if (showFoundation()) {
         <th class="w-[17%]">Foundation</th>
       }
-      <th [class]="showFoundation() ? 'w-[17%]' : 'w-[20%]'">Group / Meeting</th>
-      <th class="w-[10%]">Source</th>
+      @if (showOrigin()) {
+        <th [class]="showFoundation() ? 'w-[17%]' : 'w-[20%]'">Group / Meeting / List</th>
+        <th class="w-[10%]">Source</th>
+      }
       <th class="w-[12%]">Shared By</th>
       <th class="w-[11%]">Date</th>
       <th [class]="actionsColumnClass()">Actions</th>
@@ -136,31 +138,33 @@
         </td>
       }
 
-      <!-- Group / Meeting column -->
-      <td>
-        @if (doc.sourceLink; as link) {
-          <a
-            [routerLink]="link.commands"
-            [state]="link.kind === 'group' ? (groupLinkState() ?? undefined) : undefined"
-            class="lfx-table-name-link text-xs"
-            [attr.data-testid]="testIdPrefix() + '-source-link-' + doc.id">
-            {{ doc.groupOrMeetingName }}
-          </a>
-        } @else {
-          <span class="text-xs text-gray-700">{{ doc.groupOrMeetingName || '—' }}</span>
-        }
-      </td>
+      @if (showOrigin()) {
+        <!-- Group / Meeting / List column -->
+        <td>
+          @if (doc.sourceLink; as link) {
+            <a
+              [routerLink]="link.commands"
+              [state]="link.kind === 'group' ? (groupLinkState() ?? undefined) : undefined"
+              class="lfx-table-name-link text-xs"
+              [attr.data-testid]="testIdPrefix() + '-source-link-' + doc.id">
+              {{ doc.groupOrMeetingName }}
+            </a>
+          } @else {
+            <span class="text-xs text-gray-700">{{ doc.groupOrMeetingName || '—' }}</span>
+          }
+        </td>
 
-      <!-- Source column — folders are containers, not content; suppress the tag. -->
-      <td>
-        @if (!doc.isFolder) {
-          <lfx-tag
-            [value]="doc.source | myDocumentSourceTag: 'label'"
-            [severity]="doc.source | myDocumentSourceTag: 'severity'"
-            [attr.data-testid]="testIdPrefix() + '-source-tag-' + doc.id">
-          </lfx-tag>
-        }
-      </td>
+        <!-- Source column — folders are containers, not content; suppress the tag. -->
+        <td>
+          @if (!doc.isFolder) {
+            <lfx-tag
+              [value]="doc.source | myDocumentSourceTag: 'label'"
+              [severity]="doc.source | myDocumentSourceTag: 'severity'"
+              [attr.data-testid]="testIdPrefix() + '-source-tag-' + doc.id">
+            </lfx-tag>
+          }
+        </td>
+      }
 
       <!-- Shared By column -->
       <td>
@@ -276,7 +280,7 @@
               tooltipPosition="top">
             </lfx-button>
           }
-          @if (canManage() && doc.manageableType) {
+          @if (doc.manageableType && (canManage() || doc.source === 'mailing_list')) {
             <lfx-menu
               #manageMenu
               [model]="manageMenus().get(doc.id)"

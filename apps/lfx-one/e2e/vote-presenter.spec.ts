@@ -16,8 +16,8 @@
  *   - the link-first share panel fits at 1920x1080, 1024x768 and a 390x844 phone with no horizontal scroll
  *
  * Every vote request is stubbed with page.route, so navigation goes through the SPA router (page.route cannot
- * intercept the server-side fetch of a hard navigation). axe runs on the open and ended states; the quorum state is
- * not rendered because quorum_percentage is absent from GET /votes/{uid} (#4140).
+ * intercept the server-side fetch of a hard navigation). axe runs on the open and ended states of a plurality vote; the
+ * Majority quorum line and verdict banner (#6392) are not covered yet.
  *
  * These specs skip locally without TEST_USERNAME / TEST_PASSWORD (shared test credentials, see #4413) and are not
  * run in CI, so they have not been executed against a live server in this PR.

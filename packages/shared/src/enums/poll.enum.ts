@@ -24,6 +24,21 @@ export enum PollStatus {
 }
 
 /**
+ * Votes list sort order (#6568, #6939, #6781)
+ * @description Values are the `sort` query param `GET /api/votes` accepts; ordering rules live in `compareVotesBySort`.
+ * `RECENTLY_CLOSED` (#6939) orders ended votes by actual closure time rather than scheduled deadline.
+ * `LOWEST_TURNOUT` (#6781) orders open votes by response rate, lowest first; the redesigned list offers it to managers only.
+ */
+export enum VoteSort {
+  CLOSING_SOONEST = 'closing_soonest',
+  CLOSING_LATEST = 'closing_latest',
+  RECENTLY_CLOSED = 'recently_closed',
+  CREATED_NEWEST = 'created_newest',
+  CREATED_OLDEST = 'created_oldest',
+  LOWEST_TURNOUT = 'lowest_turnout',
+}
+
+/**
  * User's vote response status
  * @description Status of a user's participation in a poll
  */

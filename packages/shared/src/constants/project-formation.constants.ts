@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ProjectStage } from '../enums/project-stage.enum';
+import { UUID_REGEX } from './regex.constants';
 
 /**
  * Short display labels for the Formation sub-stages — the project dashboard's "Stage Formation ·
@@ -101,4 +102,34 @@ export const FORMATION_RECORD_ERROR_MESSAGES = {
   conflict: 'Someone else changed this project. Reload to see the latest, then try again.',
   notFound: "This project couldn't be found.",
   generic: "Couldn't save. Try again.",
+} as const;
+
+/** Keys `PUT /api/formations/:projectUid/sources` accepts (#7190). An empty string clears a marker. */
+export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'formation_mailing_list_uid'] as const;
+
+/**
+ * Shape of a formation mailing list uid. It is not always a UUID: lists synced from v1 carry the numeric Groups.io id (e.g. `157996`),
+ * while lists created in v2 carry a UUID. Committees are v2-native, so the formation committee uid is still checked as a UUID.
+ */
+export const FORMATION_MAILING_LIST_UID_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** The accepted shape per editable marker: a committee uid is a UUID, a mailing list uid is any id (v1 lists use a numeric one). */
+export const FORMATION_SOURCE_UID_SHAPE: Record<(typeof FORMATION_SOURCES_EDITABLE_KEYS)[number], RegExp> = {
+  formation_committee_uid: UUID_REGEX,
+  formation_mailing_list_uid: FORMATION_MAILING_LIST_UID_REGEX,
+};
+
+/** `code` on the 400 when a picked committee or mailing list is not one of the project's own. */
+export const INVALID_FORMATION_SOURCE_CODE = 'INVALID_FORMATION_SOURCE';
+
+/** Success toast copy for the formation committee / mailing list markers (#7190). */
+export const FORMATION_SOURCES_SUCCESS_MESSAGE = 'Formation committee and mailing list updated.';
+
+/** User-facing copy for the formation sources write (#7190). The permission and conflict copy is shared with the record edit. */
+export const FORMATION_SOURCES_ERROR_MESSAGES = {
+  invalidSource: "That committee or mailing list isn't on this project. Pick one from the list.",
+  loadFailed: "Couldn't load this project's committees and mailing lists. The fields above can still be saved.",
+  notFormationTeam: 'Only the formation team can change the formation committee and mailing list.',
+  savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't.",
+  savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't.",
 } as const;

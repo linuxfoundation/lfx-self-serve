@@ -2,7 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT } from '@angular/common';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, output, Signal } from '@angular/core';
+import {
+  afterNextRender,
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  output,
+  Signal,
+} from '@angular/core';
 import { UiToastAction, UiToastVariant } from '@lfx-one/shared/interfaces';
 
 /**
@@ -38,6 +50,8 @@ export class UiToastComponent {
   public readonly variant = input<UiToastVariant>('default');
   /** A second, quieter line under the message. */
   public readonly description = input<string>('');
+  /** Lets a short message keep to one line past the 420px maximum width; it still wraps in a window too narrow for it. */
+  public readonly wide = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Up to two action buttons; any more are ignored. Running one dismisses the toast. */
   public readonly actions = input<UiToastAction[]>([]);
   /** Milliseconds before it dismisses itself; `0` for never is for static previews, as only `error` can be closed. Leave unset for 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
@@ -51,6 +65,9 @@ export class UiToastComponent {
   protected readonly dismissClasses: Signal<string> = this.initDismissClasses();
   protected readonly messageClasses: Signal<string> = this.initMessageClasses();
   protected readonly descriptionClasses: Signal<string> = this.initDescriptionClasses();
+  protected readonly actionsClasses: Signal<string> = computed(() =>
+    this.variant() === 'dark' ? 'ml-[16px] flex shrink-0 gap-[8px]' : 'flex shrink-0 gap-[8px]'
+  );
 
   private readonly resolvedDuration: Signal<number> = this.initResolvedDuration();
   private remaining = 0;
@@ -131,8 +148,8 @@ export class UiToastComponent {
   private initHostClasses(): Signal<string> {
     return computed(() => {
       // Exact px, not rem; 14px root. 12px vertical padding and 420px maximum width are library values.
-      const base =
-        'flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center rounded-ui-md py-[12px] shadow-modal copy-14 forced-colors:border forced-colors:border-[color:CanvasText]';
+      const base = 'flex w-fit items-center rounded-ui-md py-[12px] shadow-modal copy-14 forced-colors:border forced-colors:border-[color:CanvasText]';
+      const width = this.wide() ? 'max-w-[calc(100vw-32px)]' : 'max-w-[min(420px,calc(100vw-32px))]';
       // Library: 12px gap, 16px/12px sides, 56px min height; the dark feedback toast hugs its line with a 10px gap and 14px/16px sides.
       const box = this.variant() === 'dark' ? 'gap-[10px] pl-[14px] pr-[16px]' : 'min-h-[56px] gap-[12px] pl-[16px] pr-[12px]';
       const variants = {
@@ -143,7 +160,7 @@ export class UiToastComponent {
         // Background-100 ink is white here, and stays legible when the dark theme flips neutral-900 to a light surface.
         dark: 'bg-ui-neutral-900 text-ui-background-100',
       };
-      return `${base} ${box} ${variants[this.variant()]}`;
+      return `${base} ${width} ${box} ${variants[this.variant()]}`;
     });
   }
 
@@ -158,6 +175,7 @@ export class UiToastComponent {
           const primary =
             'bg-ui-accent-500 text-ui-white hover:bg-[color-mix(in_srgb,var(--ui-accent-500)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-accent-500)_76%,var(--ui-slate-900))]';
           const accent = action.primary && this.variant() === 'default';
+          if (this.variant() === 'dark') return { action, classes: this.darkActionClasses() };
           return { action, classes: `${shape} ${accent ? primary : this.quietInk()}` };
         })
     );
@@ -208,6 +226,12 @@ export class UiToastComponent {
   // shortcut: native buttons in the default-size tertiary look, with its exact 4px focus halo. revisit: when lfx-ui-button gets an on-colour variant (white ink)
   private buttonBase(): string {
     return 'inline-flex h-ui-small cursor-pointer items-center justify-center whitespace-nowrap border border-transparent transition-colors duration-ui-base ease-ui-standard motion-reduce:transition-none focus:outline-none focus-visible:shadow-[0_0_0_4px] focus-visible:shadow-ui-accent-100 forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
+  }
+
+  // Small filled button with a 2px ring, as the dark feedback toast draws its actions.
+  // shortcut: background-100 mixed in at 12/24/32% for rest, hover and pressed. revisit: when the library ships alpha tokens.
+  private darkActionClasses(): string {
+    return 'inline-flex h-ui-xsmall cursor-pointer items-center justify-center gap-[4px] whitespace-nowrap rounded-[11px] border border-transparent bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)] px-[8px] button-14 text-[13px]/[18px] text-ui-background-100 transition-colors duration-ui-fast ease-ui-standard hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)] active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)] focus:outline-none focus-visible:shadow-[0_0_0_2px] focus-visible:shadow-ui-accent-400 motion-reduce:transition-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
   }
 
   // shortcut: literal white at 16% for the hover on success and error toasts. revisit: when the library ships a white-alpha token.

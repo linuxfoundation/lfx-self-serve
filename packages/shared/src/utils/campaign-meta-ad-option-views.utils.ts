@@ -3,7 +3,7 @@
 
 import { META_AD_OPTION_FIELDS } from '../constants/campaign.constants';
 import type { MetaAdOptionsEnabled, MetaAdOptionView } from '../interfaces/campaign.interface';
-import { metaAdOptionApplies, metaAdOptionLabel } from './campaign-meta-ad-options.utils';
+import { metaAdOptionApplies, metaAdOptionLabel, metaAdOptionValueLabel } from './campaign-meta-ad-options.utils';
 import { metaCallToActionAllowedWithLeadForm } from './campaign-meta-lead-form.utils';
 
 // Its own file because it reads both the ad-option and the lead-form rules, and the lead-form utils already
@@ -18,10 +18,10 @@ export function metaAdOptionViews(enabled: MetaAdOptionsEnabled, objective: stri
   return META_AD_OPTION_FIELDS.filter((field) => enabled[field.key] === true && metaAdOptionApplies(field, objective)).map((field) => ({
     key: field.key,
     label: field.label,
-    notSetLabel: `Not set (${metaAdOptionLabel(field.values[0])})`,
+    notSetLabel: field.notSetLabel ?? `Not set (${metaAdOptionLabel(field.values[0])})`,
     options: field.values.map((value) => ({
       value,
-      label: metaAdOptionLabel(value),
+      label: metaAdOptionValueLabel(field, value),
       disabled:
         (field.key === 'optimizationGoal' && value === 'LANDING_PAGE_VIEWS' && manualBidding) ||
         (field.key === 'callToAction' && !metaCallToActionAllowedWithLeadForm(value, leadFormRequested)),

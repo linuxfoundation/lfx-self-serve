@@ -7,6 +7,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   CAMPAIGN_JOB_POLL_INTERVAL_MS,
   CREATIVE_ASSET_CANCELLED_UPLOADING_MESSAGE,
+  CREATIVE_ASSET_DOCUMENT_MIME_TYPE,
   CREATIVE_ASSET_CANCELLED_WAITING_MESSAGE,
   CREATIVE_ASSET_EMPTY_MESSAGE,
   CREATIVE_ASSET_FAILED_FALLBACK_MESSAGE,
@@ -18,14 +19,18 @@ import {
   CREATIVE_ASSET_READ_RETRIES,
   CREATIVE_ASSET_REFUSED_FALLBACK_MESSAGE,
   CREATIVE_ASSET_SUBFOLDER_MESSAGE,
-  CREATIVE_ASSET_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_UPLOADED_MESSAGE,
-  CREATIVE_ASSET_WRONG_TYPE_MESSAGE,
+  CREATIVE_ASSET_VIDEO_MIME_TYPE,
+  creativeAssetTooLargeMessage,
+  creativeAssetUploadMaxBytes,
+  creativeAssetWrongTypeMessage,
   isCreativeAssetMimeType,
   JOB_LOST_MESSAGE,
   MONITOR_ACCOUNT_SOURCE_CONNECTION,
   MONITOR_ACCOUNT_SOURCE_LEGACY,
   MONITOR_ACCOUNT_SOURCE_PARAM,
+  MONITOR_ACCOUNT_WIDE_PARAM,
+  CAMPAIGN_NEWSLETTER_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import {
   AudienceAttachExistingRequest,
@@ -37,8 +42,14 @@ import {
   AudienceDiscoverRequest,
   AudienceDiscoverySSEEventType,
   AudienceLastSentEmail,
+  AudienceNewsletterBrand,
+  CampaignUpcomingEventsResult,
+  CampaignNewsletterSuggestionsRequest,
+  CampaignNewsletterSuggestionsResult,
   AudienceListSearchResult,
   AudienceMasterListBrief,
+  AudienceDescribeListsRequest,
+  AudienceListDescription,
   AudiencePreviewCount,
   AudiencePreviewCountRequest,
   AudienceQaResult,
@@ -49,6 +60,7 @@ import {
   BulkKeywordActionResponse,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
+  CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBriefPersistResult,
   CampaignBriefRefineRequest,
@@ -62,6 +74,7 @@ import {
   CampaignCreateRequest,
   CampaignCreateResponse,
   CampaignDeliveryType,
+  CampaignEmailHeroImage,
   CampaignEmailSegment,
   CampaignSendWorkflowRequest,
   CampaignSendWorkflowResult,
@@ -82,7 +95,9 @@ import {
   CreativeAssetLibrary,
   CreativeAssetPlan,
   CreativeAssetQueueItem,
+  CreativeAssetQueueKind,
   CreativeAssetQueueRefusal,
+  CreativeAssetRole,
   CreativeAssetUploadOwner,
   CreativeAssetUploadResult,
   GenerateEmailCopyResult,
@@ -91,12 +106,24 @@ import {
   GoogleAdsGeoTargetSearchOptions,
   GoogleAdsGeoTargetSearchResult,
   LinkedInGeoSearchResult,
+  LinkedInScheduleUpdateParams,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
   LinkedInAudiencesResult,
   LinkedInConversionsResult,
+  LinkedInLeadFormsResult,
   LinkedInTargetingSearchFacet,
   LinkedInTargetingSearchResult,
+  LinkedInTargetingUpdateParams,
+  CampaignServiceRedditCampaignTargetingRead,
+  RedditTargetingUpdateParams,
+  RedditTargetingUpdateRequest,
+  LinkedInTargetingUpdateRequest,
+  LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   HubSpotEmailMonitorResponse,
   HubSpotEmailSearchResult,
@@ -104,9 +131,17 @@ import {
   HubSpotUtmLookupResult,
   KeywordMetricsResponse,
   MetaCustomAudiencesResult,
+  RedditCustomAudiencesResult,
+  RedditRetargetingAudienceCreateRequest,
+  RedditRetargetingAudienceResult,
+  RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaPixelsResult,
+  MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
+  RedditTargetingSearchResult,
+  RedditTargetingSearchType,
   LinkedInAccount,
   LinkedInCreateAccountResult,
   LinkedInMonitorResponse,
@@ -130,23 +165,53 @@ import type {
   CampaignRecordResult,
   CampaignRefPlatform,
   CampaignServiceCampaign,
+  CampaignServiceAdStrength,
+  CampaignServiceCreativePerformance,
+  CampaignServiceConversionPerformance,
+  CampaignServiceConversionsByAction,
+  CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
+  CampaignServiceLinkedInTargetingRead,
+  CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
+  CampaignServiceMetaAdStatusChange,
   CampaignServicePlatformAudienceMap,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
+  RedditKeywordAddRequest,
+  CampaignServiceGoogleBidStrategy,
+  GoogleBidStrategyUpdateRequest,
+  GoogleKeywordAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
+  MetaAdStatusParams,
   MonitorAccountSource,
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntityStatusChange,
+  CampaignServiceRedditAdCreativeChange,
+  RedditAdCreativeChangeRequest,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
+  RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
-import { extractErrorMessage, isTransientHttpError, retryTransientHttpError } from '@shared/utils/http-error.utils';
+import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
+import type {
+  CampaignServiceGoogleCampaignNegatives,
+  CampaignServiceGoogleNegativeKeywordRemovals,
+  CampaignServiceGoogleSharedNegativeListChanges,
+  GoogleNegativeKeywordRemovalRequest,
+  GoogleSharedNegativeListChangeRequest,
+} from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
+import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
   catchError,
@@ -163,10 +228,12 @@ import {
   ReplaySubject,
   retry,
   share,
+  shareReplay,
   Subject,
   take,
   takeUntil,
   takeWhile,
+  tap,
   throwError,
   timer,
 } from 'rxjs';
@@ -176,6 +243,12 @@ import { SseService } from './sse.service';
 @Injectable({ providedIn: 'root' })
 export class CampaignService {
   private readonly http = inject(HttpClient);
+  /** Brand-newsletter reads, keyed project|brand|limit. See getAudienceBrandNewsletters. */
+  private readonly brandNewsletterCache = new Map<string, { read: Observable<AudienceLastSentEmail[]>; at: number }>();
+  /** The upcoming-events listing, shared by every caller. See getUpcomingEvents. */
+  private upcomingEventsRead: Observable<CampaignUpcomingEventsResult> | null = null;
+  /** Newsletter-brand listings, keyed by project. See getAudienceNewsletterBrands. */
+  private readonly newsletterBrandsCache = new Map<string, { read: Observable<AudienceNewsletterBrand[]>; at: number }>();
   /** Each owner's latest creative-asset upload, kept until its answer is taken up or it is cancelled: see `uploadCreativeAsset`. */
   private readonly creativeAssetUploads = new Map<
     CreativeAssetUploadOwner,
@@ -259,7 +332,8 @@ export class CampaignService {
     projectSlug: string,
     knownBriefId: string | null = null,
     knownEtag: string | null = null,
-    allowEtagFallback = false
+    allowEtagFallback = false,
+    merge: CampaignBriefMergeRequest | null = null
   ): Observable<CampaignBriefPersistResult> {
     // `brief_id` is sent only when this session has established ownership of that row, which on
     // this branch has TWO sources: the page loaded the brief from campaign-service, or it created
@@ -282,6 +356,11 @@ export class CampaignService {
         // precondition silently.
         params = params.set('etag_fallback', '1');
       }
+    }
+    // A merge save (#7313): the brief's platforms are added to the event's saved brief, see `mergeBriefPlatforms`.
+    if (merge !== null) {
+      params = params.set('merge_take', merge.take.join(',')).set('merge_event_fields', merge.eventFields);
+      if (merge.replace.length > 0) params = params.set('merge_replace', merge.replace.join(','));
     }
     return this.http.post<CampaignBriefPersistResult>('/api/campaigns/brief/persist', brief, { params });
   }
@@ -398,6 +477,21 @@ export class CampaignService {
   }
 
   /**
+   * Upload the picked file as a survey or report email's hero image and get back the HubSpot-hosted copy.
+   *
+   * The body is the file's raw bytes typed with its own MIME type — the BFF route refuses anything but PNG, JPEG or GIF up
+   * to `CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES` and does the base64 encoding campaign-service's JSON wire needs. Project-scoped
+   * rather than brief-scoped, so `project` is the only query param: nothing is stored on a brief, and a hero can be chosen
+   * before any copy or brief exists. The caller keeps `url` and sends it as `hubspotConfig.heroImageUrl` when staging.
+   */
+  public uploadEmailHeroImage(file: Blob, projectSlug: string): Observable<CampaignEmailHeroImage> {
+    return this.http.post<CampaignEmailHeroImage>('/api/campaigns/email/hero-image', file, {
+      params: new HttpParams().set('project', projectSlug),
+      headers: { 'Content-Type': file.type },
+    });
+  }
+
+  /**
    * Build ONE HubSpot workflow that sends an already-staged series.
    *
    * The briefs travel in SEND ORDER, which is the order the workflow's steps are pointed at their
@@ -437,9 +531,16 @@ export class CampaignService {
    * Google, Microsoft or X create names as `imageAssetId`; `owner` says which control the upload belongs to. The body is the file's raw bytes typed with its own MIME type — the BFF route
    * refuses anything but PNG/JPEG up to `CREATIVE_ASSET_MAX_BYTES` and does the base64 encoding
    * campaign-service's JSON wire needs. `project` and `brief_id` travel as query params, as for
-   * `createCampaign`, because they are path segments upstream.
+   * `createCampaign`, because they are path segments upstream. `role` (#6839) says what the image is for — a Google
+   * logo field sends `logo` — and travels as a query param too, since the body is the file; omitted, none is sent.
    */
-  public uploadCreativeAsset(file: Blob, projectSlug: string, briefId: string, owner: CreativeAssetUploadOwner): Observable<CreativeAssetUploadResult> {
+  public uploadCreativeAsset(
+    file: Blob,
+    projectSlug: string,
+    briefId: string,
+    owner: CreativeAssetUploadOwner,
+    role?: CreativeAssetRole
+  ): Observable<CreativeAssetUploadResult> {
     // A new upload replaces the same owner's previous one outright, and aborts it: two concurrent
     // uploads compete for campaign-service's upload budget, which sheds with a 503, so a discarded
     // one could fail the pick. Another owner's upload is left running — it is a different image the
@@ -450,7 +551,7 @@ export class CampaignService {
     // unsubscribing must not abort the upload or lose its answer. A remount resumes it by brief
     // (`resumeCreativeAssetUpload`) and gets the id, or the refusal, it would have seen. Only
     // `cancel` (a new pick, or Remove) aborts the request.
-    const upload$ = this.postCreativeAsset(file, projectSlug, briefId).pipe(
+    const upload$ = this.postCreativeAsset(file, projectSlug, briefId, role).pipe(
       takeUntil(cancel),
       share({ connector: () => new ReplaySubject<CreativeAssetUploadResult>(1), resetOnError: false, resetOnComplete: false, resetOnRefCountZero: false })
     );
@@ -496,11 +597,22 @@ export class CampaignService {
    *
    * Each item carries its brief, so files picked for another brief wait their turn in the same
    * serial lane and the first brief's outcomes stay listed for when the operator returns to it.
+   *
+   * `documents` takes only a PDF (campaign-service#665) and `videos` only an MP4 (a Reddit video post, #6108 row 8),
+   * each within its own limit; otherwise only images.
    */
-  public enqueueCreativeAssetUploads(files: readonly File[], projectSlug: string, briefId: string, options: { folder?: boolean } = {}): void {
+  public enqueueCreativeAssetUploads(
+    files: readonly File[],
+    projectSlug: string,
+    briefId: string,
+    options: { folder?: boolean; documents?: boolean; videos?: boolean } = {}
+  ): void {
+    let kind: CreativeAssetQueueKind | null = null;
+    if (options.documents === true) kind = CREATIVE_ASSET_DOCUMENT_MIME_TYPE;
+    else if (options.videos === true) kind = CREATIVE_ASSET_VIDEO_MIME_TYPE;
     const added = files.map((file): CreativeAssetQueueItem => {
       const id = `asset-${++this.creativeAssetQueueSequence}`;
-      const refused = this.refuseQueuedCreativeAsset(file, options.folder === true);
+      const refused = this.refuseQueuedCreativeAsset(file, options.folder === true, kind);
       if (!refused) {
         this.creativeAssetQueueFiles.set(id, file);
       }
@@ -558,8 +670,9 @@ export class CampaignService {
   }
 
   /**
-   * Permanently delete one stored creative asset of the brief: a video the library lists (#5764 row 18). campaign-service
-   * answers 409 `creative_asset_in_use` while a live campaign could still need it, with its own remedy text.
+   * Permanently delete one stored creative asset of the brief: a video (#5764 row 18) or a PDF (campaign-service#665) the
+   * library lists. campaign-service answers 409 `creative_asset_in_use` while a live campaign could still need it, with its
+   * own remedy text.
    *
    * While the request runs, `creativeVideoDeleting` names it, and it is cleared however the request ends, including a
    * caller that unsubscribes because it was destroyed. The Implement tab holds its video pickers on it, since an upload
@@ -674,8 +787,22 @@ export class CampaignService {
     );
   }
 
-  public getMonitorData(projectSlug: string, days: number = 30): Observable<CampaignMonitorResponse> {
-    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', { params: { project: projectSlug, days } });
+  /**
+   * `accountWide` asks for every campaign on the account (#6209), for any campaign manager while the server's flag is
+   * on (#7076); the Monitor and Optimize tabs both send it, as they do on the LinkedIn, Reddit, Meta, Microsoft and X
+   * reads. `accountKey` is the Google Ads account picked in either tab; null lets the server choose it, as before.
+   */
+  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false, accountKey: string | null = null): Observable<CampaignMonitorResponse> {
+    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', {
+      // A picked account exists only with the cutover on, so it is marked as such: a flag-off pod refuses it (409)
+      // rather than answer with its own shared account under the picked one's name.
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey, ...this.monitorAccountSource('connection') } : {}),
+        ...this.accountWideParam(accountWide),
+      },
+    });
   }
 
   public getLinkedInAccounts(projectSlug: string): Observable<LinkedInAccount[]> {
@@ -714,10 +841,17 @@ export class CampaignService {
     projectSlug: string,
     accountKey: string | null,
     days: number = 30,
-    accountSource: MonitorAccountSource | null = null
+    accountSource: MonitorAccountSource | null = null,
+    accountWide = false
   ): Observable<LinkedInMonitorResponse> {
     return this.http.get<LinkedInMonitorResponse>('/api/campaigns/linkedin/monitor', {
-      params: { project: projectSlug, days, ...(accountKey ? { accountKey } : {}), ...this.monitorAccountSource(accountSource) },
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey } : {}),
+        ...this.monitorAccountSource(accountSource),
+        ...this.accountWideParam(accountWide),
+      },
     });
   }
 
@@ -729,10 +863,17 @@ export class CampaignService {
     projectSlug: string,
     accountKey: string | null,
     days: number = 30,
-    accountSource: MonitorAccountSource | null = null
+    accountSource: MonitorAccountSource | null = null,
+    accountWide = false
   ): Observable<RedditMonitorResponse> {
     return this.http.get<RedditMonitorResponse>('/api/campaigns/reddit/monitor', {
-      params: { project: projectSlug, days, ...(accountKey ? { accountKey } : {}), ...this.monitorAccountSource(accountSource) },
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey } : {}),
+        ...this.monitorAccountSource(accountSource),
+        ...this.accountWideParam(accountWide),
+      },
     });
   }
 
@@ -787,12 +928,50 @@ export class CampaignService {
   }
 
   /**
+   * The shared negative keyword lists on the Google Ads account a create for this project uses, for the Implement tab's
+   * Search picker (#6837). A coded 403 for a caller without `global_marketing_ops` on the project, a coded 503 when that
+   * check cannot be made, and a 404 while the campaign-service create road is off or campaign-service has no such read.
+   */
+  public getGoogleAdsSharedNegativeKeywordLists(projectSlug: string): Observable<GoogleAdsSharedNegativeKeywordListsResult> {
+    return this.http.get<GoogleAdsSharedNegativeKeywordListsResult>('/api/campaigns/google/shared-negative-keyword-lists', {
+      params: { project: projectSlug },
+    });
+  }
+
+  /**
    * The custom audiences on the Meta ad account a create for this project uses, for the Implement tab's
    * Meta audience targeting (#5905). A coded 403 without `global_marketing_ops` on the project, a coded
    * 503 when that check cannot be made, and a 404 while Meta audience targeting is off.
    */
   public getMetaCustomAudiences(projectSlug: string): Observable<MetaCustomAudiencesResult> {
     return this.http.get<MetaCustomAudiencesResult>('/api/campaigns/meta/custom-audiences', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The custom audiences on the Reddit ad account a create for this project uses, for the Implement tab's picker
+   * (#6108 row 1). A coded 403 without `global_marketing_ops` on the project, a coded 503 when that check cannot be made,
+   * and a 404 while Reddit custom audiences are off.
+   */
+  public getRedditCustomAudiences(projectSlug: string): Observable<RedditCustomAudiencesResult> {
+    return this.http.get<RedditCustomAudiencesResult>('/api/campaigns/reddit/custom-audiences', { params: { project: projectSlug } });
+  }
+
+  /**
+   * Creates a Reddit retargeting audience on the ad account a create for this project uses (#7567), for "Create audience"
+   * beside the picker. Never retried here: only a definite refusal proves nothing was created, and any other failure may
+   * have made it (`redditRetargetingAudienceCreateFailure`). A coded 403 without `global_marketing_ops`, and a 404 while the create is off.
+   */
+  public createRedditRetargetingAudience(projectSlug: string, request: RedditRetargetingAudienceCreateRequest): Observable<RedditRetargetingAudienceResult> {
+    return this.http.post<RedditRetargetingAudienceResult>('/api/campaigns/reddit/retargeting-audiences', request, { params: { project: projectSlug } });
+  }
+
+  /**
+   * The conversion pixels on the Reddit ad account a create for this project uses, for the `conversionPixelId` picker
+   * (#6108 row 5). A coded 403 without `global_marketing_ops` on the project, a coded 503 when that check cannot be made,
+   * and a 404 while the pixel list is off.
+   */
+  public getRedditPixels(projectSlug: string): Observable<RedditPixelsResult> {
+    return this.http.get<RedditPixelsResult>('/api/campaigns/reddit/pixels', { params: redditPixelsQueryParams(projectSlug) });
   }
 
   /**
@@ -805,6 +984,22 @@ export class CampaignService {
   }
 
   /**
+   * The pixels of the Meta ad account a create for this project uses, for the Implement tab's pixel picker (#7418). A
+   * coded 403 without `global_marketing_ops` on the project, and a 503 when Meta refuses the read.
+   */
+  public getMetaPixels(projectSlug: string): Observable<MetaPixelsResult> {
+    return this.http.get<MetaPixelsResult>('/api/campaigns/meta/pixels', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker (#7418).
+   * A coded 403 without `global_marketing_ops`, a 404 while Meta brand safety is off, and a 503 when Meta refuses the read.
+   */
+  public getMetaPublisherBlockLists(projectSlug: string): Observable<MetaPublisherBlockListsResult> {
+    return this.http.get<MetaPublisherBlockListsResult>('/api/campaigns/meta/publisher-block-lists', { params: { project: projectSlug } });
+  }
+
+  /**
    * Meta's interests, behaviors or job titles matching `query`, for the Implement tab's detailed targeting (#5904
    * row 4). A 404 while the search is off on this deployment, and a 503 when Meta is busy or refuses the read.
    */
@@ -812,6 +1007,18 @@ export class CampaignService {
     // Strict encoding: the default codec leaves `+` bare, which Express reads as a space, so `C++` would search `C`.
     const params = strictHttpParams().set('project', projectSlug).set('type', type).set('query', query);
     return this.http.get<MetaTargetingSearchResult>('/api/campaigns/meta/targeting-search', { params });
+  }
+
+  /**
+   * Reddit regions, cities and DMAs in `country` (`location`), or Reddit interests (`interest`), matching `query`, for
+   * the Implement tab's Reddit pickers (D24). A 404 while the search is off on this deployment, and a 503 when Reddit
+   * is busy or refuses the read.
+   */
+  public searchRedditTargeting(projectSlug: string, type: RedditTargetingSearchType, query: string, country?: string): Observable<RedditTargetingSearchResult> {
+    // Strict encoding, as for the Meta search: the default codec leaves `+` bare, which Express reads as a space.
+    let params = strictHttpParams().set('project', projectSlug).set('type', type).set('query', query);
+    if (country !== undefined) params = params.set('country', country);
+    return this.http.get<RedditTargetingSearchResult>('/api/campaigns/reddit/targeting-search', { params });
   }
 
   /**
@@ -877,6 +1084,17 @@ export class CampaignService {
   }
 
   /**
+   * The Lead Gen Forms on the LinkedIn ad account a create uses, for the lead form picker (campaign-service#664), with
+   * `accountId` as for `getLinkedInConversions`. A coded 403 for a caller without `global_marketing_ops` on the project, a
+   * coded 503 when that check cannot be made, and a 404 while lead gen is off on the server.
+   */
+  public getLinkedInLeadForms(projectSlug: string, accountId?: string): Observable<LinkedInLeadFormsResult> {
+    let params = strictHttpParams().set('project', projectSlug);
+    if (accountId) params = params.set('accountId', accountId);
+    return this.http.get<LinkedInLeadFormsResult>('/api/campaigns/linkedin/lead-forms', { params });
+  }
+
+  /**
    * Search Google's geo target table for the Implement tab's location picker (campaign-service #411).
    * 404 while the server's geo-search flag is off. `targetTypes` repeats on the query string; an
    * omitted option is left off rather than sent empty, so upstream's own default applies.
@@ -900,10 +1118,17 @@ export class CampaignService {
     projectSlug: string,
     accountKey: string | null,
     days: number = 30,
-    accountSource: MonitorAccountSource | null = null
+    accountSource: MonitorAccountSource | null = null,
+    accountWide = false
   ): Observable<MetaMonitorResponse> {
     return this.http.get<MetaMonitorResponse>('/api/campaigns/meta/monitor', {
-      params: { project: projectSlug, days, ...(accountKey ? { accountKey } : {}), ...this.monitorAccountSource(accountSource) },
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey } : {}),
+        ...this.monitorAccountSource(accountSource),
+        ...this.accountWideParam(accountWide),
+      },
     });
   }
 
@@ -922,16 +1147,16 @@ export class CampaignService {
    * cutover flag is off. Report-backed: `metricsAsOf`, `metricsPending` and `metricsWindow*` say how
    * fresh the figures are, and on the first read every campaign is `fetchFailed` while the report builds.
    */
-  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30): Observable<ReportBackedMonitorResponse> {
+  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30, accountWide = false): Observable<ReportBackedMonitorResponse> {
     return this.http.get<ReportBackedMonitorResponse>('/api/campaigns/microsoft/monitor', {
-      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection') },
+      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection'), ...this.accountWideParam(accountWide) },
     });
   }
 
   /** X (Twitter) Ads account monitor — the Microsoft one's sibling, plus a 409 for an account it cannot monitor. */
-  public getTwitterMonitorData(projectSlug: string, accountId: string, days: number = 30): Observable<ReportBackedMonitorResponse> {
+  public getTwitterMonitorData(projectSlug: string, accountId: string, days: number = 30, accountWide = false): Observable<ReportBackedMonitorResponse> {
     return this.http.get<ReportBackedMonitorResponse>('/api/campaigns/twitter/monitor', {
-      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection') },
+      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection'), ...this.accountWideParam(accountWide) },
     });
   }
 
@@ -979,9 +1204,15 @@ export class CampaignService {
    * default before a user knows what they are looking for, and the service already orders by
    * last-modified.
    */
-  public searchHubSpotEmails(projectSlug: string, query: string): Observable<HubSpotEmailSearchResult> {
+  public searchHubSpotEmails(projectSlug: string, query: string, match: readonly string[] = []): Observable<HubSpotEmailSearchResult> {
     let params = new HttpParams().set('project', projectSlug);
-    if (query !== '') {
+    // `match` is the brand-and-event scope: whole-word phrases, ANY of which a template must carry.
+    // Repeated params, never combined with `q` -- the server refuses the pair.
+    if (match.length > 0) {
+      for (const phrase of match) {
+        params = params.append('match', phrase);
+      }
+    } else if (query !== '') {
       params = params.set('q', query);
     }
     return this.http.get<HubSpotEmailSearchResult>('/api/campaigns/hubspot/emails', { params });
@@ -1010,6 +1241,26 @@ export class CampaignService {
       { platform, status, briefId, etag },
       { params: new HttpParams().set('project', projectSlug) }
     );
+  }
+
+  /**
+   * Change a live LinkedIn (#7462) or Reddit (#7515) campaign's end date. The bid change's sibling on the same row and validator: the
+   * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
+   * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignSchedule(params: LinkedInScheduleUpdateParams): Observable<LinkedInScheduleUpdateResult> {
+    const { projectSlug, briefId, campaignId, endDate, etag, platform, startDate } = params;
+    const body: LinkedInScheduleUpdateRequest = {
+      briefId,
+      etag,
+      endDate,
+      ...(platform === undefined ? {} : { platform }),
+      // Google Ads only (#7548): a new start for a campaign that has not started.
+      ...(startDate === undefined ? {} : { startDate }),
+    };
+    return this.http.patch<LinkedInScheduleUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/schedule`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
   }
 
   /**
@@ -1054,6 +1305,46 @@ export class CampaignService {
   }
 
   /**
+   * Replace a live LinkedIn campaign's whole targeting and locations (#7404). The bid change's sibling on the same row
+   * and validator: the row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors
+   * propagate unhandled so the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignTargeting(params: LinkedInTargetingUpdateParams): Observable<LinkedInTargetingUpdateResult> {
+    const { projectSlug, briefId, campaignId, targeting, geoTargets, etag } = params;
+    const body: LinkedInTargetingUpdateRequest = { briefId, etag, targeting, geoTargets };
+    return this.http.patch<LinkedInTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
+   * A live LinkedIn campaign's targeting, for the targeting panel to open on (#7505). Its `etag` is the If-Match the
+   * change sends. Errors propagate so the panel can show why and offer a retry.
+   */
+  public getCampaignTargeting(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceLinkedInTargetingRead> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceLinkedInTargetingRead>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, { params });
+  }
+
+  /**
+   * A live Reddit campaign's targeting (#7525), for the Reddit targeting panel to open on: the same route as LinkedIn's
+   * with `platform=reddit-ads`, behind its own flag. Errors propagate: a 409 is campaign-service's not-editable answer.
+   */
+  public getRedditCampaignTargeting(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditCampaignTargetingRead> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId).set('platform', REDDIT_TARGETING_UPDATE_PLATFORM);
+    return this.http.get<CampaignServiceRedditCampaignTargetingRead>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, { params });
+  }
+
+  /** Change a live Reddit campaign's targeting (#7525): only the members in `redditTargeting`, with the read's ETag as If-Match. */
+  public updateRedditCampaignTargeting(params: RedditTargetingUpdateParams): Observable<RedditTargetingUpdateResult> {
+    const { projectSlug, briefId, campaignId, redditTargeting, etag } = params;
+    const body: RedditTargetingUpdateRequest = { briefId, etag, platform: REDDIT_TARGETING_UPDATE_PLATFORM, redditTargeting };
+    return this.http.patch<RedditTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
    * Add negative keywords to one Google Ads, Microsoft Advertising, Reddit or X campaign.
    *
    * NOT atomic and POSITIONAL: `results[i]` answers `negativeKeywords[i]`, each with its own outcome,
@@ -1092,6 +1383,17 @@ export class CampaignService {
   }
 
   /**
+   * The create capabilities with a brief's campaigns, or, for a `null` brief id, the capabilities alone (#7301): the list
+   * route with `capabilities_only=true`, which lists no campaigns.
+   */
+  public readBriefCapabilities(projectSlug: string, briefId: string | null): Observable<CampaignListResult> {
+    if (briefId !== null) return this.listBriefCampaigns(projectSlug, briefId);
+    return this.http.get<CampaignListResult>('/api/campaigns/list', {
+      params: new HttpParams().set('project', projectSlug).set('capabilities_only', 'true'),
+    });
+  }
+
+  /**
    * Reads campaign-service's own metrics for every campaign on one brief.
    *
    * `window` is deliberately optional and is NOT defaulted here. campaign-service resolves a
@@ -1113,7 +1415,7 @@ export class CampaignService {
 
   /**
    * Reads campaign-service's live metrics for ONE campaign on a brief: impressions, clicks, cost (in
-   * micro-units: USD on LinkedIn, the ad account's own currency elsewhere; the response names neither) and CTR.
+   * micro-units of the ad account's own currency, which only LinkedIn's response names) and CTR.
    *
    * Every read reaches the campaign's ad platform. The Optimize tab shows each row's counters from
    * `getBriefMetrics` and calls this only for one row at a time: on Refresh, or for a row the
@@ -1135,6 +1437,98 @@ export class CampaignService {
     return this.http.get<CampaignServiceCampaignMetrics>(`/api/campaigns/${encodeURIComponent(campaignId)}/metrics`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign live metrics', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Abandons ONE campaign whose create was left unresolved (#7148), so its slot can be created
+   * again. campaign-service touches nothing on the ad platform. `etag` is the row's `If-Match`. The
+   * error is logged and rethrown; the caller decides what the row shows.
+   */
+  public abandonCampaign(projectSlug: string, briefId: string, campaignId: string, etag: string): Observable<void> {
+    // `project` goes on the query, as on every sibling campaign write: requireCampaignManager scopes
+    // the caller to the project it reads from there.
+    const params = new HttpParams().set('project', projectSlug);
+    return this.http.post<void>(`/api/campaigns/${encodeURIComponent(campaignId)}/abandon`, { briefId, etag }, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to abandon campaign', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads Google's Ad Strength for ONE Google Ads campaign on a brief (#7137). Every read reaches
+   * Google, so the Implement tab calls it per row, only when the operator asks. The error is logged
+   * and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignAdStrength(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceAdStrength> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceAdStrength>(`/api/campaigns/${encodeURIComponent(campaignId)}/ad-strength`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign ad strength', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one LinkedIn campaign's performance per creative (#7535). Every read reaches LinkedIn, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service
+   * reads its default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignCreativePerformance(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceCreativePerformance> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceCreativePerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/creative-performance`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign creative performance', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one LinkedIn campaign's conversions per conversion rule (#7556). Every read reaches LinkedIn, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service
+   * reads its default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignConversionPerformance(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceConversionPerformance> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceConversionPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversion-performance`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign conversion performance', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one Google Ads campaign's conversions per conversion action (#7570). Every read reaches Google, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service reads its
+   * default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignConversionsByAction(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceConversionsByAction> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceConversionsByAction>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversions-by-action`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign conversions by action', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one Google Ads campaign's search terms (#7555). Every read reaches Google, so the Optimize tab calls
+   * it per row, only when the operator asks. No window is sent, so campaign-service reads its default 30 days.
+   * The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignSearchTerms(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceSearchTerms> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceSearchTerms>(`/api/campaigns/${encodeURIComponent(campaignId)}/search-terms`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign search terms', error);
         return throwError(() => error);
       })
     );
@@ -1229,6 +1623,89 @@ export class CampaignService {
   }
 
   /**
+   * The brand's previous sent HubSpot newsletters, newest first, with the lists each targeted. The
+   * newsletter surface clones the newest and offers all of them as content references.
+   */
+  public getAudienceBrandNewsletters(projectSlug: string, brand: string, limit?: number): Observable<AudienceLastSentEmail[]> {
+    // Cached per project, brand and limit for CAMPAIGN_NEWSLETTER_CACHE_TTL_MS: the read walks the
+    // portal (tens of seconds), and the planner and Implement both ask for the same brand within a
+    // minute. Not for the service's (root) lifetime: an issue sent in HubSpot meanwhile must show up
+    // without a browser reload. A failed read is dropped from the cache so the next ask retries.
+    const key = `${projectSlug}|${brand.trim().toLowerCase()}|${limit ?? ''}`;
+    const cached = this.brandNewsletterCache.get(key);
+    if (cached && Date.now() - cached.at < CAMPAIGN_NEWSLETTER_CACHE_TTL_MS) {
+      return cached.read;
+    }
+    let params = new HttpParams().set('project', projectSlug).set('brand', brand);
+    if (limit !== undefined) {
+      params = params.set('limit', String(limit));
+    }
+    const read = this.http.get<AudienceLastSentEmail[]>('/api/campaigns/audience-builder/brand-newsletters', { params }).pipe(
+      catchError((error: unknown) => {
+        this.brandNewsletterCache.delete(key);
+        console.error("Failed to load the brand's previous newsletters:", error);
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.brandNewsletterCache.set(key, { read, at: Date.now() });
+    return read;
+  }
+
+  /** Offers and news on the brand's site for the next newsletter issue. Read-only. */
+  public suggestNewsletterItems(projectSlug: string, request: CampaignNewsletterSuggestionsRequest): Observable<CampaignNewsletterSuggestionsResult> {
+    return this.http.post<CampaignNewsletterSuggestionsResult>('/api/campaigns/newsletter/suggestions', request, { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Linux Foundation's upcoming events, soonest first, for the event picker. The listing is
+   * the same for every project, so one read is shared for the page's life; a failed read is not
+   * kept, so the next caller tries again.
+   */
+  public getUpcomingEvents(projectSlug: string): Observable<CampaignUpcomingEventsResult> {
+    if (this.upcomingEventsRead) {
+      return this.upcomingEventsRead;
+    }
+    const params = new HttpParams().set('project', projectSlug);
+    const read = this.http.get<CampaignUpcomingEventsResult>('/api/campaigns/audience-builder/events', { params }).pipe(
+      catchError((error: unknown) => {
+        this.upcomingEventsRead = null;
+        console.error('Failed to load the upcoming events:', error);
+        return throwError(() => error);
+      }),
+      // The picker treats an empty listing as unavailable and offers Try again, so neither an empty
+      // answer nor a stale copy is kept: the retry, or the next caller, must reach the server.
+      tap((result) => {
+        if (result.events.length === 0 || result.stale) {
+          this.upcomingEventsRead = null;
+        }
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.upcomingEventsRead = read;
+    return read;
+  }
+
+  /** The brands that have sent a HubSpot newsletter, most recent first. Cached per project, like the above. */
+  public getAudienceNewsletterBrands(projectSlug: string): Observable<AudienceNewsletterBrand[]> {
+    const cached = this.newsletterBrandsCache.get(projectSlug);
+    if (cached && Date.now() - cached.at < CAMPAIGN_NEWSLETTER_CACHE_TTL_MS) {
+      return cached.read;
+    }
+    const params = new HttpParams().set('project', projectSlug);
+    const read = this.http.get<AudienceNewsletterBrand[]>('/api/campaigns/audience-builder/newsletter-brands', { params }).pipe(
+      catchError((error: unknown) => {
+        this.newsletterBrandsCache.delete(projectSlug);
+        console.error('Failed to load the newsletter brands:', error);
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.newsletterBrandsCache.set(projectSlug, { read, at: Date.now() });
+    return read;
+  }
+
+  /**
    * Past marketing emails for this event, with their recipient lists resolved.
    *
    * The fastest correct answer to "who did we send this to last time" — and the reason a list a
@@ -1261,6 +1738,14 @@ export class CampaignService {
    */
   public previewAudienceCount(projectSlug: string, request: AudiencePreviewCountRequest): Observable<AudiencePreviewCount> {
     return this.http.post<AudiencePreviewCount>('/api/campaigns/audience-builder/preview-count', request, { params: { project: projectSlug } });
+  }
+
+  /**
+   * Plain-English descriptions of who each list contains, rendered by campaign-service from the
+   * lists' HubSpot rules. Read-only; one description per id, in request order.
+   */
+  public describeAudienceLists(projectSlug: string, request: AudienceDescribeListsRequest): Observable<AudienceListDescription[]> {
+    return this.http.post<AudienceListDescription[]>('/api/campaigns/audience-builder/lists/describe', request, { params: { project: projectSlug } });
   }
 
   /**
@@ -1305,15 +1790,20 @@ export class CampaignService {
   /**
    * One platform's audience demographics for the project's own campaigns. A failure carries a fixed
    * message and a `CAMPAIGN_AUDIENCE_*` code per cause; campaign-service's own text never arrives.
+   * `dimensions` (Reddit only, #866/#879) names the breakdowns to read; none reads the platform's default.
    */
   public getPlatformAudience<P extends CampaignAudiencePlatform>(
     projectSlug: string,
     platform: P,
-    window?: string
+    window?: string,
+    dimensions: readonly string[] = []
   ): Observable<CampaignServicePlatformAudienceMap[P]> {
     let params = new HttpParams().set('project', projectSlug);
     if (window) {
       params = params.set('window', window);
+    }
+    for (const dimension of dimensions) {
+      params = params.append('dimensions', dimension);
     }
     return this.http.get<CampaignServicePlatformAudienceMap[P]>(`/api/campaigns/${this.platformRouteSegment(platform)}/audience`, { params });
   }
@@ -1355,7 +1845,7 @@ export class CampaignService {
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
   }
 
-  /** The ads under one Meta ad set and their delivery over `window`. Read-only: there is no per-ad lever. */
+  /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */
   public listMetaAds(
     projectSlug: string,
     briefId: string,
@@ -1394,6 +1884,63 @@ export class CampaignService {
     );
   }
 
+  /**
+   * Pause or resume ONE ad of a Meta ad set (`toggle-meta-ad-status`), with the ad-set lever's
+   * contract: `etag` is the row's, and the answer's etag (bumped when the deliberate-pause record of
+   * an ad of the created ad set changes) must be adopted. `ALREADY_IN_STATE` means nothing was sent.
+   */
+  public updateMetaAdStatus(params: MetaAdStatusParams): Observable<CampaignServiceMetaAdStatusChange> {
+    const { projectSlug, campaignId, adSetId, adId, briefId, status, etag } = params;
+    const body: MetaAdSetStatusRequest = { briefId, status, etag };
+    return this.http.post<CampaignServiceMetaAdStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/ads/${encodeURIComponent(adId)}/status`,
+      body,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version when it
+   * was read, for reference only: `updateRedditEntityStatus` is sent the row's own validator.
+   */
+  public listRedditEntities(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditEntities> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceRedditEntities>(`/api/campaigns/${encodeURIComponent(campaignId)}/reddit-entities`, { params });
+  }
+
+  /** Pause or resume ONE Reddit ad group or ad (#7524). Never retried: `ALREADY_IN_STATE` means nothing was sent. */
+  public updateRedditEntityStatus(
+    projectSlug: string,
+    campaignId: string,
+    kind: RedditEntityKind,
+    entityId: string,
+    body: { briefId: string; status: RedditEntityRequestedStatus; etag: string }
+  ): Observable<CampaignServiceRedditEntityStatusChange> {
+    const request: RedditEntityStatusRequest = body;
+    return this.http.post<CampaignServiceRedditEntityStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/${redditEntityStatusPathSegment(kind)}/${encodeURIComponent(entityId)}/status`,
+      request,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * Point ONE Reddit ad at a new image post (#7566). Never retried: every attempt authors another post, so an
+   * unconfirmed answer is checked in Reddit Ads Manager first.
+   */
+  public changeRedditAdCreative(
+    projectSlug: string,
+    campaignId: string,
+    adId: string,
+    request: RedditAdCreativeChangeRequest
+  ): Observable<CampaignServiceRedditAdCreativeChange> {
+    return this.http.post<CampaignServiceRedditAdCreativeChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/reddit-ads/${encodeURIComponent(adId)}/creative`,
+      request,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
   /** Bind a campaign that already exists on its ad platform to a brief. Creates nothing upstream. */
   public adoptCampaign(projectSlug: string, request: CampaignAdoptRequest): Observable<CampaignServiceCampaign> {
     return this.http.post<CampaignServiceCampaign>('/api/campaigns/adopt', request, { params: new HttpParams().set('project', projectSlug) });
@@ -1426,6 +1973,77 @@ export class CampaignService {
     request: KeywordTargetingRemovalsRequest
   ): Observable<CampaignServiceKeywordTargetingRemovals> {
     return this.http.post<CampaignServiceKeywordTargetingRemovals>(`/api/campaigns/${encodeURIComponent(campaignId)}/keyword-targeting/removals`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /** Add keywords to a live Reddit campaign's keyword ad group (#7495). POSITIONAL: `results[i]` answers `keywords[i]`. */
+  public addRedditKeywordTargeting(
+    projectSlug: string,
+    campaignId: string,
+    request: RedditKeywordAddRequest
+  ): Observable<CampaignServiceKeywordTargetingAdditions> {
+    return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/keyword-targeting/additions`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
+   * Add keywords to an ad group of a live Google Ads Search campaign (G28, #7543). POSITIONAL: `results[i]` answers
+   * `entries[i]`.
+   */
+  public addGoogleKeywords(projectSlug: string, campaignId: string, request: GoogleKeywordAddRequest): Observable<CampaignServiceKeywordTargetingAdditions> {
+    return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-keywords/additions`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /** A Google Search campaign's negative keywords and attached shared negative keyword lists, read live (G29, #7573). */
+  public getGoogleNegatives(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceGoogleCampaignNegatives> {
+    return this.http.get<CampaignServiceGoogleCampaignNegatives>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives`, {
+      params: new HttpParams().set('project', projectSlug).set('briefId', briefId),
+    });
+  }
+
+  /** Remove negative keywords from a live Google Search campaign (G29, #7573). POSITIONAL: `results[i]` answers `criterionIds[i]`. */
+  public removeGoogleNegativeKeywords(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleNegativeKeywordRemovalRequest
+  ): Observable<CampaignServiceGoogleNegativeKeywordRemovals> {
+    return this.http.post<CampaignServiceGoogleNegativeKeywordRemovals>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives/removals`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /** Attach and detach shared negative keyword lists on a live Google Search campaign (G29, #7573): attaches first, then detaches. */
+  public changeGoogleSharedNegativeLists(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleSharedNegativeListChangeRequest
+  ): Observable<CampaignServiceGoogleSharedNegativeListChanges> {
+    return this.http.post<CampaignServiceGoogleSharedNegativeListChanges>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives/shared-lists`,
+      request,
+      {
+        params: new HttpParams().set('project', projectSlug),
+      }
+    );
+  }
+
+  /** A live Google Ads campaign's bidding: strategy, target and the strategies its channel takes (G27, #7572). */
+  public getGoogleBidStrategy(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceGoogleBidStrategy> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceGoogleBidStrategy>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-bid-strategy`, { params });
+  }
+
+  /** Change a live Google Ads campaign's bid strategy and target (G27, #7572). Answers the bidding as changed. */
+  public updateGoogleBidStrategy(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleBidStrategyUpdateRequest
+  ): Observable<CampaignServiceGoogleBidStrategy> {
+    return this.http.patch<CampaignServiceGoogleBidStrategy>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-bid-strategy`, request, {
       params: new HttpParams().set('project', projectSlug),
     });
   }
@@ -1467,6 +2085,11 @@ export class CampaignService {
     );
   }
 
+  /** `accountWide=true` on a monitor read (#6209), or nothing. The Monitor and Optimize tabs ask for it (#7076). */
+  private accountWideParam(accountWide: boolean): Record<string, string> {
+    return accountWide ? { [MONITOR_ACCOUNT_WIDE_PARAM]: 'true' } : {};
+  }
+
   /**
    * The marker a Monitor-tab read carries: `connection` when its account (or the panel itself) came
    * from the connection path, i.e. a pod with the monitor cutover ON, and `legacy` when it came from
@@ -1493,9 +2116,10 @@ export class CampaignService {
   }
 
   /** The upload request both paths share: the file's raw bytes, typed with its own MIME type. */
-  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string): Observable<CreativeAssetUploadResult> {
+  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string, role?: CreativeAssetRole): Observable<CreativeAssetUploadResult> {
+    const params = new HttpParams().set('project', projectSlug).set('brief_id', briefId);
     return this.http.post<CreativeAssetUploadResult>('/api/campaigns/brief/creative-assets', file, {
-      params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+      params: role ? params.set('role', role) : params,
       headers: { 'Content-Type': file.type },
     });
   }
@@ -1521,7 +2145,8 @@ export class CampaignService {
         return EMPTY;
       }
       this.patchQueuedCreativeAsset(itemId, { status: 'uploading' });
-      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId).pipe(
+      // A library image is stored as a logo or an ad image by its file name (#7040), so the asset plan keeps each out of the other's slots.
+      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId, libraryUploadRole(queued.name, file.type)).pipe(
         // Backed off rather than retried at a fixed beat: a per-platform picker's upload can hold
         // the admission for several seconds, and two quick re-sends would both land inside it.
         this.retryCreativeAssetTransient(CREATIVE_ASSET_QUEUE_RETRIES),
@@ -1534,7 +2159,7 @@ export class CampaignService {
           });
         }),
         catchError((error: unknown) => {
-          const outcome = this.queuedCreativeAssetFailure(error);
+          const outcome = this.queuedCreativeAssetFailure(error, file.type);
           if (outcome.status === 'refused') {
             console.warn('Creative library upload refused:', queued.name, error);
             this.creativeAssetQueueFiles.delete(itemId);
@@ -1554,18 +2179,26 @@ export class CampaignService {
     });
   }
 
-  /** Why a file can never be stored as it is, checked before it is sent; null when it may be sent. */
-  private refuseQueuedCreativeAsset(file: File, folder: boolean): { refusal: CreativeAssetQueueRefusal; message: string } | null {
+  /**
+   * Why a file can never be stored as it is, checked before it is sent; null when it may be sent. With a `kind` (a PDF from
+   * the LinkedIn document editor, campaign-service#665, or an MP4 from the Reddit video post, #6108 row 8), only that type
+   * within its own limit (`creativeAssetUploadMaxBytes`) may be; with none, only an image.
+   */
+  private refuseQueuedCreativeAsset(
+    file: File,
+    folder: boolean,
+    kind: CreativeAssetQueueKind | null
+  ): { refusal: CreativeAssetQueueRefusal; message: string } | null {
     // `webkitRelativePath` is `folder/name.png` at the top level of a picked folder. Defaulted because
     // an engine without folder picks (and jsdom) leaves it undefined rather than empty.
     if (folder && (file.webkitRelativePath ?? '').split('/').length > 2) {
       return { refusal: 'subfolder', message: CREATIVE_ASSET_SUBFOLDER_MESSAGE };
     }
-    if (!isCreativeAssetMimeType(file.type)) {
-      return { refusal: 'type', message: CREATIVE_ASSET_WRONG_TYPE_MESSAGE };
+    if (kind !== null ? file.type !== kind : !isCreativeAssetMimeType(file.type)) {
+      return { refusal: 'type', message: creativeAssetWrongTypeMessage(kind) };
     }
-    if (file.size > CREATIVE_ASSET_MAX_BYTES) {
-      return { refusal: 'size', message: CREATIVE_ASSET_TOO_LARGE_MESSAGE };
+    if (file.size > (kind !== null ? creativeAssetUploadMaxBytes(kind) : CREATIVE_ASSET_MAX_BYTES)) {
+      return { refusal: 'size', message: creativeAssetTooLargeMessage(kind) };
     }
     if (file.size === 0) {
       return { refusal: 'other', message: CREATIVE_ASSET_EMPTY_MESSAGE };
@@ -1578,16 +2211,19 @@ export class CampaignService {
    * (413) or otherwise invalid (400). Anything else, including an expired session or a network drop
    * that outlasted the re-sends, is `failed` and keeps its file for Retry.
    */
-  private queuedCreativeAssetFailure(error: unknown): Pick<CreativeAssetQueueItem, 'status' | 'refusal' | 'message'> {
+  private queuedCreativeAssetFailure(error: unknown, type: string): Pick<CreativeAssetQueueItem, 'status' | 'refusal' | 'message'> {
     const status = error instanceof HttpErrorResponse && !isTransientHttpError(error) ? error.status : 0;
     if (status === 409) {
       return { status: 'refused', refusal: 'quota', message: CREATIVE_ASSET_QUOTA_MESSAGE };
     }
     if (status === 415) {
-      return { status: 'refused', refusal: 'type', message: CREATIVE_ASSET_WRONG_TYPE_MESSAGE };
+      // Each kind names its own: a PDF refused is not an image refused (campaign-service#665). A PDF's 415 also carries the
+      // BFF's own reason, which tells a broken PDF apart from document ads being turned off since the page loaded.
+      const wrongType = creativeAssetWrongTypeMessage(type);
+      return { status: 'refused', refusal: 'type', message: type === CREATIVE_ASSET_DOCUMENT_MIME_TYPE ? serverAuthoredMessage(error, wrongType) : wrongType };
     }
     if (status === 413) {
-      return { status: 'refused', refusal: 'size', message: CREATIVE_ASSET_TOO_LARGE_MESSAGE };
+      return { status: 'refused', refusal: 'size', message: creativeAssetTooLargeMessage(type) };
     }
     if (status === 400) {
       return { status: 'refused', refusal: 'other', message: extractErrorMessage(error, CREATIVE_ASSET_REFUSED_FALLBACK_MESSAGE) };

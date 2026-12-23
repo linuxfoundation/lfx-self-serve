@@ -404,31 +404,31 @@ export const ORG_INVOLVEMENT_METRICS: DashboardMetricCard[] = [
     chartData: EMPTY_CHART_DATA,
   },
   {
-    // Same number and label as the Training page's "People with training activity" tile at its default range: people on the people list. Stat-only: no chart.
+    // Same number and label as the Training page's "People with training activity" tile at its default range: people on the people list. Chart: distinct people per month (the component fills it).
     title: ORG_TRAINING_STAT_DEFINITIONS.peopleWithTrainingActivity.label,
     icon: 'fa-light fa-user-graduate',
     chartType: 'line',
-    hideChart: true,
     category: 'education',
     testId: 'org-overview-involvement-card-people-with-training-activity',
+    chartData: EMPTY_CHART_DATA,
   },
   {
-    // Same number and label as the Training page's "Certified people" tile at its default range (lfx-self-serve#4290). Stat-only: no chart.
+    // Same number and label as the Training page's "Certified people" tile at its default range (lfx-self-serve#4290). Chart: filled in by the component.
     title: ORG_TRAINING_STAT_DEFINITIONS.certifiedPeople.label,
     icon: 'fa-light fa-graduation-cap',
-    chartType: 'line',
-    hideChart: true,
+    chartType: 'bar',
     category: 'education',
     testId: 'org-overview-involvement-card-certified-employees',
+    chartData: EMPTY_CHART_DATA,
   },
   {
-    // Same number and label as the Training page's "Courses taken" tile at its default range (lfx-self-serve#4290). Stat-only: no chart.
+    // Same number and label as the Training page's "Courses taken" tile at its default range (lfx-self-serve#4290). Chart: filled in by the component.
     title: ORG_TRAINING_STAT_DEFINITIONS.coursesTaken.label,
     icon: 'fa-light fa-graduation-cap',
     chartType: 'line',
-    hideChart: true,
     category: 'education',
     testId: 'org-overview-involvement-card-training-enrollments',
+    chartData: EMPTY_CHART_DATA,
   },
 ];
 

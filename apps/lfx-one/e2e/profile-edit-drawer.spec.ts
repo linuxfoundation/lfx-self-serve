@@ -172,6 +172,59 @@ test.describe('Profile edit drawer', () => {
     await expect.poll(() => authorizeRequested, { timeout: ELEMENT_TIMEOUT }).toBe(true);
   });
 
+  test('S4c: primary email 403 management_token_required redirects to Flow C authorization', async ({ page }) => {
+    // linuxfoundation/lfx-self-serve-ops#2353. Stub the email list so the drawer always offers a verified
+    // alternate, the primary-email PUT to return the Flow C gate response, and the authorize route
+    // itself so the resulting full-page redirect resolves locally instead of depending on real Auth0.
+    let authorizeRequested = false;
+    await page.route('**/api/profile/emails', async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            primary_email: 'ada@example.com',
+            alternate_emails: [{ email: 'ada.alt@example.com', verified: true }],
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.route('**/api/profile/emails/*/primary', async (route) => {
+      if (route.request().method() === 'PUT') {
+        await route.fulfill({
+          status: 403,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'management_token_required',
+            message: 'Profile authorization required to change the primary email',
+            authorize_url: '/api/profile/auth/start?returnTo=/profile/emails',
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.route('**/api/profile/auth/start**', async (route) => {
+      authorizeRequested = true;
+      await route.fulfill({ status: 302, headers: { location: '/profile' } });
+    });
+
+    await gotoProfile(page);
+    await page.getByTestId('profile-edit-button').click();
+
+    const drawer = page.getByTestId('profile-edit-drawer-body');
+    await expect(drawer).toBeVisible({ timeout: ELEMENT_TIMEOUT });
+
+    // click(), not check(): the drawer restores the previous selection before redirecting, so the radio unchecks.
+    await page.getByTestId('profile-edit-drawer-email-radio-ada.alt@example.com').click();
+
+    // The redirect is a real full-page navigation, so assert on the captured request rather than
+    // racing the navigation's own lifecycle.
+    await expect.poll(() => authorizeRequested, { timeout: ELEMENT_TIMEOUT }).toBe(true);
+  });
+
   test('S4b: an over-2MB avatar is rejected client-side and never uploaded', async ({ page }) => {
     // Regression for LFXV2-2628: MAX_AVATAR_SIZE_BYTES was lowered from 20MB to 2MB. Assert the
     // rejection boundary sits at the new limit and that no request reaches the upload route.

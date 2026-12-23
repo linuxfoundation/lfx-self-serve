@@ -43,6 +43,31 @@ describe('Family export client', () => {
     expect(error).toHaveBeenCalled();
   });
 
+  it('passes on who is exporting only as validated display facts, and reads an answer without them as nothing running', () => {
+    const read = (body: Record<string, unknown>) => {
+      let running: unknown = 'unread';
+      service.last(target, true).subscribe((value) => (running = value.running));
+      http.expectOne((request) => request.url.endsWith('/family/last')).flush({ last: null, currentMembers: [], skippedMembers: [], stale: false, ...body });
+      return running;
+    };
+    const startedAt = '2026-11-27T10:00:00.000Z';
+    expect(read({})).toBeNull();
+    expect(read({ running: null })).toBeNull();
+    expect(read({ running: { startedBy: 'Dana Example', startedByViewer: false, startedAt } })).toEqual({
+      startedBy: 'Dana Example',
+      startedByViewer: false,
+      startedAt,
+    });
+    // A name that is an email is dropped, the export is still reported; facts that are not facts report nothing.
+    expect(read({ running: { startedBy: 'dana@example.com', startedByViewer: false, startedAt, sessionId: 'never-shown' } })).toEqual({
+      startedBy: null,
+      startedByViewer: false,
+      startedAt,
+    });
+    expect(read({ running: { startedBy: 'Dana Example', startedByViewer: 'no', startedAt } })).toBeNull();
+    expect(read({ running: { startedBy: 'Dana Example', startedByViewer: false, startedAt: 'yesterday' } })).toBeNull();
+  });
+
   it('keeps one run per family after the page leaves and polls the exact signed snapshot to ready', async () => {
     vi.useFakeTimers();
     const run = service.run(target, 'create');
@@ -192,6 +217,29 @@ describe('Family export client', () => {
     expect(view?.conflicts).toEqual([]);
     // The FAQ's unanswered question is an open item once, although the report's gaps name it too.
     expect(view?.documents[2].openItems).toEqual(['How much does membership cost?']);
+  });
+
+  it('reads the kit’s open items as its missing-asset reasons and the gaps no missing asset already states', () => {
+    // A kit with a gap but no missing asset is not "nothing left open"; a gap that restates a missing asset prints once (#5344 :179).
+    let view: MktgFamilyPrintView | undefined;
+    service.printView(target, [familyExportMember({ agentKey: 'brand-kit' })], 'Synthetic project').subscribe((value) => (view = value));
+    const response = approvedKit();
+    // The report approvedKit() stores, read from its typed source: the response's sidecar is an untyped record.
+    const report = brandKitTestRevision().report;
+    http
+      .expectOne((request) => request.url.includes('/documents/brand-kit/living/revisions/'))
+      .flush({
+        ...response,
+        sidecar: {
+          ...response.sidecar,
+          report: {
+            ...report,
+            gaps: ['No stacked logo was provided.', 'No font weights were found.'],
+            findings: { sources_failed: [], missing_assets: [{ asset: 'logo_stacked', reason: 'Not in the record' }], warnings: [] },
+          },
+        },
+      });
+    expect(view?.documents[0].openItems).toEqual(['Not in the record', 'No font weights were found.']);
   });
 
   it('keeps an unanswered FAQ question in Still open when the run’s report lists no gap for it', () => {

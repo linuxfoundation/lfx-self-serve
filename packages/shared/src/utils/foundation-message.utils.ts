@@ -79,6 +79,7 @@ import {
 } from '../interfaces/foundation-message.interface';
 import { MktgFrameworkAsset, MktgIntakeDocument, MktgRunAnswer, MktgRunAnswerOrigin, MktgRunQuestion } from '../interfaces/mktg-run.interface';
 import { extractMktgEnvelopeCandidates } from './mktg-envelope.utils';
+import { mktgReportInheritedErrors, renderMktgPreviousRun } from './mktg-previous-run.utils';
 import { mktgReportV2Errors } from './mktg-report-v2.utils';
 import { MKTG_INTAKE_ANSWER_LIMITS, MKTG_INTAKE_URL_MAX_CHARS } from '../constants/mktg-intake.constants';
 import { validateMktgIntakeAnswerLengths } from './mktg-intake-validation.utils';
@@ -365,6 +366,7 @@ function renderRevision(revision: FoundationMessageFormRevision | undefined): st
     guardFoundationMessageText(JSON.stringify(revision.previous, null, 2)),
     '--- END PREVIOUS ---'
   );
+  lines.push(...renderMktgPreviousRun(revision.previous_run, revision.prior_version, guardFoundationMessageText));
   return lines;
 }
 
@@ -777,6 +779,7 @@ function reportErrors(report: unknown): string[] {
   const any = { min: 0, max: Number.POSITIVE_INFINITY };
   return [
     ...mktgReportV2Errors(report),
+    ...mktgReportInheritedErrors(report),
     ...checkArray(`${at}.sources_read`, report['sources_read'], any, (entry, index) => textAt(`${at}.sources_read[${index}]`, entry)),
     ...checkArray(`${at}.sources_failed`, report['sources_failed'], any, (entry, index) =>
       isObject(entry) && isText(entry['name']) && isText(entry['reason']) ? [] : [`${at}.sources_failed[${index}] must be { name, reason }`]
@@ -942,11 +945,18 @@ export function foundationMessageAsset(envelope: FoundationMessageEnvelope): Mkt
   };
 }
 
-/** The day the run read its sources, out of its inputs record: a `YYYY-MM-DD` `date_read`, null when absent or not a date. */
+/**
+ * The day the run read its sources, out of its inputs record: a `YYYY-MM-DD` `date_read` that is a day of the UTC calendar,
+ * null when absent, not a date or a day the calendar has no such day for (`2026-02-31`, `2027-02-29`, `2026-13-01`), which
+ * `Date` would otherwise roll over into the next month.
+ */
 export function foundationMessageDateRead(inputsRecord: unknown): string | null {
   if (!isObject(inputsRecord)) return null;
   const dateRead = inputsRecord['date_read'];
-  return typeof dateRead === 'string' && FOUNDATION_MESSAGE_ISO_DATE_REGEX.test(dateRead) ? dateRead : null;
+  if (typeof dateRead !== 'string' || !FOUNDATION_MESSAGE_ISO_DATE_REGEX.test(dateRead)) return null;
+  const [year, month, day] = dateRead.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? dateRead : null;
 }
 
 /**

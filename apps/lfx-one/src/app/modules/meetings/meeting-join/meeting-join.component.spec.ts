@@ -23,12 +23,15 @@ import {
   PublicPastMeetingResponse,
   User,
 } from '@lfx-one/shared/interfaces';
+import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
 import { MeetingRsvpDetailsComponent } from '@app/modules/meetings/components/meeting-rsvp-details/meeting-rsvp-details.component';
+import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
 import { IcalSubscribeDialogComponent } from '@app/modules/committees/components/ical-subscribe-dialog/ical-subscribe-dialog.component';
 import { OverlayStateService } from '@services/overlay-state.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { PlausibleService } from '@services/plausible.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -37,7 +40,7 @@ import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils'
 import { installMatchMediaShim } from '@shared/testing/header-test-providers';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from 'primeng/confirmdialog';
@@ -54,10 +57,12 @@ describe('MeetingJoinComponent', () => {
   const MEETING_JOIN_STATE_KEY = makeStateKey<MeetingJoinPageState>('meetingJoinState');
 
   let getPublicMeeting: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
   let getPublicPastMeeting: ReturnType<typeof vi.fn>;
   let getMyMeetingRegistrants: ReturnType<typeof vi.fn>;
   let getPastMeetingSummary: ReturnType<typeof vi.fn>;
   let getPastMeetingRecording: ReturnType<typeof vi.fn>;
+  let isRestoredRecordingLinkPending: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingParticipants: ReturnType<typeof vi.fn>;
   let getPastMeetingTranscript: ReturnType<typeof vi.fn>;
@@ -124,6 +129,13 @@ describe('MeetingJoinComponent', () => {
     return fixture.componentInstance;
   };
 
+  // The guest list loads only once someone opens it (#6978); roster tests request it first. They set the latch
+  // `openRegistrants()` sets rather than opening the drawer, whose PrimeNG template needs animation providers.
+  const openGuestList = async (component: MeetingJoinComponent) => {
+    (component as unknown as { rosterRequested: WritableSignal<boolean> }).rosterRequested.set(true);
+    await TestBed.inject(ApplicationRef).whenStable();
+  };
+
   beforeEach(() => {
     installMatchMediaShim();
     registrantUidCounter = 0;
@@ -132,10 +144,13 @@ describe('MeetingJoinComponent', () => {
     queryParamMap$ = new BehaviorSubject<ParamMap>(convertToParamMap({}));
 
     getPublicMeeting = vi.fn().mockReturnValue(of({ meeting: buildMeeting(), project: buildProject() }));
+    // The edit-start read behind the Edit Occurrence dialog; per-test arrangements override its default.
+    getMeetingDetail = vi.fn();
     getPublicPastMeeting = vi.fn().mockReturnValue(throwError(() => ({ status: 404 })));
     getMyMeetingRegistrants = vi.fn().mockReturnValue(of([]));
     getPastMeetingSummary = vi.fn().mockReturnValue(of(null));
     getPastMeetingRecording = vi.fn().mockReturnValue(of(null));
+    isRestoredRecordingLinkPending = vi.fn().mockReturnValue(false);
     getPastMeetingAttachments = vi.fn().mockReturnValue(of([]));
     getPastMeetingParticipants = vi.fn().mockReturnValue(of([]));
     getPastMeetingTranscript = vi.fn().mockReturnValue(of(null));
@@ -167,11 +182,14 @@ describe('MeetingJoinComponent', () => {
             },
           },
         },
-        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null) } },
+        // `navigated`/`events` keep the real WriterGrantsService (header -> LensService) waiting, as it does on this
+        // deferred route in production (#6418), instead of throwing on a partial Router.
+        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null), navigated: false, events: NEVER } },
         {
           provide: MeetingService,
           useValue: {
             getPublicMeeting,
+            getMeetingDetail,
             getPublicPastMeeting,
             getPublicMeetingOccurrences,
             getPublicMeetingJoinUrl,
@@ -189,6 +207,7 @@ describe('MeetingJoinComponent', () => {
             getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
             getPastMeetingSummary,
             getPastMeetingRecording,
+            isRestoredRecordingLinkPending,
             getPastMeetingAttachments,
             getPastMeetingParticipants,
             getPastMeetingTranscript,
@@ -228,6 +247,8 @@ describe('MeetingJoinComponent', () => {
             confirmedMeetingRsvps: vi.fn(() => []),
             refreshUserMeetings: vi.fn(),
             isMeetingRsvpCurrent: vi.fn(() => true),
+            // Read by the guest drawer's organizer view once it opens (#6978 tests open it).
+            getMeetingSelfGuest: vi.fn(() => of(null)),
           },
         },
         { provide: ProjectContextService, useValue: { setFoundation: vi.fn() } },
@@ -354,6 +375,7 @@ describe('MeetingJoinComponent', () => {
   it('marks a failed roster as unconfirmed until a later fetch succeeds', async () => {
     getMyMeetingRegistrants.mockReturnValue(throwError(() => new Error('roster fetch failed')));
     const component = await createComponent();
+    await openGuestList(component);
     const failed = () => (component as unknown as { registrantsLoadFailed: () => boolean }).registrantsLoadFailed();
 
     expect(failed()).toBe(true);
@@ -433,11 +455,26 @@ describe('MeetingJoinComponent', () => {
       expect(count.tagName).not.toBe('BUTTON');
     });
 
-    it('fetches and offers the guest list when the meeting shares its attendees', async () => {
+    it('shows a verified-alias-only invitee the count as plain text, as the server withholds the guest list (#6978)', async () => {
+      const page = await renderInvitee(true, { registrant_count: 5, can_view_guests: false });
+
+      const count = page.querySelector('[data-testid="total-invitees"]') as HTMLElement;
+      expect(count.textContent).toContain('5 invited');
+      expect(count.tagName).not.toBe('BUTTON');
+      expect(page.querySelector('[data-testid="view-members-button"]')).toBeNull();
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+    });
+
+    it('offers the guest list when the meeting shares its attendees, and fetches it only once opened (#6978)', async () => {
+      TestBed.configureTestingModule({ providers: [provideNoopAnimations()] });
       const page = await renderInvitee(true);
 
-      expect(getMyMeetingRegistrants).toHaveBeenCalled();
-      expect(page.querySelector('[data-testid="view-members-button"]')).not.toBeNull();
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      const button = page.querySelector('[data-testid="view-members-button"] button') as HTMLElement;
+      expect(button).not.toBeNull();
+      button.click();
+      await TestBed.inject(ApplicationRef).whenStable();
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
     });
 
     it('neither fetches nor offers the guest list on a Board meeting that still carries a legacy opt-in', async () => {
@@ -520,6 +557,18 @@ describe('MeetingJoinComponent', () => {
       expect(overlayState.anyOpen()).toBe(false);
     });
 
+    it('also closes the message drawer and resend dialog on an in-place move to another meeting (#6840)', async () => {
+      const fixture = await renderWithRoster();
+      fixture.componentInstance.messageDrawerVisible.set(true);
+      fixture.componentInstance.resendDialogVisible.set(true);
+
+      paramMap$.next(convertToParamMap({ id: 'another-meeting-id' }));
+      await settle();
+
+      expect(fixture.componentInstance.messageDrawerVisible()).toBe(false);
+      expect(fixture.componentInstance.resendDialogVisible()).toBe(false);
+    });
+
     it('gives the guests drawer a full-height class on mobile only, leaving the desktop width chain untouched (#4857)', async () => {
       const fixture = await renderWithRoster();
 
@@ -539,6 +588,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(pendingFirstFetch.asObservable()).mockReturnValueOnce(of(buildRegistrants(10)));
 
     const component = await createComponent();
+    await openGuestList(component);
 
     component.onRegistrantsRefreshRequested(2);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -551,6 +601,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(of(buildRegistrants(10))).mockReturnValueOnce(of(buildRegistrants(12)));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     component.onRegistrantsRefreshRequested(2);
@@ -567,6 +618,7 @@ describe('MeetingJoinComponent', () => {
       .mockReturnValueOnce(of(buildRegistrants(12)));
 
     const component = await createComponent();
+    await openGuestList(component);
 
     component.onRegistrantsRefreshRequested(2);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -588,6 +640,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(of(buildRegistrants(3))).mockReturnValueOnce(throwError(() => new Error('roster fetch failed')));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(3);
 
     // The meeting-fetch pipeline debounces route-param changes via a real (non-zone-tracked) RxJS
@@ -597,7 +650,10 @@ describe('MeetingJoinComponent', () => {
     paramMap$.next(convertToParamMap({ id: MEETING_ID_2 }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await TestBed.inject(ApplicationRef).whenStable();
+    // Navigating closes the drawer and forgets the request; reopening fetches the new meeting's list, which fails.
+    await openGuestList(component);
 
+    expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(2);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toEqual([]);
   });
 
@@ -608,6 +664,7 @@ describe('MeetingJoinComponent', () => {
       .mockReturnValueOnce(of(buildRegistrants(11)));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     component.onRegistrantsRefreshRequested(2);
@@ -650,8 +707,13 @@ describe('MeetingJoinComponent', () => {
     // the test means it to (a fixed once/once pairing here previously let setup silently consume
     // both mocks, leaving the switch to fall through to the default `of([])` mock instead).
     getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(10)));
+    // The guest list stays open across the switch, so the new date loads its own list (#7197); the open drawer's
+    // PrimeNG template needs the animation providers.
+    TestBed.configureTestingModule({ providers: [provideNoopAnimations()] });
 
     const component = await createComponent();
+    component.openRegistrants();
+    await TestBed.inject(ApplicationRef).whenStable();
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     getMyMeetingRegistrants.mockReturnValueOnce(throwError(() => new Error('roster fetch failed')));
@@ -751,6 +813,7 @@ describe('MeetingJoinComponent', () => {
 
     interface OccurrenceActions {
       canManageOccurrence: () => boolean;
+      canMessageGuests: () => boolean;
       rescheduleCurrentOccurrence: () => void;
       cancelCurrentOccurrence: () => void;
     }
@@ -764,13 +827,12 @@ describe('MeetingJoinComponent', () => {
       return { component: fixture.componentInstance as unknown as OccurrenceActions, open, onClose };
     };
 
-    const useRecurring = (overrides: Partial<Meeting> = {}) =>
-      getPublicMeeting.mockReturnValue(
-        of({
-          meeting: buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B], ...overrides }),
-          project: buildProject(),
-        })
-      );
+    const useRecurring = (overrides: Partial<Meeting> = {}) => {
+      const meeting = buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B], ...overrides });
+      getPublicMeeting.mockReturnValue(of({ meeting, project: buildProject() }));
+      // The detail read the dialog opens from: same meeting, but it is the read that carries the ETag.
+      getMeetingDetail.mockReturnValue(of(meeting));
+    };
 
     it('offers the actions to a signed-in organizer of a recurring meeting', async () => {
       useRecurring();
@@ -796,6 +858,25 @@ describe('MeetingJoinComponent', () => {
       expect(component.canManageOccurrence()).toBe(false);
     });
 
+    it.each([
+      ['a recurring meeting', () => useRecurring(), true],
+      ['a one-time meeting', () => undefined, true],
+      ['a non-organizer', () => useRecurring({ organizer: false }), false],
+      [
+        'an anonymous viewer',
+        () => {
+          useRecurring();
+          authenticated.set(false);
+        },
+        false,
+      ],
+    ])('offers Message Guests and Resend Invites (#6840) for %s: %s', async (_label, arrange, expected) => {
+      arrange();
+      const { component } = await mountWithDialog();
+
+      expect(component.canMessageGuests()).toBe(expected);
+    });
+
     it('caps the occurrence dialog at the composer maximum duration', async () => {
       useRecurring();
       const { component, open } = await mountWithDialog();
@@ -803,6 +884,117 @@ describe('MeetingJoinComponent', () => {
       component.rescheduleCurrentOccurrence();
 
       expect(open.mock.calls[0][1]?.data).toEqual(expect.objectContaining({ maxDuration: MAX_MEETING_DURATION }));
+    });
+
+    it('seeds the Edit Occurrence dialog from a fresh detail read, not from the public page data', async () => {
+      useRecurring();
+      const detail = buildMeeting({
+        title: 'Title from the detail read',
+        recurrence: { type: 2, repeat_interval: 1 },
+        occurrences: [{ ...OCCURRENCE_A, duration: 45 } as MeetingOccurrence, OCCURRENCE_B],
+      });
+      getMeetingDetail.mockReturnValue(of(detail));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      // `skipCache` makes the read store the ETag the occurrence PUT will send as `If-Match`.
+      expect(getMeetingDetail).toHaveBeenCalledWith(MEETING_ID, { skipCache: true });
+      const data = open.mock.calls[0][1]?.data as { meeting: Meeting; occurrence: MeetingOccurrence };
+      expect(data.meeting).toBe(detail);
+      expect(data.occurrence).toEqual(expect.objectContaining({ occurrence_id: 'occurrence-a', duration: 45 }));
+    });
+
+    it('does not open the dialog, and says why, when the occurrence is gone from the detail read', async () => {
+      useRecurring();
+      getMeetingDetail.mockReturnValue(of(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_B] })));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Occurrence changed' }));
+    });
+
+    it('does not open the dialog when the detail read fails', async () => {
+      useRecurring();
+      getMeetingDetail.mockReturnValue(throwError(() => ({ status: 500 })));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    });
+
+    it('ignores a second click while the detail read is still in flight', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      component.rescheduleCurrentOccurrence();
+      expect(getMeetingDetail).toHaveBeenCalledTimes(1);
+
+      read.next(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] }));
+      read.complete();
+
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    // The meeting-fetch pipeline debounces route changes through a real RxJS timer, so a macrotask tick has to pass.
+    const flushNavigation = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+    };
+
+    it('drops a late detail read when the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.next(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] }));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('drops a late detail read when the page has moved to another meeting', async () => {
+      const recurring = (id: string) => buildMeeting({ id, recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+      getPublicMeeting.mockImplementation((id: string) => of({ meeting: recurring(id), project: buildProject() }));
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      paramMap$.next(convertToParamMap({ id: 'meeting-2' }));
+      await flushNavigation();
+      read.next(recurring(MEETING_ID));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('does not report a failed detail read once the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.error({ status: 500 });
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
     });
 
     it('moves the page to the new start and re-reads the series after a reschedule', async () => {
@@ -996,7 +1188,7 @@ describe('MeetingJoinComponent', () => {
       expect(component.meeting()?.id).toBe(MEETING_ID);
     });
 
-    it('dedupes the five past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
+    it('dedupes the four past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
       const PAST_COMPOSITE_ID = '1-1700000000000';
       paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
       getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
@@ -1007,8 +1199,9 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledWith(MEETING_ID);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      // The attendance stats read the response's counts, never the participant list (#6979).
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
 
       // Re-trigger `meeting$` for the SAME resource — `map` in `initializeMeeting()` builds a new
       // object on every emission, so this reproduces the "meeting re-emits a new object for the
@@ -1020,7 +1213,6 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
 
       // A materials change still forces a refetch of attachments specifically, via the dedicated
@@ -1030,15 +1222,55 @@ describe('MeetingJoinComponent', () => {
       await TestBed.inject(ApplicationRef).whenStable();
 
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(2);
-      // The other four fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
+      // The other three fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
       // unaffected by the attachments-specific refresh subject.
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
     });
 
-    it('shows the server attendance counts when the participants are hidden from the viewer', async () => {
+    it("does not keep the previous occurrence's recording while the next one's lookup is still waiting", async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+      getPastMeetingRecording.mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/old' }] }));
+      const component = await createComponent();
+      const recordingUrl = (component as unknown as { primaryRecordingUrl: () => string | null }).primaryRecordingUrl;
+      expect(recordingUrl()).toBe('https://zoom.example/old');
+
+      getPastMeetingRecording.mockReturnValue(NEVER);
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting({ id: 'other-meeting' }), project: buildProject(), full_access: true }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getPastMeetingRecording).toHaveBeenLastCalledWith('other-meeting', { waitForRestoredLink: true });
+      expect(recordingUrl()).toBeNull();
+    });
+
+    describe('after a restore', () => {
+      const setup = async (linkPending: boolean) => {
+        paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+        getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+        getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
+        isRestoredRecordingLinkPending.mockReturnValue(linkPending);
+        const component = await createComponent();
+        const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
+        TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
+        await TestBed.inject(ApplicationRef).whenStable();
+        return internals;
+      };
+
+      it('keeps a pending Recording state while the service still waits for the restored link', async () => {
+        expect((await setup(true)).recordingPending()).toBe(true);
+      });
+
+      it('shows no pending state when the link already came back, such as on a reopened page', async () => {
+        expect((await setup(false)).recordingPending()).toBe(false);
+      });
+    });
+
+    it('shows the server attendance counts without loading the participant list', async () => {
       paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
       getPublicPastMeeting.mockReturnValue(
         of({ meeting: buildMeeting({ participant_count: 8, attended_count: 6, individual_registrants_count: 7 }), project: buildProject(), full_access: true })
@@ -1048,11 +1280,49 @@ describe('MeetingJoinComponent', () => {
       const fixture = TestBed.createComponent(MeetingJoinComponent);
       await TestBed.inject(ApplicationRef).whenStable();
 
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
+      // The counts stand in for the list, which loads only when someone opens it (#6978).
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
       const summary = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]');
       expect(summary?.textContent).toContain('6');
       expect(summary?.textContent).toContain('2');
       expect(summary?.textContent).toContain('75%');
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(true);
+    });
+
+    // The server leaves the counts out only when it could not count; the page shows no stats rather than load the list (#6979).
+    it('shows no attendance block and loads no participants when the response has no counts', async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+      expect((fixture.componentInstance as unknown as { hasAttendanceData: () => boolean }).hasAttendanceData()).toBe(false);
+      // The Participants drawer header shows no "0 attended / 0 invited" either.
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(false);
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]')).toBeNull();
+    });
+
+    it('names the hosts from the past meeting response before the participant list loads', async () => {
+      const pastHost = { first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', host: true };
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(
+        of({
+          meeting: buildMeeting({ participant_count: 8, attended_count: 6, roster_hosts: [pastHost] } as Partial<Meeting>),
+          project: buildProject(),
+          full_access: true,
+        })
+      );
+
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+      expect((fixture.componentInstance as unknown as { organizerChipHosts: () => unknown[] }).organizerChipHosts()).toEqual([pastHost]);
     });
 
     it('persists the resolved meeting to TransferState on the server once the fetch settles', async () => {
@@ -2119,6 +2389,158 @@ describe('MeetingJoinComponent', () => {
   });
 
   // #4859 Session B: mobile polish on the meeting detail page.
+  // can_review_summary maps to FGA v1_past_meeting#summary_approver (organizer or Meeting Host). A host is not an
+  // organizer, so the join page they land on must still offer the editable modal for them.
+  describe('AI summary modal for summary reviewers', () => {
+    const PAST_COMPOSITE_ID = '1-1700000000000';
+    const PENDING_SUMMARY = { uid: 'sum-1', approved: false, requires_approval: true, summary_data: { content: 'Notes', edited_content: '' } };
+
+    const openSummary = async (overrides: Partial<Meeting>): Promise<{ open: ReturnType<typeof vi.spyOn>; component: MeetingJoinComponent }> => {
+      paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(overrides), project: buildProject(), full_access: true }));
+      getPastMeetingSummary.mockReturnValue(of(PENDING_SUMMARY));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      const open = vi
+        .spyOn(fixture.debugElement.injector.get(DialogService), 'open')
+        .mockReturnValue({ onClose: new Subject() } as unknown as DynamicDialogRef);
+      fixture.componentInstance.openSummaryModal();
+      return { open, component: fixture.componentInstance };
+    };
+
+    it('opens the editable modal for a host who is not an organizer', async () => {
+      const { open } = await openSummary({ organizer: false, can_review_summary: true });
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe(SummaryModalComponent);
+      expect(open.mock.calls[0][1]?.data).toMatchObject({ summaryUid: 'sum-1', pastMeetingUid: MEETING_ID, readOnly: false, approved: false });
+    });
+
+    it('opens the editable modal for an organizer without the flag', async () => {
+      const { open } = await openSummary({ organizer: true, can_review_summary: undefined });
+
+      expect(open.mock.calls[0][0]).toBe(SummaryModalComponent);
+    });
+
+    it('opens the read-only view for a viewer who cannot review the summary', async () => {
+      const { open } = await openSummary({ organizer: false, can_review_summary: false });
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe(MeetingSummaryModalComponent);
+    });
+
+    it('shows the approval on the page right away when the reviewer approves', async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+      onSummaryUpdated({ content: 'Edited notes', approved: true });
+
+      const summary = (
+        component as unknown as { pastMeetingSummary: () => { approved: boolean; summary_data: { edited_content: string } } }
+      ).pastMeetingSummary();
+      expect(summary.approved).toBe(true);
+      expect(summary.summary_data.edited_content).toBe('Edited notes');
+    });
+
+    it("drops the reviewer's local edit when the page moves to another meeting", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+      onSummaryUpdated({ content: 'Edited notes for the first meeting', approved: true });
+
+      // Same component instance, different past meeting with its own pending summary.
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      const summary = (component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean } }).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+    });
+
+    it("ignores a late save from the first meeting once the second meeting's summary has loaded", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      // Meeting 1's save resolves only now.
+      onSummaryUpdated({ content: 'Late notes for the first meeting', approved: true });
+
+      const summary = (
+        component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean; summary_data: { edited_content: string } } }
+      ).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+      expect(summary.summary_data.edited_content).toBe('');
+    });
+  });
+
+  describe('deleting past meeting artifacts (#6750)', () => {
+    const PAST_COMPOSITE_ID = '1-1700000000000';
+    const SUMMARY = { uid: 'sum-1', approved: true, requires_approval: false, summary_data: { content: 'Notes', edited_content: '' } };
+
+    const mountPast = async (overrides: Partial<Meeting>): Promise<ComponentFixture<MeetingJoinComponent>> => {
+      paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(overrides), project: buildProject(), full_access: true }));
+      getPastMeetingSummary.mockReturnValue(of(SUMMARY));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+      return fixture;
+    };
+
+    it('gives the organizer a split AI summary button with a delete menu', async () => {
+      const fixture = await mountPast({ organizer: true });
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.querySelector('[data-testid="meeting-artifact-actions-more-summary"]')).not.toBeNull();
+    });
+
+    it('keeps the plain AI summary button for a viewer who is not the organizer', async () => {
+      const fixture = await mountPast({ organizer: false, can_review_summary: false });
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.querySelector('[data-testid="past-meeting-summary"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="meeting-artifact-actions-more-summary"]')).toBeNull();
+    });
+
+    it('shows a tombstoned transcript as a disabled button with the deleted tooltip', async () => {
+      getPastMeetingTranscript.mockReturnValue(of({ id: PAST_COMPOSITE_ID, deleted_at: '2026-12-01T00:00:00Z' }));
+      const fixture = await mountPast({ organizer: false });
+      const host = fixture.nativeElement as HTMLElement;
+
+      const wrapper = host.querySelector<HTMLElement>('[data-testid="transcript-deleted"]');
+      expect(wrapper?.getAttribute('tabindex')).toBe('0');
+      expect(wrapper?.querySelector('button')?.disabled).toBe(true);
+      expect(host.querySelector('[data-testid="transcript-unavailable"]')).toBeNull();
+    });
+
+    it('lets the organizer delete from the summary dialog and disables the button once it closes deleted', async () => {
+      const fixture = await mountPast({ organizer: true });
+      const closed = new Subject<unknown>();
+      const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: closed } as unknown as DynamicDialogRef);
+
+      fixture.componentInstance.openSummaryModal();
+      expect(open.mock.calls[0][1]?.data).toMatchObject({ canDelete: true, summaryUid: 'sum-1' });
+      closed.next({ deleted: 'summary' });
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="summary-deleted"]')).not.toBeNull();
+    });
+  });
+
   describe('mobile polish (#4860, #4861, #4863)', () => {
     const PAST_START_TIME = '2020-01-01T00:00:00.000Z';
 
@@ -2577,6 +2999,242 @@ describe('MeetingJoinComponent', () => {
         window.dispatchEvent(new Event('focus'));
         expect(fixture.componentInstance.canJoinMeeting()).toBe(false);
       });
+    });
+  });
+  // The join page loads the guest list only when someone opens it; until then the meeting response
+  // carries the count, the organizer chip's hosts, the viewer's own RSVPs and the series timeline (#6978).
+  describe('guest list on demand (#6978)', () => {
+    const host = { first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true };
+    const ownAnswer = {
+      id: 'synthetic-own-answer',
+      meeting_id: MEETING_ID,
+      registrant_id: 'synthetic-own-registration',
+      response_type: 'maybe',
+      scope: 'all',
+      created_at: '2026-10-12T10:00:00Z',
+    } as MeetingRsvp;
+    const timeline = { past: [{ meeting_and_occurrence_id: `${MEETING_ID}-1700000000000`, scheduled_start_time: '2023-11-14T22:13:20Z' }], future: [] };
+    const settle = () => TestBed.inject(ApplicationRef).whenStable();
+
+    // These tests open the real PrimeNG drawer, whose template needs the animation providers.
+    beforeEach(() => TestBed.configureTestingModule({ providers: [provideNoopAnimations()] }));
+
+    const renderOrganizer = async (overrides: Partial<Meeting> = {}) => {
+      getPublicMeeting.mockReturnValue(
+        of({
+          meeting: buildMeeting({
+            organizer: true,
+            invited: true,
+            is_invite_responses_enabled: true,
+            meeting_type: 'Technical',
+            recurrence: { type: 2, repeat_interval: 1 },
+            registrant_count: 5,
+            roster_hosts: [host],
+            my_rsvps: [ownAnswer],
+            series_timeline: timeline,
+            ...overrides,
+          } as Partial<Meeting>),
+          project: buildProject(),
+        })
+      );
+      getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(3)));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await settle();
+      return fixture;
+    };
+    const card = (fixture: ComponentFixture<MeetingJoinComponent>) =>
+      fixture.debugElement.query(By.directive(MeetingRsvpDetailsComponent)).componentInstance as MeetingRsvpDetailsComponent;
+
+    it('loads no guest list, RSVP or timeline on open, and reads them from the meeting response', async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as {
+        totalInvitees: () => number | null;
+        organizerChipHosts: () => unknown[];
+        seriesOccurrences: () => unknown;
+      };
+
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
+      expect(getPublicMeetingOccurrences).not.toHaveBeenCalled();
+      expect(component.totalInvitees()).toBe(5);
+      expect(component.organizerChipHosts()).toEqual([host]);
+      expect(fixture.componentInstance.currentUserRsvp()).toEqual(ownAnswer);
+      expect(component.seriesOccurrences()).toEqual(timeline);
+      expect(card(fixture).breakdownDeferred()).toBe(true);
+      expect(card(fixture).deferredRegistrantCount()).toBe(5);
+    });
+
+    it("loads the guest list once from the RSVP card's Add, then counts and attributes from it", async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; organizerChipHosts: () => unknown[] };
+
+      card(fixture).addClicked.emit();
+      await settle();
+
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.showRegistrants()).toBe(true);
+      expect(component.totalInvitees()).toBe(3);
+      expect(component.organizerChipHosts()).toHaveLength(3);
+      expect(card(fixture).breakdownDeferred()).toBe(false);
+
+      fixture.componentInstance.onDrawerHide();
+      fixture.componentInstance.onRegistrantsToggle();
+      await settle();
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the response snapshot again after returning to a meeting whose guest list was opened earlier', async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; organizerChipHosts: () => unknown[] };
+      const organizerMeeting = (id: string) => ({
+        meeting: buildMeeting({
+          id,
+          organizer: true,
+          invited: true,
+          is_invite_responses_enabled: true,
+          meeting_type: 'Technical',
+          recurrence: { type: 2, repeat_interval: 1 },
+          registrant_count: 5,
+          roster_hosts: [host],
+          my_rsvps: [ownAnswer],
+          series_timeline: timeline,
+        } as Partial<Meeting>),
+        project: buildProject(),
+      });
+      getPublicMeeting.mockImplementation((id: string) => of(organizerMeeting(id)));
+      // The meeting-fetch pipeline debounces route-param changes on a real timer (see the navigation tests above).
+      const navigateTo = async (id: string) => {
+        paramMap$.next(convertToParamMap({ id }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settle();
+      };
+
+      card(fixture).addClicked.emit();
+      await settle();
+      expect(component.totalInvitees()).toBe(3);
+
+      await navigateTo('meeting-2');
+      await navigateTo(MEETING_ID);
+
+      // Back on the first meeting with the list closed: nothing loaded, so the response snapshot stands in again.
+      expect(fixture.componentInstance.meeting().id).toBe(MEETING_ID);
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+      expect(component.totalInvitees()).toBe(5);
+      expect(component.organizerChipHosts()).toEqual([host]);
+      expect(card(fixture).breakdownDeferred()).toBe(true);
+    });
+
+    // #7197: a closed guest list stays closed on another date; only opening it there loads that date's list.
+    describe('switching dates after the guest list was opened', () => {
+      const OCCURRENCE_A = { occurrence_id: 'occurrence-a', start_time: FUTURE_START_TIME, duration: 60 } as unknown as MeetingOccurrence;
+      const OCCURRENCE_B = { occurrence_id: 'occurrence-b', start_time: '2099-01-02T00:00:00.000Z', duration: 60 } as unknown as MeetingOccurrence;
+      const renderSeries = () => renderOrganizer({ occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+      // The meeting-fetch pipeline debounces route changes on a real timer (see the navigation tests above).
+      const showDate = async (occurrence: MeetingOccurrence) => {
+        queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(occurrence.start_time).getTime()) }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settle();
+      };
+      const fetchedOccurrences = () => getMyMeetingRegistrants.mock.calls.map((call) => call[2]);
+      const total = (fixture: ComponentFixture<MeetingJoinComponent>) =>
+        (fixture.componentInstance as unknown as { totalInvitees: () => number | null }).totalInvitees();
+
+      it('loads no guest list on another date after it was opened and closed', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+        expect(total(fixture)).toBe(3);
+
+        fixture.componentInstance.onDrawerHide();
+        await settle();
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.currentOccurrence()?.occurrence_id).toBe('occurrence-b');
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+        expect(total(fixture)).toBe(5);
+        expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="total-invitees"]')?.textContent).toContain('5 invited');
+      });
+
+      it("loads the new date's guest list once it is opened there", async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onDrawerHide();
+        await showDate(OCCURRENCE_B);
+
+        fixture.componentInstance.onRegistrantsToggle();
+        await settle();
+
+        expect(fetchedOccurrences()).toEqual(['occurrence-a', 'occurrence-b']);
+        expect(total(fixture)).toBe(3);
+      });
+
+      it('loads nothing again when the guest list is closed and reopened on the same date', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onDrawerHide();
+        await settle();
+        fixture.componentInstance.onRegistrantsToggle();
+        await settle();
+
+        expect(fixture.componentInstance.showRegistrants()).toBe(true);
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+      });
+
+      it('still loads the new date while the guest list is open', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.showRegistrants()).toBe(true);
+        expect(fetchedOccurrences()).toEqual(['occurrence-a', 'occurrence-b']);
+        expect(total(fixture)).toBe(3);
+      });
+    });
+
+    it('falls back to its own requests when the meeting response lacks the fields', async () => {
+      const fixture = await renderOrganizer({ registrant_count: undefined, roster_hosts: undefined, my_rsvps: undefined, series_timeline: undefined });
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; inviteeSummaryLabel: () => string };
+
+      expect(getMeetingRsvpForCurrentUser).toHaveBeenCalled();
+      expect(getPublicMeetingOccurrences).toHaveBeenCalledTimes(1);
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      // An unknown count is never shown as "0 invited"; the guest list stays one click away.
+      expect(component.totalInvitees()).toBeNull();
+      expect(component.inviteeSummaryLabel()).toBe('Show guests');
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="total-invitees"]')?.textContent).toContain('Show guests');
+    });
+
+    it("prefers this session's saved answer over the response snapshot", async () => {
+      const saved = { ...ownAnswer, id: 'synthetic-saved-answer', response_type: 'declined', created_at: '2026-10-13T10:00:00Z' } as MeetingRsvp;
+      vi.mocked(TestBed.inject(UserService).confirmedMeetingRsvps).mockReturnValue([saved]);
+      const fixture = await renderOrganizer();
+
+      expect(fixture.componentInstance.currentUserRsvp()).toEqual(saved);
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
+    });
+
+    it('fetches the answer instead of reusing the snapshot after an in-place subject swap', async () => {
+      await renderOrganizer();
+      const userService = TestBed.inject(UserService);
+      (userService.user as WritableSignal<User | null>).set({ email: 'me@example.com', sub: 'synthetic-other' } as unknown as User);
+      (userService.meetingFeedIdentity as WritableSignal<string>).set('synthetic-other\0me');
+      await settle();
+
+      expect(getMeetingRsvpForCurrentUser).toHaveBeenCalled();
+    });
+
+    it('hands the snapshot to the button group so it makes no request either', async () => {
+      const fixture = await renderOrganizer();
+      const group = fixture.debugElement.query(By.directive(RsvpButtonGroupComponent)).componentInstance as RsvpButtonGroupComponent;
+
+      expect(group.knownRsvps()).toEqual([ownAnswer]);
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
     });
   });
 });

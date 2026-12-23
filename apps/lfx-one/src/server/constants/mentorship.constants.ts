@@ -140,8 +140,8 @@ export const MENTORSHIP_LF_PROJECT_MAX_LIMIT = 50;
 /** Page size for a program's applications: the largest `limit` upstream accepts there, which resets anything above it to 10. */
 export const MENTORSHIP_PROGRAM_APPLICATIONS_PAGE_SIZE = 50;
 
-/** Most term task reads the mentor program detail runs at once. */
-export const MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY = 5;
+/** Most term task reads `listMentorshipTermTasks` runs at once, for the mentor program detail and the admin mentee export. */
+export const MENTORSHIP_TERM_TASK_READ_CONCURRENCY = 5;
 
 /** Longest search text the admin reads send upstream; anything longer is cut. */
 export const MENTORSHIP_ADMIN_SEARCH_MAX_LENGTH = 100;
@@ -164,6 +164,9 @@ export const MENTORSHIP_ADMIN_APPLICATION_STATUS_MAP: Readonly<Record<Mentorship
   declined: 'declined',
   withdrawn: 'withdrawn',
   graduated: 'graduated',
+  dropped_out: 'dropped_out',
+  removed: 'removed',
+  admin_withdrawn: 'admin_withdrawn',
 };
 
 /**
@@ -178,10 +181,17 @@ export const MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_TO_UPSTREAM: Readonly<Record<
   declined: 'declined',
   withdrawn: 'withdrawn',
   graduated: 'graduated',
+  dropped_out: 'dropped_out',
+  removed: 'removed',
+  admin_withdrawn: 'admin_withdrawn',
 };
 
-/** Upstream application statuses an admin may withdraw on the mentee's behalf; upstream's withdraw-for-mentee checks none. */
-export const MENTORSHIP_ADMIN_WITHDRAWABLE_STATUSES: readonly MentorshipUpstreamApplicationStatus[] = ['pending', 'hold', 'accepted'];
+/**
+ * Upstream application statuses an admin may withdraw on the mentee's behalf; upstream's withdraw-for-mentee takes only
+ * `pending`. An accepted mentee's mentorship ends without graduating instead, as `admin_withdrawn` among others. `hold`
+ * is a legacy status upstream no longer stores, so its entry is never reached.
+ */
+export const MENTORSHIP_ADMIN_WITHDRAWABLE_STATUSES: readonly MentorshipUpstreamApplicationStatus[] = ['pending', 'hold'];
 
 /**
  * How a program's own status reads on its page when the program is not published. A published program reads its
@@ -245,6 +255,9 @@ export const MENTORSHIP_MENTOR_PROGRAM_APPLICATION_STATUS_MAP: Readonly<Record<M
   declined: 'declined',
   withdrawn: 'withdrawn',
   graduated: 'graduated',
+  dropped_out: 'dropped_out',
+  removed: 'removed',
+  admin_withdrawn: 'admin_withdrawn',
 };
 
 /** How an upstream task status reads on a mentor's program detail. */

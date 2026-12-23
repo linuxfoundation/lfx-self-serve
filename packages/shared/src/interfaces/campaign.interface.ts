@@ -1,21 +1,27 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
+
 import type {
   ACCOUNT_MONITOR_CONFLICT_REASONS,
   CAMPAIGN_BIDDING_PLATFORMS,
   CAMPAIGN_BIDDING_STRATEGIES,
   CAMPAIGN_EMAIL_SEGMENTS,
   CAMPAIGN_EMAIL_STAGES,
+  CAMPAIGN_NEWSLETTER_STAGES,
   CAMPAIGN_SURVEY_STAGES,
   CAMPAIGN_EMAIL_VARIANTS,
   CAMPAIGN_METRICS_WINDOWS,
   CREATIVE_ASSET_MIME_TYPES,
+  CREATIVE_ASSET_ROLES,
   CREATIVE_ASSET_UPLOAD_MIME_TYPES,
   GOOGLE_ADS_AGE_RANGE_MAP,
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
   GOOGLE_ADS_DEMAND_GEN_DEVICES,
   GOOGLE_ADS_GENDERS,
+  GOOGLE_ADS_GEO_TARGET_TYPES,
   GOOGLE_ADS_INCOME_RANGES,
   GOOGLE_ADS_OBSERVED_DEMOGRAPHICS,
   GOOGLE_ADS_PARENTAL_STATUSES,
@@ -23,19 +29,47 @@ import type {
   GOOGLE_ADS_SCHEDULE_DAYS,
   GOOGLE_ADS_SCHEDULE_MINUTES,
   GOOGLE_BIDDING_STRATEGIES,
+  GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
+  GOOGLE_USER_LIST_TYPE_GROUPS,
+  LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
+  LINKEDIN_CREATIVE_SELECTIONS,
+  LINKEDIN_ENGAGEMENT_OBJECTIVE,
+  LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
+  LINKEDIN_LEAD_GEN_OBJECTIVE,
+  LINKEDIN_LOCATION_FACETS,
   LINKEDIN_OBJECTIVES,
   LINKEDIN_TARGETING_SEARCH_FACETS,
+  META_AD_FORMATS,
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
+  REDDIT_ATTRIBUTION_WINDOWS,
+  REDDIT_TRAFFIC_GOALS,
+  REDDIT_EVENT_TRACKER_TYPES,
+  REDDIT_ADGROUP_BUDGET_KEYS,
+  REDDIT_BUDGET_TYPES,
   REDDIT_CALL_TO_ACTIONS,
   REDDIT_CONVERSION_EVENTS,
+  REDDIT_DEVICE_PLATFORMS,
+  REDDIT_GENDERS,
+  REDDIT_LANGUAGES,
+  REDDIT_PLACEMENTS,
+  REDDIT_BID_STRATEGIES,
+  REDDIT_MANUAL_BID_TYPES,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
+  TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
+import type { GOOGLE_DEMAND_GEN_CHANNELS } from '../constants/campaign-google-demand-gen-channels.constants';
+import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
+import type { GOOGLE_CONTENT_LABELS } from '../constants/campaign-google-content-suitability.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
+import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
+import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
 
 // ---------------------------------------------------------------------------
 // Platform & Phase
@@ -111,6 +145,99 @@ export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video'
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
 
+/** The Targeting segment chosen for a Google create's convention names (#7193). */
+export type GoogleCampaignTargeting = (typeof GOOGLE_CAMPAIGN_TARGETINGS)[number];
+
+/** One ticked Google channel's share of the daily budget when several are created together. */
+export interface GoogleChannelBudgetShare {
+  channel: GoogleCampaignChannel;
+  /** Whole percent of the daily budget, 1–99 when there are two or more channels. */
+  pct: number;
+  /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
+  budgetUsd: number;
+  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length or the daily budget is unusable (#6823). */
+  flightTotalUsd: number | null;
+}
+
+/** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
+export interface GoogleChannelCreateOutcome {
+  outcome: CampaignJobOutcome;
+  /** How the outcome's errors are prefixed, e.g. "Display campaign". */
+  label: string;
+  /** False only when the create was refused before any job started. */
+  started: boolean;
+}
+
+/** One platform's budget as the Implement tab holds it, for the budget across channels (#6869). */
+export interface CampaignBudgetOverviewChannel {
+  platform: CampaignPlatform;
+  /** The amount as entered; null, zero or negative reads as not entered (a cleared field holds 0). */
+  amount: number | null;
+  /** Whether `amount` is spent each day or once over the whole flight. */
+  period: 'daily' | 'lifetime';
+  /** A daily budget with no end date runs until it is stopped, so it has no flight total. */
+  openEnded?: boolean;
+  /**
+   * The platform stops at the start of the end date, so a daily budget spends one day fewer than the
+   * inclusive count: X and Reddit, whose end time campaign-service sends as midnight UTC on the end date.
+   */
+  endDayExcluded?: boolean;
+}
+
+/** A daily budget the brief's total does not seed, for the line under it (`dailyBudgetFlightLine`; MS6, TW6). */
+export interface DailyBudgetFlightLineInput {
+  /** The daily amount as entered, in the ad account's currency; null, zero or negative shows no line. */
+  daily: number | null;
+  /** The flight's first and last days, `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string;
+  /** The budget runs with no end date (Microsoft without a schedule), so it has no flight total. */
+  openEnded: boolean;
+  /** The platform stops at the start of the end date (X), so the budget spends one day fewer. */
+  endDayExcluded: boolean;
+}
+
+/** One row of the budget across channels. */
+export interface CampaignBudgetOverviewRow {
+  platform: CampaignPlatform;
+  label: string;
+  amount: number | null;
+  period: 'daily' | 'lifetime';
+  /** What the row spends over the flight; null when the amount, the flight or an end date is missing. */
+  flightTotal: number | null;
+  /** A daily budget is set but has no end date, so it has no flight total. */
+  noEndDate: boolean;
+  /** A daily budget is set on a platform that stops at the start of the end date, so it spends one day fewer. */
+  endDayExcluded: boolean;
+  /** `flightTotal` as a whole percent of the brief's total; null without either. */
+  sharePct: number | null;
+}
+
+/** The brief's total against what every platform's budget spends over the flight (A2, #6869). */
+export interface CampaignBudgetOverview {
+  rows: CampaignBudgetOverviewRow[];
+  /** Start and end days counted; null without a valid flight. */
+  flightDays: number | null;
+  briefTotal: number | null;
+  /** The rows' flight totals added up; null when any row has none, so a partial sum is never shown as the whole. */
+  plannedTotal: number | null;
+  /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
+  remaining: number | null;
+  /** The footer's sentence naming the rows whose daily budget stops at the start of the end date; null when none does. */
+  endDayExcludedNote: string | null;
+  /** `remaining` when zero or more: left for other channels. Null otherwise. */
+  left: number | null;
+  /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */
+  overBy: number | null;
+}
+
+/** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
+export interface GoogleChannelBudgetSplit {
+  shares: GoogleChannelBudgetShare[];
+  /** Null when every share is usable; otherwise one sentence naming what to fix. */
+  error: string | null;
+}
+
 /**
  * How a Google campaign bids, named in the Google Ads UI's own vocabulary.
  *
@@ -121,11 +248,274 @@ export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
 
+/** Which list of a responsive search ad a pin is about. */
+export type GoogleRsaPinKind = 'headline' | 'description';
+
+/**
+ * One pinned responsive search ad line as campaign-service takes it (`headlinePins`/`descriptionPins`,
+ * lfx-v2-campaign-service#872): `text` names the line by its exact text after trimming.
+ */
+export interface GoogleRsaTextPin {
+  text: string;
+  pinnedField: string;
+}
+
+/**
+ * A responsive search ad headline counting down to the event, as campaign-service takes it
+ * (`googleAdsConfig.headlineCountdown`, lfx-v2-campaign-service#916). `text` holds `{COUNTDOWN}` once
+ * (default "Starts in {COUNTDOWN}"); `daysBefore` defaults to Google's 5; `global` sends
+ * `GLOBAL_COUNTDOWN` instead of `COUNTDOWN`.
+ */
+export interface GoogleHeadlineCountdown {
+  eventStartDate: string;
+  text?: string;
+  daysBefore?: number;
+  global?: boolean;
+}
+
+/** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
+export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
+
+/** One country a brief's Google targeting recommends (#6560): the ISO 3166-1 alpha-2 code and its display name. */
+export interface GoogleBriefLocation {
+  code: string;
+  name: string;
+}
+
+/** The audience a brief's Google targeting recommends (#6560), read from `google_search.recommended_audience`. */
+export interface GoogleBriefAudience {
+  /** `null` when the model gave no approach or one outside `GOOGLE_BRIEF_AUDIENCE_APPROACHES`. */
+  approach: GoogleBriefAudienceApproach | null;
+  /** Short descriptions of audience segment types usable in Google Ads, e.g. "Customer list: past attendees". */
+  segments: string[];
+  rationale: string;
+}
+
+/**
+ * What the Plan tab's Targeting block shows for a Google brief (#6560): where it targets, who it targets and what
+ * creative assets it needs. Read from the brief's Google Search copy, so a saved brief carries it with the rest.
+ */
+export interface GoogleBriefTargeting {
+  locations: GoogleBriefLocation[];
+  /** `null` when the brief recommends no audience. */
+  audience: GoogleBriefAudience | null;
+  /** `''` when the brief has no assets note. */
+  assetsNote: string;
+}
+
+/**
+ * What the generated Google copy is checked against (#6679): the event's name, its human-readable
+ * dates, its city and, when known, its ISO 3166-1 alpha-2 country, whose English name counts as a
+ * place like the city. Build it with `googleBriefEventFacts`, which turns anything not a string into ''.
+ */
+export interface GoogleBriefEventFacts {
+  name: string;
+  dates: string;
+  city: string;
+  countryCode: string;
+}
+
+/** A word in an event's name that says which foundation presents it, and that foundation's slug (#7401). */
+export interface GoogleBusinessNameEventFoundation {
+  pattern: RegExp;
+  slug: string;
+}
+
+/**
+ * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
+ * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
+ */
+export interface GoogleDemandGenVideoSeedSource {
+  headlines: unknown[];
+  longHeadlines: unknown[];
+  descriptions: unknown[];
+  /** The business names to try, in order (#7401): the caller takes the first that fits its field. */
+  businessNames: unknown[];
+  /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
+  callToAction: string;
+}
+
+/** A hard-fail rule of the paid-media reviewer's Google ad copy rules (#6995). */
+export type GoogleCopyRule = 'urgency' | 'scholarship' | 'other-event' | 'other-year' | 'punctuation' | 'parent-org';
+
+/** One rule a line of Google ad copy breaks, with the words that break it (#6995). */
+export interface GoogleCopyRuleBreak {
+  rule: GoogleCopyRule;
+  match: string;
+}
+
+/** A warning rule of the paid-media reviewer's Google ad copy rules (#7013): the copy can go to Google, but should be looked at first. */
+export type GoogleCopyWarningRule = 'near-duplicate' | 'event-name-repeated' | 'restates-headline' | 'clipped' | 'job-promise' | 'under-cap' | 'few-sitelinks';
+
+/** One warning about a Google ad's copy (#7013), with the sentence the Implement tab shows. */
+export interface GoogleCopyWarning {
+  rule: GoogleCopyWarningRule;
+  message: string;
+}
+
+/** One Google ad's copy as the Implement tab holds it, and the widths its lines are held to (#7013). */
+export interface GoogleCopyWarningInput {
+  /** The brief's program type: a course's copy is exempt, as from the hard-fail rules (#6995). Unknown is judged as an event. */
+  programType?: CampaignProgramType;
+  /** The event's name as the tab holds it; years in it are ignored. Empty when unknown. */
+  eventName: string;
+  headlines: readonly unknown[];
+  descriptions: readonly unknown[];
+  /**
+   * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged for clipped
+   * forms and job promises, as a line a description must not repeat, and for length when `widths.longHeadline` is given;
+   * never paired with the headlines, which it stands in for.
+   */
+  longHeadlines?: readonly unknown[];
+  /** Whether Google tries the headlines as alternatives for one slot (a responsive display ad, #7399) rather than showing several together. */
+  headlinesAlternate?: boolean;
+  /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
+  paths?: readonly unknown[];
+  /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
+  sitelinkCount?: number;
+  widths: { headline: number; description: number; path?: number; longHeadline?: number };
+}
+
+/** One responsive display ad for `googleDisplayCopyWarnings` (#7399): the single ad, or a named ad group's with its name. */
+export interface GoogleDisplayCopyWarningAd {
+  /** The named ad group's name as the create sends it; left out for the single Display ad. */
+  groupName?: string;
+  /** The ad as the create sends it (`displayCreative` or a group's `creative`); anything else reads as no copy. */
+  creative: unknown;
+}
+
+/** A Display campaign's ads as Create would send them, and the widths their lines are held to (#7399). */
+export interface GoogleDisplayCopyWarningInput {
+  /** As {@link GoogleCopyWarningInput.programType}. */
+  programType?: CampaignProgramType;
+  /** As {@link GoogleCopyWarningInput.eventName}. */
+  eventName: string;
+  ads: readonly GoogleDisplayCopyWarningAd[];
+  widths: { headline: number; longHeadline: number; description: number };
+  /** The most headlines and descriptions an ad takes; a list over its count is not judged, as Create refuses it anyway. */
+  maxCounts: { headline: number; description: number };
+}
+
+/**
+ * The event's first and last day as comparable keys (month × 100 + day), read by
+ * `parseGoogleEventDayRange`. `wraps` marks a range over New Year, whose January keys are shifted by
+ * 1200 so the range stays in order.
+ */
+export interface GoogleEventDayRange {
+  start: number;
+  end: number;
+  wraps: boolean;
+}
+
+/** Where `googleShortDescriptionCut` found a short Google description, and the line it becomes (#6850). */
+export interface GoogleShortDescriptionCut {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** The line's index in that list. */
+  index: number;
+  /** The line cut back to its last whole sentence that fits. */
+  text: string;
+}
+
+/** What `fitGoogleDescriptions` needs besides the lines (#6794). */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  /** A character's width (Google's display width for Google lines); UTF-16 units when absent. */
+  charWidth?: (char: string) => number;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
+}
+
+/** The span the copy prompt asks a Google description to land in, in characters and in words (#7088). */
+export interface GoogleDescriptionSpan {
+  floor: number;
+  ceiling: number;
+  floorWords: number;
+  ceilingWords: number;
+}
+
+/** One ad's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
+export interface GoogleDescriptionRewriteList {
+  lines: readonly unknown[];
+  maxWidth: number;
+}
+
+/** A description to send back to the model: where it sits, what it says, and the limit its rewrite must fit (#7088). */
+export interface GoogleDescriptionRewriteTarget {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** Its index in that list's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+}
+
+/** A generated Reddit headline to send back to the model: the index of its variant and what it says (#7476). */
+export interface RedditHeadlineRewriteTarget {
+  /** Its variant's index in the brief's `reddit_promoted.variants`. */
+  index: number;
+  text: string;
+}
+
+/** A line of the brief's Google copy that breaks an ad copy rule and is sent back to be rewritten, up to `GOOGLE_COPY_RULE_REWRITE_ATTEMPTS` times (#7096, #7145). */
+export interface GoogleCopyRuleRewriteTarget {
+  /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  field: 'headlines' | 'long_headlines' | 'descriptions';
+  /** Its index in that field's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+  /** The rules it breaks, after the punctuation repair. */
+  breaks: GoogleCopyRuleBreak[];
+}
+
+/** The Search and Demand Gen copy blocks a brief's Google lines are read from and rewritten in (#7096). */
+export interface GoogleCopyRuleRewriteBlocks {
+  search?: Record<string, unknown>;
+  demandGen?: Record<string, unknown>;
+}
+
+/** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
+export interface SocialAdCopyField {
+  /** The field's key on the variant, such as `headline`, `intro_text`, `primary_text` or `description`. */
+  key: string;
+  /** The platform's limit for the field, in characters. */
+  maxWidth: number;
+  /** Whether a variant without this field cannot run, so one left empty is only kept when nothing better remains. */
+  required: boolean;
+  /**
+   * Whether the event's name in this field counts as the ad naming the event; `true` when absent. `false` for a field
+   * the published ad does not show.
+   */
+  namesEvent?: boolean;
+}
+
+/** What `checkSocialAdVariants` needs besides the variants (#6860). */
+export interface SocialAdVariantCheckOptions {
+  /** The variant's text fields, the headline first: an event name, when one is missing, goes into the first. */
+  fields: readonly SocialAdCopyField[];
+  /** The fewest variants the platform's ad takes; lines that read badly are kept only to reach it. */
+  minVariants: number;
+  /** The event's facts, for the date and name checks; absent when the brief has none. */
+  event?: Partial<GoogleBriefEventFacts> | null;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';
 
 export type CampaignProgramType = 'events' | 'education';
+
+/** One job a generated Google event headline can do, and how many of an ad's headlines may do it (#7002). */
+export interface GoogleHeadlineJob {
+  /** What the headline says, as the prompt names it. */
+  job: string;
+  /** How many headlines do this job: one, or a range such as "1-2". */
+  count: string;
+}
 
 /**
  * How a campaign reaches its audience — the second selector after the program type.
@@ -136,9 +526,56 @@ export type CampaignProgramType = 'events' | 'education';
  * stage)`, so modelling it as an email stage would put a survey brief in the same identity slot as
  * that event's sends and let one displace the other.
  */
-export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey';
+export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey' | 'newsletter';
 
-export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views';
+/**
+ * `lead_generation` (#7563, linuxfoundation/lfx-v2-campaign-service#946) is Reddit's LEAD_GENERATION objective as an offsite
+ * lead campaign, optimizing toward the pixel's LEAD event. Offered only while `CampaignListResult.redditLeadGenerationEnabled`.
+ */
+export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views' | 'lead_generation';
+
+/** A Reddit campaign bid strategy (D11, lfx-v2-campaign-service#883) — see `REDDIT_BID_STRATEGIES`. */
+export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
+
+/** The Reddit bid strategy as edited: `null` is "No target", the default; `amount` is `null` until a number is entered. */
+export interface RedditBidStrategyDraft {
+  strategy: RedditBidStrategy | null;
+  amount: number | null;
+}
+
+/** The bid type a Reddit manual bid is in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943) — see `REDDIT_MANUAL_BID_TYPES`. */
+export type RedditManualBidType = (typeof REDDIT_MANUAL_BID_TYPES)[number];
+
+/** What the Reddit Bidding control's manual bid depends on (#7562). */
+export interface RedditManualBidInput {
+  objective: RedditObjective;
+  /** The video goal the create sends, or `null` when it sends none. */
+  videoGoal: RedditVideoGoal | null;
+  /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
+  adGroupBudgets: boolean;
+  /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
+}
+
+/** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
+export interface RedditBidStrategyInput {
+  draft: RedditBidStrategyDraft;
+  /** `CampaignListResult.redditBidStrategiesEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
+  /** The Reddit Bidding control's choice: a strategy needs Automatic. */
+  baseStrategy: CampaignBiddingStrategy;
+  objective: RedditObjective;
+}
+
+/**
+ * `redditConfig.bidding`: {@link CampaignBiddingConfig}, or a Reddit bid strategy with its amount (D11,
+ * lfx-v2-campaign-service#883). `bidAmount` is the max CPC for `manual`, and the target cost or cost cap per result, in
+ * the ad account's currency, for `targetCost` and `costCap`. Only while `CampaignListResult.redditBidStrategiesEnabled`.
+ */
+export interface RedditBiddingConfig {
+  strategy: CampaignBiddingStrategy | RedditBidStrategy;
+  bidAmount?: number;
+}
 
 /** An objective the picker currently offers — a subset of `RedditObjective`, see that constant. */
 export type SelectableRedditObjective = (typeof REDDIT_SELECTABLE_OBJECTIVES)[number];
@@ -149,8 +586,11 @@ export type RedditCallToAction = (typeof REDDIT_CALL_TO_ACTIONS)[number];
 /** An image type a creative-asset upload accepts — see `CREATIVE_ASSET_MIME_TYPES`. */
 export type CreativeAssetMimeType = (typeof CREATIVE_ASSET_MIME_TYPES)[number];
 
-/** A type the creative-asset upload route accepts: an image, or the MP4 video (#5764 row 18) — see `CREATIVE_ASSET_UPLOAD_MIME_TYPES`. */
+/** A type the creative-asset upload route accepts: an image, the MP4 video (#5764 row 18) or the PDF (campaign-service#665) — see `CREATIVE_ASSET_UPLOAD_MIME_TYPES`. */
 export type CreativeAssetUploadMimeType = (typeof CREATIVE_ASSET_UPLOAD_MIME_TYPES)[number];
+
+/** What a creative asset is for (lfx-v2-campaign-service#717): a `logo` fills only logo slots, an `image` never does. */
+export type CreativeAssetRole = (typeof CREATIVE_ASSET_ROLES)[number];
 
 /** Where an image upload in the create form stands; a finished upload is its asset id being set. */
 export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
@@ -158,9 +598,27 @@ export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
  * Which Implement-tab control a creative-asset upload belongs to. `CampaignService` keeps the latest
  * upload per owner, so a pick on one platform never cancels or takes over another's.
  * `google` is ONE owner across every Google image slot: a new pick in any slot replaces a Google
- * upload still running in another, as a second Meta pick replaces the first.
+ * upload still running in another, as a second Meta pick replaces the first. `meta-video` is ONE owner across the Meta
+ * variants' videos (#6332), apart from the Meta image's, so a video pick never cancels the image upload.
+ * `hubspot` is the newsletter header image on the email surface.
  */
-export type CreativeAssetUploadOwner = 'reddit' | 'meta' | 'linkedin' | 'google' | 'microsoft' | 'twitter';
+export type CreativeAssetUploadOwner =
+  | 'reddit'
+  | 'meta'
+  | 'meta-video'
+  | 'linkedin'
+  | 'google'
+  | 'microsoft'
+  | 'twitter'
+  | 'hubspot'
+  /** A newsletter issue's image slot N: each slot's upload is its own, so two slots' do not abort each other. */
+  | `hubspot-image-${number}`;
+
+/**
+ * The one non-image type a library upload pick takes (`enqueueCreativeAssetUploads`): a PDF for a LinkedIn document ad
+ * (campaign-service#665) or an MP4 for a Reddit video post (#6108 row 8). `null` where it is used means images only.
+ */
+export type CreativeAssetQueueKind = Exclude<CreativeAssetUploadMimeType, CreativeAssetMimeType>;
 
 /**
  * A creative asset campaign-service stored for a brief (`upload-creative-asset`), as the BFF
@@ -177,6 +635,8 @@ export interface CreativeAssetUploadResult {
   byteSize: number;
   checksum: string;
   created: boolean;
+  /** The role campaign-service stored (#6839); absent when it has none. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -198,6 +658,8 @@ export interface CampaignServiceCreativeAsset {
    */
   width?: number;
   height?: number;
+  /** OPTIONAL upstream (lfx-v2-campaign-service#717): absent means unset, placed by shape alone. */
+  role?: string;
   created?: 'true' | 'false';
 }
 
@@ -259,6 +721,8 @@ export interface StoredCreativeAsset {
   checksum: string;
   width?: number;
   height?: number;
+  /** What campaign-service stored the asset as (#6839); absent means unset. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -266,6 +730,16 @@ export interface StoredCreativeAsset {
  * free the brief's quota. campaign-service records no file name or pixel size for it.
  */
 export interface StoredCreativeVideo {
+  id: string;
+  byteSize: number;
+  checksum: string;
+}
+
+/**
+ * A stored PDF (linuxfoundation/lfx-v2-campaign-service#665): the source of a LinkedIn document ad, listed apart from the
+ * images, which every image slot draws from. campaign-service records no file name or pixel size for it.
+ */
+export interface StoredCreativeDocument {
   id: string;
   byteSize: number;
   checksum: string;
@@ -284,6 +758,19 @@ export interface LinkedInStoredVideoRow {
   note: string;
 }
 
+/** One stored PDF as the library lists it (campaign-service#665), and whether it may be deleted now. */
+export interface LinkedInStoredDocumentRow {
+  id: string;
+  /** "PDF 1 (ab12cd34)": the library's order and the checksum's start, since campaign-service records no file name. */
+  label: string;
+  byteSize: number;
+  /** Whether the LinkedIn document ad on the tab names it, which offers "Remove from ad" and holds Delete. */
+  inUse: boolean;
+  deleteDisabled: boolean;
+  /** Why Delete is off, or `''`. */
+  note: string;
+}
+
 /**
  * A brief's creative-asset library plus its quota.
  *
@@ -296,6 +783,8 @@ export interface CreativeAssetLibrary {
   assets: StoredCreativeAsset[];
   /** The stored videos (#5764 row 18), shown only so they can be deleted. `count` and `bytesUsed` include them. */
   videos: StoredCreativeVideo[];
+  /** The stored PDFs (campaign-service#665), which only a LinkedIn document ad uses. `count` and `bytesUsed` include them. */
+  documents: StoredCreativeDocument[];
   count: number;
   countLimit: number;
   bytesUsed: number;
@@ -468,12 +957,164 @@ export interface RedditConfigRefusal {
  */
 export interface RedditCreateRefusalInput {
   budgetUsd: number;
-  /** How many geo targets the request would carry (`redditEffectiveGeoTargets`). */
+  /** How many geo targets and regions, cities and DMAs the request would carry (`redditSentGeoTargets`, #6108 row 7). */
   geoTargetCount: number;
   videoGoalError: string | null;
   videoPostError: string | null;
+  /** Why the stored video post cannot be sent (`redditVideoPostCreateRefusal`, #6108 row 8), or `null`. */
+  videoAssetRefusal: string | null;
+  /** Why the carousel cannot be sent (`redditCarouselCreateRefusal`, #7481), or `null`; absent reads as `null`. */
+  carouselRefusal?: string | null;
   /** Why the conversion event cannot be sent yet (`redditConversionEventBlock`), or `null`. */
   conversionEventBlock: string | null;
+  /** Why the custom audiences cannot be sent yet (`redditCustomAudiencesBlock`), or `null`. */
+  customAudiencesBlock: string | null;
+  /** Why the custom audience lists break campaign-service's rules (`redditCustomAudiencesRefusal`), or `null`. */
+  customAudiencesRefusal: string | null;
+  /** Why the excluded communities and countries cannot be sent yet (`redditTargetingExclusionsBlock`), or `null`. */
+  targetingExclusionsBlock: string | null;
+  /** Why the exclusion lists break campaign-service's rules (`redditTargetingExclusionsDraftRefusal`), or `null`. */
+  targetingExclusionsRefusal: string | null;
+  /** Why the regions, cities and DMAs break campaign-service's rules (`redditSubCountryGeoDraftRefusal`, #6108 row 7), or `null`. */
+  subCountryGeoRefusal: string | null;
+  /** Why the excluded regions, cities and DMAs break campaign-service's rules (`redditExcludedSubCountryGeoDraftRefusal`, D12), or `null`. */
+  excludedSubCountryGeoRefusal: string | null;
+  /** Why the target cost or cost cap cannot be sent (`redditBidStrategyRefusal`, D11), or `null`. */
+  bidStrategyRefusal: string | null;
+  /** Why the placements or devices cannot be sent (`redditDeliveryRefusal`), or `null`. */
+  deliveryRefusal: string | null;
+  /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
+  demographicsBlock: string | null;
+  /** Why the display URL would be refused: a shape campaign-service rejects, or off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477); else `null`. */
+  postOptionsRefusal: string | null;
+  /** Why the third-party trackers would be refused (`redditEventTrackersDraftRefusal`, D14), or `null`. */
+  eventTrackersRefusal: string | null;
+  /** Why the negative keywords would be refused, or are held while this deployment cannot send them (`redditNegativeKeywordsDraftRefusal`, cs#901), or `null`. */
+  negativeKeywordsRefusal: string | null;
+  /** Why the per-ad-group budgets would be refused, or are held (`redditAdGroupBudgetsDraftRefusal`, cs#902), or `null`. */
+  adGroupBudgetsRefusal: string | null;
+  /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`, cs#902), or `null`. */
+  spendCapRefusal: string | null;
+  /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
+  demographicsRefusal: string | null;
+  /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
+  variantsRefusal: string | null;
+  /** Why the budget is below Reddit's $5 a day over the flight (`redditBudgetFloorWarning`, cs#703), or `null` (#6877). */
+  budgetFloorWarning: string | null;
+  /** Why the create would make no ad (`redditNoAdWarning`), or `null` (#6877). */
+  noAdWarning: string | null;
+  /** The image and authored-post controls are offered (`redditCreativeAvailable`), so an image is a remedy for no ad. */
+  creativeAvailable: boolean;
+  /** Why the pasted image is not a size Reddit image ads work in (`redditImageSizeRefusal`, #7304), or `null`. */
+  imageSizeRefusal: string | null;
+  /** The objective is one the picker does not offer now (`redditObjectiveIsUnavailable`), such as a draft's Lead Generation with its flag off (#7563); absent reads as `false`. */
+  objectiveUnavailable?: boolean;
+}
+
+/** One image size Reddit image ads work in (#7304, `REDDIT_IMAGE_SIZES`). */
+export interface RedditImageSize {
+  /** The shape's name, such as `Portrait`. */
+  label: string;
+  /** The aspect ratio as written, such as `4:5`. */
+  ratio: string;
+  width: number;
+  height: number;
+}
+
+/** What `redditCreateCapabilityBlock` reads (#6877), on the terms of `GoogleCreateCapabilityFacts`. */
+export interface RedditCreateCapabilityFacts {
+  /** The Reddit section is shown: Reddit Ads is among the selected platforms. */
+  redditSelected: boolean;
+  /** The Reddit create capability (`redditCreativeEnabled`): `null` until a read has answered. */
+  redditCreativeEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /** Briefs are not persisted on this deployment, so no read can run (see `GoogleCreateCapabilityFacts.persistenceOff`). */
+  persistenceOff: boolean;
+}
+
+/** What `microsoftCreateCapabilityBlock` reads (#7003), on the terms of `RedditCreateCapabilityFacts`. */
+export interface MicrosoftCreateCapabilityFacts {
+  /** The Microsoft section is shown: Microsoft Ads is among the selected platforms. */
+  microsoftSelected: boolean;
+  /** The Microsoft schedule capability (`microsoftScheduleEnabled`): `null` until a read has answered. */
+  microsoftScheduleEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /** Briefs are not persisted on this deployment, so no read can run (see `GoogleCreateCapabilityFacts.persistenceOff`). */
+  persistenceOff: boolean;
+}
+
+/** A platform whose budget the brief's total seeds (#6993). */
+export type CampaignBriefBudgetPlatform = 'google-ads' | 'linkedin-ads' | 'meta-ads' | 'reddit-ads';
+
+/** Each seeded platform's weight in the split of the brief's total (`campaignBriefBudgetWeights`, #6993). */
+export type CampaignBriefBudgetWeights = Partial<Record<CampaignBriefBudgetPlatform, number>>;
+
+/** The brief's total split across the selected platforms (`campaignBriefBudgetSplit`, #6993). */
+export interface CampaignBriefBudgetSplit {
+  /** Each selected platform's share for the flight, to the cent. The shares add up to the brief's total. */
+  shares: Partial<Record<CampaignBriefBudgetPlatform, number>>;
+  /** Where the figures came from, shown under each budget while it still holds its seed. */
+  note: string;
+}
+
+/** What `redditBriefBudgetSeed` reads (#6877, #6993). */
+export interface RedditBriefBudgetSeedInput {
+  /** Reddit's share of the brief's total (`campaignBriefBudgetSplit`), or `null` when the brief names no total. */
+  share: number | null;
+  /** The flight the seed opens with, `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string;
+  /** Now, in milliseconds, passed in so the rule stays a pure function. */
+  nowMs: number;
+}
+
+/**
+ * Whether this deployment can send each Reddit create field the create route holds to campaign-service's rules
+ * (`redditCreateConfigRefusal`, #6108 rows 1-3 and 5-9, plus bidding, the uploaded image and the per-campaign pixel),
+ * one flag read each.
+ */
+export interface RedditCreateConfigCapabilities {
+  bidding: boolean;
+  /** `targetCost` and `costCap` as `bidding.strategy` (D11). */
+  bidStrategies: boolean;
+  conversionEvent: boolean;
+  customAudiences: boolean;
+  targetingExclusions: boolean;
+  subCountryGeo: boolean;
+  placements: boolean;
+  demographics: boolean;
+  budgetType: boolean;
+  video: boolean;
+  /** Reddit carousel posts (#7481, `canSetRedditCarousel`). */
+  carousel: boolean;
+  imageAsset: boolean;
+  adPerVariant: boolean;
+  conversionPixel: boolean;
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
+  /** #7560: `redditConfig.trafficGoal`. */
+  trafficGoal: boolean;
+  /** D14: `redditConfig.eventTrackers`. */
+  eventTrackers: boolean;
+  /** D12: `redditConfig.excludedSubCountryGeoTargets`. */
+  excludedSubCountryGeo: boolean;
+  /** cs#901: `redditConfig.negativeKeywords`. */
+  negativeKeywords: boolean;
+  /** cs#902: `redditConfig.adGroupBudgets`. */
+  adGroupBudgets: boolean;
+  /** cs#902: `redditConfig.spendCap`. */
+  spendCap: boolean;
+  /** cs#946: `redditConfig.objective` `lead_generation` (#7563). */
+  leadGeneration: boolean;
+  /** cs#943: a manual CPM (awareness) or CPV15 (15-second video views) bid with per-ad-group budgets (#7562). */
+  manualCpmCpv: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -603,6 +1244,7 @@ export type CampaignSSEEventType =
   | 'negativeKeywords'
   | 'callouts'
   | 'sitelinks'
+  | 'structuredSnippets'
   | 'linkedin_strategy'
   | 'error'
   | 'done'
@@ -611,6 +1253,12 @@ export type CampaignSSEEventType =
 export interface CampaignBriefRequest {
   url: string;
   platforms?: CampaignPlatform[];
+  /**
+   * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
+   * reviewer A1). Absent means both, as before this field existed. Demand Gen can be planned alone (#6901), and its
+   * block then carries the brief's targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   */
+  googleCampaignTypes?: GoogleBriefCampaignType[];
   /**
    * Which delivery channel the brief is for. Absent means `paid-marketing`.
    *
@@ -629,11 +1277,28 @@ export interface CampaignBriefRequest {
    * so the survey path skips fetching and extraction entirely and takes this as the whole truth.
    */
   sourceText?: string;
+  /**
+   * The NEWSLETTER surface's brand, as it appears in the brand's HubSpot newsletter names
+   * ("OpenSSF"). With `newsletterIssue` it names and keys the brief. Ignored on other surfaces.
+   */
+  newsletterBrand?: string;
+  /** The newsletter issue this brief is for, e.g. "November 2026". Newsletter surface only. */
+  newsletterIssue?: string;
+  /**
+   * Previous issues of the brand's newsletter chosen as content references, newest first: the
+   * first is the template the issue is cloned from. Newsletter surface only.
+   */
+  referenceEmailIds?: string[];
   programType?: CampaignProgramType;
   campaignGoal?: CampaignGoal;
   targetAudience?: string;
   valueProp?: string;
   totalBudget?: number;
+  /**
+   * The HubSpot UTM token the Plan tab holds for the event, picked, typed or matched to the edition (#7041). Generation
+   * uses it instead of looking the event up again by its scraped name. Absent when the Plan tab has none.
+   */
+  hsUtm?: string;
   refineFeedback?: string;
   previousCopy?: Record<string, unknown>;
 }
@@ -683,6 +1348,12 @@ export interface CampaignSequenceSend {
   /** The HubSpot draft this send was staged as: its link, and its id for pasting into search. */
   draftUrl?: string;
   draftId?: string;
+  /**
+   * What HubSpot said about this send's draft when it was created -- above all that the generated copy could not be
+   * written. Kept on the row, not in the staging run, so a draft staged by an earlier attempt still has its warnings
+   * shown after a later send fails and the retry skips it.
+   */
+  warnings?: readonly string[];
 }
 
 /** One written send as the series panel renders it: the send, its staged body, button and state. */
@@ -819,13 +1490,57 @@ export interface CampaignEventDetails {
   sponsorshipUrl: string;
   heroImageUrl?: string;
   sponsors?: CampaignEventSponsor[];
+  /**
+   * The event page the brief was planned from: the one picked or pasted on the Plan tab.
+   *
+   * Kept beside `registrationUrl` because the two differ. `registrationUrl` is the page's
+   * call-to-action link, often a registration vendor's site or empty, while the Audience tab needs
+   * the event page itself to draft from and to find that page's visitors. Absent on a brief saved
+   * before this field existed; the Audience tab then falls back to `registrationUrl`.
+   */
+  eventPageUrl?: string;
+  /** Newsletter surface only: the brand and issue the brief was planned for. */
+  newsletterBrand?: string;
+  newsletterIssue?: string;
+  /**
+   * Newsletter surface only: the previous issues chosen as content references, newest first.
+   * campaign-service reads them back as `referenceEmailIds` and styles the copy on them, and the
+   * first is the HubSpot email the issue is cloned from.
+   */
+  referenceEmailIds?: string[];
 }
+
+/** What the edition rules (`campaignEventEditionYear` and the rest, #6654) read from a brief's event details. */
+export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug'>;
 
 export interface CampaignKeyword {
   term: string;
   matchType: 'Exact' | 'Phrase' | 'Broad';
   intentLevel: 'High' | 'Medium' | 'Low';
   notes: string;
+}
+
+/**
+ * A Search keyword as the create request carries it: the brief's keyword, plus its own manual max CPC
+ * (G8, lfx-v2-campaign-service#872) when the operator set one under Manual CPC. In whole units of the
+ * ad account's currency; absent bids the ad group's bid.
+ */
+export interface CampaignCreateKeyword extends CampaignKeyword {
+  cpcBid?: number;
+}
+
+/** The sections a combined brief adds to the event's saved brief (`CampaignBriefOutput.mergeAdds`, #7313). */
+export interface CampaignBriefMergeAdds {
+  /** The platforms the generated brief brought. */
+  platforms: CampaignPlatform[];
+  /** Its structured-copy keys, top level after `flatBriefCopy`. */
+  copyKeys: string[];
+  /**
+   * The fields several platforms share (search keywords, negatives, Google extensions) that the combined brief took from
+   * the saved one, as they were then. A save leaves one out while it still holds that value, so a reading the loader
+   * trimmed, or one a newer save has since changed, is never written back; a generated, carried or edited value goes.
+   */
+  inherited: Partial<Pick<CampaignBriefOutput, 'keywords' | 'negativeKeywords' | 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'>>;
 }
 
 export interface CampaignBriefOutput {
@@ -860,7 +1575,6 @@ export interface CampaignBriefOutput {
   negativeKeywords?: string[];
   hsUtm: string | null;
   totalBudget: number | null;
-  driveFolderUrl: string;
   campaignGoal: CampaignGoal | null;
   programType?: CampaignProgramType;
   /**
@@ -901,6 +1615,13 @@ export interface CampaignBriefOutput {
    */
   emailStage?: CampaignSendStage;
   selectedPlatforms?: CampaignPlatform[];
+  /**
+   * Client-only, never stored: what this brief adds to the event's saved brief, set when the Plan tab combined a
+   * generated brief with it (`briefCombinedWithSaved`, #7313). This brief is what Implement shows, the saved sections
+   * included; a save that does not own the saved brief sends only these sections of it (`briefSaveBody`), with the
+   * operator's edits, so the saved ones are never offered back as new.
+   */
+  mergeAdds?: CampaignBriefMergeAdds;
   linkedInCopy?: LinkedInBriefCopy;
   redditCopy?: RedditBriefCopy;
   metaCopy?: MetaBriefCopy;
@@ -917,7 +1638,8 @@ export interface CampaignBriefOutput {
    * restore path is written to the same rule: it returns `undefined`, never `[]`, for a stored row
    * that carries no list.
    *
-   * Already capped to {@link GOOGLE_ADS_MAX_CALLOUTS} by the generator, which also DROPS an entry
+   * Already capped to `GOOGLE_BRIEF_CALLOUT_COUNT` (six, under the editor's `GOOGLE_ADS_MAX_CALLOUTS`) by the
+   * generator (`shapeGoogleCallouts`), which also DROPS an entry
    * past {@link GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES} rather than shortening it — so the editor never
    * opens holding a list it would refuse the operator for typing, and never holding a phrase cut
    * mid-word that nobody wrote. (The restore path bounds instead, because there the alternative is
@@ -950,6 +1672,17 @@ export interface CampaignBriefOutput {
    * would end up attributed to a campaign other than the one that bought the click.
    */
   googleSitelinks?: CampaignSitelink[];
+  /**
+   * Google structured snippets the brief drafted (#6737, Google Ads reviewer B9), for the Implementation tab's editor
+   * to open on.
+   *
+   * Held on exactly the same terms as {@link googleCallouts}: a seed the operator edits, with absent and empty meaning
+   * different things. The generator (`shapeGoogleStructuredSnippets`) keeps up to `GOOGLE_BRIEF_SNIPPET_COUNT`, each
+   * under a header from `GOOGLE_BRIEF_SNIPPET_HEADERS` and each one the editor's own add-guard accepts; the restore
+   * path (`restoreGoogleStructuredSnippets`) holds a stored list to the add-guard alone, because it may carry the
+   * operator's edits under any header.
+   */
+  googleStructuredSnippets?: CampaignStructuredSnippet[];
 }
 
 /**
@@ -1022,7 +1755,44 @@ export interface CampaignBriefPersistResult {
    * and the caller's next step is a CHOICE (open the existing one, replace it explicitly — the paid
    * surface's Replace saved brief, #4731 — or file under a different event) rather than a retry.
    */
-  conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator';
+  conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
+  /**
+   * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
+   * would write over. Nothing was written. The Implementation tab offers to save over exactly these after a confirm
+   * (rule 4): the save is sent again with them in `replace` (`briefSaveMergeRequest`'s `confirmed`).
+   * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
+   */
+  conflictPlatforms?: CampaignPlatform[];
+  /** On `merge-refused`: why the generated brief was not merged into the saved one. */
+  mergeRefusal?: CampaignBriefMergeRefusal;
+  /**
+   * On a merge save that wrote (#7313): the brief the row now holds. The caller's own brief is only the generated
+   * platforms, so it MUST replace what it holds with this before it records `briefId` and `etag` as its own: a plain
+   * save of the pre-merge brief under that id would write the generated platforms over every other section.
+   */
+  mergedBrief?: CampaignBriefOutput;
+}
+
+/**
+ * Why a merge save (#7313) did not merge.
+ *
+ * - `program-type`: the saved brief is for another program.
+ * - `unparsed-copy`: the generated copy could not be parsed into platform blocks.
+ * - `unreadable-brief`: the saved brief cannot be read back.
+ * - `unowned-event-fields`: the caller asked to take the generated event fields without having opened the saved brief.
+ * - `moved`: another writer changed the saved brief during the merge. The remedy is to merge again, never to save the
+ *   generated brief over it; the merge may have written before the row moved on.
+ */
+export type CampaignBriefMergeRefusal = 'program-type' | 'unparsed-copy' | 'unreadable-brief' | 'unowned-event-fields' | 'moved';
+
+/** What a merge save (#7313) asks of `saveBrief`; see `mergeBriefPlatforms` for the rules it applies. */
+export interface CampaignBriefMergeRequest {
+  /** The platforms whose sections the generated brief writes. */
+  take: CampaignPlatform[];
+  /** The platforms the user confirmed may be written over. */
+  replace: CampaignPlatform[];
+  /** `base` keeps the saved event-level fields (adding a platform); `incoming` takes the generated ones. */
+  eventFields: 'base' | 'incoming';
 }
 
 /**
@@ -1132,12 +1902,18 @@ export interface CampaignBriefPersistenceState {
    * by a failed Replace read, which leaves the `unowned-brief-exists` refusal unresolved. Absent on
    * an ordinary save failure.
    *
-   * Read for one case: `unowned-brief-exists` is the refusal the Implementation tab offers
-   * "Replace saved brief" for (#4731). Retry cannot clear it — the same save is refused for as long
+   * Read for the refusals the Implementation tab offers a way out of: `unowned-brief-exists` and `platform-exists`
+   * offer "Replace saved brief" (#4731, #7313), and `platform-exists` with `conflictPlatforms` also offers to save over
+   * just those sections after a confirm (rule 4). Retry cannot clear it — the same save is refused for as long
    * as the page holds no id for the stored row — and Restore discards the brief on screen, so
    * without this the generated brief and its extensions have no way to be saved at all.
    */
   conflict?: CampaignBriefPersistResult['conflict'];
+  /**
+   * On `platform-exists` (#7313): the saved sections the save would write over, offered to save over after a confirm.
+   * Includes the sections already confirmed for this brief (`briefSaveOverPlatforms`), so confirms add up.
+   */
+  conflictPlatforms?: CampaignPlatform[];
 }
 
 /** The Implementation tab's Google budget and flight controls, read together (#4847). */
@@ -1159,6 +1935,16 @@ export interface GoogleBudgetFlight {
   days: number;
   /** The daily budget times {@link GoogleBudgetFlight.days}. */
   total: number;
+}
+
+/** What a Meta budget comes to over the flight (#6879): a daily budget's total, or a lifetime budget's amount a day. */
+export interface MetaBudgetFlight {
+  /** Flight length in days, start and end days both counted (`campaignFlightDays`), as Meta runs to the end day's 23:59:59. */
+  days: number;
+  /** What the flight spends: the daily budget times {@link MetaBudgetFlight.days}, or the lifetime budget. */
+  total: number;
+  /** About what a day spends: the daily budget, or the lifetime budget spread over the flight, rounded down to the cent. */
+  perDay: number;
 }
 
 /**
@@ -1237,6 +2023,11 @@ export interface CampaignImplementationDraft {
    */
   budgetUsd: number;
   searchBudgetPct: number;
+  /**
+   * Each ticked Google type's share of the daily budget, as typed (whole percent; blank takes the even share).
+   * Optional: drafts saved before multi-type creates have none.
+   */
+  googleChannelBudgetPcts?: Partial<Record<GoogleCampaignChannel, string>>;
   startDate: string;
   endDate: string;
   includeSearch: boolean;
@@ -1283,6 +2074,21 @@ export interface CampaignImplementationDraft {
    * copy over it — the same class of bug the `(project, event)` ownership keys exist to prevent.
    */
   eventSlug: string;
+  /**
+   * Platforms the brief gained since this draft was taken (#7313): a save over one section of a saved brief that holds
+   * others, or a platform someone saved in between. Set by `implementationDraftForAdoption` and read once by
+   * `implementationDraftForReplay`: those platforms' fields and the budget split come from the brief's seed, and the
+   * rest of the draft is replayed as usual. Absent on every draft the Implementation tab emits.
+   */
+  reseedPlatforms?: CampaignPlatform[];
+  /**
+   * The event-level draft keys whose seed the adopted brief changes (#7313), set by `implementationDraftForAdoption`
+   * and read once by `implementationDraftForReplay`, which takes them from the brief's seed: the event identity when
+   * the event details differ, the budget split and flight when the total or dates differ, and the keyword fields
+   * seeded from the shared keywords or negatives when those lists differ (a scoped save keeps the saved ones). Absent
+   * on every draft the Implementation tab emits.
+   */
+  reseedKeys?: string[];
   /**
    * Meta settings as edited, and the reason this snapshot is not "the form fields only".
    *
@@ -1340,6 +2146,21 @@ export interface CampaignImplementationDraft {
   metaLeadFormId?: string;
   /** The foundation slug {@link metaLeadFormId} was picked under: a form belongs to that foundation's Page, so restored only under the same one. */
   metaLeadFormProject?: string;
+  /**
+   * The Meta ad format, carousel cards and the carousel's one message as edited (#6331). Restored only when present;
+   * the tab sends a carousel only while `metaCarouselEnabled` is on and the carousel format is chosen.
+   */
+  metaFormat?: MetaAdFormat;
+  metaCarouselCards?: MetaCarouselCardDraft[];
+  metaCarouselMessage?: string;
+  /**
+   * Each Meta variant's video as chosen (#6332), by the variant's position in the brief's copy, plus the one video upload
+   * still in flight. Round-trips whatever `metaVideoEnabled` says: the capability decides what is sent, not what is kept.
+   */
+  metaVariantVideos?: MetaVariantVideoDraft[];
+  metaVideoUploadPending?: MetaVideoUploadPending | null;
+  /** The videos uploaded on the tab with their file names (#6332), so a video keeps its name in the picker once no variant holds it. */
+  metaUploadedVideos?: MetaVariantVideoDraft[];
   /**
    * The Meta budget and its mode, which `submit()` sends as `budgetUsd`/`lifetimeBudget`.
    *
@@ -1460,10 +2281,106 @@ export interface CampaignImplementationDraft {
    */
   redditVideoGoal?: RedditVideoGoal | '';
   /**
+   * The Reddit video post from stored assets (#6108 row 8): the MP4 and its thumbnail, each with the brief it was picked
+   * for. Carried only once either is picked, and kept whatever the capability says; only the REQUEST is gated on it.
+   */
+  redditVideoPost?: RedditVideoPostDraft;
+  /**
+   * The Reddit carousel's cards (#7481), each with the brief its image was picked for. Carried only once a carousel is
+   * started, and kept whatever the capability says; only the REQUEST is gated on it.
+   */
+  redditCarouselCards?: RedditCarouselCardDraft[];
+  /**
    * The Reddit conversion event (#6108 row 2), kept whatever the objective and the capability say, as the video goal is;
    * only the REQUEST is gated on them. A non-default event the capability no longer confirms holds Create, never dropped.
    */
   redditConversionEvent?: RedditConversionEvent;
+  /**
+   * The Reddit custom audiences to target and to exclude (#6108 row 1), kept whatever the capability says; only the
+   * REQUEST is gated on it. Picks the capability no longer confirms hold Create, never dropped.
+   */
+  redditCustomAudienceIds?: string[];
+  redditExcludedCustomAudienceIds?: string[];
+  /**
+   * The subreddits and countries to exclude (#6108 row 3), on the same terms as the custom audiences above: kept whatever
+   * the capability says, and held for Create when it no longer confirms them.
+   */
+  redditExcludedSubreddits?: string[];
+  redditExcludedGeoTargets?: string[];
+  /**
+   * The Reddit regions, cities and DMAs to target (#6108 row 7), as Reddit geolocation ids (`US-CA`, `CA:6167865`, `662`).
+   * Kept whatever the capability says, and carried only when non-empty; only the REQUEST is gated on the capability.
+   */
+  redditSubCountryGeoTargets?: string[];
+  /**
+   * The Reddit regions, cities and DMAs to exclude (D12), on the same terms as `redditSubCountryGeoTargets`: kept whatever
+   * the capability says and carried only when non-empty.
+   */
+  redditExcludedSubCountryGeoTargets?: string[];
+  /**
+   * The names of the Reddit locations and interests picked from the search (D24), by the id the draft holds, so a restored
+   * chip reads as a name. Carried only for ids still held.
+   */
+  redditTargetingSearchNames?: Record<string, string>;
+  /**
+   * The Reddit target cost or cost cap (D11). Kept whatever the capability says, and carried only once a strategy is
+   * chosen; only the REQUEST is gated on the capability.
+   */
+  redditBidStrategy?: RedditBidStrategyDraft;
+  /**
+   * The Reddit gender, languages and schedule (#6108 row 9). Kept whatever the capability says, and carried only once one
+   * is set; only the REQUEST is gated on the capability.
+   */
+  redditDemographics?: RedditDemographicsDraft;
+  /**
+   * The Reddit subreddits and interests as the operator edited them (#6108 row 4). Carried once they gained an editor,
+   * as `linkedInVariants` is: restored over the brief's seed. Absent (an older draft), the brief's seed stands. Not the
+   * `redditSubreddits` / `redditInterests` keys an older build wrote: those were stale copies of the brief's seed, which
+   * a restore deliberately ignores.
+   */
+  redditEditedSubreddits?: string[];
+  redditEditedInterests?: string[];
+  /**
+   * The Reddit keywords as the operator edited them (#7419), on the terms of the edited subreddits above: carried only
+   * once edited, and restored over what the brief seeds (its Reddit keywords, else its generic keywords).
+   */
+  redditEditedKeywords?: string[];
+  /**
+   * The Reddit target countries as the operator edited them (#7423), on the terms of the edited subreddits above:
+   * carried only once edited, and restored over the brief's seed (its recommended countries, else the form's country).
+   */
+  redditEditedGeoTargets?: string[];
+  /**
+   * The Reddit ad variants as the operator edited them (#6108 row 6), on the terms of the edited subreddits above: carried
+   * only once edited, and restored over the brief's seed. Not the `redditVariants` key an older build wrote: that was a
+   * stale copy of the brief's seed, which a restore deliberately ignores. Sent only while one ad per variant is offered.
+   */
+  redditEditedVariants?: RedditAdVariant[];
+  /**
+   * The Reddit budget type, placements, devices and audience expansion (#6108 row 5), kept whatever the capabilities say;
+   * only the REQUEST is gated on them. A choice the capability no longer confirms is not sent: the create then runs on
+   * campaign-service's defaults, which is what the screen shows with the controls withheld.
+   */
+  redditBudgetType?: RedditBudgetType;
+  redditPlacements?: RedditPlacement[];
+  redditPlatforms?: RedditDevicePlatform[];
+  redditExpandTargeting?: boolean;
+  /**
+   * The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), carried only once one differs
+   * from its default and kept whatever the capabilities say; only the request is gated on them.
+   */
+  redditPostOptions?: RedditPostOptionsDraft;
+  /** The Reddit third-party trackers (D14), carried only when non-empty and kept whatever the capability says. */
+  redditEventTrackers?: RedditEventTracker[];
+  /** The Reddit negative keywords (cs#901), carried only when non-empty and kept whatever the capability says. */
+  redditNegativeKeywords?: string[];
+  /** The Reddit per-ad-group budgets (cs#902), carried only while turned on and kept whatever the capability says. */
+  redditAdGroupBudgets?: RedditAdGroupBudgetsDraft;
+  /**
+   * The Reddit campaign spend cap (cs#902), carried only when set and kept whatever the capability says; `'unreadable'`
+   * (`REDDIT_SPEND_CAP_UNREADABLE`) when the box holds text that is not a number, which still holds Create.
+   */
+  redditSpendCapUsd?: number | 'unreadable';
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight
@@ -1502,6 +2419,23 @@ export interface CampaignImplementationDraft {
   linkedInFormat?: LinkedInAdFormatChoice;
   linkedInTextAds?: LinkedInTextAdDraft[];
   /**
+   * The LinkedIn carousel cards and intro text as edited (campaign-service#665). Restored only when present; the tab sends
+   * them only while `linkedInCarouselEnabled` is on and the carousel format is chosen.
+   */
+  linkedInCarouselCards?: LinkedInCarouselCardDraft[];
+  linkedInCarouselIntroText?: string;
+  /**
+   * The LinkedIn document ad as edited (campaign-service#665): the PDF picked from the brief's library, its title and
+   * intro text. Restored only when present; the tab sends it only while `linkedInDocumentEnabled` is on and the document
+   * format is chosen.
+   */
+  linkedInDocument?: LinkedInDocumentDraft;
+  /**
+   * The post URN a LinkedIn boost sponsors, as typed (campaign-service#673). Restored only when present; the tab sends it
+   * only while `linkedInBoostEnabled` is on and the boost format is chosen.
+   */
+  linkedInBoostPost?: string;
+  /**
    * Whether custom targeting replaces the targeting profile (#5764 rows 8–11), and the clauses as edited. Restored only
    * when present; the tab sends `targeting` only while `linkedInTargetingEnabled` is on.
    */
@@ -1513,6 +2447,40 @@ export interface CampaignImplementationDraft {
    * target cost (campaign-service#674) is sent only while offered, and otherwise kept but neither sent nor held.
    */
   linkedInObjectiveDraft?: LinkedInObjectiveDraft;
+  /**
+   * Whether an events brief may still seed its LinkedIn objective (#6881) from the ad account's conversion rules: true
+   * until the operator changes the objective. Saved so that leaving Implement while the rules load does not read the
+   * untouched objective as the operator's answer. Absent on drafts saved before #6881.
+   */
+  linkedInEventObjectiveSeedPending?: boolean;
+  /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204): true until the seed applies or the
+   * operator changes the objective. Saved so that an objective the operator set back to the default (`null`) is not
+   * reseeded on reopen. Absent on drafts saved before #7204.
+   */
+  linkedInLeadGenGoalSeedPending?: boolean;
+  /**
+   * Whether an events brief may still seed its Meta objective (#6976) from the Meta Pixel ID and the conversion event
+   * capability: true until the operator changes the objective or the conversion event. Saved so that a reopened draft
+   * keeps following the seed. Absent on drafts saved before #6976.
+   */
+  metaEventObjectiveSeedPending?: boolean;
+  /**
+   * The LinkedIn Audience Expansion and Audience Network toggles as set (campaign-service#667). Restored only when
+   * present; sent only while `linkedInDeliveryOptionsEnabled` is on, and otherwise kept but neither sent nor held.
+   */
+  linkedInDeliveryOptions?: LinkedInDeliveryOptionsDraft;
+  /**
+   * The LinkedIn location facet chosen (campaign-service#837): `'profileLocations'` is permanent location only, and
+   * `'locations'` (the default) recent or permanent. Restored only when present; sent only as `'profileLocations'` and
+   * only while `linkedInLocationFacetEnabled` is on.
+   */
+  linkedInLocationFacet?: LinkedInLocationFacet;
+  /**
+   * The LinkedIn creative rotation chosen (campaign-service#963), `null` for LinkedIn's default. Restored only when
+   * present; sent only while `linkedInCreativeRotationEnabled` is on.
+   */
+  linkedInCreativeSelection?: LinkedInCreativeSelection | null;
   /**
    * The X section as edited: the daily budget and the authored tweet's copy as RAW text, so a
    * blank budget stays blank rather than turning into 0, and the tweet image upload on the LinkedIn
@@ -1528,6 +2496,21 @@ export interface CampaignImplementationDraft {
   twitterImageUploadPendingBriefId?: string;
   twitterImageUploadFailedMessage?: string;
   twitterImageUploadFailedBriefId?: string;
+  /**
+   * The X locations as edited (#7015), ISO codes. Restored when present, even empty, over the brief's seed
+   * (`twitterBriefGeoSeed`); sent only while `twitterGeoTargetsEnabled` is an explicit yes.
+   */
+  twitterGeoTargets?: string[];
+  /**
+   * The X goal as chosen or seeded (#7021). Restored when present; sent as `twitterConfig.goal` only while
+   * `twitterWebsiteConversions` is `on` (`twitterConfigGoal`).
+   */
+  twitterGoal?: TwitterGoal;
+  /**
+   * Whether an events brief may still seed its X goal (#7021): true until the operator picks a goal. Saved so that a
+   * reopened draft keeps following the seed. Absent on drafts saved before #7021.
+   */
+  twitterEventGoalSeedPending?: boolean;
   /**
    * The Microsoft image extension, an upload only, on the Meta upload fields' terms above.
    * Round-trips regardless of `microsoftAssetUploadEnabled`.
@@ -1573,6 +2556,9 @@ export interface CampaignImplementationDraft {
   microsoftBudgetUsd?: number;
   microsoftGeoTargets?: string[];
   microsoftKeywords?: MicrosoftKeyword[];
+  /** The Microsoft create-time negatives as TYPED and their one match type (#7011); restored over the brief's seed. */
+  microsoftNegativeKeywordsText?: string;
+  microsoftNegativeKeywordMatchType?: CampaignNegativeKeywordMatchType;
   /** Empty string records "unset", which is the serve-capable default — see `cpcBid`. */
   microsoftCpcBid?: string;
   /**
@@ -1602,6 +2588,8 @@ export interface CampaignImplementationDraft {
    * one the create would send. Absent restores the default, `image`.
    */
   demandGenAdFormat?: GoogleDemandGenAdFormat;
+  /** The Targeting segment chosen for the Google campaign names (#7193). Absent restores the default, Prospecting. */
+  googleTargeting?: GoogleCampaignTargeting;
   /**
    * Whether the Demand Gen campaign is split into named ad groups (#5226). Absent restores the
    * default, off, which sends the single ad exactly as before.
@@ -1663,6 +2651,8 @@ export interface CampaignImplementationDraft {
    * an absent field and an empty list agree, and neither is a silent change of target.
    */
   googleGeoTargets?: string[];
+  /** Demand Gen's own countries (#6899); `null` or absent while "Use different countries for Demand Gen" is off. */
+  googleDemandGenGeoTargets?: string[] | null;
   /**
    * Google's postal-code targets, as the raw geo target constant ids the operator typed.
    *
@@ -1732,6 +2722,17 @@ export interface CampaignImplementationDraft {
    */
   googleExcludedGeoTargets?: string[];
   /**
+   * Display labels for {@link googleExcludedGeoTargets}, by id — Google's name, recorded when a place
+   * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
+   */
+  googleExcludedGeoLabels?: Record<string, string>;
+  /**
+   * Who the Google locations reach, as the operator picked it (#6557). Held while the deployment does not
+   * send it (`CampaignListResult.googleGeoTargetTypeEnabled`), as the lists above are; absent restores
+   * the default, `presence`.
+   */
+  googleGeoTargetType?: GoogleAdsGeoTargetType;
+  /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
    * while a channel other than Search is selected.
@@ -1739,8 +2740,49 @@ export interface CampaignImplementationDraft {
   googleSearchPath1?: string;
   googleSearchPath2?: string;
   googleAdditionalSearchAds?: CampaignSearchAd[];
+  /**
+   * The pin chosen beside each first-ad headline and description (G11, #7469), parallel to
+   * {@link headlines} and {@link descriptions} by index, `''` for none. Restored after the copy, so
+   * each pin lands on the line it was chosen for. Absent restores nothing pinned.
+   */
+  googleHeadlinePins?: string[];
+  googleDescriptionPins?: string[];
+  /**
+   * Each Search keyword's own max CPC as typed (G8, #7469), keyed by `googleKeywordBidKey` (match type
+   * and folded text), blank for unset. A key no keyword of the brief has any more is held, not sent.
+   */
+  googleKeywordBids?: Record<string, string>;
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
+  /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
+  googleDisplayOptimizedTargeting?: boolean;
+  /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Held while the deployment
+   * does not send it (`CampaignListResult.googleTotalBudgetEnabled`): Create waits rather than spend the total daily.
+   */
+  googleLifetimeBudget?: boolean;
+  /**
+   * The Demand Gen channels as the operator picked them (#7591), `null` for all channels. Held while the deployment does
+   * not send them (`CampaignListResult.googleDemandGenChannelsEnabled`), and restored through
+   * `googleDemandGenChannelsFromDraft`.
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[] | null;
+  /**
+   * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
+   * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
+   */
+  googleFrequencyCap?: GoogleAdsFrequencyCap | null;
+  /**
+   * The Google content labels picked for exclusion (#7592). Held while the deployment does not send them
+   * (`CampaignListResult.googleContentSuitabilityEnabled`), and restored through `googleContentLabelsFromDraft`.
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
+  /**
+   * The campaign tracking fields as the operator typed them (#7571). Held while the deployment does not send them
+   * (`CampaignListResult.googleTrackingEnabled`), and restored through `googleTrackingDraftFromStored`.
+   */
+  googleTracking?: GoogleAdsTrackingDraft | null;
+  googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
    * the one match type they are all sent with. Raw so a reopened draft shows the line a refusal
@@ -1779,13 +2821,11 @@ export interface CampaignImplementationDraft {
    * campaigns page: it survives switching away from the Implement tab and back, and nothing else. It
    * is cleared on every hand-over from Planning and on Start Over, and a reload never had it.
    *
-   * Callouts and sitelinks outlive that clear because they also exist on `CampaignBriefOutput` —
-   * they are GENERATED from the event page, so `briefWithCarriedExtensions` replays the operator's
-   * edits onto an incoming brief whose generated lists are the ones those edits were typed over.
-   * Snippets are typed by hand, have no brief counterpart, and are outside that carry: a re-generate
-   * or a Start Over drops them and the operator types them again. That is the accepted scope of this
-   * slice, not an oversight — a carry needs a generated baseline to compare against, and there is
-   * none until snippet generation exists.
+   * Since #6737 the brief drafts snippets too (`CampaignBriefOutput.googleStructuredSnippets`), so
+   * they join callouts and sitelinks in outliving that clear: `briefWithCarriedExtensions` replays
+   * the operator's edits onto an incoming brief whose generated list is the one those edits were
+   * typed over (absent matching absent when neither brief drafted any). A Start Over still drops
+   * them, as it drops the other two.
    */
   googleStructuredSnippets?: CampaignStructuredSnippet[];
   /**
@@ -1796,8 +2836,8 @@ export interface CampaignImplementationDraft {
    * restores unchanged and sends them at the campaign level too.
    *
    * Held and restored on the same rule as {@link googleCallouts}: absent and empty agree, and a list
-   * saved under a non-Search channel is kept rather than discarded. Typed by hand like
-   * {@link googleStructuredSnippets}, so it shares their shorter lifetime.
+   * saved under a non-Search channel is kept rather than discarded. Typed by hand, with no brief
+   * counterpart, so a re-generate or a Start Over drops them.
    */
   googleAudienceSegments?: string[];
   /**
@@ -1807,16 +2847,26 @@ export interface CampaignImplementationDraft {
    */
   googleAudienceSegmentNames?: Record<string, string>;
   /**
+   * The user lists the Search campaign excludes (#7134), sent as `searchExcludedAudienceSegments`. Held
+   * and restored on the same rule as {@link googleAudienceSegments}; their names are kept in
+   * {@link googleAudienceSegmentNames}.
+   */
+  googleSearchExcludedUserLists?: string[];
+  /**
    * Google's call, promotion and price extensions, as the operator added them.
    *
-   * Held, restored and cleared on exactly the rule {@link googleStructuredSnippets} is: absent and
-   * empty agree, a list saved under a non-Search channel is kept rather than discarded, and — being
-   * typed by hand with no brief counterpart — none of the three outlives a re-generate or a Start
-   * Over.
+   * Held and restored on exactly the rule {@link googleCallouts} is: absent and empty agree, and a
+   * list saved under a non-Search channel is kept rather than discarded. Being typed by hand with no
+   * brief counterpart, none of the three outlives a re-generate or a Start Over.
    */
   googleCallExtensions?: CampaignCallExtension[];
   googlePromotions?: CampaignPromotion[];
   googlePrices?: CampaignPriceExtension[];
+  /**
+   * The Google Search lead form (#7420) as the operator left it in the editor, raw. Held and restored
+   * on {@link googlePrices}' rule; absent and `null` both mean "no lead form".
+   */
+  googleLeadForm?: CampaignGoogleLeadForm | null;
   /**
    * The Google bidding section, as RAW form text — the same choice `googleCreatives` and
    * {@link microsoftCpcBid} make, and for the same reason: a draft hands the operator back the
@@ -1834,6 +2884,12 @@ export interface CampaignImplementationDraft {
   googleTargetRoas?: string;
   googleCpcBid?: string;
   googleConversionActions?: string;
+  /**
+   * Whether an events brief still waits to pick its Event Registrations conversion action (#6522) when the account's list
+   * loads: true until the pick is tried or the operator edits the box. Saved so that leaving Implement while the list
+   * loads does not read the untouched empty box as the operator's answer. Absent on drafts saved before #6522.
+   */
+  googleEventConversionSeedPending?: boolean;
   /**
    * The Display placement exclusions box verbatim, one domain per line, unsplit and untrimmed, kept
    * whichever channel is picked. Absent leaves the form alone.
@@ -2061,6 +3117,28 @@ export interface LinkedInConversionsResult {
   conversions: LinkedInConversionRule[];
 }
 
+/** campaign-service's `list-linkedin-ads-lead-forms` body (`LinkedInAdsLeadForms`, #664), as it sends it. */
+export interface CampaignServiceLinkedInLeadForms {
+  account_id: string;
+  forms: { id: string; urn: string; name: string; state: string }[];
+  form_count: number;
+}
+
+/** One Lead Gen Form a LinkedIn create may name in `linkedInConfig.leadGenForm`. */
+export interface LinkedInLeadForm {
+  /** The form's numeric id, exactly as `leadGenForm` takes it. */
+  id: string;
+  name: string;
+  /** LinkedIn's form state, verbatim: `DRAFT` or `PUBLISHED` (archived forms are never listed). */
+  state: string;
+}
+
+/** `GET /api/campaigns/linkedin/lead-forms` (campaign-service#664): the Lead Gen Forms on the ad account a create uses. */
+export interface LinkedInLeadFormsResult {
+  accountId: string;
+  forms: LinkedInLeadForm[];
+}
+
 /** `GET /api/campaigns/linkedin/geo-targets` (#5545): the locations matching a query, ready to add as geo targets. */
 export interface LinkedInGeoSearchResult {
   locations: LinkedInGeoTarget[];
@@ -2107,6 +3185,64 @@ export interface LinkedInCreativeVariant {
   description?: string;
   /** One of `LINKEDIN_CALL_TO_ACTION_LABELS` (campaign-service #588). Omitted sends no button. */
   callToAction?: string;
+}
+
+/** One LinkedIn carousel card as the Implement tab edits it (campaign-service#665). `key` is the tab's own and is never sent. */
+export interface LinkedInCarouselCardDraft {
+  key: string;
+  /** A stored image picked from the brief's library, `''` for none, and the brief it was picked for. */
+  imageAssetId: string;
+  imageAssetBriefId: string;
+  headline: string;
+  /** `''` sends none: the card links to the registration URL. */
+  destinationUrl: string;
+}
+
+/** The LinkedIn document ad as the Implement tab edits it (campaign-service#665). */
+export interface LinkedInDocumentDraft {
+  /** A stored PDF picked from the brief's library, `''` for none, and the brief it was picked for. */
+  assetId: string;
+  assetBriefId: string;
+  title: string;
+  introText: string;
+}
+
+/** The LinkedIn document editor's state: counters, the error or hint under each field (`''` for none), and the PDF picker. */
+export interface LinkedInDocumentView {
+  titleLength: number;
+  titleError: string;
+  introLength: number;
+  introError: string;
+  /** LinkedIn's recommended intro length, suggested and never refused (decision 2026-11-25), or `''` while within it. */
+  introHint: string;
+  /** Why the picked PDF cannot be used (another brief, no longer stored), or `''`. */
+  assetProblem: string;
+  /** Why the picker offers nothing (unsaved brief, loading, failed, no PDF stored), or `''`. */
+  pdfNote: string;
+  pdfOptions: LinkedInDocumentPdfOption[];
+}
+
+/** One stored PDF the LinkedIn document picker offers. */
+export interface LinkedInDocumentPdfOption {
+  value: string;
+  label: string;
+}
+
+/** One stored image a carousel card's picker offers. */
+export interface LinkedInCarouselImageOption {
+  value: string;
+  label: string;
+}
+
+/** One carousel card as the editor shows it: its 1-based position, its counter, the error under each field (`''` for none) and its image picker. */
+export interface LinkedInCarouselCardView extends LinkedInCarouselCardDraft {
+  position: number;
+  headlineLength: number;
+  headlineError: string;
+  destinationError: string;
+  /** Why the picked image cannot be used (not square, too large, another brief, deleted), or `''`. */
+  imageProblem: string;
+  imageOptions: LinkedInCarouselImageOption[];
 }
 
 /** One LinkedIn Text Ad as the Implement tab edits it (#5764 row 19). `key` is the tab's own and is never sent. */
@@ -2489,8 +3625,26 @@ export interface LinkedInCreateRefusalInput {
   textAds?: LinkedInTextAdsRefusalInput;
   /** Text Ads are chosen but this deployment no longer offers them (#5764 row 19). */
   textAdsUnavailable?: boolean;
+  /** Text Ads are chosen beside the lead generation objective, which has none (campaign-service#664). */
+  textAdsWithLeadGen?: boolean;
+  /** Text Ads are chosen beside the Engagement objective, which takes none (campaign-service#836). */
+  textAdsWithEngagement?: boolean;
   /** Video ads are chosen but this deployment no longer offers them (#5764 row 18). */
   videoAdsUnavailable?: boolean;
+  /** A carousel is chosen but this deployment no longer offers it (campaign-service#665). */
+  carouselUnavailable?: boolean;
+  /** A carousel is chosen beside the lead generation objective, which builds none (campaign-service#665). */
+  carouselWithLeadGen?: boolean;
+  /** Present only while a carousel is chosen (campaign-service#665): why its cards cannot be sent, or `null`. They replace the variant checks. */
+  carousel?: { refusal: string | null };
+  /** A document is chosen but this deployment no longer offers it (campaign-service#665). */
+  documentUnavailable?: boolean;
+  /** Present only while a document is chosen (campaign-service#665): why it cannot be sent, or `null`. It replaces the variant checks. */
+  document?: { refusal: string | null };
+  /** A boost is chosen but this deployment no longer offers it (campaign-service#673). */
+  boostUnavailable?: boolean;
+  /** Present only while a boost is chosen (campaign-service#673): why its post cannot be sent, or `null`. It replaces the variant checks. */
+  boost?: { refusal: string | null };
   /** Present only while video ads are chosen (#5764 row 18): an ad with no video for the open brief. */
   videoMissing?: boolean;
   /**
@@ -2504,6 +3658,40 @@ export interface LinkedInCreateRefusalInput {
   objectiveRefusal?: string | null;
   /** Why the target cost entered cannot be sent (campaign-service#674), or `null`; see `linkedInTargetCostCreateRefusal`. */
   targetCostRefusal?: string | null;
+  /** Why the delivery options set cannot be sent yet (campaign-service#667), or `null`; see `linkedInDeliveryOptionsCreateRefusal`. */
+  deliveryOptionsRefusal?: string | null;
+  /** Why permanent location only cannot be sent (campaign-service#837), or `null`; see `linkedInLocationFacetCreateRefusal`. */
+  locationFacetRefusal?: string | null;
+  /** Why the even creative rotation cannot be sent (campaign-service#963), or `null`; see `linkedInCreativeSelectionCreateRefusal`. */
+  creativeSelectionRefusal?: string | null;
+  /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
+  budgetFloorRefusal?: string | null;
+}
+
+/** What `linkedInBudgetPlan` reads (#6880): the LinkedIn budget as the Implement tab holds it, and the flight it is sent with. */
+export interface LinkedInBudgetPlanInput {
+  budgetUsd: number;
+  /** A lifetime (total) budget rather than a daily one. */
+  lifetimeBudget: boolean;
+  /** A daily cap is sent beside the lifetime budget (`linkedInDailyCapField`), so campaign-service runs it on a continuous schedule. */
+  dailyCapped: boolean;
+  /** The flight's start and end, `YYYY-MM-DD`, as the create sends them. */
+  startDate: string;
+  endDate: string;
+  /** Now, passed in so the rule stays a pure function. */
+  nowMs: number;
+}
+
+/** The LinkedIn budget over its flight (#6880): the per-day figure, LinkedIn's minimum, and why Create is held below it. */
+export interface LinkedInBudgetPlan {
+  /** UTC start day through end day, inclusive, as campaign-service counts them; null for unusable dates or an ended flight. */
+  flightDays: number | null;
+  /** LinkedIn's minimum for this budget type and flight, in US dollars. */
+  minimumUsd: number;
+  /** Why the budget is under `minimumUsd`, or `null`. */
+  refusal: string | null;
+  /** The line under the budget, e.g. "About $10 a day over 45 days."; null without a flight, or beside a daily cap, which sets the daily spend instead. */
+  perDayLine: string | null;
 }
 
 export interface LinkedInCampaignCreateRequest {
@@ -2527,7 +3715,6 @@ export interface LinkedInCampaignCreateRequest {
   targetingProfile: LinkedInTargetingProfile;
   variants: LinkedInCreativeVariant[];
   project?: string;
-  driveFolderUrl?: string;
   /** The legacy creator's ad account, from `linkedin.json`. Never forwarded on the campaign-service road. */
   adAccountId?: string;
   /**
@@ -2548,15 +3735,70 @@ export interface LinkedInCampaignCreateRequest {
   /** The text ads of a `format: 'text'` create, 1 to 100. Only with that format. */
   textAds?: LinkedInTextAd[];
   /**
+   * The cards of a `format: 'carousel'` create (campaign-service#665), 2 to 10, in order: ONE sponsored post of swipeable
+   * images, sent with an empty `variants`. Only while `linkedInCarouselEnabled`.
+   */
+  carouselCards?: LinkedInCarouselCard[];
+  /** The carousel post's intro text, at most 255 characters. Only with `format: 'carousel'`. */
+  carouselIntroText?: string;
+  /**
+   * The PDF of a `format: 'document'` create (campaign-service#665): a creative asset stored for THIS brief, sent with an
+   * empty `variants`. Only while `linkedInDocumentEnabled`. A document create is an engagement ad unless `objective` is
+   * `lead_generation` (a gated document); it takes no other objective and no manual bid.
+   */
+  documentAssetId?: string;
+  /** The document's title, at most 70 characters. Only with `format: 'document'`. */
+  documentTitle?: string;
+  /** The document post's intro text, at most 600 characters (LinkedIn recommends about 150). Only with `format: 'document'`. */
+  documentIntroText?: string;
+  /**
+   * The existing organization post a `format: 'boost'` create sponsors (campaign-service#673): exactly
+   * `urn:li:share:<id>` or `urn:li:ugcPost:<id>`, sent with an empty `variants`. Only while `linkedInBoostEnabled`.
+   */
+  boostPost?: string;
+  /**
+   * LinkedIn Audience Expansion (campaign-service#667): widens some targeting criteria to similar members. Omitted is
+   * LinkedIn's default, off. Only while `linkedInDeliveryOptionsEnabled`.
+   */
+  audienceExpansionEnabled?: boolean;
+  /**
+   * The LinkedIn Audience Network (campaign-service#667): also serves the ads on third-party apps and sites. Omitted is
+   * off. Not with `format: 'text'` or the `lead_generation` objective. Only while `linkedInDeliveryOptionsEnabled`.
+   */
+  offsiteDeliveryEnabled?: boolean;
+  /**
    * The campaign's own LinkedIn targeting (#5764 rows 8–11, campaign-service #552). Set, it REPLACES `targetingProfile`,
    * so it is refused with `targetingProfileEdit`. Only while `linkedInTargetingEnabled`.
    */
   targeting?: LinkedInTargeting;
   /**
    * The campaign's goal (#5764 row 2, campaign-service #582). Omitted lets `bidding` decide. `'conversions'` on automatic
-   * bidding needs `conversions`; `'traffic'` takes automatic bidding only. Only while `linkedInConversionsEnabled`.
+   * bidding needs `conversions`; `'traffic'` takes automatic bidding, or a manual CPC bid only while
+   * `linkedInTrafficManualBidEnabled` (campaign-service#676). Only while `linkedInConversionsEnabled`. `'engagement'`
+   * (campaign-service#836) is an image, video or carousel Engagement campaign on automatic bidding with no target cost,
+   * only while `linkedInEngagementEnabled`.
    */
-  objective?: LinkedInObjective;
+  objective?: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective;
+  /**
+   * The facet `geoTargets` are sent under (campaign-service#837): `'profileLocations'` targets a member's permanent
+   * location only. Omitted is `'locations'`, recent or permanent, which is what the tab sends by leaving it out. Only
+   * while `linkedInLocationFacetEnabled`.
+   */
+  locationFacet?: LinkedInLocationFacet;
+  /**
+   * How LinkedIn rotates the campaign's creatives (campaign-service#963): `'OPTIMIZED'` shows the best performers more,
+   * `'ROUND_ROBIN'` rotates them evenly. Omitted is LinkedIn's default (`'OPTIMIZED'`). Only while
+   * `linkedInCreativeRotationEnabled`.
+   */
+  creativeSelection?: LinkedInCreativeSelection;
+  /**
+   * The Lead Gen Form the creatives open (campaign-service#664): its numeric id or `urn:li:adForm:<id>`, from
+   * `GET /api/campaigns/linkedin/lead-forms`. Required with the `lead_generation` objective, refused without it. Only
+   * while `linkedInLeadGenEnabled`, and only for a caller holding `global_marketing_ops` on the project.
+   */
+  leadGenForm?: string;
+  /** The form's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`); omitted is `REGISTER`. Only with `leadGenForm`. */
+  leadGenCallToAction?: LinkedInLeadGenCallToAction;
   /**
    * Conversion rule ids on the campaign's ad account to associate once it exists (#5764 row 4, campaign-service #552),
    * from `GET /api/campaigns/linkedin/conversions`. Only while `linkedInConversionsEnabled`, and only for a caller
@@ -2567,6 +3809,21 @@ export interface LinkedInCampaignCreateRequest {
 
 /** A goal `linkedInConfig.objective` may name (`LINKEDIN_OBJECTIVES`). */
 export type LinkedInObjective = (typeof LINKEDIN_OBJECTIVES)[number];
+
+/** The `linkedInConfig.objective` of a Lead Gen Form campaign (`LINKEDIN_LEAD_GEN_OBJECTIVE`, campaign-service#664). */
+export type LinkedInLeadGenObjective = typeof LINKEDIN_LEAD_GEN_OBJECTIVE;
+
+/** The `linkedInConfig.objective` of an image, video or carousel Engagement campaign (`LINKEDIN_ENGAGEMENT_OBJECTIVE`, campaign-service#836). */
+export type LinkedInEngagementObjective = typeof LINKEDIN_ENGAGEMENT_OBJECTIVE;
+
+/** A facet `linkedInConfig.locationFacet` may name (`LINKEDIN_LOCATION_FACETS`, campaign-service#837). */
+export type LinkedInLocationFacet = (typeof LINKEDIN_LOCATION_FACETS)[number];
+
+/** A rotation `linkedInConfig.creativeSelection` may name (`LINKEDIN_CREATIVE_SELECTIONS`, campaign-service#963). */
+export type LinkedInCreativeSelection = (typeof LINKEDIN_CREATIVE_SELECTIONS)[number];
+
+/** A lead gen creative's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`). */
+export type LinkedInLeadGenCallToAction = (typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number];
 
 /**
  * Custom LinkedIn targeting in campaign-service's shape (`linkedin.Targeting`): `include` clauses are ANDed (after the
@@ -2583,8 +3840,17 @@ export interface LinkedInTargeting {
  */
 export type LinkedInTargetingEditorFacet = LinkedInTargetingSearchFacet | LinkedInTargetingStaticFacet | LinkedInTargetingSegmentFacet;
 
-/** A facet whose values are a fixed list rather than a search: seniorities, job functions, company sizes and interface languages. */
-export type LinkedInTargetingStaticFacet = 'seniorities' | 'jobFunctions' | 'staffCountRanges' | 'interfaceLocales';
+/**
+ * A create-only fixed-list facet (campaign-service#975): age ranges, genders and years of experience. Offered only while
+ * `linkedInExtraTargetingFacetsEnabled`; the live targeting update never carries them.
+ */
+export type LinkedInTargetingExtraFacet = 'ageRanges' | 'genders' | 'yearsOfExperienceRanges';
+
+/**
+ * A facet whose values are a fixed list rather than a search: seniorities, job functions, company sizes, interface
+ * languages, and the create-only extra facets.
+ */
+export type LinkedInTargetingStaticFacet = 'seniorities' | 'jobFunctions' | 'staffCountRanges' | 'interfaceLocales' | LinkedInTargetingExtraFacet;
 
 /** A facet whose values are ad segments (`urn:li:adSegment:<id>`) from `GET /api/campaigns/linkedin/audiences`. */
 export type LinkedInTargetingSegmentFacet = 'audienceMatchingSegments' | 'dynamicSegments';
@@ -2649,13 +3915,24 @@ export interface LinkedInConfigKeyRefusal {
   message: string;
 }
 
+/** The Implement tab's LinkedIn delivery options as set (linuxfoundation/lfx-v2-campaign-service#667), carried in the draft. */
+export interface LinkedInDeliveryOptionsDraft {
+  /** Audience Expansion on: sent as `audienceExpansionEnabled: true`. Off sends nothing (LinkedIn's default). */
+  audienceExpansion: boolean;
+  /**
+   * The LinkedIn Audience Network on: sent as `offsiteDeliveryEnabled: true`, but only while offered (not with Text Ads
+   * or lead generation). Off sends nothing (campaign-service sends it off).
+   */
+  audienceNetwork: boolean;
+}
+
 /**
  * The Implement tab's LinkedIn objective and conversion rules as edited (#5764 rows 2 and 4), and the automatic-bidding
  * target cost beside them (linuxfoundation/lfx-v2-campaign-service#674), carried in the draft.
  */
 export interface LinkedInObjectiveDraft {
   /** The objective chosen, or `null`: none is sent, so the bidding decides, as every create did before. */
-  objective: LinkedInObjective | null;
+  objective: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective | null;
   /** The conversion rule ids picked, sent only with the `conversions` objective. */
   conversions: string[];
   /**
@@ -2668,6 +3945,25 @@ export interface LinkedInObjectiveDraft {
    * as `bidding.targetAmount` only while `linkedInTargetCostOffered`; see `linkedInBiddingWithTargetCost`.
    */
   targetCost?: string;
+  /** The Lead Gen Form picked (its numeric id), sent only with the `lead_generation` objective (campaign-service#664). */
+  leadGenForm?: string;
+  /**
+   * Who the form was picked for (`linkedInSegmentsOwnerKey`), as `conversionsOwner` is for rules: a form belongs to one ad
+   * account, so a create for another owner is held. Never sent.
+   */
+  leadGenFormOwner?: string;
+  /** The form's button label; absent is `LINKEDIN_LEAD_GEN_DEFAULT_CALL_TO_ACTION` (Register). */
+  leadGenCallToAction?: LinkedInLeadGenCallToAction;
+}
+
+/**
+ * The lead form picker's read of the ad account's Lead Gen Forms (campaign-service#664): loading, loaded, refused to a
+ * caller without `global_marketing_ops` (`restricted`), or failed (`unavailable`), with the message to show.
+ */
+export interface LinkedInLeadFormsState {
+  status: 'loading' | 'loaded' | 'restricted' | 'unavailable';
+  forms: LinkedInLeadForm[];
+  failure: string | null;
 }
 
 /** What `linkedInTargetCostOffered` reads: whether the Implement tab offers a LinkedIn target cost now. */
@@ -2690,6 +3986,104 @@ export interface LinkedInConversionsState {
   failure: string | null;
 }
 
+/** A conversion rule read with the project and account it was made for (#6881), so a read for another account is dropped. */
+export interface LinkedInConversionsRead {
+  projectSlug: string;
+  /** The ad account named, or `null` for the default. */
+  accountId: string | null;
+  state: LinkedInConversionsState;
+}
+
+/** What decides an events brief's LinkedIn objective (#6881, `linkedInEventDefaultObjective`). */
+export interface LinkedInEventObjectiveInput {
+  /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
+  programType: unknown;
+  /** `linkedInConversionsEnabled`: `null` while the capability is unread. */
+  conversionsEnabled: boolean | null;
+  /** The ad account's conversion rule read (the objective picker's), or `null` before it reports. */
+  rules: LinkedInConversionsState | null;
+}
+
+/** What seeding the objective draft from the events default gives: `settled` false while it still waits on a read. */
+export interface LinkedInEventObjectiveSeed {
+  settled: boolean;
+  draft: LinkedInObjectiveDraft;
+}
+
+/** What `linkedInEventObjectiveCreateRefusal` reads (#6881): the events input, the seed's state and the objective as chosen. */
+export interface LinkedInEventObjectiveHoldInput extends LinkedInEventObjectiveInput {
+  /** The events seed still waits on a read for the current project and ad account. */
+  seedPending: boolean;
+  /** The objective as chosen, or `null` while it is untouched (a seed's own choice, not yet edited, counts as untouched). */
+  objective: LinkedInObjectiveDraft['objective'];
+  /** A document ad is chosen: it is never seeded, so nothing waits on the read. */
+  documentChosen: boolean;
+  /** Where the create-capability read stands (`createCapabilityRead`), for a `null` `conversionsEnabled`. */
+  capabilityRead: CampaignCapabilityReadState;
+}
+
+/** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
+export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInput {
+  objective: LinkedInObjectiveDraft['objective'];
+  manualBid: boolean;
+  /** A document ad is chosen: an engagement ad by default, so the note does not apply. */
+  documentChosen: boolean;
+}
+
+/** What decides an events brief's Meta objective (#6976, `metaEventDefaultObjective`). */
+export interface MetaEventObjectiveInput {
+  /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
+  programType: unknown;
+  /** `metaAdOptionsEnabled.conversionEvent` (`metaConversionEventEnabled`): `null` or absent while unanswered. */
+  conversionEventEnabled: boolean | null | undefined;
+  /** The Meta Pixel ID as typed. */
+  pixelId: string;
+}
+
+/** What decides whether the Meta Pixel ID box is offered under `traffic` (#6976, `metaEventPixelOffered`). */
+export interface MetaEventPixelOfferInput extends Omit<MetaEventObjectiveInput, 'pixelId'> {
+  /** The events seed still decides the objective: the operator has not chosen one. */
+  seedPending: boolean;
+  objective: MetaObjective;
+}
+
+/** The X section's optimization goal (#7021): website clicks (no `goal` sent) or website conversions. */
+export type TwitterGoal = 'clicks' | 'conversions';
+
+/**
+ * Whether this deployment can send X website conversions (#7021, `twitterWebsiteConversionsDeployment`): `off` while X
+ * create or `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` is off, `no-tag` while
+ * `CAMPAIGN_TWITTER_WEB_EVENT_TAG` holds no valid tag, `on` otherwise.
+ */
+export type TwitterWebsiteConversionsDeployment = 'on' | 'off' | 'no-tag';
+
+/**
+ * Whether THIS caller can send X website conversions (#7021): the deployment's answer, narrowed on `on` by
+ * `global_marketing_ops` on the project (`restricted` on a denial, `unverified` when the check failed).
+ */
+export type TwitterWebsiteConversionsState = TwitterWebsiteConversionsDeployment | 'restricted' | 'unverified';
+
+/** What decides an events brief's X goal (#7021, `twitterEventGoalSeed`, `twitterEventClicksNote`). */
+export interface TwitterEventGoalInput {
+  programType: unknown;
+  /** `CampaignListResult.twitterWebsiteConversions`: `null` while unanswered. */
+  conversions: TwitterWebsiteConversionsState | null;
+  /** The events seed still decides the goal: the operator has not picked one. */
+  seedPending: boolean;
+}
+
+/** What the X clicks note reads (#7021, `twitterEventClicksNote`): the seed's input and the goal now. */
+export interface TwitterEventClicksNoteInput extends TwitterEventGoalInput {
+  goal: TwitterGoal;
+}
+
+/** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
+export interface MetaEventClicksNoteInput extends MetaEventObjectiveInput {
+  /** The events seed still decides the objective: the operator has not chosen one. */
+  seedPending: boolean;
+  objective: MetaObjective;
+}
+
 /** What `linkedInObjectiveCreateRefusal` reads (#5764 rows 2 and 4): the draft, the capability, the create's owner and bidding. */
 export interface LinkedInObjectiveCreateInput {
   draft: LinkedInObjectiveDraft;
@@ -2699,6 +4093,14 @@ export interface LinkedInObjectiveCreateInput {
   owner: string;
   /** The `bidding` the create sends, if any. */
   bidding?: CampaignBiddingConfig;
+  /** `linkedInLeadGenEnabled` is an explicit yes (campaign-service#664). */
+  leadGenAvailable?: boolean;
+  /** The `format` the create sends, if any: a lead gen create cannot be Text Ads. */
+  format?: string;
+  /** `linkedInTrafficManualBidEnabled` is an explicit yes (campaign-service#676): traffic may take a manual bid. */
+  trafficManualBidAvailable?: boolean;
+  /** `linkedInEngagementEnabled` is an explicit yes (campaign-service#836). */
+  engagementAvailable?: boolean;
 }
 
 /** Which of a LinkedIn variant's optional fields this deployment sends (#5764 rows 16–17). */
@@ -2709,6 +4111,19 @@ export interface LinkedInVariantFieldsEnabled {
   callToAction: boolean;
 }
 
+/**
+ * One card of a LinkedIn carousel (campaign-service#665). campaign-service tags each card's link with the create's UTM
+ * parameters and `utm_content=card-<k>`, so the card carries none of its own.
+ */
+export interface LinkedInCarouselCard {
+  /** A stored PNG or JPEG of THIS brief, exactly square, at most 10 MB and 4320x4320. */
+  imageAssetId: string;
+  /** At most 45 characters after the creative normalization; refused, never cut. */
+  headline: string;
+  /** An absolute http(s) link; omitted is the brief's registration URL. */
+  destinationUrl?: string;
+}
+
 /** A LinkedIn ad format (#5764 row 19): one of `LINKEDIN_AD_FORMATS`. */
 export type LinkedInAdFormat = (typeof LINKEDIN_AD_FORMATS)[number];
 
@@ -2717,7 +4132,7 @@ export type LinkedInAdFormat = (typeof LINKEDIN_AD_FORMATS)[number];
  * a request `format`: it is the single-image request with a `videoAssetId` on every variant, which campaign-service
  * creates as SINGLE_VIDEO.
  */
-export type LinkedInAdFormatChoice = LinkedInAdFormat | 'video';
+export type LinkedInAdFormatChoice = (typeof LINKEDIN_AD_FORMAT_CHOICES)[number];
 
 export interface LinkedInCampaignCreateResult {
   platform: 'linkedin-ads';
@@ -2739,9 +4154,85 @@ export interface RedditAdVariant {
   body?: string;
 }
 
+/**
+ * Which headlines a Reddit create reads (#6108 row 6, `redditAdVariantsCheck`): `every` when each variant becomes its own
+ * ad, `first` on the one-ad create that authors its post (variant 1 heads the post), `none` when an existing post is
+ * promoted or the editor is not offered.
+ */
+export type RedditAdVariantsCheck = 'every' | 'first' | 'none';
+
+/** One variant as the Reddit variants editor shows it (#6108 row 6, `redditAdVariantViews`). */
+export interface RedditAdVariantView {
+  headline: string;
+  /** The trimmed headline's length in code points, as Reddit counts it. */
+  length: number;
+  /** How to fix the headline, or `''`: only for a headline the create reads (`RedditAdVariantsCheck`). */
+  error: string;
+}
+
+/**
+ * The Reddit video post as the Implement tab edits it (#6108 row 8): a stored MP4 and a stored PNG or JPEG thumbnail
+ * picked from the brief's library, `''` for none, each with the brief it was picked for.
+ */
+export interface RedditVideoPostDraft {
+  videoAssetId: string;
+  videoBriefId: string;
+  thumbnailAssetId: string;
+  thumbnailBriefId: string;
+}
+
+/** One stored asset a Reddit video post picker offers (#6108 row 8): its id, `''` for the "none" option, and its label. */
+export interface RedditVideoPostOption {
+  value: string;
+  label: string;
+}
+
+/** The Reddit video post editor's state (#6108 row 8, `redditVideoPostView`): both pickers, and what is wrong with each pick (`''` for nothing). */
+export interface RedditVideoPostView {
+  videoOptions: RedditVideoPostOption[];
+  thumbnailOptions: RedditVideoPostOption[];
+  videoProblem: string;
+  thumbnailProblem: string;
+  /** Why the pickers offer nothing yet (the brief unsaved, the library loading or empty), `''` otherwise. */
+  libraryNote: string;
+}
+
+/**
+ * One card of a Reddit carousel as the Implement tab edits it (#7481): a stored PNG or JPEG picked from the brief's
+ * library (`''` for none) with the brief it was picked for, the card's headline and where it links.
+ */
+export interface RedditCarouselCardDraft {
+  key: string;
+  imageAssetId: string;
+  imageAssetBriefId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as `redditConfig.carouselCards` carries it (campaign-service #661). */
+export interface RedditCarouselCard {
+  imageAssetId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as the carousel editor shows it (#7481): its 1-based position, the stored images it may pick, and what is wrong with its pick (`''` for nothing). */
+export interface RedditCarouselCardView extends RedditCarouselCardDraft {
+  position: number;
+  imageOptions: RedditVideoPostOption[];
+  imageProblem: string;
+  /** The image picker's error: {@link imageProblem}, or that no image is picked yet; bound so the picker is marked invalid. */
+  imageError: string;
+  /** Why the headline cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  headlineError: string;
+  /** Why the link cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  destinationUrlError: string;
+}
+
 export interface RedditBriefCopy {
   variants: RedditAdVariant[];
   recommendedSubreddits: string[];
+  /** Read from stored briefs only; never seeds the interest list (#6977, `redditBriefInterestSeed`), and new briefs carry none. */
   recommendedInterests: string[];
   recommendedKeywords: string[];
   recommendedGeos: string[];
@@ -2780,6 +4271,13 @@ export interface RedditCampaignCreateRequest {
   subreddits: string[];
   interests: string[];
   keywords: string[];
+  /**
+   * The ad copy. Only `headline` reaches Reddit; campaign-service never reads `body`. One ad is made from `variants[0]`,
+   * unless campaign-service's `REDDIT_AD_PER_VARIANT_ENABLED` is on: then a create that authors its post (`imageUrl` or
+   * `imageAssetId`, no `postUrl`) with 2 to 5 variants makes one promoted post and one ad per variant (#6108 row 6). With
+   * `CampaignListResult.redditAdPerVariantEnabled`, the create route refuses such a create with more than 5 variants or a
+   * blank or over-300-character headline (`redditAdPerVariantRefusal`).
+   */
   variants: RedditAdVariant[];
   project?: string;
   objective?: RedditObjective;
@@ -2805,6 +4303,32 @@ export interface RedditCampaignCreateRequest {
    * the create route refuses this field while that capability is off rather than dropping it.
    */
   imageAssetId?: string;
+  /**
+   * A video post instead (#6108 row 8): the id of an MP4 uploaded to THIS brief through
+   * `POST /api/campaigns/brief/creative-assets`, served to Reddit at a short-lived signed URL like `imageAssetId`. Needs
+   * `thumbnailAssetId`, and is never sent with `postUrl`, `imageUrl` or `imageAssetId`, nor with 2 or more `variants`
+   * while one ad per variant is on: a video post is one post and one ad.
+   *
+   * campaign-service only, while its `REDDIT_VIDEO_ENABLED` is on and its URL signing configured. Hence
+   * `CampaignListResult.redditVideoEnabled`; the create route refuses this field while that is off, never dropping it
+   * (`redditVideoRefusal`).
+   */
+  videoAssetId?: string;
+  /**
+   * The video post's thumbnail (#6108 row 8): the id of a PNG or JPEG uploaded to THIS brief, never the video's own id.
+   * Reddit requires one for a video post, and campaign-service cannot cut a frame, so it is never derived. Only with
+   * `videoAssetId`.
+   */
+  thumbnailAssetId?: string;
+  /**
+   * A carousel post instead (#7481, campaign-service #661): 2 to 6 cards, each a PNG or JPEG uploaded to THIS brief, a
+   * headline of at most 180 characters and an absolute http or https destination URL. Never with `postUrl`, `imageUrl`,
+   * `imageAssetId` or a video, nor with 2 or more `variants` while one ad per variant is on: a carousel is one post and
+   * one ad. campaign-service only, while its `REDDIT_CAROUSEL_ENABLED` is on and its URL signing configured, hence
+   * `CampaignListResult.redditCarouselEnabled`; the create route refuses this field while that is off
+   * (`redditCarouselRefusal`).
+   */
+  carouselCards?: RedditCarouselCard[];
   /**
    * Button label on an authored post, matched case-insensitively against `REDDIT_CALL_TO_ACTIONS`.
    * Empty resolves on either arm to `DEFAULT_REDDIT_CALL_TO_ACTION`.
@@ -2839,8 +4363,108 @@ export interface RedditCampaignCreateRequest {
    * only with the conversions objective: the create route refuses it otherwise, never dropping it.
    */
   conversionEvent?: RedditConversionEvent;
-  /** Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means automatic. */
-  bidding?: CampaignBiddingConfig;
+  /**
+   * Reddit custom audiences to target and to exclude (#6108 row 1, campaign-service #549), ids from
+   * `GET /api/campaigns/reddit/custom-audiences`. Only while `CampaignListResult.redditCustomAudiencesEnabled`: the
+   * create route refuses them otherwise, never dropping them, and holds them to campaign-service's rules
+   * (`redditCustomAudiencesRefusal`).
+   */
+  customAudienceIds?: string[];
+  excludedCustomAudienceIds?: string[];
+  /**
+   * Communities and countries the ad group excludes (#6108 row 3, campaign-service #549): subreddit names (an `r/` prefix
+   * is allowed) and ISO 3166-1 alpha-2 codes. Neither may also be targeted. Only while
+   * `CampaignListResult.redditTargetingExclusionsEnabled`: the create route refuses them otherwise, never dropping them.
+   */
+  excludedSubreddits?: string[];
+  excludedGeoTargets?: string[];
+  /**
+   * Regions, cities and DMAs the ad group targets beside its countries (#6108 row 7, campaign-service #549): Reddit
+   * geolocation ids such as `US-CA` (region), `CA:6167865` (city) and `662` (DMA). None may lie inside a country
+   * `geoTargets` targets or `excludedGeoTargets` excludes. Only while `CampaignListResult.redditSubCountryGeoEnabled`: the
+   * create route refuses it otherwise, never dropping it.
+   */
+  subCountryGeoTargets?: string[];
+  /**
+   * Regions, cities and DMAs to exclude inside a country the create targets as a whole (D12, campaign-service #865): the
+   * same id shapes as `subCountryGeoTargets`, at most 50, none also in `subCountryGeoTargets` or inside a country
+   * `excludedGeoTargets` excludes. Only while `CampaignListResult.redditExcludedSubCountryGeoEnabled`
+   * (`redditExcludedSubCountryGeoRefusal`).
+   */
+  excludedSubCountryGeoTargets?: string[];
+  /**
+   * Where the ads run, on which devices, and whether Reddit may widen the audience (#6108 row 5, campaign-service #549).
+   * An omitted or empty list means every placement (`FEED` and `COMMENTS_PAGE`) or every device; `ALL` is not a device
+   * value, omit the list for it. `expandTargeting` omitted means `true`. Only while
+   * `CampaignListResult.redditPlacementsEnabled`: the create route refuses all three otherwise, never dropping them
+   * (`redditPlacementsRefusal`).
+   */
+  placements?: RedditPlacement[];
+  platforms?: RedditDevicePlatform[];
+  expandTargeting?: boolean;
+  /**
+   * Whether `budgetUsd` is spent over the flight (`lifetime`, the default when omitted) or per day (`daily`) (#6108 row 5,
+   * campaign-service #549). Only while `CampaignListResult.redditBudgetTypeEnabled`: the create route refuses it otherwise,
+   * `lifetime` included, never dropping it (`redditBudgetTypeRefusal`).
+   */
+  budgetType?: RedditBudgetType;
+  /**
+   * Whether people may comment on the post the service authors for the ad (#7477, campaign-service #853); omitted is off.
+   * Never beside `postUrl`. Only while `CampaignListResult.redditAllowCommentsEnabled`: the create route refuses it
+   * otherwise, `false` included (`redditPostOptionsRefusal`).
+   */
+  allowComments?: boolean;
+  /**
+   * The URL Reddit shows in place of the destination on the authored post (#7477, campaign-service #859): absolute http(s),
+   * no credentials, on the registration URL's domain. Never beside `postUrl`. Only while
+   * `CampaignListResult.redditDisplayUrlEnabled` (`redditPostOptionsRefusal`).
+   */
+  displayUrl?: string;
+  /**
+   * The conversions objective's attribution window (#7477, campaign-service #855); omitted is
+   * `SEVEN_DAY_CLICKS_ONE_DAY_VIEW`, and Reddit does not let it change after publish. Only while
+   * `CampaignListResult.redditAttributionWindowEnabled` (`redditPostOptionsRefusal`).
+   */
+  attributionWindow?: RedditAttributionWindow;
+  /**
+   * The traffic objective's optimization goal (#7560, campaign-service #942), sent as the campaign's and the ad group's
+   * `optimization_goal`; omitted is `CLICKS`. Traffic only. Only while `CampaignListResult.redditTrafficGoalEnabled`: the
+   * create route refuses it otherwise, `CLICKS` included (`redditPostOptionsRefusal`).
+   */
+  trafficGoal?: RedditTrafficGoal;
+  /**
+   * Third-party click and impression trackers sent on every ad the create makes (D14, campaign-service #861): at most 10,
+   * each an absolute https URL with no credentials, at most 2048 characters. Reddit must accept each URL's domain, which
+   * campaign-service checks before it creates anything. Only while `CampaignListResult.redditEventTrackersEnabled`
+   * (`redditEventTrackersRefusal`).
+   */
+  eventTrackers?: RedditEventTracker[];
+  /**
+   * Negative keywords (cs#901): 1 to 60, each `matchType` `Broad`, sent as the excluded keywords of the keyword ad group.
+   * Only on a create with `keywords` and no `subreddits`, none also a keyword. Only while
+   * `CampaignListResult.redditNegativeKeywordsAtCreateEnabled` (`redditNegativeKeywordsRefusal`).
+   */
+  negativeKeywords?: RedditNegativeKeyword[];
+  /**
+   * Per-ad-group budgets (cs#902), turning campaign budget optimization off: `{communities, keywords}` on a create with
+   * both subreddits and keywords, else `{adGroup}`, totalling `budgetUsd`. Never with `attributionWindow`, `schedule` or a
+   * target cost or cost cap. Only while `CampaignListResult.redditAdGroupBudgetsEnabled` (`redditAdGroupBudgetsRefusal`).
+   */
+  adGroupBudgets?: RedditAdGroupBudgets;
+  /** The campaign's spend cap in the ad account's currency (cs#902). Only while `CampaignListResult.redditSpendCapEnabled`. */
+  spendCap?: number;
+  /**
+   * Gender, language and dayparting targeting (#6108 row 9, campaign-service #549). `gender` omitted is every gender;
+   * `languages` omitted or empty is every language; `schedule` omitted or empty is any time, and otherwise replaces every
+   * ad group's schedule (at most `REDDIT_MAX_SCHEDULE_WINDOWS` windows, in the campaign's time zone). Only while
+   * `CampaignListResult.redditDemographicsEnabled`: the create route refuses all three otherwise, never dropping them
+   * (`redditDemographicsRefusal`).
+   */
+  gender?: RedditGender;
+  languages?: RedditLanguage[];
+  schedule?: RedditScheduleWindow[];
+  /** Optional bidding choice (#3299, D11) — see {@link RedditBiddingConfig}. Omitted means automatic. */
+  bidding?: RedditBiddingConfig;
 }
 
 export interface RedditCampaignCreateResult {
@@ -2859,6 +4483,14 @@ export interface RedditCampaignCreateResult {
 // Meta Ads — Campaign Creation
 // ---------------------------------------------------------------------------
 
+/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant, or one carousel ad whose cards are the variants. */
+export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
+
+/**
+ * One Meta ad, or one card of a carousel (`format: 'carousel'`, #6331; campaign-service#550 gap 10). As a card, it shows
+ * its own image, `headline` (the card's name), `description` and UTM-tagged link, and it carries no video. A carousel
+ * has ONE message, variant 1's `primaryText`: every later card leaves `primaryText` empty or repeats it verbatim.
+ */
 export interface MetaAdVariant {
   primaryText: string;
   headline: string;
@@ -2871,6 +4503,90 @@ export interface MetaAdVariant {
    */
   imageUrl?: string;
   imageAssetId?: string;
+  /**
+   * A video ad (#6332; campaign-service#550 gap 9): the UUID of a `video/mp4` creative asset uploaded to the brief, which
+   * campaign-service uploads to the ad account and waits for Meta to process during the create. A video variant carries
+   * no `imageUrl` or `imageAssetId` (Meta uses one of the video's own thumbnails), never rides on a create with a
+   * `leadFormId`, and is never a carousel card. Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
+   * route refuses it with a 400 otherwise.
+   */
+  videoAssetId?: string;
+}
+
+/**
+ * One Meta variant's video as the Implement tab holds it (#6332): a stored MP4 picked or uploaded for ONE brief, `''` for
+ * none. Only a video stored for the open brief is ever sent, as that variant's `videoAssetId`.
+ */
+export interface MetaVariantVideoDraft {
+  assetId: string;
+  /** The uploaded file's name, `''` when picked from the library (campaign-service records none for a video). */
+  assetName: string;
+  assetBriefId: string;
+}
+
+/** The one Meta video upload still in flight (#6332): the variant it is for, the file's name and the brief it is stored for. */
+export interface MetaVideoUploadPending {
+  variant: number;
+  name: string;
+  briefId: string;
+}
+
+/** One Meta variant's video control as the Implement tab shows it (#6332). */
+export interface MetaVariantVideoView {
+  /** The picker's value: the video stored for the open brief, `''` for none. */
+  assetId: string;
+  options: LinkedInCarouselImageOption[];
+  /** Why the chosen video cannot be sent, `''` for none. */
+  problem: string;
+  uploading: boolean;
+  /** The upload's status line, `''` for none. */
+  status: string;
+  /** Why this variant's last upload failed, `''` for none. */
+  error: string;
+}
+
+/** A video stored on the Implement tab (#6332), and the tab's library revision once it was stored (see `metaVideosNewerThanRead`). */
+export interface MetaVideoStoredAt {
+  id: string;
+  revision: number;
+}
+
+/** The one Meta video upload as the Implement tab tracks it (#6332). */
+export interface MetaVideoUploadState {
+  status: CreativeAssetUploadStatus;
+  variant: number;
+  name: string;
+  error: string;
+}
+
+/** One Meta carousel card as the Implement tab edits it (#6331). `key` is the tab's own and is never sent. */
+export interface MetaCarouselCardDraft {
+  key: string;
+  /** A stored image picked from the brief's library, `''` for none, and the brief it was picked for. */
+  imageAssetId: string;
+  imageAssetBriefId: string;
+  /** A pasted public image URL, `''` for none; a picked stored image wins over it. */
+  imageUrl: string;
+  /** The card's name on Meta. */
+  headline: string;
+  /** Optional; `''` sends none. */
+  description: string;
+}
+
+/** One Meta carousel card as the editor shows it: its 1-based position, why its picked image cannot be used, and its picker. */
+export interface MetaCarouselCardView extends MetaCarouselCardDraft {
+  position: number;
+  imageProblem: string;
+  /** A warning that does not hold Create, or `''`: the picked image was stored as a logo (#6879). */
+  imageWarning: string;
+  imageOptions: LinkedInCarouselImageOption[];
+}
+
+/** What the Meta carousel request reads: the capabilities and the brief its stored images must belong to. */
+export interface MetaCarouselImageContext {
+  uploadAvailable: boolean;
+  creativeAvailable: boolean;
+  briefId: string;
 }
 
 export interface MetaBriefCopy {
@@ -2883,6 +4599,18 @@ export interface MetaInstagramDsaInput {
   instagramUserId: string;
   dsaBeneficiary: string;
   dsaPayor: string;
+}
+
+/** The Instagram and EU DSA state `metaInstagramDsaBlock` (`campaign-meta-form.utils.ts`) reads, as plain values. */
+export interface MetaInstagramDsaBlockInput {
+  draft: MetaInstagramDsaInput;
+  /** Whether an Instagram placement is on: the Instagram id is sent only then, so only then can it be dropped. */
+  usesInstagram: boolean;
+  /** `CampaignListResult.metaInstagramDsaEnabled`: `null` while unanswered. */
+  enabled: boolean | null;
+  createCapabilityRead: CampaignCapabilityReadState;
+  /** The open brief's id, or `null` while the brief is unsaved. */
+  briefId: string | null;
 }
 
 /** The Meta copy a brief seeds the form with: its variants and its eligible recommended geos. */
@@ -2898,6 +4626,8 @@ export interface MetaCreateRefusalInput {
   pixelValid: boolean;
   /** Whether the Instagram id or either EU DSA disclosure has an error. */
   instagramDsaInvalid: boolean;
+  /** Why Create is held for an Instagram id or EU DSA disclosure the capability has not confirmed (`metaInstagramDsaBlock`). */
+  instagramDsaBlock: string | null;
   audienceTargetingBlock: string | null;
   audienceTargetingError: string | null;
   detailedTargetingBlock: string | null;
@@ -2909,6 +4639,14 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
+  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  createControlsError?: string | null;
+  /** A carousel is chosen but this deployment no longer offers it (#6331). */
+  carouselUnavailable?: boolean;
+  /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
+  video?: string | null;
+  /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */
+  carousel?: { refusal: string | null };
 }
 
 export type MetaObjective = 'awareness' | 'traffic' | 'engagement' | 'leads' | 'conversions';
@@ -2954,6 +4692,14 @@ export interface MetaCampaignCreateRequest {
   endDate: string;
   geoTargets: string[];
   variants: MetaAdVariant[];
+  /**
+   * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant;
+   * `carousel` is ONE ad whose 2 to 10 cards are `variants`, in order, each with an image (`imageUrl` or
+   * `imageAssetId`) and no video, with variant 1's `primaryText` as the one message, never with `leadFormId`. Sent as
+   * anything but single ONLY when `CampaignListResult.metaCarouselEnabled` is a yes; the create route refuses it with a
+   * 400 otherwise.
+   */
+  format?: MetaAdFormat;
   project?: string;
   objective?: MetaObjective;
   /**
@@ -2992,7 +4738,7 @@ export interface MetaCampaignCreateRequest {
    * fields (#5904 row 4; campaign-service #612), each sent ONLY when its own capability is an explicit yes:
    * `metaAudienceTargetingEnabled` for age, gender, custom audiences and Advantage+, `metaInterestTargetingEnabled`
    * for `interests`, `metaBehaviorTargetingEnabled` for `behaviors` and `workPositions`, `metaLocaleTargetingEnabled`
-   * for `locales`. The create route refuses a field whose capability is off with a 400, so a tab opened while it
+   * for `locales`, `metaRegionTargetingEnabled` for `regions` and `cities`. The create route refuses a field whose capability is off with a 400, so a tab opened while it
    * was on must reload. A block with only detailed fields needs no audience capability.
    */
   targeting?: MetaTargeting;
@@ -3004,6 +4750,12 @@ export interface MetaCampaignCreateRequest {
   callToAction?: string;
   /** The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on `metaConversionEventEnabled`. */
   conversionEvent?: string;
+  /**
+   * The attribution window of a `conversions` ad set (#7590), one of `META_ATTRIBUTION_SETTING_CHOICES`' values; absent is
+   * Meta's default. Same gate, on `metaAttributionSettingEnabled`. The create route sends campaign-service the choice's
+   * `setting` object (campaign-service #964).
+   */
+  attributionSetting?: string;
   /** The ad set optimization goal of a `traffic` create, one of `META_OPTIMIZATION_GOALS`; absent is LINK_CLICKS. Same gate, on `metaOptimizationGoalEnabled`. */
   optimizationGoal?: string;
   /**
@@ -3013,10 +4765,27 @@ export interface MetaCampaignCreateRequest {
    * 400 while the capability is off, and with a 403 for a caller without `global_marketing_ops`.
    */
   leadFormId?: string;
+  /**
+   * The campaign's spend cap (#7418, brief E7; campaign-service v1.0.69, #848), in whole units of the ad account's currency
+   * like the budget. Sent ONLY when `CampaignListResult.metaSpendCapEnabled` is an explicit yes; the create route refuses
+   * it with a 400 otherwise.
+   */
+  spendCap?: number;
+  /**
+   * The ad set's brand-safety content filter levels and excluded Publisher Block Lists (#7418, brief E7). Same gate, on
+   * `metaBrandSafetyEnabled`; block lists also need `global_marketing_ops` on the project (403 without it).
+   */
+  brandSafety?: MetaBrandSafety;
+  /**
+   * Advantage+ creative (#7418, brief E8; campaign-service #844): `true` opts every creative's Advantage+ features in. Absent
+   * opts them out, which is what the tab sends unless the operator turns it on. Create only. Same gate, on
+   * `metaAdvantageCreativeEnabled`.
+   */
+  advantageCreative?: boolean;
 }
 
-/** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
-export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'optimizationGoal';
+/** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
+export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'attributionSetting' | 'optimizationGoal';
 
 /** The Meta ad choices as edited or sent: an absent key is "Not set", which sends nothing and leaves campaign-service's default. */
 export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
@@ -3025,10 +4794,31 @@ export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
 export interface MetaAdOptionField {
   key: MetaAdOptionKey;
   label: string;
-  /** Every value campaign-service accepts, upper case; the first is its default. */
+  /**
+   * Every value the create route accepts, upper case; the first is campaign-service's default unless `notSetLabel` names
+   * it. Sent as is, except the attribution setting, which the route sends as its windows object (`metaAdOptionsToSend`).
+   */
   values: readonly string[];
   /** The objectives it applies to, or `null` for every objective. */
   objectives: readonly MetaObjective[] | null;
+  /** How the dropdown names each value, where the value's own words do not read well; absent uses them. */
+  optionLabels?: Readonly<Record<string, string>>;
+  /** The "Not set" option's text, where campaign-service's default is none of `values`. */
+  notSetLabel?: string;
+}
+
+/** `metaConfig.attributionSetting` as campaign-service takes it (#964): windows in days, 0 or absent for none. */
+export interface MetaAttributionSetting {
+  clickThroughDays: number;
+  viewThroughDays?: number;
+  engagedViewDays?: number;
+}
+
+/** One attribution window the Implement tab offers (#7590): its dropdown value, its label and what it sends. */
+export interface MetaAttributionSettingChoice {
+  value: string;
+  label: string;
+  setting: MetaAttributionSetting;
 }
 
 /** One Meta ad choice's dropdown as the Implement tab renders it. */
@@ -3078,6 +4868,12 @@ export interface MetaDetailedTargeting {
   devicePlatforms?: string[];
   /** Meta `user_os` values (#5904 row 6): `iOS`, `Android`, or either with a listed minimum version or version range. */
   userOs?: string[];
+  /**
+   * Meta `adgeolocation` region and city keys (#5904 row 6; campaign-service#671), added to the country targeting as
+   * `geo_locations.regions` / `cities`. With no `geoTargets`, they are the whole location targeting.
+   */
+  regions?: string[];
+  cities?: string[];
 }
 
 /** The whole `metaConfig.targeting` block a Meta create may send: the audience fields and the detailed ones. */
@@ -3089,6 +4885,7 @@ export interface MetaTargetingFlags {
   interest: boolean;
   behavior: boolean;
   locale: boolean;
+  region: boolean;
   device: boolean;
   os: boolean;
 }
@@ -3101,7 +4898,10 @@ export interface MetaUserOsValue {
 }
 
 /** A kind the Meta targeting search answers (`GET /api/campaigns/meta/targeting-search?type=`). */
-export type MetaTargetingSearchType = 'interest' | 'behavior' | 'work_position';
+export type MetaTargetingSearchType = 'interest' | 'behavior' | 'work_position' | 'locale' | 'location';
+
+/** A Meta location type the targeting search keeps: a region fills `regions`, a city `cities`. */
+export type MetaLocationType = 'region' | 'city';
 
 /** One option of the Meta targeting search, camel-cased from campaign-service's answer. */
 export interface MetaTargetingSearchOption {
@@ -3114,6 +4914,12 @@ export interface MetaTargetingSearchOption {
   audienceSizeUpperBound?: number;
   /** Set for work positions only. */
   coverage?: number;
+  /** Set for locations only: which list the key fills. A region and a city may share a key, so a picker keys on both. */
+  locationType?: MetaLocationType;
+  /** Set for locations only: the ISO country code the location is in. */
+  countryCode?: string;
+  /** Set for cities only: the name of the region the city is in. */
+  region?: string;
 }
 
 /** The BFF's answer for a Meta targeting search. */
@@ -3125,36 +4931,72 @@ export interface MetaTargetingSearchResult {
 /** A detailed-targeting id list on `metaConfig.targeting`. */
 export type MetaDetailedTargetingKey = 'interests' | 'behaviors' | 'workPositions';
 
-/** One detailed-targeting list the Implement tab offers: the search kind that fills it and the list it fills. */
-export interface MetaTargetingKind {
+/** A list of picks the Implement tab keeps: the three id lists, languages (#5904 row 4), and regions and cities (row 6). */
+export type MetaTargetingPickKey = MetaDetailedTargetingKey | 'locales' | 'regions' | 'cities';
+
+/**
+ * One search box of the Meta targeting picker: the search kind behind it, the lists its picks fill (one, or regions
+ * and cities for the location box, by each row's location type), its label and each list's cap.
+ */
+export interface MetaTargetingBox {
   type: MetaTargetingSearchType;
-  key: MetaDetailedTargetingKey;
+  /** Names the box in test ids: a list key, or `locations` for the box that fills regions and cities. */
+  key: MetaDetailedTargetingKey | 'locales' | 'locations';
+  lists: readonly MetaTargetingPickKey[];
   label: string;
+  max: number;
+  /** Whether the box's picks join the "match any one" group (interests, behaviors, job titles); languages and places narrow instead. */
+  matchAny: boolean;
+  /** What the box's picks do, shown under its heading when they are not in the "match any one" group. */
+  hint?: string;
+}
+
+/** The detailed-targeting capability answers, one per flag: `true` yes, `false` no, `null` while unanswered. */
+export interface MetaDetailedTargetingEnabled {
+  interest: boolean | null;
+  behavior: boolean | null;
+  locale: boolean | null;
+  region: boolean | null;
 }
 
 /** One picked targeting option: the id sent, and the name kept so its chip reads the same after a restore. */
 export interface MetaTargetingPick {
   id: string;
   name: string;
+  /** Set on region and city picks only: the ISO country the location is in, from the search row (#5904). */
+  countryCode?: string;
 }
 
-/** The detailed-targeting picks of a Meta create, one list per kind. */
-export type MetaDetailedTargetingPicks = Record<MetaDetailedTargetingKey, MetaTargetingPick[]>;
+/**
+ * The detailed-targeting picks of a Meta create, one list per field. Language picks hold the Meta locale key as a
+ * digit string (made a number only for the request); a region or city pick's name carries its region and country.
+ */
+export type MetaDetailedTargetingPicks = Record<MetaTargetingPickKey, MetaTargetingPick[]>;
 
 /** A search result row as the picker lists it: disabled when already picked or when its list is full. */
 export interface MetaTargetingSearchChoice extends MetaTargetingSearchOption {
   disabled: boolean;
 }
 
-/** One search row as the detailed-targeting picker draws it, with its taxonomy path already joined. */
+/** One search row as the detailed-targeting picker draws it, with its secondary line (taxonomy path, or a location's type and place). */
 export interface MetaDetailedTargetingChoiceView extends MetaTargetingSearchChoice {
   pathLabel: string;
 }
 
-/** One detailed-targeting list as the picker draws it. */
-export interface MetaDetailedTargetingListView extends MetaTargetingKind {
-  picks: MetaTargetingPick[];
+/** One chip of a search box: the list it sits in (regions or cities share a box), its id, and what it reads. */
+export interface MetaTargetingChipView {
+  list: MetaTargetingPickKey;
+  id: string;
+  label: string;
+}
+
+/** One search box as the picker draws it. */
+export interface MetaDetailedTargetingListView extends MetaTargetingBox {
+  /** E.g. "Interests (2 of 25)", or both counts for the location box. */
+  countLabel: string;
+  chips: MetaTargetingChipView[];
   choices: MetaDetailedTargetingChoiceView[];
+  /** Every list the box fills is at its cap. */
   full: boolean;
   /** What the search popup says while it has no rows. */
   emptyMessage: string;
@@ -3263,6 +5105,52 @@ export interface MetaDeliveryFlags {
   frequencyCap: boolean;
 }
 
+/** What the Reddit targeting search looks up (D24): geolocations in one country, or interests. */
+export type RedditTargetingSearchType = 'location' | 'interest';
+
+/** What a Reddit location option is, read by campaign-service from its id's shape. */
+export type RedditTargetingLocationKind = 'country' | 'region' | 'dma' | 'city';
+
+/** One option of the Reddit targeting search, as the BFF serves it: `id` is exactly what the create takes. */
+export interface RedditTargetingSearchOption {
+  id: string;
+  name: string;
+  /** Locations only. */
+  kind?: RedditTargetingLocationKind;
+  /** Locations only: the ISO 3166-1 alpha-2 country the location is in. */
+  country?: string;
+}
+
+/** The BFF's answer for a Reddit targeting search. `truncated`: more matched than are listed, so the query should be narrowed. */
+export interface RedditTargetingSearchResult {
+  type: RedditTargetingSearchType;
+  options: RedditTargetingSearchOption[];
+  truncated: boolean;
+}
+
+/** One row of the Reddit targeting search popup: what a pick adds (`entry`) and the label it is shown with. */
+export interface RedditTargetingSearchChoice {
+  id: string;
+  label: string;
+  entry: string;
+}
+
+/** The Reddit targeting search box's state: the last answer, whether one is pending, and why the last one failed. */
+export interface RedditTargetingSearchState {
+  choices: RedditTargetingSearchChoice[];
+  truncated: boolean;
+  pending: boolean;
+  failure: string | null;
+}
+
+/** campaign-service's raw answer for `search-reddit-ads-targeting` (snake_case, as on the wire). */
+export interface CampaignServiceRedditTargetingSearch {
+  type?: string;
+  options?: { id?: unknown; name?: unknown; kind?: unknown; country?: unknown; region?: unknown; dma?: unknown }[];
+  option_count?: number;
+  truncated?: boolean;
+}
+
 /** campaign-service's raw answer for `search-meta-targeting-options` (snake_case, as on the wire). */
 export interface CampaignServiceMetaTargetingSearch {
   type?: string;
@@ -3274,6 +5162,9 @@ export interface CampaignServiceMetaTargetingSearch {
     audience_size_lower_bound?: unknown;
     audience_size_upper_bound?: unknown;
     coverage?: unknown;
+    location_type?: unknown;
+    country_code?: unknown;
+    region?: unknown;
   }[];
   option_count?: number;
 }
@@ -3305,6 +5196,9 @@ export type MetaDraftSnapshot = Pick<
   | 'metaAdOptionsProject'
   | 'metaLeadFormId'
   | 'metaLeadFormProject'
+  | 'metaFormat'
+  | 'metaCarouselCards'
+  | 'metaCarouselMessage'
   | 'metaBudgetUsd'
   | 'metaLifetimeBudget'
   | 'metaImageUrl'
@@ -3334,6 +5228,10 @@ export interface MetaDraftState {
   leadFormId: string;
   /** The foundation the choices were made under; targeting, ad options and the lead form restore only under it. */
   foundation: string;
+  /** The ad format, the carousel cards and the carousel's one message (#6331). */
+  format: MetaAdFormat;
+  carouselCards: readonly MetaCarouselCardDraft[];
+  carouselMessage: string;
   budgetUsd: number;
   lifetimeBudget: boolean;
 }
@@ -3368,6 +5266,9 @@ export interface MetaDraftRestore {
   adOptions?: MetaAdOptions;
   /** `null` keeps the current form; `''` clears it. */
   leadFormId: string | null;
+  format?: MetaAdFormat;
+  carouselCards?: MetaCarouselCardDraft[];
+  carouselMessage?: string;
   geoTargets?: string[];
   budgetUsd?: number;
   lifetimeBudget?: boolean;
@@ -3388,9 +5289,16 @@ export type LinkedInDraftSnapshot = Pick<
   | 'linkedInImageUploadFailedBriefId'
   | 'linkedInFormat'
   | 'linkedInTextAds'
+  | 'linkedInCarouselCards'
+  | 'linkedInCarouselIntroText'
+  | 'linkedInDocument'
+  | 'linkedInBoostPost'
   | 'linkedInCustomTargeting'
   | 'linkedInTargetingDraft'
   | 'linkedInObjectiveDraft'
+  | 'linkedInDeliveryOptions'
+  | 'linkedInLocationFacet'
+  | 'linkedInCreativeSelection'
 >;
 
 /** The LinkedIn signals `linkedInDraftFields` snapshots into the draft (#5980): budget, cap, variants and the upload slot. */
@@ -3407,11 +5315,24 @@ export interface LinkedInDraftState {
   /** The ad format chosen (#5764 rows 18–19) and the Text Ads as edited. */
   format: LinkedInAdFormatChoice;
   textAds: readonly LinkedInTextAdDraft[];
+  /** The carousel cards and intro text as edited (campaign-service#665). */
+  carouselCards: readonly LinkedInCarouselCardDraft[];
+  carouselIntroText: string;
+  /** The document ad as edited (campaign-service#665). */
+  document: LinkedInDocumentDraft;
+  /** The post URN a boost sponsors, as typed (campaign-service#673). */
+  boostPost: string;
   /** Whether custom targeting is on, and its clauses as edited (#5764 rows 8–11). */
   customTargeting: boolean;
   targetingDraft: LinkedInTargetingDraft;
   /** The objective and conversion rules as edited (#5764 rows 2 and 4). */
   objectiveDraft: LinkedInObjectiveDraft;
+  /** The Audience Expansion and Audience Network toggles as set (campaign-service#667). */
+  deliveryOptions: LinkedInDeliveryOptionsDraft;
+  /** The location facet chosen (campaign-service#837): `'locations'` is the default, recent or permanent location. */
+  locationFacet: LinkedInLocationFacet;
+  /** The creative rotation chosen (campaign-service#963), or `null` for LinkedIn's default. */
+  creativeSelection: LinkedInCreativeSelection | null;
 }
 
 /** What a restored draft does to the LinkedIn section (#5980): values to set, and at most one upload step for the component to run. */
@@ -3427,9 +5348,16 @@ export interface LinkedInDraftRestore {
   pendingUpload?: { name: string; briefId: string };
   format?: LinkedInAdFormatChoice;
   textAds?: LinkedInTextAdDraft[];
+  carouselCards?: LinkedInCarouselCardDraft[];
+  carouselIntroText?: string;
+  document?: LinkedInDocumentDraft;
+  boostPost?: string;
   customTargeting?: boolean;
   targetingDraft?: LinkedInTargetingDraft;
   objectiveDraft?: LinkedInObjectiveDraft;
+  deliveryOptions?: LinkedInDeliveryOptionsDraft;
+  locationFacet?: LinkedInLocationFacet;
+  creativeSelection?: LinkedInCreativeSelection | null;
 }
 
 /** What a brief's LinkedIn copy seeds (#5980): variants, geos and profile, and a lifetime budget when the strategy names one. */
@@ -3457,7 +5385,32 @@ export type RedditDraftSnapshot = Pick<
   | 'redditImageUploadFailedMessage'
   | 'redditImageUploadFailedBriefId'
   | 'redditVideoGoal'
+  | 'redditVideoPost'
+  | 'redditCarouselCards'
   | 'redditConversionEvent'
+  | 'redditCustomAudienceIds'
+  | 'redditExcludedCustomAudienceIds'
+  | 'redditExcludedSubreddits'
+  | 'redditExcludedGeoTargets'
+  | 'redditSubCountryGeoTargets'
+  | 'redditTargetingSearchNames'
+  | 'redditBidStrategy'
+  | 'redditDemographics'
+  | 'redditEditedSubreddits'
+  | 'redditEditedInterests'
+  | 'redditEditedKeywords'
+  | 'redditEditedGeoTargets'
+  | 'redditEditedVariants'
+  | 'redditBudgetType'
+  | 'redditPlacements'
+  | 'redditPlatforms'
+  | 'redditExpandTargeting'
+  | 'redditPostOptions'
+  | 'redditExcludedSubCountryGeoTargets'
+  | 'redditEventTrackers'
+  | 'redditNegativeKeywords'
+  | 'redditAdGroupBudgets'
+  | 'redditSpendCapUsd'
 >;
 
 /** The Reddit values `redditDraftFields` snapshots into the draft (#5980): the typed fields, the pixel and the image upload slot. */
@@ -3476,7 +5429,42 @@ export interface RedditDraftState {
   uploadError: string;
   uploadFailedBriefId: string;
   videoGoal: RedditVideoGoal | '';
+  /** The stored video post (#6108 row 8), kept whatever the capability says. */
+  videoPost: RedditVideoPostDraft;
+  /** The carousel's cards (#7481), kept whatever the capability says; none while no carousel is started. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
+  customAudiences: RedditCustomAudiencesDraft;
+  targetingExclusions: RedditTargetingExclusionsDraft;
+  /** The regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says. */
+  subCountryGeoTargets: string[];
+  /** The regions, cities and DMAs to exclude (D12), kept whatever the capability says. */
+  excludedSubCountryGeoTargets: string[];
+  /** The names of the locations and interests picked from the search (D24), by id. */
+  targetingSearchNames: Record<string, string>;
+  /** The gender, languages and schedule (#6108 row 9), kept whatever the capability says. */
+  demographics: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11), kept whatever the capability says. */
+  bidStrategy: RedditBidStrategyDraft;
+  /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
+  editedTargetingLists: RedditTargetingListsDraft | null;
+  /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
+  editedKeywords: string[] | null;
+  /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
+  editedGeoTargets: string[] | null;
+  delivery: RedditDeliveryDraft;
+  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
+  postOptions: RedditPostOptionsDraft;
+  /** The third-party trackers (D14), kept whatever the capability says. */
+  eventTrackers: RedditEventTracker[];
+  /** The negative keywords (cs#901), kept whatever the capability says. */
+  negativeKeywords: string[];
+  /** The per-ad-group budgets (cs#902), kept whatever the capability says. */
+  adGroupBudgets: RedditAdGroupBudgetsDraft;
+  /** The campaign spend cap (cs#902), or `null` for none, kept whatever the capability says. */
+  spendCapUsd: number | null;
+  /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
+  editedVariants: RedditAdVariant[] | null;
 }
 
 /** What a restored draft does to the Reddit section (#5980): values to set, and at most one upload step for the component to run. */
@@ -3493,7 +5481,43 @@ export interface RedditDraftRestore {
   /** Resume an upload the draft recorded as still running. */
   pendingUpload?: { name: string; briefId: string };
   videoGoal?: RedditVideoGoal | '';
+  /** The stored video post (#6108 row 8); absent when the draft carries none. */
+  videoPost?: RedditVideoPostDraft;
+  /** The carousel's cards (#7481); absent when the draft carries none. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent?: RedditConversionEvent;
+  customAudiences?: RedditCustomAudiencesDraft;
+  targetingExclusions?: RedditTargetingExclusionsDraft;
+  /** The regions, cities and DMAs (#6108 row 7); absent when the draft carries none. */
+  subCountryGeoTargets?: string[];
+  /** The excluded regions, cities and DMAs (D12); absent when the draft carries none. */
+  excludedSubCountryGeoTargets?: string[];
+  /** The picked locations' and interests' names (D24); absent when the draft carries none. */
+  targetingSearchNames?: Record<string, string>;
+  /** The gender, languages and schedule (#6108 row 9); absent when the draft carries none. */
+  demographics?: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11); absent when the draft carries none. */
+  bidStrategy?: RedditBidStrategyDraft;
+  /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
+  editedTargetingLists?: RedditTargetingListsDraft;
+  /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
+  editedKeywords?: string[];
+  /** The target countries as edited (#7423), set over the brief's seed; absent when the draft carries none. */
+  editedGeoTargets?: string[];
+  /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
+  delivery?: RedditDeliveryDraft;
+  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560); absent when the draft carries none. */
+  postOptions?: RedditPostOptionsDraft;
+  /** The third-party trackers (D14); absent when the draft carries none. */
+  eventTrackers?: RedditEventTracker[];
+  /** The negative keywords (cs#901); absent when the draft carries none. */
+  negativeKeywords?: string[];
+  /** The per-ad-group budgets (cs#902); absent when the draft carries none. */
+  adGroupBudgets?: RedditAdGroupBudgetsDraft;
+  /** The campaign spend cap (cs#902); absent when the draft carries none. */
+  spendCapUsd?: number;
+  /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
+  editedVariants?: RedditAdVariant[];
 }
 
 /** The Reddit lists a brief seeds (#5980): the variants and the four targeting lists. */
@@ -3512,7 +5536,32 @@ export interface RedditBriefReset extends RedditBriefSeed {
   callToAction: '';
   objective: RedditObjective;
   videoGoal: '';
+  /** The video post with nothing picked (#6108 row 8). */
+  videoPost: RedditVideoPostDraft;
+  /** No carousel (#7481). */
+  carouselCards: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
+  customAudiences: RedditCustomAudiencesDraft;
+  targetingExclusions: RedditTargetingExclusionsDraft;
+  subCountryGeoTargets: string[];
+  excludedSubCountryGeoTargets: string[];
+  /** No picked names (D24). */
+  targetingSearchNames: Record<string, string>;
+  /** Every gender, every language, any time (#6108 row 9). */
+  demographics: RedditDemographicsDraft;
+  /** No target cost or cost cap (D11). */
+  bidStrategy: RedditBidStrategyDraft;
+  delivery: RedditDeliveryDraft;
+  /** Comments off, no display URL, Reddit's default attribution window (#7477) and traffic goal (#7560). */
+  postOptions: RedditPostOptionsDraft;
+  /** No third-party trackers (D14). */
+  eventTrackers: RedditEventTracker[];
+  /** No negative keywords (cs#901). */
+  negativeKeywords: string[];
+  /** Per-ad-group budgets off (cs#902). */
+  adGroupBudgets: RedditAdGroupBudgetsDraft;
+  /** No spend cap (cs#902). */
+  spendCapUsd: number | null;
   budgetUsd: number;
 }
 
@@ -3570,6 +5619,373 @@ export interface MetaCustomAudiencesResult {
   accountId: string;
   audiences: MetaCustomAudienceOption[];
   truncated: boolean;
+}
+
+/** One custom audience on the Reddit ad account a create uses (#6108 row 1), camel-cased from campaign-service's `reddit-ads-custom-audience`. */
+export interface RedditCustomAudienceOption {
+  id: string;
+  name: string;
+  /** Reddit's type, verbatim (CUSTOMER_LIST, LOOKALIKE, PIXEL_RETARGETING, ...); empty when Reddit sent none. */
+  type: string;
+  /** Reddit's processing status, verbatim (VALID, PENDING, ...); every status is listed. */
+  status: string;
+  /** Reddit's estimated matched-user bounds; `null` when Reddit sent none, which is not a size of 0. */
+  sizeLower: number | null;
+  sizeUpper: number | null;
+}
+
+/** The Reddit custom-audience read: the ad account, its audiences sorted by name, and whether Reddit had more pages. */
+export interface RedditCustomAudiencesResult {
+  accountId: string;
+  audiences: RedditCustomAudienceOption[];
+  truncated: boolean;
+}
+
+/** A Reddit ad placement (`REDDIT_PLACEMENTS`, #6108 row 5). */
+export type RedditPlacement = (typeof REDDIT_PLACEMENTS)[number];
+
+/** A Reddit device platform (`REDDIT_DEVICE_PLATFORMS`, #6108 row 5). `ALL` is not one: omit the list for every device. */
+export type RedditDevicePlatform = (typeof REDDIT_DEVICE_PLATFORMS)[number];
+
+/** How a Reddit budget is spent (`REDDIT_BUDGET_TYPES`, #6108 row 5): over the flight or per day. */
+export type RedditBudgetType = (typeof REDDIT_BUDGET_TYPES)[number];
+
+/** A Reddit gender target (`REDDIT_GENDERS`, #6108 row 9). Omit `redditConfig.gender` for every gender. */
+export type RedditGender = (typeof REDDIT_GENDERS)[number];
+
+/** A Reddit language target, an upper-case ISO 639-1 code (`REDDIT_LANGUAGES`, #6108 row 9). */
+export type RedditLanguage = (typeof REDDIT_LANGUAGES)[number];
+
+/**
+ * One recurring weekly delivery window of `redditConfig.schedule` (#6108 row 9): days 0 (Sunday) to 6 (Saturday), hours
+ * 0 to 23, every field required. A window may wrap the week and may overlap another, but may not start where it ends or
+ * repeat another exactly.
+ */
+export interface RedditScheduleWindow {
+  startDay: number;
+  startHour: number;
+  endDay: number;
+  endHour: number;
+}
+
+/** One field of a {@link RedditScheduleWindow} (`REDDIT_SCHEDULE_WINDOW_KEYS`). */
+export type RedditScheduleWindowKey = keyof RedditScheduleWindow;
+
+/** One day or hour a schedule window's select offers (#6108 row 9): the number as text, and how it reads. */
+export interface RedditScheduleOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * The Reddit gender, language and dayparting choices on the Implement tab (#6108 row 9), kept whatever the capability
+ * says; only the request is gated (`redditDemographicsField`). Each starts on its default, which sends nothing.
+ */
+export interface RedditDemographicsDraft {
+  /** `''` targets every gender. */
+  gender: RedditGender | '';
+  /** Empty targets every language. */
+  languages: RedditLanguage[];
+  /** Empty runs the ads at any time. */
+  schedule: RedditScheduleWindow[];
+}
+
+/** The `redditConfig` keys the gender, language and dayparting choices add to a create (#6108 row 9), each only when set. */
+export type RedditDemographicsField = Pick<RedditCampaignCreateRequest, 'gender' | 'languages' | 'schedule'>;
+
+/**
+ * Why Create is held for Reddit gender, language or dayparting choices the draft holds but the request cannot carry
+ * (#6108 row 9), as `CampaignRedditTargetingExclusionsBlock` is for exclusions. `restricted` when the deployment says no
+ * (`redditDemographicsEnabled === false`), and the capability read's own states while it is unanswered.
+ */
+export interface CampaignRedditDemographicsBlock {
+  kind: 'pending' | 'failed' | 'unsaved' | 'restricted';
+  message: string;
+}
+
+/** The state `redditDemographicsBlock` (`campaign-reddit-demographics.utils.ts`) reads, as plain values. */
+export interface RedditDemographicsBlockInput {
+  demographics: RedditDemographicsDraft;
+  enabled: boolean | null;
+  createCapabilityRead: CampaignCapabilityReadState;
+  /** The open brief's id, or `null` while the brief is unsaved. */
+  briefId: string | null;
+}
+
+/** One conversion pixel on the Reddit ad account, for the `conversionPixelId` picker (#6108 row 5). */
+export interface RedditPixelOption {
+  id: string;
+  /** Reddit's display name; may be empty. Not an identifier. */
+  name: string;
+  /** The Reddit business that owns the pixel, when Reddit sent one. */
+  businessId?: string;
+}
+
+/** The Reddit pixel read (#6108 row 5): the ad account, its pixels, how many, and whether Reddit had more pages. */
+export interface RedditPixelsResult {
+  accountId: string;
+  pixels: RedditPixelOption[];
+  pixelCount: number;
+  truncated: boolean;
+}
+
+/**
+ * The Reddit delivery choices as the Implement tab holds them (#6108 row 5): how the budget is spent, where and on which
+ * devices the ads run, and whether Reddit may widen the audience. Every value is campaign-service's default until changed.
+ */
+export interface RedditDeliveryDraft {
+  budgetType: RedditBudgetType;
+  placements: RedditPlacement[];
+  platforms: RedditDevicePlatform[];
+  expandTargeting: boolean;
+}
+
+/** The two capabilities the Reddit delivery choices answer to (#6108 row 5); `null` is unanswered, read as no. */
+export interface RedditDeliveryCapabilities {
+  /** `CampaignListResult.redditPlacementsEnabled`: placements, devices and expansion. */
+  placements: boolean | null;
+  /** `CampaignListResult.redditBudgetTypeEnabled`: the budget type. */
+  budgetType: boolean | null;
+}
+
+/** A Reddit attribution window (`REDDIT_ATTRIBUTION_WINDOWS`, #7477). */
+export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number];
+
+/** A Reddit traffic objective's optimization goal (`REDDIT_TRAFFIC_GOALS`, #7560). */
+export type RedditTrafficGoal = (typeof REDDIT_TRAFFIC_GOALS)[number];
+
+/** The Reddit post options as the Implement tab holds them (#7477, #7560). Every value is campaign-service's default until changed. */
+export interface RedditPostOptionsDraft {
+  allowComments: boolean;
+  displayUrl: string;
+  attributionWindow: RedditAttributionWindow;
+  trafficGoal: RedditTrafficGoal;
+}
+
+/** The capabilities the Reddit post options answer to (#7477, #7560); `null` is unanswered, read as no. */
+export interface RedditPostOptionsCapabilities {
+  allowComments: boolean | null;
+  displayUrl: boolean | null;
+  attributionWindow: boolean | null;
+  trafficGoal: boolean | null;
+}
+
+/** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
+export interface RedditPostOptionsContext {
+  postUrl: string;
+  objective: RedditObjective;
+}
+
+/** Which Reddit post options the Implement tab offers (#7477, #7560, `redditPostOptionsOffered`). */
+export interface RedditPostOptionsOffered {
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
+  trafficGoal: boolean;
+}
+
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477, #7560); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow' | 'trafficGoal'>;
+
+/** When a Reddit third-party tracker is called (`REDDIT_EVENT_TRACKER_TYPES`, D14): on a click, or on an impression. */
+export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number];
+
+/** One Reddit third-party tracker (D14): the event that calls it, and its https URL. */
+export interface RedditEventTracker {
+  type: RedditEventTrackerType;
+  url: string;
+}
+
+/** One Reddit negative keyword as a create sends it (cs#901): its text, and always the `Broad` match type. */
+export interface RedditNegativeKeyword {
+  text: string;
+  matchType: string;
+}
+
+/** An `adGroupBudgets` key (`REDDIT_ADGROUP_BUDGET_KEYS`, cs#902). */
+export type RedditAdGroupBudgetKey = (typeof REDDIT_ADGROUP_BUDGET_KEYS)[number];
+
+/** Reddit per-ad-group budgets as a create sends them (cs#902), in the ad account's currency: split keys or `adGroup`. */
+export type RedditAdGroupBudgets = Partial<Record<RedditAdGroupBudgetKey, number>>;
+
+/**
+ * The Implement tab's per-ad-group budgets (cs#902): whether campaign budget optimization is turned off, and the
+ * communities ad group's share of the budget on a split create (the keywords ad group gets the rest); `null` until set.
+ */
+export interface RedditAdGroupBudgetsDraft {
+  enabled: boolean;
+  communitiesUsd: number | null;
+}
+
+/** What decides the per-ad-group budgets a create sends and whether Create is held for them (cs#902). */
+export interface RedditAdGroupBudgetsContext {
+  /** `CampaignListResult.redditAdGroupBudgetsEnabled`: `null` until answered. */
+  enabled: boolean | null;
+  /** Whether the create makes the split Communities and Keywords ad groups (`redditSplitsAdGroups`). */
+  split: boolean;
+  budgetUsd: number;
+}
+
+/** The create choices per-ad-group budgets cannot be sent with (cs#902), as the request carries them. */
+export type RedditAdGroupBudgetsConflictInput = Pick<RedditCampaignCreateRequest, 'attributionWindow' | 'schedule'> & {
+  bidding?: { strategy?: string };
+};
+
+/** The flight a per-ad-group budget must clear Reddit's $5 daily floor over (cs#902), as `redditBudgetFloorWarning` reads it. */
+export interface RedditAdGroupBudgetsFlight {
+  budgetType: RedditBudgetType;
+  startDate: string;
+  endDate: string;
+  nowMs: number;
+}
+
+/** The `redditConfig` keys a Reddit create carries for the delivery choices (#6108 row 5); each omitted at its default. */
+export type RedditDeliveryField = Pick<RedditCampaignCreateRequest, 'placements' | 'platforms' | 'expandTargeting' | 'budgetType'>;
+
+/** One placement or device checkbox (#6108 row 5); `locked` when it is the last one ticked, which must stay ticked. */
+export interface RedditDeliveryOptionView<T extends string> {
+  value: T;
+  label: string;
+  on: boolean;
+  locked: boolean;
+}
+
+/** The Reddit budget box's label and hint (#6108 row 5). */
+export interface RedditBudgetCopy {
+  label: string;
+  hint: string;
+}
+
+/** The Reddit pixel read as the picker holds it (#6108 row 5). */
+export interface RedditPixelPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  pixels: RedditPixelOption[];
+  truncated: boolean;
+  /** Why the list cannot be offered, shown with the typed-id box; `null` once read. */
+  reason: string | null;
+}
+
+/** What the Reddit pixel picker shows (#6108 row 5): a select over the read list, or the typed-id box with why. */
+export interface RedditPixelPickerView {
+  mode: 'loading' | 'select' | 'text';
+  choices: { value: string; label: string }[];
+  /** A held id the list does not hold (typed earlier, or restored), kept as its own option so it stays visible. */
+  heldIdUnlisted: boolean;
+  /** The line under the control, or `null`. */
+  note: string | null;
+}
+
+/** The two Reddit custom-audience lists, keyed as `redditConfig` spells them (`REDDIT_CUSTOM_AUDIENCE_KEYS`). */
+export type RedditCustomAudienceListKey = 'customAudienceIds' | 'excludedCustomAudienceIds';
+
+/** The two Reddit targeting exclusion lists, keyed as `redditConfig` spells them (`REDDIT_TARGETING_EXCLUSION_KEYS`, #6108 row 3). */
+export type RedditTargetingExclusionKey = 'excludedSubreddits' | 'excludedGeoTargets';
+
+/** The two Reddit targeting lists the Implement tab can edit once campaign-service resolves them (#6108 row 4). */
+export type RedditTargetingListKey = 'subreddits' | 'interests';
+
+/** The Reddit subreddits and interests as the Implement tab holds them once edited (#6108 row 4). */
+export type RedditTargetingListsDraft = Record<RedditTargetingListKey, string[]>;
+
+/** One editable Reddit targeting list as the Implement tab renders it (#6108 row 4). */
+export interface RedditTargetingListView {
+  key: RedditTargetingListKey;
+  label: string;
+  placeholder: string;
+}
+
+/** One editable Reddit targeting list with its entries: the box's label with the count against the cap, and the chips (`id` is the entry as held). */
+export interface RedditTargetingListState extends RedditTargetingListView {
+  heading: string;
+  chips: MetaCustomAudienceChipView[];
+}
+
+/** The Reddit targeting exclusions the Implement tab holds (#6108 row 3): subreddit names without `r/`, and country codes. */
+export type RedditTargetingExclusionsDraft = Record<RedditTargetingExclusionKey, string[]>;
+
+/** One Reddit targeting exclusion list as the Implement tab renders it. */
+export interface RedditTargetingExclusionListView {
+  key: RedditTargetingExclusionKey;
+  label: string;
+  placeholder: string;
+  emptyText: string;
+}
+
+/** One Reddit targeting exclusion list with its entries: the box's label with the count against the cap, and the chips. */
+export interface RedditTargetingExclusionListState extends RedditTargetingExclusionListView {
+  heading: string;
+  chips: MetaCustomAudienceChipView[];
+}
+
+/**
+ * The targeting a create sends, which the exclusions must not overlap: the subreddits and the geo targets as sent, and
+ * the sub-country locations when sent (#6108 row 7), which replace the US default an empty geo list would otherwise mean.
+ */
+export interface RedditTargetedLists {
+  subreddits: string[];
+  geoTargets: string[];
+  subCountryGeoTargets?: string[];
+}
+
+/**
+ * Why Create is held for Reddit exclusions the draft holds but the request cannot carry (#6108 row 3). `restricted` when
+ * the deployment says no (`redditTargetingExclusionsEnabled === false`), and the capability read's own states while it
+ * is unanswered.
+ */
+export interface CampaignRedditTargetingExclusionsBlock {
+  kind: 'pending' | 'failed' | 'unsaved' | 'restricted';
+  message: string;
+}
+
+/** The state `redditTargetingExclusionsBlock` (`campaign-reddit-targeting-exclusions.utils.ts`) reads, as plain values. */
+export interface RedditTargetingExclusionsBlockInput {
+  exclusions: RedditTargetingExclusionsDraft;
+  enabled: boolean | null;
+  createCapabilityRead: CampaignCapabilityReadState;
+  /** The open brief's id, or `null` while the brief is unsaved. */
+  briefId: string | null;
+}
+
+/** The Reddit custom audiences the Implement tab holds (#6108 row 1): the ids to target and to exclude, as picked or typed. */
+export type RedditCustomAudiencesDraft = Record<RedditCustomAudienceListKey, string[]>;
+
+/** One Reddit custom-audience list as the Implement tab renders it. */
+export interface RedditCustomAudienceListView {
+  key: RedditCustomAudienceListKey;
+  label: string;
+}
+
+/** One Reddit custom-audience list with its current picks: the box's label with the count against the cap, and the chips. */
+export interface RedditCustomAudienceListState extends RedditCustomAudienceListView {
+  heading: string;
+  chips: MetaCustomAudienceChipView[];
+}
+
+/** Where the Reddit custom-audience picker stands; `unavailable` carries the sentence the typed boxes are offered with. */
+export interface RedditCustomAudiencePickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  audiences: RedditCustomAudienceOption[];
+  truncated: boolean;
+  reason: string | null;
+}
+
+/**
+ * Why Create is held for Reddit custom audiences the draft holds but the request cannot carry (#6108 row 1).
+ * `restricted` when the answer is no (`redditCustomAudiencesEnabled === false`: the deployment or the caller's
+ * `global_marketing_ops`, one answer), and the capability read's own states while it is unanswered.
+ */
+export interface CampaignRedditCustomAudiencesBlock {
+  kind: 'pending' | 'failed' | 'unsaved' | 'restricted';
+  message: string;
+}
+
+/** The state `redditCustomAudiencesBlock` (`campaign-reddit-custom-audiences.utils.ts`) reads, as plain values. */
+export interface RedditCustomAudiencesBlockInput {
+  audiences: RedditCustomAudiencesDraft;
+  enabled: boolean | null;
+  createCapabilityRead: CampaignCapabilityReadState;
+  /** The open brief's id, or `null` while the brief is unsaved. */
+  briefId: string | null;
 }
 
 /** One Instant Form of the Page a Meta create uses (#5940). Only an ACTIVE form passes a create. */
@@ -3631,6 +6047,101 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
+}
+
+/** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
+/** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
+export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
+
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
+  pixelList: boolean | null;
+}
+/** A Meta brand-safety tier: in-content (Facebook in-stream and Reels), Audience Network, or feeds. */
+export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
+/** A Meta content filter level: Expanded, Moderate or Limited inventory. */
+export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
+/** One brand-safety tier as the Implement tab shows it. */
+export interface MetaBrandSafetyTierView {
+  tier: MetaBrandSafetyTier;
+  label: string;
+  hint: string;
+}
+/** `metaConfig.brandSafety` as campaign-service takes it (#848): `<TIER>_<LEVEL>` values, at most one per tier, and block list ids. */
+export interface MetaBrandSafety {
+  contentFilterLevels?: string[];
+  excludedPublisherListIds?: string[];
+}
+/** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
+export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
+/** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
+export interface MetaCreateControlsDraft {
+  /** The spend cap as typed; blank is none. */
+  spendCap: string;
+  /** The content filter level picked on each tier; an absent tier is "Not set". */
+  contentFilterLevels: Partial<Record<MetaBrandSafetyTier, MetaBrandSafetyLevel>>;
+  /** The Publisher Block List ids picked, in the order picked. */
+  excludedPublisherListIds: string[];
+  /** Advantage+ creative: off (opted out) unless turned on. */
+  advantageCreative: boolean;
+}
+
+/** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
+export interface MetaPixelOption {
+  id: string;
+  /** The name in Events Manager; may be empty. Not an identifier. */
+  name: string;
+  /** When the pixel last fired, in UTC; absent for a pixel that never fired. */
+  lastFiredTime?: string;
+}
+/** The Meta pixel read (`GET /api/campaigns/meta/pixels`): the ad account, its pixels and how many. */
+export interface MetaPixelsResult {
+  accountId: string;
+  pixels: MetaPixelOption[];
+  pixelCount: number;
+}
+/** Where the Meta pixel picker stands; `unavailable` carries why the typed box is offered instead. */
+export interface MetaPixelPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  pixels: MetaPixelOption[];
+  reason: string | null;
+}
+/** What the Meta pixel picker shows: a select over the read list, or the typed-id box with why. */
+export interface MetaPixelPickerView {
+  mode: 'loading' | 'select' | 'text';
+  choices: { value: string; label: string }[];
+  /** A held id the list does not hold (typed earlier, or restored), kept as its own option so it stays visible. */
+  heldIdUnlisted: boolean;
+  /** The line under the control, or `null`. */
+  note: string | null;
+}
+
+/** One Publisher Block List of the Meta ad account (#7418, brief E7). */
+export interface MetaPublisherBlockListOption {
+  id: string;
+  /** The block list's name; may be empty. Not an identifier. */
+  name: string;
+}
+/** The Meta block list read (`GET /api/campaigns/meta/publisher-block-lists`). */
+export interface MetaPublisherBlockListsResult {
+  accountId: string;
+  blockLists: MetaPublisherBlockListOption[];
+  blockListCount: number;
+}
+/** Where the Meta block list picker stands; `unavailable` carries why. */
+export interface MetaPublisherBlockListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  blockLists: MetaPublisherBlockListOption[];
+  reason: string | null;
+}
+/** What the block list picker shows: a multi-select over the read list (held ids it lacks kept as their own options), or why not. */
+export interface MetaPublisherBlockListPickerView {
+  mode: 'loading' | 'select' | 'note';
+  choices: { value: string; label: string }[];
+  note: string | null;
 }
 
 /** Where the Meta custom-audience picker stands; `unavailable` carries the sentence the typed boxes are offered with. */
@@ -3742,6 +6253,13 @@ export interface MicrosoftCampaignCreateRequest {
    * event name.
    */
   imageAssetId?: string;
+  /**
+   * OPTIONAL campaign-level negative keywords (#7011), `{ text, matchType }` with matchType Exact or Phrase, at most 60,
+   * each up to 100 characters. Sent ONLY when `CampaignListResult.microsoftNegativeKeywordsEnabled` is an explicit yes:
+   * campaign-service refuses the list while its `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` is off, and the create
+   * route refuses it while the capability is off. Judged by `campaignCreateNegativeKeywordsRefusal`.
+   */
+  negativeKeywords?: CampaignNegativeKeywordInput[];
 }
 
 /**
@@ -3752,12 +6270,13 @@ export interface MicrosoftCampaignCreateRequest {
  * `buildTwitterConfig` validates and projects rather than renames. What the wire does NOT have is
  * as load-bearing as what it does:
  *
- * - No geo. campaign-service sets no location targeting on an X line item, so an X campaign
- *   created here is eligible to serve in every market X serves once it is enabled. The Implement
- *   tab says so rather than offering a control that would be sent nowhere.
+ * - Geo only behind a capability. `geoTargets` is sent only while `twitterGeoTargetsEnabled` says
+ *   campaign-service's `TWITTER_CREATE_TARGETING_ENABLED` is on (#7015). Without it the line item has
+ *   no location targeting and can serve in every market X serves once enabled, and the Implement tab
+ *   says so.
  * - No destination URL and no objective. The destination is the SAVED brief's registration URL,
- *   which campaign-service tags with UTM parameters and appends to the tweet; every campaign is
- *   `WEBSITE_CLICKS`.
+ *   which campaign-service tags with UTM parameters and appends to the tweet; every campaign's
+ *   objective is `WEBSITE_CLICKS`, optimized for website conversions only when `goal` says so (#7021).
  * - No `tweetId` / `asUserId`. This app always authors a new promoted-only (nullcast) tweet from
  *   `tweetText`, which never posts to the public timeline, and leaves the publishing handle to the
  *   connection: campaign-service prefers the connection's `as_user_id` over a caller's for exactly
@@ -3794,6 +6313,24 @@ export interface TwitterCampaignCreateRequest {
    */
   imageAssetId?: string;
   /**
+   * OPTIONAL countries the line item targets (#7015), ISO 3166-1 alpha-2, at most `TWITTER_MAX_GEO_TARGETS`. Sent ONLY
+   * when `CampaignListResult.twitterGeoTargetsEnabled` is an explicit yes: campaign-service refuses the list while its
+   * `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is off. Each code is
+   * resolved against X's own country list before anything is created. Judged by `twitterGeoTargetsRefusal`.
+   */
+  geoTargets?: string[];
+  /**
+   * OPTIONAL `WEBSITE_CONVERSIONS` (#7021): the line item optimizes for the LF X account's web event tag rather than
+   * website clicks. Sent ONLY while `CampaignListResult.twitterWebsiteConversions` is `on`; the create route refuses it
+   * otherwise (`twitterGoalRefusal`) and checks `global_marketing_ops`, as campaign-service does for the tag.
+   */
+  goal?: typeof TWITTER_GOAL_WEBSITE_CONVERSIONS;
+  /**
+   * NEVER sent by the browser (#7021): the create route refuses it, and `buildTwitterConfig` fills it from the server's
+   * `CAMPAIGN_TWITTER_WEB_EVENT_TAG` when `goal` is set. Declared so the BFF's projection to campaign-service names it.
+   */
+  primaryWebEventTag?: string;
+  /**
    * Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means X AUTO; a
    * manual bid must be at most `budgetAmount`, since X does not accept a line-item bid above its
    * campaign's daily budget.
@@ -3810,6 +6347,11 @@ export type MetaPacingLabel = 'underspending' | 'normal' | 'constrained' | 'over
 export type MetaActionPriority = 'HIGH' | 'MED' | 'LOW';
 
 export interface MetaCampaignMetrics {
+  /**
+   * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
+   * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
+   */
+  recordedProjectId?: string | null;
   campaignId: string;
   campaignName: string;
   status: string;
@@ -3839,6 +6381,28 @@ export interface MetaCampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#919): the campaign's ad review, mapped by
+   * `metaAdReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing. Named apart from Reddit's `adReview` so the two row types stay call-compatible.
+   */
+  metaAdReview?: MetaAdReview;
+  /** Campaign-service path only (#919): Meta's effective status of the campaign, e.g. WITH_ISSUES. ABSENT when not sent. */
+  effectiveStatus?: string;
+}
+
+/**
+ * A Meta campaign's ad review (lfx-v2-campaign-service#919): campaign-service's `ads_rejected` (DISAPPROVED),
+ * `ads_pending_review`, `ads_with_issues`, `ad_rejection_reasons` and `ad_issue_summaries`.
+ */
+export interface MetaAdReview {
+  rejected: number;
+  pendingReview: number;
+  /** `null` when campaign-service did not send the count (a release before it read issues). */
+  withIssues: number | null;
+  /** Meta's reason names, verbatim and sorted. */
+  rejectionReasons: string[];
+  /** Meta's issue summaries, verbatim and sorted. */
+  issueSummaries: string[];
 }
 
 export interface MetaAccountTotals {
@@ -3870,6 +6434,41 @@ export interface MetaAccountOption {
 export interface GoogleAdsAccountOption {
   key: string;
   label: string;
+}
+
+/**
+ * One entry of a Monitor or Optimize ad-account picker (#7076): the account id sent as `accountKey` (empty for the
+ * "Default account" entry, which names none), and its label. The Meta/Reddit/Google option shape.
+ */
+export interface MonitorAccountPickerOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * An Optimize action item with the project its campaign is managed under when that is another project (#7076), from
+ * `campaignMonitorActionItemManagedElsewhere`. `null` keeps the item's suggested action; a project id withholds it.
+ */
+export type OptimizeActionItemView<T> = T & { managedUnder: string | null };
+
+/** One Microsoft Ads or X panel of the Optimize tab (#7076): its ad-account picker and the action items of the picked account. */
+export interface OptimizeReportBackedPanelState {
+  options: MonitorAccountPickerOption[];
+  selected: string;
+  loading: boolean;
+  data: ReportBackedMonitorResponse | null;
+  error: string | null;
+}
+
+/** The two report-backed monitor panels (Microsoft Ads and X), which share one panel's code on Monitor and Optimize. */
+export type ReportBackedMonitorPlatform = 'microsoft' | 'twitter';
+
+/** One Microsoft/X panel of the Optimize tab, as it is rendered: its key, name and brand icon (#7076). */
+export interface OptimizeReportBackedPanelDef {
+  key: ReportBackedMonitorPlatform;
+  label: string;
+  icon: string;
+  color: string;
 }
 
 /** One X Ads account the connection's credential can reach, in the same option shape. `key` is X's alphanumeric account id verbatim. */
@@ -3921,9 +6520,16 @@ export interface GoogleAdsGeoTargetSearchResult {
   truncated: boolean;
 }
 
+/** One excluded-location chip (#6554): the entry the request carries, and the text the chip shows. */
+export interface GoogleGeoChipView {
+  id: string;
+  label: string;
+}
+
 /**
- * One row of the Implement tab's location picker: a suggestion plus `disabled`, set when its id is
- * already a postal-code target, so the row is listed but cannot be picked twice.
+ * One row of a Google location picker on the Implement tab: a suggestion plus `disabled`, set when
+ * the row cannot be picked again — in the targeted-locations picker because its id is already a
+ * postal-code target, in the excluded-locations picker because it is already excluded.
  */
 export interface GoogleAdsGeoTargetOption extends GoogleAdsGeoTargetSuggestion {
   disabled: boolean;
@@ -3941,6 +6547,18 @@ export interface GoogleAdsGeoTargetSearchState {
   pending: boolean;
 }
 
+/** Inputs for `createGoogleGeoSearchState`, the debounced search both Google location pickers share (#6554). */
+export interface GoogleGeoSearchOptions {
+  /** The picker's latest query text, already trimmed and cut to upstream's length. */
+  query: Signal<string>;
+  /** The active project; blank means no search. */
+  projectSlug: Signal<string>;
+  /** Whether the picker is offered at all. */
+  available: Signal<boolean>;
+  /** Runs one search for the project and query. */
+  search: (projectSlug: string, query: string) => Observable<GoogleAdsGeoTargetSearchResult>;
+}
+
 /**
  * One enabled conversion action on the Google Ads account a create uses, as the Implement tab's
  * picker offers it (campaign-service `list-google-ads-conversion-actions`, camel-cased). `id` is the
@@ -3952,8 +6570,23 @@ export interface GoogleAdsConversionActionOption {
   resourceName: string;
   name: string;
   category: string;
+  /**
+   * Google's ConversionOrigin, such as WEBSITE (lfx-v2-campaign-service#770). An account goal is a
+   * category and origin pair. Absent from a campaign-service that predates #770, and empty when
+   * Google does not report it.
+   */
+  origin?: string;
   /** Counts toward the account's Conversions column and so drives bidding by default. */
   primaryForGoal: boolean;
+}
+
+/**
+ * Which conversion goal a conversion-action pick makes the campaign use (#7140): the account goal it is exactly, or a custom
+ * goal campaign-service creates for the campaign. Shown under the picker.
+ */
+export interface GoogleConversionGoalNote {
+  kind: 'account-goal' | 'custom-goal';
+  message: string;
 }
 
 /**
@@ -4002,6 +6635,72 @@ export interface GoogleUserListPickerOption extends GoogleAdsUserListOption {
   label: string;
 }
 
+/** One of the audience segment picker's type filter groups (#6558): an `id` of `GOOGLE_USER_LIST_TYPE_GROUPS`. */
+export type GoogleUserListTypeGroup = (typeof GOOGLE_USER_LIST_TYPE_GROUPS)[number]['id'];
+
+/** The type filter's value: one group, or `all`. A view choice only: it is never drafted or sent. */
+export type GoogleUserListTypeFilter = GoogleUserListTypeGroup | (typeof GOOGLE_USER_LIST_TYPE_FILTER_ALL)['value'];
+
+/**
+ * What the type filter reads of a list: its Google UserListType. Optional, because the Display pickers' entries
+ * (#6591) carry it only for user lists; one without it falls under "other".
+ */
+export interface GoogleTypedUserList {
+  readonly type?: string;
+}
+
+/** One row of the type filter's select. */
+export interface GoogleUserListTypeFilterOption {
+  value: GoogleUserListTypeFilter;
+  label: string;
+}
+
+/**
+ * One user list picker's type filter, worked out from its unpicked lists and the value chosen (#6591): the
+ * select's rows (empty, and the filter hidden, while the lists hold one group), the value that applies, and
+ * the lists of that group, the rows the picker offers.
+ */
+export interface GoogleUserListTypeFilterView<T> {
+  options: GoogleUserListTypeFilterOption[];
+  inEffect: GoogleUserListTypeFilter;
+  lists: T[];
+}
+
+/**
+ * One shared negative keyword list on the Google Ads account a create uses (#6837), camel-cased. `resourceName` is the
+ * `customers/{customerId}/sharedSets/{id}` form `sharedNegativeKeywordLists` accepts; `memberCount` is how many keywords
+ * the list holds, `null` when Google reported none.
+ */
+export interface GoogleAdsSharedNegativeKeywordList {
+  resourceName: string;
+  id: string;
+  name: string;
+  memberCount: number | null;
+}
+
+/** The shared negative keyword list read: the account it came from, its lists sorted by name, and whether more exist. */
+export interface GoogleAdsSharedNegativeKeywordListsResult {
+  accountId: string;
+  lists: GoogleAdsSharedNegativeKeywordList[];
+  truncated: boolean;
+}
+
+/** One row of the Search campaign's shared negative keyword list picker: the list's resource name and its label. */
+export interface GoogleSharedNegativeKeywordListPickerOption {
+  resourceName: string;
+  label: string;
+}
+
+/**
+ * Where the shared negative keyword list picker stands (#6837). Only `loaded` shows the picker: any other state,
+ * a refused or unserved read included, shows nothing.
+ */
+export interface GoogleSharedNegativeKeywordListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  options: GoogleSharedNegativeKeywordListPickerOption[];
+  truncated: boolean;
+}
+
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
 export interface GoogleAdsUserListsResult {
   accountId: string;
@@ -4035,6 +6734,11 @@ export interface GoogleAdsAudienceOption {
   id: string;
   name: string;
   description: string | null;
+  /**
+   * Google's UserListType, verbatim, on a user list the Display user list pickers offer (#6591), so they can be
+   * filtered by list type. Absent on the audience read's entries, which have no list type.
+   */
+  type?: string;
 }
 
 /** The read type of `GET /api/campaigns/google/audiences`: one of `GOOGLE_ADS_AUDIENCE_READ_TYPES` (#5262). */
@@ -4094,6 +6798,8 @@ export interface CampaignBriefRefineRequest {
   /** See `CampaignBriefRequest.deliveryType`. Refine re-runs the same generators. */
   deliveryType?: CampaignDeliveryType;
   programType?: CampaignProgramType;
+  /** The brief's goal, so a refine keeps a conversions brief to High-intent keywords as generation does (#6447). */
+  campaignGoal?: CampaignGoal;
 }
 
 // ---------------------------------------------------------------------------
@@ -4202,9 +6908,33 @@ export interface HubSpotCampaignCreateRequest {
   heroImageUrl?: string;
   /**
    * Destination the hero image links to (`internal/dispatch/hubspot.go`'s `HeroLinkURL`). OPTIONAL;
-   * ignored when `heroImageUrl` is not set.
+   * ignored when neither `heroImageUrl` nor `heroAssetId` is set.
    */
   heroLinkUrl?: string;
+  /**
+   * A creative asset stored for this brief (`POST /api/campaigns/brief/creative-assets`) to use as
+   * the hero or, for a newsletter, the header image: the operator's own file, uploaded by
+   * campaign-service to HubSpot's file manager (`internal/dispatch/hubspot.go`'s `HeroAssetID`).
+   * OPTIONAL; when set, `heroImageUrl` is not forwarded. A newsletter writes it into the previous
+   * issue's header module in place of that issue's banner.
+   */
+  heroAssetId?: string;
+  /**
+   * The hero or header image's alt text, read by screen readers (`internal/dispatch/hubspot.go`'s `HeroImageAlt`).
+   * OPTIONAL; ignored when no hero image is set. The survey and report surface sends the campaign's name, because
+   * upstream's own fallback for a survey is the generic "Survey banner"; a newsletter keeps the previous issue's alt
+   * text when this is empty. The BFF trims it, strips invisible characters and caps it at
+   * `CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH`.
+   */
+  heroImageAlt?: string;
+  /**
+   * NEWSLETTER only: the issue's image slots, slot N at index N-1 (`internal/dispatch/hubspot.go`'s
+   * `BodyImages`). The staged draft keeps the previous issue's content images in their slots, at
+   * the `[Image N]` / `[Image N: caption]` lines in `bodyHtml`; an entry naming an image (a stored
+   * asset or a hosted URL) replaces that slot's image, an empty entry keeps the previous one. At most
+   * `NEWSLETTER_BODY_IMAGE_LIMIT` entries. OPTIONAL.
+   */
+  bodyImages?: HubSpotBodyImageRequest[];
   /**
    * Sponsor logos, each rendered as its own image module in tiered rows during the same full
    * content rebuild (`internal/dispatch/hubspot.go`'s `Sponsors`). Capped upstream at 10, split
@@ -4303,6 +7033,21 @@ export interface GoogleCreativeFieldOption {
   label: string;
 }
 
+/** The Plan tab's Google call-to-action select for one brief (#7378): see `googleBriefCallToActionChoices`. */
+export interface GoogleBriefCallToActionChoices {
+  /** The value to select: the list's own spelling when the saved one matches it, else the saved value as written. */
+  selected: string;
+  /** The select's options, in order: none, the saved value when it is off the list, then the list. */
+  options: GoogleCreativeFieldOption[];
+  /** True when a saved, non-empty call to action is not on the list, so the tab flags it instead of dropping it. */
+  unlisted: boolean;
+  /**
+   * True when the value is one the Implement tab still seeds on some Google ad (Display, Demand Gen image or Demand Gen
+   * video); false for an off-list value no ad takes, which Implement drops. True for an empty value.
+   */
+  acceptedByGoogle: boolean;
+}
+
 /**
  * The shape one Google image slot requires: a target aspect ratio, held to
  * `GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE`, and a floor on each side with no ceiling.
@@ -4397,12 +7142,65 @@ export interface GoogleCreativeImageSlotView {
   uploading: boolean;
   /** A failed upload into this slot, or `''`. */
   error: string;
+  /** The slot's own shape, which an uploaded file is measured against before it goes up (#7459). */
+  shape: GoogleCreativeImageShape;
+  /**
+   * The slots of this channel that a file which misfits this one may be cropped into (#7459): see
+   * `googleCreativeCropTargets`. Empty when no crop is offered here.
+   */
+  cropTargets: GoogleCreativeCropTarget[];
 }
+
+/** One Google image slot a misfit upload may be cropped into (#7459). `key` is the Implement tab's `<request key>.<control>`. */
+export interface GoogleCreativeCropTarget {
+  key: string;
+  label: string;
+  shape: GoogleCreativeImageShape;
+}
+
+/** A crop rectangle in source pixels, whole numbers, inside the source. */
+export interface GoogleCreativeCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One crop the operator may choose for a misfit upload: the slot it goes into and the centred rectangle kept. */
+export interface GoogleCreativeCropOption {
+  target: GoogleCreativeCropTarget;
+  rect: GoogleCreativeCropRect;
+  /** The target's ratio as an operator reads it, e.g. `1.91:1`. */
+  ratio: string;
+}
+
+/** A crop as the slot offers it: the option, with a small preview of what it keeps as a data URL. */
+export interface GoogleCreativeCropChoice extends GoogleCreativeCropOption {
+  preview: string;
+}
+
+/** A cropped image ready to upload into `slotKey`, which may be another slot of the channel than the one it was chosen in (#7459). */
+export interface GoogleCreativeCropUpload {
+  slotKey: string;
+  file: File;
+}
+
+/**
+ * What to do with a file chosen for a Google image slot, by its pixel size (#7459): upload it as it
+ * is, offer the centred crops that would fit, or refuse it as too small for any of them.
+ */
+export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
 /** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
 export interface CreativeAssetLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   assets: StoredCreativeAsset[];
+  /** The stored PDFs (campaign-service#665), carried by a `ready` read only; a LinkedIn document ad picks one. */
+  documents?: StoredCreativeDocument[];
+  /** The stored MP4s, carried by a `ready` read only; a Reddit video post (#6108 row 8) or a Meta video ad (#6332) picks one. */
+  videos?: StoredCreativeVideo[];
+  /** The Implement tab's library revision a `ready` read was made at (#6332), so a video stored after it is not judged by it. */
+  revision?: number;
 }
 
 /**
@@ -4599,8 +7397,9 @@ export interface GoogleDemandGenVideoCreative {
 /**
  * One named Demand Gen ad group (#5226), typed to an entry of `googleAdsConfig.demandGenAdGroups`
  * (`internal/dispatch/googleads.go`'s `googleAdsDemandGenAdGroupConfig`, #460). campaign-service names
- * the group `<event name> - Display | <name>` and gives it one ad from exactly one of the two creatives,
- * or several from {@link ads} instead.
+ * the group by `<name>` alone on a convention-named campaign (linuxfoundation/lfx-v2-campaign-service#767),
+ * `<event name> - Demand Gen | <name>` otherwise, and gives it one ad from exactly one of the two
+ * creatives, or several from {@link ads} instead.
  *
  * `audience` is the group's one Google Ads Audience (#5244), sent only when one was picked.
  * `demographics` (linuxfoundation/lfx-v2-campaign-service#518) is built into an Audience of the group's
@@ -4700,6 +7499,11 @@ export interface GoogleDisplayAudienceLists {
   customAffinities?: string[];
   /** Google's affinity and in-market categories, `customers/<id>/userInterests/<id>`. */
   userInterests?: string[];
+  /**
+   * Combined audiences, `customers/<id>/combinedAudiences/<id>` (#7603, lfx-v2-campaign-service#972). Only while
+   * `CampaignListResult.googleCombinedAudiencesEnabled`: the create route refuses them otherwise, never dropping them.
+   */
+  combinedAudiences?: string[];
 }
 
 /** The `googleAdsConfig` field of one Display audience list: a key of {@link GoogleDisplayAudienceLists}. */
@@ -4707,7 +7511,7 @@ export type GoogleDisplayAudienceKind = keyof GoogleDisplayAudienceLists;
 
 /**
  * The Display audiences a create carries beside the ad groups (#5262), as `CampaignCreateRequest.displayAudiences`:
- * the single ad group's four lists, and the user lists the whole campaign excludes. The BFF sends each as the
+ * the single ad group's five lists, and the user lists the whole campaign excludes. The BFF sends each as the
  * top-level `googleAdsConfig` field of the same name, on Display alone.
  */
 export interface GoogleDisplayCampaignAudiences extends GoogleDisplayAudienceLists {
@@ -4746,6 +7550,7 @@ export interface GoogleDisplayAudienceControls {
   customAudiences: import('@angular/forms').FormControl<string[]>;
   customAffinities: import('@angular/forms').FormControl<string[]>;
   userInterests: import('@angular/forms').FormControl<string[]>;
+  combinedAudiences: import('@angular/forms').FormControl<string[]>;
 }
 
 /** The form controls of one Display ad group on the Implement tab: {@link GoogleDisplayAdGroupDraft}, live. */
@@ -4793,6 +7598,9 @@ export interface GooglePerformanceMaxCreative {
   path1?: string;
   path2?: string;
 }
+
+/** A responsive display ad text field, in the words campaign-service's editorial-policy refusal uses (#7421, cs#842). */
+export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
 
 /**
  * The responsive display ad, typed to `googleAdsConfig.displayCreative`.
@@ -4860,6 +7668,16 @@ export interface CampaignSitelink {
   description1?: string;
   description2?: string;
   finalUrl: string;
+}
+
+/**
+ * One attendee page a brief may fill a sitelink from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7): the page's path below the event's own path, and the fixed label it is given.
+ */
+export interface GoogleBriefFillSitelinkPage {
+  /** Matched against the link's path below the event page's path, with no leading or trailing slash. */
+  path: RegExp;
+  text: string;
 }
 
 /**
@@ -4973,6 +7791,36 @@ export interface CampaignPriceExtension {
   priceQualifier?: string;
   languageCode: string;
   offerings: CampaignPriceOffering[];
+}
+
+/**
+ * A Google Search lead form asset, mirroring campaign-service's `googleAdsLeadFormConfig` (#7420).
+ *
+ * The one extension that changes WHERE THE LEAD GOES: the person's details are collected inside
+ * Google rather than on the registration page. `privacyPolicyUrl` is required by Google and is not
+ * UTM-tagged. `fields` are Google's `LeadFormFieldUserInputType` names, in the order shown. The
+ * thank-you screen's headline and description are both-or-neither. At most one per campaign, Search
+ * only. The optional background image is a known campaign-service gap and is not carried.
+ */
+export interface CampaignGoogleLeadForm {
+  businessName: string;
+  headline: string;
+  description: string;
+  callToActionType: string;
+  callToActionDescription: string;
+  privacyPolicyUrl: string;
+  fields: string[];
+  postSubmitHeadline?: string;
+  postSubmitDescription?: string;
+  postSubmitCallToActionType?: string;
+  desiredIntent?: string;
+  customDisclosure?: string;
+}
+
+/** A lead form refusal with the field it is about, so the editor can mark that box invalid (#7420). */
+export interface CampaignGoogleLeadFormIssue {
+  field: keyof CampaignGoogleLeadForm;
+  message: string;
 }
 
 /**
@@ -5148,6 +7996,51 @@ export type GoogleAdsAgeRange = keyof typeof GOOGLE_ADS_AGE_RANGE_MAP;
  */
 export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 
+/** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
+export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
+
+/** A channel a Google Demand Gen ad group can serve on (#7591). Derived from {@link GOOGLE_DEMAND_GEN_CHANNELS}. */
+export type GoogleDemandGenChannel = (typeof GOOGLE_DEMAND_GEN_CHANNELS)[number];
+
+/**
+ * A Google Display frequency cap (#7531, campaign-service `googleAdsConfig.frequencyCap`): at most `impressions` ads of
+ * the campaign shown to one person per `timeUnit`. `impressions` is a whole number from 1 to 1000.
+ */
+export interface GoogleAdsFrequencyCap {
+  impressions: number;
+  timeUnit: GoogleAdsFrequencyCapTimeUnit;
+}
+
+/** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
+export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
+
+/** A Google content label a campaign can exclude (#7592). Derived from {@link GOOGLE_CONTENT_LABELS}. */
+export type GoogleAdsContentLabel = (typeof GOOGLE_CONTENT_LABELS)[number];
+
+/** One Google campaign custom parameter (#7571), used in a tracking template as `{_key}`. */
+export interface GoogleAdsCustomParameter {
+  key: string;
+  value: string;
+}
+
+/**
+ * A Google campaign's tracking (#7571, campaign-service `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and
+ * `urlCustomParameters`) as a create request carries it. Each field is optional; the automatic UTMs stay on every
+ * final URL either way.
+ */
+export interface GoogleAdsTracking {
+  trackingUrlTemplate?: string;
+  finalUrlSuffix?: string;
+  urlCustomParameters?: GoogleAdsCustomParameter[];
+}
+
+/** The tracking inputs as typed on the Implement tab (#7571): `customParameters` is one `key=value` per line. */
+export interface GoogleAdsTrackingDraft {
+  trackingUrlTemplate: string;
+  finalUrlSuffix: string;
+  customParameters: string;
+}
+
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
 
@@ -5194,6 +8087,51 @@ export type CampaignFunnelStage = 'top' | 'mid' | 'lower';
 
 /** A campaign's tactic label: campaign-service's controlled list (lfx-v2-campaign-service#453). */
 export type CampaignTactic = 'prospecting' | 'retargeting' | 'lookalike' | 'keyword' | 'competitor' | 'content-promotion';
+
+/**
+ * What the Implement tab's Reddit preview is composed from (#7303): the values campaign-service's Reddit create reads,
+ * so the preview names the campaign and links the ads campaign-service will create.
+ */
+export interface RedditCreatePreviewInput {
+  /** The stored brief's event name, as campaign-service decodes it. */
+  eventName: string;
+  /** The stored brief's event slug. */
+  eventSlug: string;
+  /** The stored brief's registration URL (its top-level `url`). */
+  registrationUrl: string;
+  /** The HubSpot UTM token the create sends; blank for none. */
+  hsToken: string;
+  /** The project slug the brief is filed under. */
+  project: string;
+  /** The objective the create sends. */
+  objective: string;
+  /** The countries the create sends. */
+  geoTargets: readonly string[];
+  /** The regions, cities and DMAs the create sends. */
+  subCountryGeoTargets: readonly string[];
+  /** How many ad variants the create sends; with none, one ad is still made. */
+  variantCount: number;
+  /**
+   * Whether each variant becomes its own ad (campaign-service's `AdPerVariantApplies`, `redditAdVariantsCheck` is
+   * `'every'`); otherwise the create makes one ad, so one final URL.
+   */
+  adPerVariant: boolean;
+  /** A "create another" campaign's funnel stage; absent for an unlabelled campaign. */
+  funnelStage?: CampaignFunnelStage;
+  /** A "create another" campaign's tactic. */
+  tactic?: CampaignTactic;
+  /** The slot version the create claims; absent or 1 for the first campaign. */
+  slotVersion?: number;
+}
+
+/** The Reddit preview (#7303): the campaign name and each ad's final URL campaign-service will use. */
+export interface RedditCreatePreview {
+  campaignName: string;
+  /** Whether the name is longer than campaign-service sends, so the create would be refused. */
+  campaignNameTooLong: boolean;
+  /** One final URL per ad, in variant order: one per variant when each becomes its own ad, else one; none without a registration URL. */
+  finalUrls: string[];
+}
 
 /** One option of a funnel-stage or tactic picker. */
 export interface CampaignLabelOption<T extends string> {
@@ -5297,6 +8235,12 @@ export interface GoogleAdScheduleRowView {
  */
 export type GoogleDeviceBidMode = 'default' | 'adjust' | 'exclude';
 
+/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
+export interface GoogleSearchKeywordGroups<T> {
+  event: T[];
+  topics: T[];
+}
+
 /**
  * One responsive search ad on a Google Search campaign (#4991): its copy and its optional display
  * paths. Blank lines are dropped before sending; an ad that sets neither path inherits the
@@ -5307,6 +8251,28 @@ export interface CampaignSearchAd {
   descriptions: string[];
   path1?: string;
   path2?: string;
+  /**
+   * The pin chosen beside each line on the Implement tab (#7469), parallel to {@link headlines} and
+   * {@link descriptions} by index, `''` for none. Editor and draft state only: the request carries
+   * them as {@link CampaignSearchAdRequest.headlinePins} (`googleAdditionalSearchAdRequest`).
+   * Absent means nothing is pinned.
+   */
+  headlinePinFields?: string[];
+  descriptionPinFields?: string[];
+}
+
+/**
+ * One further responsive search ad as the create request carries it (#4991, #7469): its copy, its
+ * paths and its own pinned lines, which campaign-service takes on `adGroups[].ads[]`
+ * (lfx-v2-campaign-service#872). Each pin list is absent when nothing is pinned.
+ */
+export interface CampaignSearchAdRequest {
+  headlines: string[];
+  descriptions: string[];
+  path1?: string;
+  path2?: string;
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
 }
 
 /** One demographic checkbox on the Implementation tab (an exclusion, an observed dimension or a targeted value): the value it writes, its label and whether it is ticked. */
@@ -5320,6 +8286,13 @@ export interface GoogleExclusionOptionView {
 export interface GoogleDemographicFieldRefusal {
   field: string;
   message: string;
+}
+
+/** One demographic exclusion list the Implement tab shows, named as its Unknown warning names it (#6542). */
+export interface GoogleExcludedDemographicList {
+  label: string;
+  /** As the list holds them: a restored draft can carry a non-string entry, which the warning skips. */
+  values: readonly unknown[];
 }
 
 /** The exclusion lists a targeted or observed demographic is compared with, as the request carries them. */
@@ -5396,9 +8369,28 @@ export interface GoogleAdScheduleFreeSlot {
 export interface CampaignCreateRequest {
   eventName: string;
   eventSlug: string;
+  /**
+   * The event's year, `YYYY`, read from the brief's event dates (#7126). The BFF adds it to the Google
+   * campaign name's event segment when the event name has none. The start day's year, or the first
+   * year the dates write when no start day can be placed. Absent when the dates name no year.
+   */
+  eventYear?: string;
+  /**
+   * The Targeting segment of the Google campaign names (#7193): one of `GOOGLE_CAMPAIGN_TARGETINGS`,
+   * Prospecting, Retargeting, Intent (#7198) or Other. The BFF reads an absent or unknown value as
+   * Prospecting.
+   */
+  googleTargeting?: GoogleCampaignTargeting;
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;
+  /**
+   * Which send surface staged this request; absent means an event email (or a paid campaign).
+   * A hint only, never forwarded and never trusted: what only a newsletter may send (its image
+   * slots, its subject-only A/B test, where `hubspotConfig.bodyHtmlB` is not required) is gated
+   * by the BFF on the STORED brief's delivery type, which campaign-service also knows.
+   */
+  deliveryType?: CampaignDeliveryType;
   campaignTypes: CampaignType[];
   /**
    * The Google DAILY budget. campaign-service creates the Google budget with no period, which
@@ -5409,9 +8401,21 @@ export interface CampaignCreateRequest {
   searchBudgetPct: number;
   startDate: string;
   endDate: string;
-  keywords: CampaignKeyword[];
+  keywords: CampaignCreateKeyword[];
   headlines: string[];
   descriptions: string[];
+  /**
+   * The first responsive search ad's pinned lines (G11, lfx-v2-campaign-service#872), Search only.
+   * Absent when nothing is pinned, so the request is the one sent before pins existed.
+   */
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
+  /**
+   * The countdown-to-the-event headline (G12, lfx-v2-campaign-service#916), Search only, added to every
+   * responsive search ad. Absent when the toggle is off. Sent only while the deployment says the
+   * deployed campaign-service takes it (`CampaignListResult.googleCountdownEnabled`).
+   */
+  headlineCountdown?: GoogleHeadlineCountdown;
   /**
    * The selected Google channel's creative, one key per channel exactly as `googleAdsConfig` names
    * them upstream. At most one is populated per create, because the BFF emits one config carrying
@@ -5496,7 +8500,7 @@ export interface CampaignCreateRequest {
    */
   searchAssets?: GoogleSearchAssets;
   /**
-   * The Display campaign's audiences outside the named groups (#5262): the single ad group's four lists,
+   * The Display campaign's audiences outside the named groups (#5262): the single ad group's five lists,
    * never beside {@link displayAdGroups} (campaign-service refuses them there), and the user lists excluded
    * from the whole campaign, which cover every group. DISPLAY ONLY: the BFF refuses it on any other channel.
    * Optional and OMITTED when every list is empty.
@@ -5528,6 +8532,47 @@ export interface CampaignCreateRequest {
    * says. The two are compared by RESOLVED id, so `US` in one list and `2840` in the other clash.
    */
   excludedGeoTargets?: string[];
+  /**
+   * Who the targeted locations reach (`googleAdsConfig.geoTargetType`, campaign-service #700): one of
+   * {@link GOOGLE_ADS_GEO_TARGET_TYPES}. Omitted means `presence`, so the Implement tab sends only
+   * `presence-or-interest`. Accepted on every Google channel. Only while
+   * `CampaignListResult.googleGeoTargetTypeEnabled`: the create route refuses it otherwise, never dropping
+   * it, and refuses any other value by name (`googleGeoTargetTypeRefusal`).
+   */
+  geoTargetType?: GoogleAdsGeoTargetType;
+  /**
+   * `budgetUsd` is the total for the whole flight, not a daily amount (`googleAdsConfig.lifetimeBudget`,
+   * lfx-v2-campaign-service#958). Search, Performance Max and Demand Gen only, with a start and end date. Only while
+   * `CampaignListResult.googleTotalBudgetEnabled`: the create route refuses it otherwise, never dropping it, and refuses
+   * a bad channel or flight by name (`googleTotalBudgetRefusal`).
+   */
+  googleLifetimeBudget?: boolean;
+  /**
+   * The channels every Demand Gen ad group serves on (`googleAdsConfig.demandGenChannels`, lfx-v2-campaign-service#967).
+   * Demand Gen only; absent means all channels. Only while `CampaignListResult.googleDemandGenChannelsEnabled`: the
+   * create route refuses it otherwise, never dropping it, and refuses a bad list or channel by name
+   * (`googleDemandGenChannelsRefusal`).
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[];
+  /**
+   * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
+   * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
+   * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
+   */
+  googleFrequencyCap?: GoogleAdsFrequencyCap;
+  /**
+   * Google content labels the campaign's ads stay away from (`googleAdsConfig.excludedContentLabels`,
+   * lfx-v2-campaign-service#970). Display and Demand Gen only. Only while
+   * `CampaignListResult.googleContentSuitabilityEnabled`: the create route refuses them otherwise, never dropping them,
+   * and refuses an unknown label or another channel by name (`googleContentLabelsRefusal`).
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
+  /**
+   * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
+   * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
+   * otherwise, never dropping it, and refuses a malformed value by name (`googleTrackingRefusal`).
+   */
+  googleTracking?: GoogleAdsTracking;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -5664,13 +8709,25 @@ export interface CampaignCreateRequest {
    * {@link GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP} ads in total. Absent or empty sends the single ad
    * exactly as before.
    */
-  additionalSearchAds?: CampaignSearchAd[];
+  additionalSearchAds?: CampaignSearchAdRequest[];
   /**
    * Whether the Search campaign also serves on Google's Search partner network, beside Google Search
    * (campaign-service's `searchPartners`, 1.0.24). Search only; sent only when `true`, so absent and
    * `false` both mean Google Search only, as every create before this field.
    */
   searchPartners?: boolean;
+  /**
+   * Display only (campaign-service's `displayOptimizedTargeting`, lfx-v2-campaign-service#843): every Display ad group
+   * is created with Google's optimized targeting on, so Google may reach beyond the named audiences. Sent only when
+   * `true`; absent is today's behaviour (off). campaign-service refuses `true` on any other channel.
+   */
+  displayOptimizedTargeting?: boolean;
+  /**
+   * Performance Max only (campaign-service's `performanceMaxFinalUrlExpansion`, #843): the campaign opts in to final
+   * URL expansion, so Google may send people to other pages of the site. Sent only when `true`; absent keeps today's
+   * opt-out. campaign-service refuses `true` on any other channel.
+   */
+  performanceMaxFinalUrlExpansion?: boolean;
   /**
    * Campaign-level negative keywords created with the Search campaign (#4991): queries it must
    * never pay for. Search only, at most {@link MAX_NEGATIVE_KEYWORDS_PER_REQUEST}, each text on the
@@ -5735,6 +8792,22 @@ export interface CampaignCreateRequest {
    */
   campaignAudienceSegments?: string[];
   /**
+   * Existing user lists the Search campaign EXCLUDES (#7134), as full resource names, sent as the Search
+   * campaign's `excludedAudienceSegments` (lfx-v2-campaign-service#765): people on them, such as the
+   * event's registrant list, never see its ads. Omitted when empty. SEARCH ONLY, never a list the
+   * campaign also observes ({@link campaignAudienceSegments}). Needs `global_marketing_ops`, as the
+   * observed lists do.
+   */
+  searchExcludedAudienceSegments?: string[];
+  /**
+   * The account's existing shared negative keyword lists to attach to the Search campaign, as full
+   * resource names (`customers/{customerId}/sharedSets/{id}`), dispatched as
+   * `googleAdsConfig.sharedNegativeKeywordLists` (linuxfoundation/lfx-v2-campaign-service#477, #536, #548).
+   * Omitted when empty. SEARCH ONLY, at most `GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS` distinct lists;
+   * repeats are collapsed. Needs `global_marketing_ops` on the project, which campaign-service checks (#6837).
+   */
+  sharedNegativeKeywordLists?: string[];
+  /**
    * The Google campaign's call extensions — a phone number shown with the text ad.
    *
    * Omitted when empty, on the same rule as {@link callouts}, and SEARCH ONLY
@@ -5756,6 +8829,14 @@ export interface CampaignCreateRequest {
    * (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`): upstream refuses it on Performance Max too.
    */
   prices?: CampaignPriceExtension[];
+  /**
+   * The Google campaign's lead form asset (#7420) — a form shown with the text ad that collects the
+   * lead inside Google.
+   *
+   * Omitted when empty, SEARCH ONLY (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`), at most
+   * `GOOGLE_ADS_MAX_LEAD_FORMS` (one). The key is campaign-service's own (`googleAdsConfig.leadForms`).
+   */
+  leadForms?: CampaignGoogleLeadForm[];
   /**
    * How the Google campaign bids, and the numbers that go with the strategy it names.
    *
@@ -5780,7 +8861,6 @@ export interface CampaignCreateRequest {
   cpcBid?: number;
   conversionActions?: string[];
   project?: string;
-  driveFolderUrl?: string;
   /**
    * Widened to `CampaignAnyPlatform` — this is the ONE request where the email channel is a legal
    * platform, because it is the only one that dispatches. The planning/refine requests keep the
@@ -5878,6 +8958,13 @@ export interface CampaignPlatformResult {
    * a second tab), or a claim lost to a completed row. Absent from an older campaign-service.
    */
   reused?: boolean;
+  /**
+   * With `reused`, when the ad platform found the campaign by name and kept it instead of campaign-service returning its
+   * own record (LinkedIn's same-name campaign in the campaign group, lfx-v2-campaign-service#722): what the platform
+   * reported about that campaign. The brief's campaign list describes campaign-service's new record, not that older
+   * campaign, so the reuse note reads these instead. Absent otherwise, and from an older campaign-service.
+   */
+  reusedCampaign?: CampaignReusedCampaignFacts;
   /** Which campaign on its slot this is (1 for the first). Absent from an older campaign-service. */
   slotVersion?: number;
   /** The slot's variant (Google channel, or `default`). Absent from an older campaign-service. */
@@ -5948,6 +9035,11 @@ export type PacingLabel = 'underspending' | 'normal' | 'constrained' | 'overspen
 export type ActionPriority = 'HIGH' | 'MED' | 'LOW';
 
 export interface CampaignMetrics {
+  /**
+   * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
+   * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
+   */
+  recordedProjectId?: string | null;
   name: string;
   shortName: string;
   eventName: string;
@@ -5976,11 +9068,26 @@ export interface CampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
+  /** Campaign-service path only (#7398): Google's `campaign.primary_status`. ABSENT when not read. */
+  primaryStatus?: GooglePrimaryStatus;
+  /** Campaign-service path only (#7398): Google's primary status reasons, verbatim. ABSENT when Google gave none. */
+  primaryStatusReasons?: string[];
+  /** Campaign-service path, Search campaigns only (#7398): impression share fractions 0–1. ABSENT when not reported. */
+  searchImpressionShare?: number;
+  searchBudgetLostImpressionShare?: number;
+  searchRankLostImpressionShare?: number;
 }
 
 export interface CampaignActionItem {
   eventName: string;
   campaigns: string[];
+  /**
+   * Campaign-service path only: the platform id of the one campaign the item is about, when campaign-service named it
+   * and the read returned it. Lets Optimize tell which project manages it (#7076) where sibling campaigns share a name.
+   */
+  campaignId?: string;
   campaignUrls: Record<string, string>;
   priority: ActionPriority;
   issue: string;
@@ -6008,6 +9115,8 @@ export interface CampaignAccountTotals {
   conversions: number;
   /** Campaign-service path only: false when no row measured conversions, so `conversions` is a 0 placeholder. */
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
 }
 
 export interface CampaignMonitorResponse {
@@ -6034,11 +9143,21 @@ export interface CampaignMonitorResponse {
    * the project's own Google Ads connection; `recorded_campaigns` means the project has no connection
    * with an account bound of its own and campaign-service read the customer its campaigns were
    * created under, through the LF system account when needed (#5622, campaign-service #592).
+   * `shared_account` means an account-wide read (#6209) of the LF shared account, named because the
+   * project has neither an account of its own nor campaigns recorded to take one from.
    *
    * Unrelated to the `MonitorAccountSource` request marker (`accountSource`), which says where a
    * client's account picker got its account; that marker is never set from this field.
    */
-  googleAccountOrigin?: 'connection' | 'recorded_campaigns';
+  googleAccountOrigin?: 'connection' | 'recorded_campaigns' | 'shared_account';
+  /** True on an account-wide read (#6209): every campaign on the account is listed, not only the project's. */
+  accountWide?: boolean;
+  /**
+   * Campaign-service path only: the Google Ads customer bound to the project's OWN connection, the account an
+   * adoption reads its campaign under (#7380). ABSENT when the project has no connection with an account bound,
+   * so a row on it can never be adopted from Monitor.
+   */
+  ownConnectionAccountId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -6376,6 +9495,18 @@ export type CampaignServiceMonitorPriority = 'HIGH' | 'MED' | 'LOW';
 /** The X monitor's 409 `reason`, forwarded to the client as `upstreamCode`. */
 export type AccountMonitorConflictReason = (typeof ACCOUNT_MONITOR_CONFLICT_REASONS)[number];
 
+/**
+ * The account-monitor scope campaign-service is asked for (linuxfoundation/lfx-v2-campaign-service#672).
+ * `account` returns every campaign on the shared ad account, whoever created it, to any campaign manager of the
+ * project (#7076, campaign-service#749); `undefined` is the project-scoped read.
+ */
+export type CampaignServiceMonitorScope = 'account' | undefined;
+
+/** Any mapped account-monitor response: its rows carry the platform campaign id an account-wide read labels by. */
+export interface MonitorResponseWithCampaigns {
+  campaigns: { campaignId: string; recordedProjectId?: string | null }[];
+}
+
 /** campaign-service `account-monitor-campaign`. */
 export interface CampaignServiceAccountMonitorCampaign {
   platform_campaign_id: string;
@@ -6403,7 +9534,123 @@ export interface CampaignServiceAccountMonitorCampaign {
   /** A placeholder `normal` when `pacing_unknown` or `fetch_failed` is true. */
   pacing_label: CampaignServiceMonitorPacingLabel;
   campaign_url?: string;
+  /**
+   * `scope=account` reads only (linuxfoundation/lfx-v2-campaign-service#672): the project campaign-service
+   * records this campaign for; absent when none does (created outside LFX).
+   */
+  recorded_project_id?: string;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#818): `metrics.conversions_value` over the window, in the account's
+   * currency. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#814): `campaign.primary_status`, Google's verdict on whether and how
+   * the campaign serves (`status` only ever holds ENABLED, PAUSED or REMOVED). A value outside the enum arrives as
+   * `UNKNOWN`. Absent when not read.
+   */
+  primary_status?: GooglePrimaryStatus;
+  /** Google Ads only (#814): Google's `CampaignPrimaryStatusReason` names, verbatim. Absent when Google gave none. */
+  primary_status_reasons?: string[];
+  /**
+   * Google Ads Search campaigns only (lfx-v2-campaign-service#817): fractions 0–1 over the window. Absent on every
+   * other channel and when not reported.
+   */
+  search_impression_share?: number;
+  search_budget_lost_impression_share?: number;
+  search_rank_lost_impression_share?: number;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#825): how many creatives the campaign holds. ABSENT when it was
+   * not read (a paused campaign, the creative read off, or a failed listing) — not read, never 0.
+   */
+  creative_count?: number;
+  /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
+  leads?: number;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#931): engagement counts, reach and frequency over the window. ABSENT on an
+   * older campaign-service and when nothing was measured; each field is absent when not measured, never 0.
+   */
+  engagement?: CampaignServiceLinkedInEngagement;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#874): whether the campaign's ads are serving, and why not (LinkedIn's
+   * review status, rejection reasons and serving holds). Present exactly when `creative_count` is above 0; ABSENT
+   * otherwise: not read, never "serving".
+   */
+  creative_review?: CampaignServiceLinkedInCreativeReview;
+  /**
+   * Reddit (lfx-v2-campaign-service#862) and Meta (#919): how many of the campaign's ads the platform's review
+   * rejected (Meta: DISAPPROVED) and still holds, and the distinct rejection reasons (at most 10). Reddit's are enum
+   * tokens (e.g. `BROKEN_URL`; an unknown one arrives as `OTHER`); Meta's are its own reason names, free text.
+   * ABSENT when the ad review read is off or failed: not read, never 0.
+   */
+  ads_rejected?: number;
+  ads_pending_review?: number;
+  ad_rejection_reasons?: string[];
+  /**
+   * Meta only (lfx-v2-campaign-service#919): how many of the campaign's ads Meta reports WITH_ISSUES, and the distinct
+   * issue summaries of those ads (free text, at most 10). ABSENT on the same terms as `ads_rejected`.
+   */
+  ads_with_issues?: number;
+  ad_issue_summaries?: string[];
+  /**
+   * Meta only (#919): the campaign's effective status (ACTIVE, PAUSED, DELETED, ARCHIVED, IN_PROCESS, WITH_ISSUES).
+   * `status` is the configured one, which reads ACTIVE for a campaign Meta will not deliver. ABSENT from an older
+   * campaign-service.
+   */
+  effective_status?: string;
 }
+
+/**
+ * campaign-service `linkedin-creative-review` (#874): what keeps a LinkedIn campaign's ads off LinkedIn, if anything.
+ * `serving_state` is the first that applies over the campaign's creatives that are not archived: `serving`, `unknown`,
+ * `all_rejected`, `ads_held` (each ad rejected, in review or held by LinkedIn), `campaign_hold` (held only by its
+ * campaign, group or account) and `ads_paused`. Typed as `string` because a later campaign-service may add a state.
+ */
+export interface CampaignServiceLinkedInCreativeReview {
+  serving_state: string;
+  serving: number;
+  rejected: number;
+  in_review: number;
+  held: number;
+  paused: number;
+  campaign_hold: number;
+  archived: number;
+  unknown: number;
+  /** The creatives that are neither serving nor archived, rejected first; at most 20. */
+  creatives?: CampaignServiceLinkedInCreativeStatus[];
+  creatives_truncated: boolean;
+}
+
+/** campaign-service `linkedin-creative-status` (#874): one LinkedIn creative that is not serving. */
+export interface CampaignServiceLinkedInCreativeStatus {
+  creative_id: string;
+  /** `rejected`, `in_review`, `held`, `paused`, `campaign_hold` or `unknown`. */
+  state: string;
+  /** review.status in lower case (`pending`, `approved`, `rejected`, `needs_review`, `other`); ABSENT with no review. */
+  review_status?: string;
+  review_status_raw?: string;
+  /** LinkedIn's rejection reasons as it sent them (e.g. `MISLEADING_CLAIMS`). */
+  rejection_reasons?: string[];
+  is_serving?: boolean;
+  /** servingHoldReasons in lower case (`form_hold`), or `other`, index for index with `serving_hold_reasons_raw`. */
+  serving_hold_reasons?: string[];
+  serving_hold_reasons_raw?: string[];
+  intended_status?: string;
+}
+
+/** Google's `CampaignPrimaryStatus` as campaign-service passes it (lfx-v2-campaign-service#814). */
+export type GooglePrimaryStatus =
+  | 'UNSPECIFIED'
+  | 'UNKNOWN'
+  | 'ELIGIBLE'
+  | 'PAUSED'
+  | 'REMOVED'
+  | 'ENDED'
+  | 'PENDING'
+  | 'MISCONFIGURED'
+  | 'LIMITED'
+  | 'LEARNING'
+  | 'NOT_ELIGIBLE';
 
 /** campaign-service `account-monitor-action-item`, shared by the ad monitors and the HubSpot one. */
 export interface CampaignServiceAccountMonitorActionItem {
@@ -6424,6 +9671,11 @@ export interface CampaignServiceAccountMonitorTotals {
   clicks: number;
   /** ABSENT when no row measured conversions. */
   conversions?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#818): the conversions' value in the account's currency; with
+   * `scope=account`, the account's own figure. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
   campaign_count: number;
 }
 
@@ -6549,6 +9801,8 @@ export interface CampaignServiceGoogleAdsConversionAction {
   status: string;
   type: string;
   category: string;
+  /** Absent from a campaign-service that predates lfx-v2-campaign-service#770. */
+  origin?: string;
   primary_for_goal: boolean;
 }
 
@@ -6637,6 +9891,45 @@ export interface CampaignServiceMetaCustomAudiences {
   truncated: boolean;
 }
 
+/** One element of campaign-service's custom-audience read (`reddit-ads-custom-audience`, linuxfoundation/lfx-v2-campaign-service#549). */
+export interface CampaignServiceRedditCustomAudience {
+  id: string;
+  name: string;
+  type: string;
+  status: string;
+  size_lower?: number;
+  size_upper?: number;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/reddit-ads/custom-audiences` (`global_marketing_ops` on the project): every
+ * audience on the shared ad account, sorted by name, `truncated` when Reddit had more than 10 pages. No search upstream.
+ */
+export interface CampaignServiceRedditCustomAudiences {
+  account_id: string;
+  audiences: CampaignServiceRedditCustomAudience[];
+  audience_count: number;
+  truncated: boolean;
+}
+
+/** One element of campaign-service's `reddit-ads/pixels` read. */
+export interface CampaignServiceRedditPixel {
+  id: string;
+  name: string;
+  business_id?: string;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/reddit-ads/pixels` (`global_marketing_ops` on the project, #549): the
+ * conversion pixels on the shared ad account, `truncated` when Reddit had more than 10 pages.
+ */
+export interface CampaignServiceRedditPixels {
+  account_id: string;
+  pixels: CampaignServiceRedditPixel[];
+  pixel_count: number;
+  truncated: boolean;
+}
+
 /** One element of campaign-service's `meta-lead-forms` read. */
 export interface CampaignServiceMetaLeadForm {
   id: string;
@@ -6649,6 +9942,44 @@ export interface CampaignServiceMetaLeadForms {
   page_id: string;
   forms: CampaignServiceMetaLeadForm[];
   form_count: number;
+}
+
+/** campaign-service `GET /projects/{project_id}/meta-ads/pixels` (`global_marketing_ops`; lfx-v2-campaign-service#846). */
+export interface CampaignServiceMetaPixels {
+  account_id: string;
+  pixels: { id: string; name: string; last_fired_time?: string }[];
+  pixel_count: number;
+}
+
+/** campaign-service `GET /projects/{project_id}/meta-ads/publisher-block-lists` (`global_marketing_ops`; 400 while brand safety is off; #848). */
+export interface CampaignServiceMetaPublisherBlockLists {
+  account_id: string;
+  block_lists: { id: string; name: string }[];
+  block_list_count: number;
+}
+
+/**
+ * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
+ * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordList {
+  resource_name: string;
+  id: string;
+  name: string;
+  member_count?: number;
+  status: string;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/google-ads/shared-negative-keyword-lists` (`global_marketing_ops` on the
+ * project; linuxfoundation/lfx-v2-campaign-service#715): the account's ENABLED negative keyword lists, sorted by name,
+ * at most 500.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordLists {
+  account_id: string;
+  lists: CampaignServiceGoogleAdsSharedNegativeKeywordList[];
+  list_count: number;
+  truncated: boolean;
 }
 
 /** campaign-service `GET /projects/{project_id}/google-ads/user-lists` (`global_marketing_ops` on the project; linuxfoundation/lfx-v2-campaign-service#508). */
@@ -6734,6 +10065,8 @@ export interface MonitorSystemAccountRead {
   accountId: string | null;
   /** The panel's empty state when no campaign came back: no campaigns are recorded for the project yet. */
   emptyMessage: string;
+  /** True when the read was account-wide (#6209): every campaign on the account, not only the project's. */
+  accountWide?: boolean;
 }
 
 /**
@@ -6880,6 +10213,12 @@ export interface MonitorCellView {
   className: string;
 }
 
+/** The CPC and CPM cells of one row on the shared ad-platform Monitor panel (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
+export interface CampaignMonitorCostRateCells {
+  cpc: MonitorCellView;
+  cpm: MonitorCellView;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -6887,6 +10226,40 @@ export interface AccountMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: MonitorCellView;
+  /** LinkedIn only: the Leads tile; null on every other platform. */
+  leads: AccountMonitorLeadsKpiView | null;
+}
+
+/* LinkedIn monitor lead figures (#7397), computed by `campaign-linkedin-monitor.utils`. */
+/** One LinkedIn campaign's lead figures, as the Monitor needs them. */
+export interface LinkedInLeadsSummary {
+  /** Lead gen form submissions, or `null` when LinkedIn did not report the metric. */
+  leads: number | null;
+  /** Spend over leads, or `null` when there are no leads to divide by (unreported, or a measured 0). */
+  costPerLead: number | null;
+}
+
+/** The LinkedIn Monitor's lead totals, summed from the campaign rows. */
+export interface LinkedInLeadsTotals extends LinkedInLeadsSummary {
+  /** How many rows reported leads, and how many rows there are: the totals cover only the first. */
+  reportedCount: number;
+  rowCount: number;
+}
+
+/** The fields of a LinkedIn monitor row the lead figures are computed from. */
+export interface LinkedInLeadsRow {
+  spend: number;
+  leads?: number;
+  fetchFailed?: boolean;
+}
+
+/** The LinkedIn Leads tile: the summed leads, their cost per lead, and which rows they cover. */
+export interface AccountMonitorLeadsKpiView {
+  leads: MonitorCellView;
+  /** "Cost per lead …", or null when there are no leads to divide by. */
+  costPerLead: string | null;
+  /** Which campaigns the tile covers: always the listed ones, which an account-wide read limits to enabled campaigns. */
+  coverage: string;
 }
 
 /** The read state of one LinkedIn/Reddit/Meta/Microsoft Ads/X Monitor panel, as its screen-reader status describes it. */
@@ -6897,7 +10270,10 @@ export interface AccountMonitorPanelReadState {
   /** A read has answered, so `campaigns` and `note` describe what the panel shows. */
   loaded: boolean;
   campaigns: number;
-  /** What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim. */
+  /**
+   * What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim: its empty
+   * message, or the note under the KPI strip when the totals show delivery with no campaign listed (#7189).
+   */
   emptyMessage: string;
   /** The panel's totals-coverage note, or null when the totals cover every campaign. */
   note: string | null;
@@ -6905,6 +10281,12 @@ export interface AccountMonitorPanelReadState {
 
 /** One campaign row of an ad-platform panel. Every metric cell is a dash when `fetchFailed`. */
 export interface AccountMonitorCampaignRowView {
+  /** Account-wide reads only: the other project this row is managed under, whose levers the tab withholds; null otherwise. */
+  managedUnder: string | null;
+  /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
+  provenance: string | null;
+  /** LinkedIn (#874) and Reddit (#862) only: the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
+  reviewBadge: (CampaignAdReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -6921,15 +10303,30 @@ export interface AccountMonitorCampaignRowView {
   impressions: MonitorCellView;
   clicks: MonitorCellView;
   ctr: MonitorCellView;
+  /** Cost per click and per thousand impressions (`campaignMonitorCostRates`); a dash when not computable. */
+  cpc: CampaignMonitorCostRateCells['cpc'];
+  cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
+  /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
+  leads: MonitorCellView | null;
+  /** LinkedIn only: spend over leads, or a dash when there are no leads to divide by. Null on every other platform. */
+  costPerLead: MonitorCellView | null;
+  /** LinkedIn only (#7549): one cell per column of the panel's `engagementColumns`, in order. Absent elsewhere. */
+  engagement?: MonitorCellView[];
 }
 
 /** An ad-platform panel, rendered. `kpis` is null when no totals arrived. */
 export interface AccountMonitorPanelView {
   kpis: AccountMonitorKpisView | null;
   rows: AccountMonitorCampaignRowView[];
+  /** No rows and no delivery in the totals: the panel shows its empty state instead of the KPI strip (#7189). */
+  empty: boolean;
+  /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
+  emptyListNote: string | null;
+  /** LinkedIn only (#7549): the engagement columns this table shows, empty when campaign-service sent none. Absent elsewhere. */
+  engagementColumns?: LinkedInEngagementColumn[];
 }
 
 /** The Google Ads panel's KPI tiles. */
@@ -6940,15 +10337,60 @@ export interface GoogleMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: string;
+  /** The account's conversion value (#7398), or `null` when campaign-service reported none: the tile is hidden, never 0. */
+  conversionValue: string | null;
+  /** Conversion value over spend (#7398), or `null` when either is missing or nothing was spent. */
+  roas: string | null;
+}
+
+/** How a Google status is shown (#7398): the same four tones as Ad Strength. */
+export type GoogleStatusTone = 'good' | 'warn' | 'bad' | 'neutral';
+
+/** A Google Monitor row's status badge (#7398), from Google's `campaign.primary_status` and its reasons. */
+export interface GoogleCampaignStatusBadge {
+  label: string;
+  tone: GoogleStatusTone;
+  className: string;
+  /** Google's reasons, in words and comma-separated, or empty when it gave none. */
+  reasons: string;
+}
+
+/** Which Google Monitor table a CSV export holds (#7382). */
+export type GoogleMonitorCsvTable = 'campaigns' | 'keywords';
+
+/**
+ * A rule of the legacy Google monitor (`campaign-metrics.service.ts`) whose advice differs by channel (#7379):
+ * keyword advice only applies to Search, so Display, Demand Gen and the other channels get advice without it.
+ */
+export type GoogleLegacyAdviceRule = 'limited' | 'underspending' | 'high_cpc';
+
+/** A legacy rule's advice for a Search campaign and for any other channel. */
+export interface GoogleLegacyAdvice {
+  search: string;
+  nonSearch: string;
+}
+
+/** How a Google Ads row of the Monitor campaign table is named (#7246): see `googleMonitorRowName`. */
+export interface GoogleMonitorRowName {
+  /** The event name parsed from the campaign name, or the full name when it has none. */
+  title: string;
+  /** The full campaign name, or `null` when `title` already is it. */
+  fullName: string | null;
 }
 
 /** One row of the Google Ads campaign table. */
 export interface GoogleMonitorCampaignRowView {
+  /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
+  provenance: string | null;
+  /** Whether the row offers Adopt (#7380): an account-wide row created outside LFX, with a platform campaign id. */
+  adoptable: boolean;
   campaignId: string;
   title: string;
   /** The full campaign name, copied by the row's copy button. */
   name: string;
-  shortName: string;
+  /** The full campaign name shown under the title (#7246), or `null` when the title already is the full name. */
+  fullName: string | null;
+  /** The READ WINDOW's first and last days, the same on every row: Google reports no flight dates (#7246). */
   startDate: string;
   endDate: string;
   totalBudget: string;
@@ -6958,6 +10400,15 @@ export interface GoogleMonitorCampaignRowView {
   ctr: string;
   avgCpc: string;
   conversions: string;
+  /** Google's primary status (#7398), or `null` when it was not read: no badge. */
+  statusBadge: GoogleCampaignStatusBadge | null;
+  /** Conversion value and ROAS (#7398): an em dash when not reported, never 0. */
+  conversionValue: string;
+  roas: string;
+  /** Search impression share and the shares lost to budget and rank (#7398): an em dash off Search or when not reported. */
+  impressionShare: string;
+  budgetLostImpressionShare: string;
+  rankLostImpressionShare: string;
   pacingBarClass: string;
   /** Bar width in percent, capped at 100. */
   pacingBarWidth: number;
@@ -7055,23 +10506,6 @@ export interface HubSpotMonitorView {
 }
 
 // ---------------------------------------------------------------------------
-// Optimization Insights
-// ---------------------------------------------------------------------------
-
-// Reserved for the Optimization tab (PR 9 in the Campaigns epic)
-export interface ImpressionShareMetrics {
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressionShare: number | null;
-  budgetLostShare: number | null;
-  rankLostShare: number | null;
-  impressions: number;
-  clicks: number;
-}
-
-// ---------------------------------------------------------------------------
 // Optimization Actions
 // ---------------------------------------------------------------------------
 
@@ -7118,65 +10552,6 @@ export interface BulkKeywordActionResponse {
   results: KeywordActionResponse[];
 }
 
-export interface SearchTermMetrics {
-  searchTerm: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  avgCpc: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface QualityScoreInsight {
-  keyword: string;
-  matchType: string;
-  qualityScore: number | null;
-  expectedCtr: string;
-  adRelevance: string;
-  landingPage: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  spend: number;
-}
-
-export interface GeoPerformance {
-  country: string;
-  countryCode: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface DayOfWeekPerformance {
-  day: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface OptimizationInsightsResponse {
-  pulledAt: string;
-  days: number;
-  impressionShare: ImpressionShareMetrics[];
-  searchTerms: SearchTermMetrics[];
-  qualityScores: QualityScoreInsight[];
-  geoPerformance: GeoPerformance[];
-  dayOfWeek: DayOfWeekPerformance[];
-}
-
 // ---------------------------------------------------------------------------
 // LinkedIn Ads Monitoring
 // ---------------------------------------------------------------------------
@@ -7195,7 +10570,59 @@ export interface LinkedInCreativeMetrics {
   status: string;
 }
 
+/** A LinkedIn campaign's ad review and serving status (#874), campaign-service's `creative_review` in this app's vocabulary. */
+export interface LinkedInCreativeReview {
+  /** campaign-service's `serving_state`, verbatim (`serving`, `all_rejected`, `ads_held`, `ads_paused`, `campaign_hold`, `unknown`). */
+  servingState: string;
+  serving: number;
+  rejected: number;
+  inReview: number;
+  held: number;
+  paused: number;
+  campaignHold: number;
+  /** The distinct rejection reasons of the listed creatives, as LinkedIn sent them (`MISLEADING_CLAIMS`), sorted. */
+  rejectionReasons: string[];
+  /** The distinct LinkedIn-own hold reasons of the listed held creatives, lower case (`form_hold`), sorted. */
+  holdReasons: string[];
+  /**
+   * campaign-service lists at most 20 non-serving creatives, rejected first, then held. These say its list left out
+   * some of the rejected (or held) ones, so `rejectionReasons` (or `holdReasons`) may be missing some. The counts still
+   * cover every creative.
+   */
+  rejectionReasonsPartial: boolean;
+  holdReasonsPartial: boolean;
+}
+
+/** How an ad review badge reads: `danger` the platform will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type CampaignAdReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+
+/**
+ * The Monitor's ad review badge on a LinkedIn (#874), Reddit (#862) or Meta (#919) campaign row, from
+ * `linkedInCreativeReviewBadge`, `redditAdReviewBadge` or `metaAdReviewBadge`; also one Meta ad's badge in the
+ * Optimize ads list (`metaAdReviewView`).
+ */
+export interface CampaignAdReviewBadge {
+  label: string;
+  tone: CampaignAdReviewTone;
+  /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
+  detail: string;
+}
+
+/** The LinkedIn names of the ad review tone and badge (#874), kept for their existing callers. */
+export type LinkedInCreativeReviewTone = CampaignAdReviewTone;
+export type LinkedInCreativeReviewBadge = CampaignAdReviewBadge;
+
 export interface LinkedInCampaignMetrics {
+  /**
+   * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
+   * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
+   */
+  recordedProjectId?: string | null;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#874): the campaign's ad review and serving status, mapped
+   * by `linkedInCreativeReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  creativeReview?: LinkedInCreativeReview;
   campaignId: string;
   campaignName: string;
   eventName: string;
@@ -7222,10 +10649,17 @@ export interface LinkedInCampaignMetrics {
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
   /**
-   * Campaign-service path only: `false` because campaign-service does not read LinkedIn creative
-   * analytics, so the empty `creatives` is not a count of zero. Absent on the legacy path.
+   * Campaign-service path only: whether campaign-service read the creative count (`creativeCount`).
+   * `false` when it did not (a paused campaign, or the creative read off), so the empty `creatives`
+   * is not a count of zero. Absent on the legacy path, which counts `creatives`.
    */
   creativesMeasured?: boolean;
+  /** Campaign-service path only: the creative count campaign-service read. Present exactly when `creativesMeasured` is true. */
+  creativeCount?: number;
+  /** Campaign-service path only: lead gen form submissions over the window. ABSENT when LinkedIn did not report them — never 0. */
+  leads?: number;
+  /** Campaign-service path only (#7549): engagement counts, reach and frequency; ABSENT when campaign-service sent none. */
+  engagement?: LinkedInEngagement;
 }
 
 export interface LinkedInAccountTotals {
@@ -7269,6 +10703,11 @@ export type RedditPacingLabel = 'underspending' | 'normal' | 'constrained' | 'ov
 export type RedditActionPriority = 'HIGH' | 'MED' | 'LOW';
 
 export interface RedditCampaignMetrics {
+  /**
+   * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
+   * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
+   */
+  recordedProjectId?: string | null;
   campaignId: string;
   campaignName: string;
   status: string;
@@ -7298,6 +10737,19 @@ export interface RedditCampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#862): the campaign's ad review, mapped by
+   * `redditAdReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  adReview?: RedditAdReview;
+}
+
+/** A Reddit campaign's ad review (lfx-v2-campaign-service#862), campaign-service's `ads_rejected`, `ads_pending_review` and `ad_rejection_reasons`. */
+export interface RedditAdReview {
+  rejected: number;
+  pendingReview: number;
+  /** Reddit's rejection reasons, verbatim and sorted, e.g. `BROKEN_URL`. */
+  rejectionReasons: string[];
 }
 
 export interface RedditAccountTotals {
@@ -7490,6 +10942,16 @@ export interface CampaignServiceHubSpotCampaigns {
   capped: boolean;
 }
 
+/**
+ * The UTM lookup's HubSpot searches (#6505): the event's own search, whose answer decides what was
+ * found and whether Create is offered, and the campaigns a broad search found that name the event,
+ * offered as extra choices only.
+ */
+export interface CampaignServiceHubSpotEventSearch {
+  payload: CampaignServiceHubSpotCampaigns;
+  related: CampaignServiceHubSpotCampaign[];
+}
+
 export interface HubSpotUtmLookupResult {
   found: boolean;
   hs_utm: string | null;
@@ -7521,6 +10983,12 @@ export interface HubSpotUtmLookupResult {
    * (narrow the term vs check the name), and one flag could not say both.
    */
   inconclusive: boolean;
+}
+
+/** A HubSpot UTM token the operator typed (#6552): the token to use, or why it cannot be used. */
+export interface HubSpotUtmTokenInput {
+  token: string | null;
+  error: string | null;
 }
 
 export interface HubSpotUtmCreateResult {
@@ -7556,6 +11024,21 @@ export interface CampaignExistingRow {
   slot: string;
   /** Channel, stage, tactic and created date as text, '—' when absent. */
   labels: CampaignLabelColumns;
+  /**
+   * The campaign-service brief the campaign belongs to, which the per-row Ad Strength read is scoped
+   * to. Absent on a row for a campaign just created in this session and not indexed yet.
+   */
+  briefId?: string;
+  /**
+   * True for a live Google Ads campaign (created on Google and not removed there), whose Ad Strength
+   * can be read (#7137). Absent (false) on a just-created row until the index lists it.
+   */
+  adStrengthReadable?: boolean;
+  /**
+   * The `If-Match` for abandoning this row (#7148): set only on a row whose create was left
+   * unresolved and that carries its brief and etag, which is when the Abandon control is shown.
+   */
+  abandonEtag?: string;
 }
 
 /**
@@ -7606,6 +11089,16 @@ export interface CampaignIndexDoc {
    */
   max_cpc_bid?: number;
   /**
+   * The budget campaign-service recorded for this campaign: the create's, then whatever the budget
+   * lever set, in whole units of the currency the platform budgets in: USD for LinkedIn and Reddit,
+   * the ad account's own currency for Google Ads, Meta, Microsoft Advertising and X. Indexed from campaign-service v1.0.49
+   * (lfx-v2-campaign-service#712), together with `budget_type` or not at all. ABSENT on a document
+   * indexed before that release, or when the service recorded no budget.
+   */
+  budget_amount?: number;
+  /** The pacing of `budget_amount`. Typed `string` because it is read from the index, which this app does not control. */
+  budget_type?: string;
+  /**
    * `true` when campaign-service bound this campaign by adopting it rather than creating it
    * (lfx-v2-campaign-service#366), ABSENT otherwise — never `false`. Absent also means "not
    * recorded": a deployment before #366, or a campaign adopted before the marker existed on its
@@ -7639,6 +11132,23 @@ export interface CampaignIndexDoc {
    */
   created_at?: string;
 }
+
+/**
+ * What an ad platform reported about a campaign it found by name and kept (`reused_campaign` on a campaign-service job
+ * result, lfx-v2-campaign-service#722). Each field is absent when the platform did not report it.
+ */
+export interface CampaignReusedCampaignFacts {
+  /** The platform's status, lower-cased (`active`, `paused`, `draft`, ...). */
+  status?: string;
+  /** Whole units of USD (LinkedIn budgets in USD), present exactly with `budgetType`. */
+  budgetAmount?: number;
+  budgetType?: CampaignBudgetType;
+  /** When the platform created the campaign, RFC 3339. */
+  createdAt?: string;
+}
+
+/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
+export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
 
 /**
  * The labels that tell a brief's several campaigns on one platform apart, as display text: the Google
@@ -7766,12 +11276,29 @@ export interface CampaignRow {
   bidUnavailableReason: string;
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
+  /**
+   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`): LinkedIn (#7462) or Reddit
+   * (#7515) campaigns, each while the deployment turns it on; `null` when the row shows none.
+   */
+  schedulePlatform: CampaignSchedulePlatform | null;
+  /** The short key in the end-date control's DOM ids and `data-testid`s (`li` for LinkedIn, `rd` for Reddit), or `''`. */
+  scheduleDomKey: string;
+  /** Why that control is disabled (`campaignScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
+  scheduleUnavailableReason: string;
+  /** Why an open end-date panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
+  scheduleBlockedReason: string;
   /** Whether the row shows the negative-keyword control at all: Google Ads, Microsoft Advertising, Reddit and X campaigns (`NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS`). */
   negativeKeywordsOffered: boolean;
   /** Whether that control can be used (the campaign exists on the platform and is not deleted). */
   negativeKeywordsAvailable: boolean;
   /** Why the negative-keyword control is disabled — set when offered but not available, empty otherwise. */
   negativeKeywordsUnavailableReason: string;
+  /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
+  googleKeywordAddOffered: boolean;
+  /** Whether the row shows **Bid strategy** (G27): the flag on and a Google Ads campaign. */
+  googleBidStrategyOffered: boolean;
+  /** Google Search rows with the negatives editor on (G29, #7573): remove negative keywords, attach or detach shared lists. */
+  googleNegativesOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
   adSetsOffered: boolean;
   /** Whether that control can be opened (the campaign exists on Meta and is not deleted). */
@@ -7782,6 +11309,14 @@ export interface CampaignRow {
   adSetsBlockedReason: string;
   /** Which ad-set directions the campaign's own state allows (`metaAdSetCampaignEligibility`); the read panel stays available either way. */
   adSetEligibility: MetaAdSetCampaignEligibility;
+  /** Whether the row shows the Reddit **Ad groups** control at all (#7524): Reddit campaigns, with the flag on. */
+  redditEntitiesOffered: boolean;
+  /** Why that control is disabled (`redditEntitiesUnavailableReason`) when offered but not available, else `''`. */
+  redditEntitiesUnavailableReason: string;
+  /** Why an open Reddit ad-group panel cannot change anything RIGHT NOW (stale validator, another write in flight), or `''`. */
+  redditEntitiesBlockedReason: string;
+  /** Which directions campaign-service accepts for this campaign's ad groups and ads in its current state (`redditEntityCampaignEligibility`). */
+  redditEntityEligibility: RedditEntityCampaignEligibility;
   /** The row's platform when it is offered negative keywords, which decides what the editor offers and sends; `null` otherwise. */
   negativeKeywordsPlatform: NegativeKeywordCampaignPlatform | null;
   /** Whether the row shows the keyword-targeting control at all: Reddit and X campaigns (`KEYWORD_TARGETING_CAMPAIGN_PLATFORMS`). */
@@ -7792,6 +11327,14 @@ export interface CampaignRow {
   keywordTargetingUnavailableReason: string;
   /** The row's platform when it is offered keyword targeting; `null` otherwise. */
   keywordTargetingPlatform: KeywordTargetingPlatform | null;
+  /** Whether the row shows the LinkedIn targeting control at all (#7404): LinkedIn campaigns, while this deployment sends custom targeting. */
+  linkedInTargetingOffered: boolean;
+  /** Why that control is disabled (`linkedInTargetingUpdateUnavailableReason`) — set when offered but not available, empty otherwise. */
+  linkedInTargetingUnavailableReason: string;
+  /** Why an open targeting panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
+  linkedInTargetingBlockedReason: string;
+  /** The row's newest known ETag: one a write this session returned, else the index's (#7505). The targeting panel's staleness check. */
+  latestEtag: string | undefined;
 }
 
 /** The bid the Optimize tab's bid editor submits, or that a change confirmed. */
@@ -7930,6 +11473,15 @@ export interface CampaignNegativeKeywordsSubmission {
 
 /** A platform whose campaigns take negative keywords through `add-negative-keywords`. */
 export type NegativeKeywordCampaignPlatform = 'google-ads' | 'microsoft-ads' | 'reddit-ads' | 'twitter-ads';
+
+/**
+ * Negative keywords sent when a search campaign is created, on the two platforms that take them there: Google Ads
+ * (`negativeKeywords`, #4991) and Microsoft Advertising (`microsoftConfig.negativeKeywords`, #7011). One editor text
+ * and one match type per platform; the platform's own `CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES` entry sets the cap,
+ * the text length and the match types, which are campaign-service's (`validateNegativeKeywords` in
+ * `internal/platform/googleads`, `ValidateNegativeKeywords` in `internal/platform/microsoft`).
+ */
+export type CreateNegativeKeywordPlatform = 'google-ads' | 'microsoft-ads';
 
 /** What the negative-keyword editor offers and sends for one platform (`CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES`). */
 export interface CampaignNegativeKeywordPlatformRules {
@@ -8305,6 +11857,136 @@ export interface CampaignListResult {
    */
   linkedInConversionsEnabled: boolean;
   /**
+   * Whether a LinkedIn create may be a Lead Gen Form campaign: `objective: "lead_generation"`, `leadGenForm` and
+   * `leadGenCallToAction` (campaign-service#664). Needs the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_LEAD_GEN`, which follows campaign-service's own `LINKEDIN_ADS_LEAD_GEN_ENABLED`.
+   */
+  linkedInLeadGenEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may be a carousel (`format: 'carousel'` with `carouselCards` and `carouselIntroText`,
+   * campaign-service#665). Needs the LinkedIn creative asset path (`canUseLinkedInCreativeAssets`), since each card's image
+   * is a brief asset, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CAROUSEL`, which follows campaign-service's own
+   * `LINKEDIN_ADS_CAROUSEL_ENABLED`.
+   */
+  linkedInCarouselEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may be a document ad (`format: 'document'` with `documentAssetId`, `documentTitle` and
+   * `documentIntroText`, campaign-service#665), and the creative-asset upload takes a PDF. Needs the LinkedIn creative
+   * asset path (`canUseLinkedInCreativeAssets`), since the PDF is a brief asset, AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DOCUMENT`, which follows campaign-service's own `LINKEDIN_ADS_DOCUMENT_ENABLED`.
+   */
+  linkedInDocumentEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may boost an existing organization post (`format: 'boost'` with `boostPost`,
+   * campaign-service#673). Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_BOOST`, which
+   * follows campaign-service's own `LINKEDIN_ADS_BOOST_POST_ENABLED`.
+   */
+  linkedInBoostEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may choose Audience Expansion and the LinkedIn Audience Network (`audienceExpansionEnabled`,
+   * `offsiteDeliveryEnabled`, campaign-service#667). Needs the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DELIVERY_OPTIONS`, which follows campaign-service's own
+   * `LINKEDIN_ADS_DELIVERY_OPTIONS_ENABLED`.
+   */
+  linkedInDeliveryOptionsEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may pair the `traffic` objective with a manual bid: a Website visits campaign with a manual
+   * CPC (linuxfoundation/lfx-v2-campaign-service#676). Needs the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID`, which follows campaign-service's own
+   * `LINKEDIN_ADS_TRAFFIC_MANUAL_BID_ENABLED`.
+   */
+  linkedInTrafficManualBidEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may name the `engagement` objective for image, video and carousel ads
+   * (linuxfoundation/lfx-v2-campaign-service#836). Needs the campaign-service create path only: campaign-service takes it
+   * with no flag of its own, and the legacy creator ignores it.
+   */
+  linkedInEngagementEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may carry `locationFacet` (linuxfoundation/lfx-v2-campaign-service#837), permanent location
+   * only. Needs the campaign-service create path only: campaign-service takes it with no flag of its own, and the legacy
+   * creator ignores it.
+   */
+  linkedInLocationFacetEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may carry `creativeSelection` (linuxfoundation/lfx-v2-campaign-service#963), the campaign's
+   * creative rotation. Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION`,
+   * which follows campaign-service's own `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED`. Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  linkedInCreativeRotationEnabled?: boolean;
+  /**
+   * Whether a LinkedIn create's custom targeting may name age ranges, genders and years of experience
+   * (campaign-service#975). Needs the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_EXTRA_TARGETING_FACETS`, which follows campaign-service's own
+   * `LINKEDIN_ADS_EXTRA_TARGETING_FACETS_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  linkedInExtraTargetingFacetsEnabled?: boolean;
+  /**
+   * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. Optional, so a BFF that predates it reads as off.
+   */
+  linkedInScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Reddit rows on the Optimize tab offer **Change end date** (#7515):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#903). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  redditScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Google Ads rows on the Optimize tab offer **Change end date**, with an optional start date (#7548):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). Optional, so a BFF that predates
+   * it reads as off.
+   */
+  googleScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
+   * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that
+   * predates it reads as off.
+   */
+  redditTargetingUpdateEnabled?: boolean;
+  /**
+   * Whether Reddit rows on the Optimize tab offer **Ad groups**, to pause or resume one ad group or ad (#7524):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
+   * (linuxfoundation/lfx-v2-campaign-service#908, #911). Optional, so a BFF that predates it reads as off.
+   */
+  redditEntityStatusEnabled?: boolean;
+  /**
+   * Whether ads in a Reddit row's **Ad groups** panel offer **Change creative** (#7566):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`, which follows campaign-service's own
+   * `REDDIT_AD_CREATIVE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#950), while campaign-service owns the
+   * create. Optional, so a BFF that predates it reads as off.
+   */
+  redditAdCreativeUpdateEnabled?: boolean;
+  /**
+   * Whether a Reddit row's keyword-targeting panel on the Optimize tab offers **Add keywords** (#7495):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
+   * (cs#891). Optional, so a BFF that predates it reads as off.
+   */
+  redditKeywordAddEnabled?: boolean;
+  /**
+   * Whether a Google Search row on the Optimize tab offers **Add keywords** (G28, #7543):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD`, which follows campaign-service's own `GOOGLE_ADS_KEYWORD_ADD_ENABLED`
+   * (cs#926). Optional, so a BFF that predates it reads as off.
+   */
+  googleKeywordAddEnabled?: boolean;
+  /**
+   * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.
+   */
+  googleBidStrategyUpdateEnabled?: boolean;
+  /**
+   * Whether a Google Search row on the Optimize tab offers **Negatives** (G29, #7573): remove negative keywords, detach and
+   * attach shared negative keyword lists. `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows
+   * campaign-service's own `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961). Optional, so a BFF that predates it reads as off.
+   */
+  googleNegativeKeywordRemoveEnabled?: boolean;
+  /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.
    *
@@ -8337,6 +12019,15 @@ export interface CampaignListResult {
    */
   microsoftScheduleEnabled: boolean;
   /**
+   * Whether a Microsoft create may carry the reviewed negative keywords, as `microsoftConfig.negativeKeywords` (#7011).
+   *
+   * True only when the campaign-service create path serves the create AND the
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS` flag says the deployed campaign-service has
+   * `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` on. Modelled on the client like the capabilities above
+   * (`boolean | null`, `null` for unanswered), which shows no editor and sends no list.
+   */
+  microsoftNegativeKeywordsEnabled: boolean;
+  /**
    * Whether the create flow may offer X (`twitter-ads`) at all, sent as `twitterConfig`.
    *
    * True only when the campaign-service create path serves the create AND the
@@ -8347,6 +12038,22 @@ export interface CampaignListResult {
    * unanswered), which keeps X unselectable and blocks a create that still holds it.
    */
   twitterCreateEnabled: boolean;
+  /**
+   * Whether an X create may carry the section's locations, as `twitterConfig.geoTargets` (#7015).
+   *
+   * True only when the campaign-service create path serves the create AND the
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS` flag says the deployed campaign-service has
+   * `TWITTER_CREATE_TARGETING_ENABLED` on. Answered in the same read as `twitterCreateEnabled`. `null` and `false` show
+   * no location chips and send no list: the X campaign is created with no location targeting, as before.
+   */
+  twitterGeoTargetsEnabled: boolean;
+  /**
+   * Whether THIS caller can send X website conversions (#7021): `canSetTwitterWebsiteConversions()` (X create open,
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` on, and a valid `CAMPAIGN_TWITTER_WEB_EVENT_TAG`) and,
+   * on `on`, `global_marketing_ops` on the listed project, the relation campaign-service checks before it accepts the
+   * tag. The tag itself never leaves the server. Optional, so a BFF that predates it reads as unanswered.
+   */
+  twitterWebsiteConversions?: TwitterWebsiteConversionsState | null;
   /**
    * Whether a Meta create may carry `metaConfig.instagramUserId`, `dsaBeneficiary` and `dsaPayor`.
    *
@@ -8372,6 +12079,201 @@ export interface CampaignListResult {
    */
   metaCustomAudiencesEnabled?: boolean | null;
   /**
+   * Whether THIS caller may pick Reddit custom audiences, through `GET /api/campaigns/reddit/custom-audiences`, and send
+   * `redditConfig.customAudienceIds` / `excludedCustomAudienceIds` (#6108 row 1): `canSetRedditCustomAudiences()` (the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES`) AND `global_marketing_ops` on
+   * the listed project, the relation campaign-service checks (the Reddit ad account is shared by every foundation).
+   * `null` when that check cannot be made. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditCustomAudiencesEnabled?: boolean | null;
+  /**
+   * Whether a Reddit create may carry `redditConfig.excludedSubreddits` and `excludedGeoTargets` (#6108 row 3): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_EXCLUSIONS`, which follows
+   * campaign-service's own `REDDIT_TARGETING_EXCLUSIONS_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTargetingExclusionsEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.subCountryGeoTargets` (#6108 row 7): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO`, which follows campaign-service's own
+   * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether the Reddit targeting search answers (D24): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP`, which follows campaign-service's own
+   * `REDDIT_TARGETING_LOOKUP_ENABLED`. The Implement tab offers location search beside the regions, cities and DMAs, and
+   * interest search beside the interests, only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTargetingLookupEnabled?: boolean;
+  /**
+   * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+   * `costCap`, D11): the campaign-service create path, the bidding capability AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's own `REDDIT_BID_STRATEGIES_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditBidStrategiesEnabled?: boolean;
+  /**
+   * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts
+   * the field (linuxfoundation/lfx-v2-campaign-service#700). The Implement tab offers the choice
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleGeoTargetTypeEnabled?: boolean;
+  /**
+   * Whether a Google Search create may carry `headlineCountdown` (G12, #7529): the campaign-service create
+   * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, which says the deployed campaign-service takes
+   * the field (linuxfoundation/lfx-v2-campaign-service#916). The Implement tab offers the toggle only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleCountdownEnabled?: boolean;
+  /**
+   * Whether a Google create may set a total budget for the flight (#7574): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#958). The Implement tab offers the choice only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTotalBudgetEnabled?: boolean;
+  /**
+   * Whether a Google Demand Gen create may choose its channels (#7591): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service accepts them with
+   * `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on (lfx-v2-campaign-service#967). The Implement tab offers the input only
+   * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleDemandGenChannelsEnabled?: boolean;
+  /**
+   * Whether a Google Display create may target combined audiences (#7603): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`, which says the deployed campaign-service accepts them with
+   * `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on (lfx-v2-campaign-service#972). The Implement tab offers the picker only
+   * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleCombinedAudiencesEnabled?: boolean;
+  /**
+   * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on (lfx-v2-campaign-service#920). The Implement tab offers the input only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleFrequencyCapEnabled?: boolean;
+  /**
+   * Whether a Google Display or Demand Gen create may exclude content labels (#7592): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed campaign-service accepts them
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#970). The Implement tab offers the picker
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleContentSuitabilityEnabled?: boolean;
+  /**
+   * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#960). The Implement tab offers the inputs only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTrackingEnabled?: boolean;
+  /**
+   * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
+   * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows
+   * campaign-service's own `REDDIT_TARGETING_RESOLUTION_ENABLED`. The Implement tab offers the subreddits and interests for
+   * editing, and sends the edits, only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTargetingResolutionEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.placements`, `platforms` and `expandTargeting` (#6108 row 5): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PLACEMENTS`, which follows campaign-service's
+   * own `REDDIT_PLACEMENT_TARGETING_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditPlacementsEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.budgetType` (#6108 row 5): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_DAILY_BUDGET`, which follows campaign-service's own `REDDIT_DAILY_BUDGET_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditBudgetTypeEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.gender`, `languages` and `schedule` (#6108 row 9): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_GENDER_LANGUAGE_DAYPARTING`, which follows
+   * campaign-service's own `REDDIT_GENDER_LANGUAGE_DAYPARTING_ENABLED`. Optional, so a BFF that predates it reads as
+   * unanswered.
+   */
+  redditDemographicsEnabled?: boolean;
+  /**
+   * Whether `GET /api/campaigns/reddit/pixels` is served (#6108 row 5): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST`, which follows campaign-service's own `REDDIT_PIXEL_LIST_ENABLED`.
+   * The read also needs `global_marketing_ops` on the project, and sending the chosen pixel needs
+   * `redditConversionPixelEnabled`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditPixelListEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.allowComments`, `displayUrl` and `attributionWindow` (#7477): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS`, `_DISPLAY_URL` and
+   * `_ATTRIBUTION_WINDOW`, which follow campaign-service's `REDDIT_ALLOW_COMMENTS_ENABLED`, `REDDIT_DISPLAY_URL_ENABLED` and
+   * `REDDIT_ATTRIBUTION_WINDOW_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditAllowCommentsEnabled?: boolean;
+  redditDisplayUrlEnabled?: boolean;
+  redditAttributionWindowEnabled?: boolean;
+  /**
+   * Whether a Reddit traffic create may carry `redditConfig.trafficGoal` (#7560): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTrafficGoalEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.eventTrackers` (D14) and `excludedSubCountryGeoTargets` (D12): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS` and
+   * `_SUBCOUNTRY_EXCLUSIONS`, which follow campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED` and
+   * `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditEventTrackersEnabled?: boolean;
+  redditExcludedSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.negativeKeywords` (cs#901), `adGroupBudgets` and `spendCap` (cs#902):
+   * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE`,
+   * `_ADGROUP_BUDGETS` and `_SPEND_CAP`, which follow campaign-service's `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`,
+   * `REDDIT_ADGROUP_BUDGETS_ENABLED` and `REDDIT_SPEND_CAP_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditNegativeKeywordsAtCreateEnabled?: boolean;
+  redditAdGroupBudgetsEnabled?: boolean;
+  redditSpendCapEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.objective` `lead_generation` (#7563): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION`, which follows campaign-service's `REDDIT_LEAD_GENERATION_ENABLED`
+   * (cs#946). Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditLeadGenerationEnabled?: boolean;
+  /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (awareness) or CPV15 (15-second video views)
+   * bid (#7562): the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV`, which follows
+   * campaign-service's `REDDIT_MANUAL_CPM_CPV_ENABLED` (lfx-v2-campaign-service#943). Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  redditManualCpmCpvEnabled?: boolean;
+  /**
+   * Whether `POST /api/campaigns/reddit/retargeting-audiences` is served (#7567): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE`, which follows campaign-service's `REDDIT_AUDIENCE_CREATE_ENABLED`
+   * (lfx-v2-campaign-service#951). The create also needs `global_marketing_ops` on the project, so the picker offers it
+   * only beside `redditCustomAudiencesEnabled`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditRetargetingAudienceCreateEnabled?: boolean;
+  /**
+   * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
+   * `REDDIT_AD_PER_VARIANT_ENABLED`. On, the variants' headlines may be edited and the create route holds them to
+   * campaign-service's rules. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditAdPerVariantEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.videoAssetId` and `thumbnailAssetId`, a video post from stored assets
+   * (#6108 row 8): `redditAssetUploadEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO`, which follows
+   * campaign-service's own `REDDIT_VIDEO_ENABLED`. On, the creative-asset upload also takes an MP4. Off, the create route
+   * refuses either field. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditVideoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.carouselCards` (#7481): `redditAssetUploadEnabled` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`. Off,
+   * the create route refuses the field. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditCarouselEnabled?: boolean;
+  /**
    * Whether a Meta create may carry `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`
    * (#5934), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION`,
    * `..._META_CONVERSION_EVENT`, `..._META_OPTIMIZATION_GOAL`. Optional, so a BFF that predates them reads as unanswered.
@@ -8379,6 +12281,11 @@ export interface CampaignListResult {
   metaCallToActionEnabled?: boolean;
   metaConversionEventEnabled?: boolean;
   metaOptimizationGoalEnabled?: boolean;
+  /**
+   * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  metaAttributionSettingEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
    * `locales` (#5904 row 4), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INTEREST_TARGETING`,
@@ -8388,6 +12295,11 @@ export interface CampaignListResult {
   metaInterestTargetingEnabled?: boolean;
   metaBehaviorTargetingEnabled?: boolean;
   metaLocaleTargetingEnabled?: boolean;
+  /**
+   * Whether a Meta create may carry `metaConfig.targeting.regions` and `cities` (#5904 row 6; campaign-service#671):
+   * `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_REGION_TARGETING`. Deployment-wide, as above.
+   */
+  metaRegionTargetingEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.targeting.devicePlatforms` and `userOs` (#5904 row 6), one flag each:
    * `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_DEVICE_TARGETING` / `..._META_OS_TARGETING`.
@@ -8401,6 +12313,17 @@ export interface CampaignListResult {
   metaAdScheduleEnabled?: boolean;
   metaFrequencyCapEnabled?: boolean;
   /**
+   * Whether a Meta create may carry `metaConfig.format: 'carousel'` (#6331; campaign-service#550 gap 10):
+   * `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL`. Deployment-wide.
+   */
+  metaCarouselEnabled?: boolean;
+  /**
+   * Whether a Meta variant may carry `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9): the Meta creative
+   * asset path (`cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ASSETS`) AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO`. Deployment-wide.
+   */
+  metaVideoEnabled?: boolean;
+  /**
    * Whether THIS caller may offer the `leads` objective with an Instant Form, through
    * `GET /api/campaigns/meta/lead-forms`, and send `metaConfig.leadFormId` (#5940): `cutoverOwnsCreate()` AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORMS` AND `global_marketing_ops` on the listed project, the relation
@@ -8408,6 +12331,16 @@ export interface CampaignListResult {
    * check cannot be made. Optional, so a BFF that predates it reads as unanswered.
    */
   metaLeadFormsEnabled?: boolean | null;
+  /**
+   * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418): `cutoverOwnsCreate()`
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP`, `..._META_BRAND_SAFETY` and `..._META_ADVANTAGE_CREATIVE`, one each.
+   * Deployment-wide. Optional, so a BFF that predates them reads as unanswered.
+   */
+  metaSpendCapEnabled?: boolean;
+  /** Whether the Implement tab offers the Meta pixel picker (#7418): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST`. */
+  metaPixelListEnabled?: boolean;
+  metaBrandSafetyEnabled?: boolean;
+  metaAdvantageCreativeEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
@@ -8656,7 +12589,40 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
 
-/** Why Create is blocked for a retained Manual bidding choice the deployment cannot confirm (#3299). */
+/**
+ * A Google campaign type the Plan step can plan copy for (#6828): `search` is the Google Search block
+ * (`google_search`) and `demand-gen` the Demand Gen block (`google_display`). Performance Max is not one yet.
+ */
+export type GoogleBriefCampaignType = 'search' | 'demand-gen';
+
+/** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
+export interface GoogleBriefChannelSeed {
+  includeSearch: boolean;
+  includeDemandGen: boolean;
+}
+
+/** What `googleCreateCapabilityBlock` reads (#6655). */
+export interface GoogleCreateCapabilityFacts {
+  /** Google Ads is among the selected platforms. */
+  googleSelected: boolean;
+  /** The Google create capability (`googleCreativeEnabled`): `null` until a read has answered. */
+  googleCreativeEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /**
+   * Briefs are not persisted on this deployment (`off` with no brief id: the campaign-service cutover
+   * is dark). No read can run, and the legacy creator reads none of the settings the read unlocks.
+   */
+  persistenceOff: boolean;
+}
+
+/**
+ * Why Create is blocked while the create-capability read cannot confirm something the form would send:
+ * a retained Manual bidding choice (#3299), or any Google create at all while the read has not
+ * answered (`googleCreateCapabilityBlock`, #6655).
+ */
 export interface CampaignBiddingCapabilityBlock {
   /**
    * `pending`: a read is in flight. `failed`: a read failed, or none is out but there is a brief to
@@ -8672,11 +12638,9 @@ export interface CampaignBiddingCapabilityBlock {
  * create-capability answer is not an explicit yes. The kinds mean what they do on
  * `CampaignBiddingCapabilityBlock`: the same capability read answers both.
  *
- * Unlike that one this does not block Create, and the difference is deliberate. A withheld manual
- * bid changes what the campaign DOES — it would be created automatic, spending differently from
- * what was chosen — so the create waits for the answer. Withheld extensions cost only the
- * extensions: the campaign is still the one the operator asked for. Blocking a create on a stalled
- * capability read for that is worse than creating and saying so.
+ * It does not block Create itself. While the read has not answered, the Google create gate
+ * (`googleCreateCapabilityBlock`, #6655) already holds every Google create. Once it answers no,
+ * withheld extensions cost only the extensions, so the campaign is created and this says so.
  */
 export interface CampaignGoogleExtensionsCapabilityBlock {
   kind: 'pending' | 'failed' | 'unsaved' | 'unsupported';
@@ -8690,7 +12654,8 @@ export interface CampaignGoogleExtensionsCapabilityBlock {
  *
  * Unlike that block this one GATES Create: a withheld location list does not shrink the campaign, it
  * WIDENS it — the request falls back to the event country, so a 25-mile radius would become a
- * nationwide campaign. The operator retries the check or removes the targets explicitly.
+ * nationwide campaign. The operator retries the check, or removes the targets explicitly where that
+ * unblocks Create (not while the Google create gate, #6655, holds it too).
  */
 export interface CampaignGoogleLocationsCapabilityBlock {
   kind: 'pending' | 'failed' | 'unsaved' | 'unsupported';
@@ -8755,10 +12720,8 @@ export interface MetaAudienceTargetingBlockInput {
 /** The Meta detailed-targeting state `metaDetailedTargetingBlock` (`campaign-meta-detailed-targeting.utils.ts`) reads, as plain values. */
 export interface MetaDetailedTargetingBlockInput {
   picks: MetaDetailedTargetingPicks;
-  /** `CampaignListResult.metaInterestTargetingEnabled`: `null` while unanswered. */
-  interestEnabled: boolean | null;
-  /** `CampaignListResult.metaBehaviorTargetingEnabled`, for behaviors and job titles: `null` while unanswered. */
-  behaviorEnabled: boolean | null;
+  /** `CampaignListResult.metaInterestTargetingEnabled`, `metaBehaviorTargetingEnabled` (behaviors and job titles), `metaLocaleTargetingEnabled` and `metaRegionTargetingEnabled`. */
+  enabled: MetaDetailedTargetingEnabled;
   createCapabilityRead: CampaignCapabilityReadState;
   /** The open brief's id, or `null` while the brief is unsaved. */
   briefId: string | null;
@@ -8863,6 +12826,18 @@ export interface CampaignMetaImageAssetBlock {
 
 /** The image a Meta create puts on every variant: an uploaded asset, a pasted URL, or none. Never both. */
 export type MetaImageField = { imageAssetId: string } | { imageUrl: string } | Record<string, never>;
+
+/** What `metaImageUploadHoldsCreate` (`campaign-meta-image.utils.ts`) reads, as plain values. */
+export interface MetaImageUploadHoldInput {
+  /** Whether the Meta section is shown (Meta is a selected platform). */
+  showMetaSection: boolean;
+  /** Whether Meta image uploads are offered: an explicit yes from the upload capability. */
+  uploadAvailable: boolean;
+  /** Whether a carousel is chosen (#6331): it hides the one image's upload control and does not send it. */
+  carouselSelected: boolean;
+  /** The one image's upload status. */
+  uploadStatus: CreativeAssetUploadStatus;
+}
 
 /** The Meta image state `metaImageAssetBlock` (`campaign-meta-image.utils.ts`) reads, as plain values. */
 export interface MetaImageBlockInput {
@@ -8991,6 +12966,9 @@ export type CampaignTwitterDraft = Pick<
   | 'twitterImageUploadPendingBriefId'
   | 'twitterImageUploadFailedMessage'
   | 'twitterImageUploadFailedBriefId'
+  | 'twitterGeoTargets'
+  | 'twitterGoal'
+  | 'twitterEventGoalSeedPending'
 >;
 
 /** The X section's read of which ad account an X create uses (LFXV2-3319). */
@@ -9028,6 +13006,29 @@ export interface CampaignBiddingContext {
   objective?: string;
   /** The DAILY budget, or `null` when the budget is a lifetime one. Meta and X compare the bid with it. */
   dailyBudget?: number | null;
+  /** Why the config's other choices take automatic bidding only (a LinkedIn lead gen create), or absent when manual can be sent. */
+  manualRefusal?: string;
+  /**
+   * The manual bid's kind when the config's other choices make it something other than a max CPC (Reddit's CPM and CPV15
+   * bids, #7562), or absent for a max CPC. Present, the objective is already settled, and the kind's range applies.
+   */
+  manualBid?: CampaignManualBidKind;
+}
+
+/** A manual bid other than a max CPC (Reddit's CPM and CPV15 bids, #7562): how it reads and the range its platform documents. */
+export interface CampaignManualBidKind {
+  /** The bid in a sentence, lower case: `CPM bid`. */
+  noun: string;
+  /** The Manual option's label. */
+  manualLabel: string;
+  /** The amount field's label. */
+  amountLabel: string;
+  /** What Manual creates. */
+  manualDescription: string;
+  /** The limits line under the amount. */
+  limitText: string;
+  /** The documented range, inclusive, with how a message names it, or `null` when the platform's own rule is the only one. */
+  range: { min: number; max: number; text: string } | null;
 }
 
 /** What one platform accepts as a manual bid, and how the control describes it. */
@@ -9066,6 +13067,14 @@ export interface CampaignBiddingControlView {
   value: CampaignBiddingDraft;
   /** Why the choice cannot be sent, or `null` when it can. Blocks the create. */
   error: string | null;
+  /** What Manual creates, when the platform's other choices change it from `CampaignBiddingPlatformRule.manualDescription`. */
+  manualDescription?: string;
+  /** The Manual option's label, when it is not `Manual max CPC bid` (#7562). */
+  manualLabel?: string;
+  /** The amount field's label, when it is not the max CPC bid's (#7562). */
+  amountLabel?: string;
+  /** The limits line, when the platform's other choices change it from `CampaignBiddingPlatformRule.limitText` (#7562). */
+  limitText?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -9227,6 +13236,116 @@ export interface CampaignBidUpdateResult {
 }
 
 // ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the Optimize tab's LinkedIn targeting panel edits (#7404): the create-time editor's draft and the locations. The
+ * whole audience, never a delta, because campaign-service's `update-campaign-targeting` replaces LinkedIn's
+ * targetingCriteria wholesale.
+ */
+export interface LinkedInTargetingUpdateChange {
+  draft: LinkedInTargetingDraft;
+  geoTargets: LinkedInGeoTarget[];
+}
+
+/** `PATCH /api/campaigns/:campaignId/targeting?project=` body. */
+export interface LinkedInTargetingUpdateRequest {
+  /** Parent brief of the campaign being changed. */
+  briefId: string;
+  /** The campaign row's current ETag, sent as `If-Match`. A missing one is a 428 upstream and a stale one a 412. */
+  etag: string;
+  /** The complete targeting, in `linkedInConfig.targeting`'s shape. */
+  targeting: LinkedInTargeting;
+  /** The complete locations: 1 to 100 `urn:li:geo:<id>` URNs. */
+  geoTargets: string[];
+}
+
+/** Everything needed to address and authorize one targeting change, as the browser and server clients take it. */
+export interface LinkedInTargetingUpdateParams {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  targeting: LinkedInTargeting;
+  geoTargets: string[];
+  /** The etag read WITH the campaign, not one cached from an earlier render. */
+  etag: string;
+}
+
+/** The BFF's answer to a confirmed targeting change. */
+export interface LinkedInTargetingUpdateResult {
+  campaignId: string;
+  /** The row's NEW ETag. The caller's own validator went stale when this write committed. */
+  etag?: string;
+  /** The row's status, which a targeting change leaves exactly as found. */
+  serviceStatus: string;
+}
+
+/** The last non-success targeting change of a row, classified like a bid change. */
+export type LinkedInTargetingUpdateOutcome = CampaignBudgetOutcome;
+
+/** What the targeting panel's Save hands its parent: the change, and the ETag of the read it was opened on, for If-Match. */
+export interface LinkedInTargetingUpdateSubmission {
+  change: LinkedInTargetingUpdateChange;
+  etag: string;
+}
+
+/**
+ * `GET /api/campaigns/:campaignId/targeting?project=&briefId=` (#7505): campaign-service's `get-campaign-targeting`
+ * (lfx-v2-campaign-service#896), passed through. A LinkedIn campaign's live targeting in the update's request shape.
+ */
+export interface CampaignServiceLinkedInTargetingRead {
+  campaign_id: string;
+  platform_campaign_id: string;
+  /** The row's version: sent back as If-Match (`"<version>"`) on the update. */
+  version: number;
+  /** The ETag header, which mirrors `version`; the BFF sets it from the response header when one came. */
+  etag?: string;
+  /** The location clause's `urn:li:geo:<id>` URNs, in LinkedIn's order. */
+  geo_targets: string[];
+  /** The facet LinkedIn matches the locations by. Shown, never sent: the update sends the facet the create recorded. */
+  location_facet: LinkedInLocationFacet;
+  /** Every other include clause (an `interfaceLocales` one included) and the exclusions, without the staff exclusions. */
+  targeting: LinkedInTargeting;
+  interface_locales?: string[];
+  campaign_locale?: string;
+  /** The staff employer exclusions the create recorded. Every update merges them back, so they are shown, not edited. */
+  employer_exclusions?: string[];
+  /** Whether the update would accept the read sent back unchanged with `version`. */
+  editable: boolean;
+  /** Why not, when `editable` is false. */
+  not_editable_reason?: string;
+}
+
+/** What the targeting panel opens on, built from a read by `linkedInTargetingUpdateStartFromRead`. */
+export interface LinkedInTargetingUpdateStart {
+  change: LinkedInTargetingUpdateChange;
+  /** The If-Match a save sends: the read's ETag. */
+  etag: string;
+  version: number;
+  locationFacet: LinkedInLocationFacet;
+  /** The staff employer exclusions, shown read-only. */
+  staffExclusions: LinkedInTargetingEntity[];
+  /** The live targeting as text, every facet included: shown in place of the editor when the read cannot be changed. */
+  summary: LinkedInTargetingSummarySection[];
+  /** Why Save is held, or `''` when the read can be edited and sent back. */
+  notEditableReason: string;
+}
+
+/** One section of the read-only targeting summary (#7505): its heading, and each facet's label with its values' names. */
+export interface LinkedInTargetingSummarySection {
+  heading: string;
+  facets: { label: string; values: string }[];
+}
+
+/** The targeting panel's read of the live targeting: `start` only once loaded, `failure` only once failed. */
+export interface LinkedInTargetingReadState {
+  status: 'loading' | 'failed' | 'loaded';
+  start: LinkedInTargetingUpdateStart | null;
+  failure: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // Campaign Negative Keywords
 // ---------------------------------------------------------------------------
 
@@ -9385,6 +13504,488 @@ export interface CampaignServiceEmailMetrics {
 /** campaign-service's `conversions_status` on a metrics read (lfx-v2-campaign-service#452, issue #175). */
 export type CampaignConversionsStatus = 'reported' | 'unavailable' | 'incomplete' | 'no_conversions';
 
+/**
+ * Google's Ad Strength rating (`AdStrengthEnum`), as campaign-service's `get-campaign-ad-strength`
+ * returns it (lfx-v2-campaign-service#768). campaign-service reports any value outside this set as
+ * `UNKNOWN`.
+ */
+export type GoogleAdStrength = 'UNSPECIFIED' | 'UNKNOWN' | 'PENDING' | 'NO_ADS' | 'POOR' | 'AVERAGE' | 'GOOD' | 'EXCELLENT';
+
+/** One ad's rating. `ad_strength` is ABSENT when Google returned none: not rated, never Poor. */
+export interface CampaignServiceAdStrengthAd {
+  ad_group_id: string;
+  ad_group_name: string;
+  ad_id: string;
+  /** Google's ad type, verbatim (e.g. `RESPONSIVE_SEARCH_AD`). */
+  ad_type: string;
+  status: string;
+  ad_strength?: GoogleAdStrength;
+  /** Google's own suggestions for raising the rating, in its order and wording. */
+  action_items: string[];
+  /** Google's policy approval of the ad (lfx-v2-campaign-service#814). ABSENT when Google returned none. */
+  approval_status?: GoogleAdApprovalStatus;
+  /** Where Google's policy review of the ad stands (#814). ABSENT when Google returned none. */
+  review_status?: GoogleAdReviewStatus;
+}
+
+/** Google's `PolicyApprovalStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdApprovalStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'DISAPPROVED' | 'APPROVED_LIMITED' | 'APPROVED' | 'AREA_OF_INTEREST_ONLY';
+
+/** Google's `PolicyReviewStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdReviewStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'REVIEW_IN_PROGRESS' | 'REVIEWED' | 'UNDER_APPEAL' | 'ELIGIBLE_MAY_SERVE';
+
+/** One Performance Max asset group's rating; Google returns no suggestions for these. */
+export interface CampaignServiceAdStrengthAssetGroup {
+  asset_group_id: string;
+  asset_group_name: string;
+  status: string;
+  ad_strength?: GoogleAdStrength;
+}
+
+/** A live, never-persisted read of one Google campaign's Ad Strength (#7137). */
+export interface CampaignServiceAdStrength {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: 'google-ads';
+  read_at: string;
+  ads: CampaignServiceAdStrengthAd[];
+  asset_groups: CampaignServiceAdStrengthAssetGroup[];
+  /** More than 50 ads or asset groups: the extra ones are not listed. */
+  truncated: boolean;
+}
+
+/** How one Ad Strength value is shown. `needsWork` follows the ad copy rule: anything below Excellent. */
+export interface AdStrengthVerdict {
+  label: string;
+  tone: 'good' | 'warn' | 'bad' | 'neutral';
+  needsWork: boolean;
+}
+
+/** One rated item (ad or asset group) in a campaign summary. */
+export interface AdStrengthSummaryItem {
+  key: string;
+  /** The ad group or asset group name, which is what an operator finds in Google Ads. */
+  name: string;
+  verdict: AdStrengthVerdict;
+  actionItems: string[];
+  /** Google's policy approval of an ad (#7398), or `null` when Google returned none (and always on an asset group). */
+  approval: GoogleAdApprovalVerdict | null;
+}
+
+/** How an ad's policy approval is shown (#7398). `disapproved` ads do not serve. */
+export interface GoogleAdApprovalVerdict {
+  label: string;
+  tone: GoogleStatusTone;
+  disapproved: boolean;
+}
+
+/** The campaign-level view of a read: its weakest rating, every item, and the suggestions de-duplicated. */
+export interface AdStrengthSummary {
+  /** The weakest RATED item's verdict, or the neutral one when nothing is rated yet. */
+  overall: AdStrengthVerdict;
+  items: AdStrengthSummaryItem[];
+  needsWorkCount: number;
+  /** How many listed ads Google disapproved (#7398): they do not serve. */
+  disapprovedCount: number;
+  /**
+   * The campaign's approval badge (#7398): the worst approval among its ads (Disapproved, then a limited approval,
+   * then Under review, then Approved), or `null` when no ad carried one.
+   */
+  approval: GoogleAdApprovalVerdict | null;
+  /** Every suggestion once, in first-seen order (compared trimmed and case-insensitively). */
+  actionItems: string[];
+  truncated: boolean;
+}
+
+/**
+ * The Abandon control on an "Already created" row (#7148): idle, asking the operator to confirm,
+ * sending, or showing why abandon failed (`message`).
+ */
+export interface CampaignAbandonControlState {
+  status: 'idle' | 'confirming' | 'working' | 'error';
+  message: string;
+}
+
+/** The Ad Strength panel's state on one "Already created" row. */
+export interface CampaignAdStrengthPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  summary: AdStrengthSummary | null;
+  message: string;
+}
+
+/**
+ * LinkedIn engagement over a monitor window as campaign-service sends it (lfx-v2-campaign-service#931). Every
+ * field is ABSENT when LinkedIn did not report it: not measured, never 0. `reach` and `frequency` are present only
+ * where the deployment reads reach. Which counts mean anything depends on the ad's format.
+ */
+export interface CampaignServiceLinkedInEngagement {
+  video_views?: number;
+  video_completions?: number;
+  landing_page_clicks?: number;
+  total_engagements?: number;
+  /** Document ad reads to 25%; LinkedIn has no "document opened" metric. */
+  document_first_quartile_completions?: number;
+  document_completions?: number;
+  /** LinkedIn's estimate of unique members reached. */
+  reach?: number;
+  /** Impressions per member reached. */
+  frequency?: number;
+}
+
+/** {@link CampaignServiceLinkedInEngagement} checked and in the UI's names; a field is absent when not measured. */
+export interface LinkedInEngagement {
+  videoViews?: number;
+  videoCompletions?: number;
+  landingPageClicks?: number;
+  totalEngagements?: number;
+  documentReads?: number;
+  documentCompletions?: number;
+  reach?: number;
+  frequency?: number;
+}
+
+/** One engagement column of a LinkedIn table (#7549). */
+export type LinkedInEngagementColumnKey = keyof LinkedInEngagement;
+
+/** A row an engagement table is built from: its counts, and the ad format its name states when known. */
+export interface LinkedInEngagementRowSource {
+  engagement?: LinkedInEngagement;
+  /** Free text (the campaign name's format segment, for one); only "video" and "document" in it are read. */
+  adFormat?: string;
+}
+
+/** An engagement column as a table heads it. */
+export interface LinkedInEngagementColumn {
+  key: LinkedInEngagementColumnKey;
+  label: string;
+  /** Read by screen readers after the label, e.g. what "Doc. 25%" means; empty when the label says it all. */
+  srLabel: string;
+}
+
+/**
+ * One LinkedIn creative's delivery over the window (lfx-v2-campaign-service#917). Counts LinkedIn did
+ * not report are ABSENT, never 0; `spend` is absent when LinkedIn's value was null or would not parse.
+ */
+export interface CampaignServiceCreativePerformanceRow {
+  /** LinkedIn's numeric creative id (the tail of `urn:li:sponsoredCreative:<id>`). */
+  creative_id: string;
+  impressions: number;
+  clicks: number;
+  /** Click-through rate in PERCENT, the account monitor rows' unit. */
+  ctr: number;
+  /** In the ad account's own currency, named by the read's `currency`. */
+  spend?: number;
+  conversions?: number;
+  leads?: number;
+  lead_form_opens?: number;
+  /** lfx-v2-campaign-service#931: the creative's engagement counts, reach and frequency; ABSENT when nothing was measured or on an older campaign-service. */
+  engagement?: CampaignServiceLinkedInEngagement;
+}
+
+/**
+ * campaign-service's `get-campaign-creative-performance` (lfx-v2-campaign-service#917): one LinkedIn
+ * campaign's performance per creative over the trailing `days`. A creative that did not deliver is
+ * absent (LinkedIn omits it).
+ */
+export interface CampaignServiceCreativePerformance {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `spend`; absent when the ad account's currency could not be read. */
+  currency?: string;
+  read_at: string;
+  creatives: CampaignServiceCreativePerformanceRow[];
+}
+
+/** One row of the creative table, every figure already as display text. */
+export interface CreativePerformanceTableRow {
+  creativeId: string;
+  impressions: string;
+  clicks: string;
+  ctr: string;
+  /** "Not measured" when LinkedIn reported no spend, never 0. */
+  spend: string;
+  conversions: string;
+  leads: string;
+  /** #7549: one text per column of the table's `engagementColumns`, in order. */
+  engagement: string[];
+}
+
+/** The creative table for one campaign: its rows plus what they cover. */
+export interface CreativePerformanceTable {
+  rows: CreativePerformanceTableRow[];
+  /** #7549: the engagement columns shown, by the creatives' format; empty when campaign-service sent none. */
+  engagementColumns: LinkedInEngagementColumn[];
+  /** "Spend (EUR)", or "Spend (currency not reported)". */
+  spendLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+}
+
+/**
+ * The creative table's state on one Optimize-tab LinkedIn row. `unavailable` is a deployment whose
+ * campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignCreativePerformancePanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: CreativePerformanceTable | null;
+  message: string;
+}
+
+/**
+ * One conversion rule's results for a LinkedIn campaign over the window (lfx-v2-campaign-service#938).
+ * A figure LinkedIn did not report is ABSENT, never 0; `rule_name` is absent when it could not be resolved.
+ */
+export interface CampaignServiceConversionRuleRow {
+  /** LinkedIn's numeric conversion rule id (the tail of `urn:lla:llaPartnerConversion:<id>`). */
+  rule_id: string;
+  rule_name?: string;
+  /** Post-click and post-view together. */
+  conversions?: number;
+  post_click_conversions?: number;
+  post_view_conversions?: number;
+  /** In the ad account's own currency, named by the read's `currency`. */
+  conversion_value?: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversion-performance` (lfx-v2-campaign-service#938): one LinkedIn
+ * campaign's conversions per conversion rule over the trailing `days`. A rule with nothing to report is
+ * absent (LinkedIn omits it).
+ */
+export interface CampaignServiceConversionPerformance {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversion_value`; absent when the ad account's currency could not be read. */
+  currency?: string;
+  read_at: string;
+  conversion_rules: CampaignServiceConversionRuleRow[];
+}
+
+/** One row of the conversions-by-rule table, every figure already as display text. */
+export interface ConversionPerformanceTableRow {
+  ruleId: string;
+  /** The rule's name, or "Rule <id>" when campaign-service could not resolve it. */
+  rule: string;
+  conversions: string;
+  postClick: string;
+  postView: string;
+  /** "Not measured" when LinkedIn reported no value, never 0. */
+  value: string;
+}
+
+/** The conversions-by-rule table for one campaign: its rows plus what they cover. */
+export interface ConversionPerformanceTable {
+  rows: ConversionPerformanceTableRow[];
+  /** "Value (EUR)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+}
+
+/**
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
+ * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
+ */
+export interface PerCampaignPerformanceReadCopy {
+  notServedCode: string;
+  unavailable: string;
+  errors: Readonly<Record<number, string>>;
+  fallback: string;
+  conflictFallback: string;
+}
+
+/**
+ * The conversions-by-rule table's state on one Optimize-tab LinkedIn row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignConversionPerformancePanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: ConversionPerformanceTable | null;
+  message: string;
+}
+
+/**
+ * One conversion action's results for a Google Ads campaign over the window (lfx-v2-campaign-service#952).
+ * `conversion_action_name` is absent when Google returned none.
+ */
+export interface CampaignServiceConversionActionRow {
+  /** Google's numeric conversion action id. */
+  conversion_action_id: string;
+  conversion_action_name?: string;
+  /** The conversions Google counts toward bidding; fractional under data-driven attribution. */
+  conversions: number;
+  /** Every conversion, including ones not counted in `conversions`. */
+  all_conversions: number;
+  /** In the Google Ads customer's own currency, named by the read's `currency`. */
+  conversions_value: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversions-by-action` (lfx-v2-campaign-service#952): one Google Ads
+ * campaign's conversions per conversion action over the trailing `days`, plus its view-through conversions,
+ * which Google reports for the campaign only. An action with nothing to report is absent.
+ */
+export interface CampaignServiceConversionsByAction {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversions_value`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  view_through_conversions: number;
+  actions: CampaignServiceConversionActionRow[];
+  /** True when the campaign had more than 100 actions; `actions` holds the first 100 by conversions. */
+  truncated: boolean;
+}
+
+/** One row of the Google conversions-by-action table, every figure already as display text. */
+export interface GoogleConversionsByActionTableRow {
+  actionId: string;
+  /** The action's name, or "Conversion action <id>" when Google returned none. */
+  action: string;
+  conversions: string;
+  allConversions: string;
+  /** "Not reported" when the figure was not a usable number. */
+  value: string;
+}
+
+/** The Google conversions-by-action table for one campaign: its rows plus what they cover. */
+export interface GoogleConversionsByActionTable {
+  rows: GoogleConversionsByActionTableRow[];
+  /** "Value (USD)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  /** The campaign's view-through conversions as display text: Google does not split them by action. */
+  viewThrough: string;
+  truncated: boolean;
+}
+
+/**
+ * The conversions-by-action table's state on one Optimize-tab Google row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleConversionsByActionPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleConversionsByActionTable | null;
+  message: string;
+}
+
+/**
+ * One row of campaign-service's `get-campaign-search-terms` (lfx-v2-campaign-service#935): a query that
+ * triggered the campaign's ads in one ad group over the window.
+ */
+export interface CampaignServiceSearchTermRow {
+  search_term: string;
+  ad_group_id: string;
+  /** Google's targeting status: ADDED, EXCLUDED, ADDED_EXCLUDED, NONE or UNKNOWN. */
+  status: string;
+  /** Already a targeted keyword. */
+  added: boolean;
+  /** Already matches a negative keyword: adding it again changes nothing. */
+  excluded: boolean;
+  impressions: number;
+  clicks: number;
+  /** In micro-units of the customer's own currency, named by the read's `currency`. */
+  cost_micros: number;
+  /** Fractional under data-driven attribution. */
+  conversions: number;
+}
+
+/**
+ * campaign-service's `get-campaign-search-terms` (lfx-v2-campaign-service#935): one Google Ads campaign's
+ * search terms over the trailing `days`, at most 200 by impressions.
+ */
+export interface CampaignServiceSearchTerms {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `cost_micros`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  terms: CampaignServiceSearchTermRow[];
+  /** More terms than `terms` holds were read. */
+  truncated: boolean;
+}
+
+/** Whether, and why not, a search term can be added as a negative keyword from its row. */
+export type GoogleSearchTermNegativeState = 'available' | 'excluded' | 'unsendable';
+
+/** One row of the search terms table, every figure already as display text. */
+export interface GoogleSearchTermsTableRow {
+  /** Unique in the table: the ad group and the term. */
+  key: string;
+  searchTerm: string;
+  /** The term as a negative keyword would be sent (spaces collapsed); `''` when it cannot be sent. */
+  negativeText: string;
+  status: string;
+  impressions: string;
+  clicks: string;
+  cost: string;
+  conversions: string;
+  negative: GoogleSearchTermNegativeState;
+  /** Already a targeted keyword: an Exact negative for it stops that keyword serving for this search. */
+  added: boolean;
+  /** Why the term cannot be sent as a negative keyword, for `unsendable`. */
+  unsendableReason: string;
+}
+
+/** The search terms table for one campaign. */
+export interface GoogleSearchTermsTable {
+  rows: GoogleSearchTermsTableRow[];
+  /** "Cost (USD)", or "Cost (currency not reported)". */
+  costLabel: string;
+  /** "20 Nov – 19 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  truncated: boolean;
+}
+
+/**
+ * The search terms panel's state on one Optimize-tab Google Ads row. `unavailable` is a deployment whose
+ * campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleSearchTermsPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleSearchTermsTable | null;
+  message: string;
+  /**
+   * The newest negative-keyword outcome sequence number when the read on screen began: outcomes up to it are
+   * superseded by the read, so only later ones change a row. Absent (0) before a read.
+   */
+  readAfterSeq?: number;
+}
+
+/** One search terms table row with its "Add as negative" action, as the panel renders it. */
+export interface GoogleSearchTermsDisplayRow extends GoogleSearchTermsTableRow {
+  action: GoogleSearchTermNegativeAction;
+}
+
+/** The "Add as negative" action of one search terms row, from the negative-keyword request state. */
+export interface GoogleSearchTermNegativeAction {
+  /** `none`: no button (already excluded or unsendable); `busy`: a write of the campaign is out. */
+  state: 'none' | 'available' | 'busy' | 'negative';
+  /** This term is in the request in flight. */
+  sending: boolean;
+  /** The last outcome's label ("Added", "Not confirmed"…), `''` before one. */
+  outcomeLabel: string;
+  outcomeDetail: string;
+  outcomeTone: 'none' | 'warning' | 'error';
+}
+
 /** One campaign's measurement, as campaign-service reports it. */
 export interface CampaignServiceCampaignMetrics {
   campaign_id: string;
@@ -9394,10 +13995,9 @@ export interface CampaignServiceCampaignMetrics {
   impressions: number;
   clicks: number;
   /**
-   * Cost in MICRO-UNITS. ALWAYS USD on LinkedIn (its Ad Analytics `costInUsd`, whatever the ad
-   * account bills in); the ad ACCOUNT's own currency everywhere else — Google Ads, Meta, Microsoft,
-   * Reddit (its report's "microcurrency") and X (`billed_charge_local_micro`), none of which the
-   * read names. campaign-service performs no FX conversion, so these must never be
+   * Cost in MICRO-UNITS of the ad ACCOUNT's own currency: on LinkedIn its `costInLocalCurrency`, named
+   * in `currency` (lfx-v2-campaign-service#825); on Google Ads, Meta, Microsoft, Reddit (its report's
+   * "microcurrency") and X (`billed_charge_local_micro`), unnamed. campaign-service performs no FX conversion, so these must never be
    * summed across platforms: the result would carry no currency and no meaning. Always 0 on the
    * email channel, which bills no per-send cost; do not blend that 0 into a cross-channel CPA.
    */
@@ -9412,11 +14012,13 @@ export interface CampaignServiceCampaignMetrics {
    * attribution, so 0.4 of a conversion is a real value. Do not round it, and in particular do
    * not treat a value below 1 as zero.
    *
-   * ABSENT means "not measured here", which is NOT a measured 0. Meta, X, Reddit and the email
-   * channel never report a campaign-level conversion count, and Microsoft omits it whenever the
-   * ConversionsQualified column is missing or any row's cell is blank — that column is only
-   * populated for accounts wired for Universal Event Tracking, and a partial column summed as
-   * though it were complete would understate the campaign. So a consumer must not render an
+   * ABSENT means "not measured here", which is NOT a measured 0. X and the email channel never
+   * report a campaign-level conversion count; Meta and Reddit report one only for a conversions
+   * campaign campaign-service created, while their deployment flag is on
+   * (lfx-v2-campaign-service#550, #860); and Microsoft omits it whenever the ConversionsQualified
+   * column is missing or any row's cell is blank — that column is only populated for accounts
+   * wired for Universal Event Tracking, and a partial column summed as though it were complete
+   * would understate the campaign. So a consumer must not render an
    * absent value as zero or fold it into a conversion total.
    *
    * Present ONLY when `conversions_status` is `reported` (lfx-v2-campaign-service#452). Read the
@@ -9431,6 +14033,48 @@ export interface CampaignServiceCampaignMetrics {
    * because an older campaign-service sends none, and that case keeps the previous behaviour.
    */
   conversions_status?: CampaignConversionsStatus;
+  /**
+   * Summed value of the conversions over the window, in WHOLE units of the ad account's own currency
+   * (not micros), which the read does not name. Present only when `conversions_status` is `reported`,
+   * and today only on Google Ads. ABSENT means "not measured here", never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Return on ad spend: `conversion_value` over cost in the same currency, a dimensionless RATIO (2.41
+   * means 2.41 per unit spent). ABSENT when that division is not a measurement (no value, no spend);
+   * a present 0 is a real measurement (spent, earned no value). Never render absent as 0.
+   */
+  roas?: number;
+  /**
+   * LinkedIn only (#825): the ISO 4217 code `cost_micros` is in. ABSENT on every other channel, and on
+   * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
+   */
+  currency?: string;
+  /*
+   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on). Every
+   * one is OPTIONAL and ABSENT when not measured, never a measured 0. `reach` and `frequency` are
+   * present only when Reddit's report was a single row for the window (unique users do not add up
+   * across rows); `frequency` is Reddit's own figure, never impressions over reach. The rest are sums
+   * over the report rows, absent when any row lacked the value.
+   */
+  /** Unique users who saw the ad over the window (REACH). */
+  reach?: number;
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  frequency?: number;
+  /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
+  engaged_clicks?: number;
+  /** Times the video began playing (VIDEO_STARTED). */
+  video_started?: number;
+  /** Times at least 3 seconds of the video played (VIDEO_WATCHED_3_SECONDS). */
+  video_watched_3_seconds?: number;
+  /** Times at least 25% of the video played. */
+  video_watched_25_percent?: number;
+  /** Times at least 50% of the video played. */
+  video_watched_50_percent?: number;
+  /** Times at least 75% of the video played. */
+  video_watched_75_percent?: number;
+  /** Times the whole video was watched. */
+  video_watched_100_percent?: number;
   email?: CampaignServiceEmailMetrics;
 }
 
@@ -9611,7 +14255,10 @@ export type CampaignSurveyStage = (typeof CAMPAIGN_SURVEY_STAGES)[number];
  * carry a stage — the brief payload, the copy request — take this union, while the places that
  * OFFER a choice take the surface's own list.
  */
-export type CampaignSendStage = CampaignEmailStage | CampaignSurveyStage;
+export type CampaignSendStage = CampaignEmailStage | CampaignSurveyStage | CampaignNewsletterStage;
+
+/** A stage on the NEWSLETTER surface: one issue of a brand's recurring newsletter. */
+export type CampaignNewsletterStage = (typeof CAMPAIGN_NEWSLETTER_STAGES)[number];
 
 /**
  * Requests a differently-styled draft of the same stage's copy from `generate-email-copy` --
@@ -9663,6 +14310,14 @@ export interface CampaignSurveyTypeOption {
   id: string;
   label: string;
   stage: CampaignSurveyStage;
+  keywords: readonly string[];
+}
+
+/** What the newsletter surface's type picker offers. Same shape as the email and survey options. */
+export interface CampaignNewsletterTypeOption {
+  id: string;
+  label: string;
+  stage: CampaignNewsletterStage;
   keywords: readonly string[];
 }
 
@@ -9735,6 +14390,17 @@ export interface AudienceDiscoveredList {
   hubspotUrl: string;
 }
 
+/** The three sections the review grid sorts its signals into. */
+export type AudienceSignalGroupId = 'event' | 'opt_ins' | 'other';
+
+/** One section of the review grid: a heading over the signals that belong together. */
+export interface AudienceSignalGroup {
+  id: AudienceSignalGroupId;
+  label: string;
+  description: string;
+  signals: readonly AudienceSignal[];
+}
+
 /** One bucket in the review grid: a signal plus the lists classified into it. */
 export interface AudienceCardBucket {
   signal: AudienceSignal;
@@ -9795,6 +14461,11 @@ export interface AudienceListBrief {
   name: string;
   size?: number;
   missing: boolean;
+  /**
+   * The read of this list failed (a throttle, a timeout), so whether it exists is unknown. Never
+   * true together with `missing`. A list in this state is not reused automatically.
+   */
+  unresolved?: boolean;
   resolvedFromLegacyId?: string;
   /** Deep link to the list in HubSpot; absent when the list no longer resolves. */
   hubspotUrl?: string;
@@ -9832,6 +14503,161 @@ export interface AudienceLastSentEmail {
   subject?: string;
   /** Why this send is listed — a brand-only row is weaker precedent than one named for the event. */
   matchReason?: AudienceLastSentMatchReason;
+  /**
+   * Brand newsletters only, on the newest issue: the brand site or blog that issue links to, where
+   * the next issue's offers and news are found.
+   */
+  sourceUrl?: string;
+  /**
+   * Brand newsletters only, on the newest issue: the image that issue opens with, which the next
+   * issue keeps unless it supplies its own (`HubSpotStagingConfig.heroAssetId` / `heroImageUrl`).
+   */
+  headerImage?: AudienceHeaderImage;
+  /**
+   * Brand newsletters only, on the newest issue: the images in that issue's content, between its
+   * header and footer, in reading order. Each is an image slot the next issue keeps or fills
+   * (`HubSpotCampaignCreateRequest.bodyImages`); `position` says where in the copy its slot line goes.
+   */
+  bodyImages?: AudienceContentImage[];
+}
+
+/** The image a sent email opens with, as campaign-service read it from the email's draft. */
+export interface AudienceHeaderImage {
+  /** Where HubSpot hosts the image. */
+  src: string;
+  alt?: string;
+  /** Where the image links, when it does. */
+  link?: string;
+}
+
+/**
+ * An image in a sent newsletter's content, as campaign-service read it from the email's draft:
+ * image slot N is the Nth of these in reading order.
+ */
+export interface AudienceContentImage extends AudienceHeaderImage {
+  /**
+   * How far through the issue's content the image sat, 0 (before any block) to 1 (after all of
+   * them): the share of the content blocks above it, as campaign-service reports it. The next
+   * issue's copy gets the slot line at the matching share of its own sections.
+   */
+  position: number;
+}
+
+/** The hero fields of a staging config a newsletter's header choice fills (`newsletterHeaderStagingConfig`). */
+export type NewsletterHeaderStagingConfig = Pick<HubSpotCampaignCreateRequest, 'heroAssetId' | 'heroImageUrl' | 'heroLinkUrl' | 'heroImageAlt'>;
+
+/** The `bodyImages` field of a staging config a newsletter's image-slot choices fill (`newsletterBodyImagesStagingConfig`). */
+export type NewsletterBodyImagesStagingConfig = Pick<HubSpotCampaignCreateRequest, 'bodyImages'>;
+
+/**
+ * What the BFF learned about a staged email's STORED brief for a create (`CampaignServiceClient.newsletterBriefNoteLinks`):
+ * the addresses a newsletter's notes carry, and whether the brief was READ as a newsletter. `newsletter` is false for a read
+ * that failed: such a brief may be a newsletter, so its links are judged by an empty notes list (nothing vouched for), but
+ * nothing a newsletter alone may send (its image slots, its subject-only A/B test) is let through on a guess.
+ */
+export interface NewsletterBriefNoteLinks {
+  links: string[];
+  newsletter: boolean;
+  /**
+   * True when the brief could not be read (not found, unreadable, or the read failed), so whether it is a newsletter's
+   * is unknown rather than known to be no. A create that carries newsletter-only settings is then refused rather than
+   * staged without them: see `CampaignController.emailNoteLinksToVouch`.
+   */
+  unconfirmed: boolean;
+}
+
+/** One image slot as the newsletter images control mounts it: its number, the previous issue's image there, and the notes link offered for it. */
+export interface NewsletterBodyImageSlotInput {
+  slot: number;
+  previous: AudienceContentImage | null;
+  noteLink: string;
+  /** The slot's choice to restore when the control mounts again for the same brief; null for none. */
+  restore: NewsletterBodyImageChoice | null;
+}
+
+/** How a newsletter issue's header image is chosen on Implement: `keep` the previous issue's, `upload` a file, or `link` to a hosted image. */
+export type NewsletterHeaderImageMode = 'keep' | 'upload' | 'link';
+
+/**
+ * The header-image choice the newsletter header control reports, already normalised for the
+ * staging payload: `assetId` is set for `upload` once the file is stored, `imageUrl` for `link`
+ * (a Google Drive share link already turned into its download form), and `ready` says whether a
+ * stage may proceed with it (`keep` always; the others once they name an image).
+ *
+ * `previewUrl` and `previewName` are for the email preview, not the payload: the picture the
+ * operator's browser may load for the choice (the previous header on a HubSpot host, an uploaded
+ * file as a local `blob:` URL, a link on a trusted host; `''` otherwise) and what to call it when
+ * it is named rather than loaded (the previous header's label, the file name, the link's host).
+ */
+export interface NewsletterHeaderImageChoice {
+  mode: NewsletterHeaderImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+}
+
+/**
+ * How one of a newsletter issue's image slots is filled on Implement: `keep` the previous issue's
+ * image in it, `notes` an image link found in the issue's notes, `upload` a file, or `link` a pasted
+ * image address.
+ */
+export type NewsletterBodyImageMode = 'keep' | 'notes' | 'upload' | 'link';
+
+/**
+ * One image slot's choice, as the newsletter body-images control reports it: the same shape as
+ * `NewsletterHeaderImageChoice`, for the slot numbered `slot` (1-based, the order of the previous
+ * issue's images and of the `[Image N]` lines in the copy). `assetId` is set for `upload` once the
+ * file is stored, `imageUrl` for `notes` and `link` (a Google Drive share link already in its
+ * download form), and `ready` says whether a stage may proceed with it. `previous` is the previous
+ * issue's image in this slot, when it had one, so the control can show what `keep` keeps.
+ */
+export interface NewsletterBodyImageChoice {
+  slot: number;
+  mode: NewsletterBodyImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+  previous?: AudienceContentImage;
+  /**
+   * On a `keep`, the notes image link the operator turned down for this slot, if any: a re-mounted
+   * control keeps it turned down rather than choosing it again while the notes still name it.
+   */
+  declinedNoteLink?: string;
+}
+
+/**
+ * One image slot as the email preview shows it, beside the body: the picture the operator's
+ * browser may load for the slot's choice (`src`, `''` when the image is named rather than
+ * loaded), its alt text, and the preview's one-line account of the choice (`caption`).
+ */
+export interface NewsletterBodyImagePreview {
+  slot: number;
+  src: string;
+  alt: string;
+  caption: string;
+}
+
+/**
+ * One image slot of a newsletter issue in the staging payload (`HubSpotCampaignCreateRequest.bodyImages`):
+ * the Nth entry is slot N. An empty entry keeps the previous issue's image in that slot.
+ */
+export interface HubSpotBodyImageRequest {
+  /** A hosted image to copy into the slot. Ignored beside `assetId`. */
+  imageUrl?: string;
+  /** A creative asset stored for this brief to put in the slot. */
+  assetId?: string;
+  /** The image's alt text; empty keeps the previous issue's. */
+  alt?: string;
+  /** Where the image links; empty keeps the previous issue's. */
+  link?: string;
 }
 
 export type AudienceLastSentMatchReason = 'event_name' | 'subject' | 'related_words' | 'brand_only';
@@ -9867,6 +14693,132 @@ export interface AudiencePreviewCountRequest {
   listIds: string[];
 }
 
+/**
+ * Which outcome a list description reports.
+ *
+ * `static` is an answer, not a failure: a MANUAL or SNAPSHOT list has members added by hand or by
+ * import and no rules to describe. `not_found` is HubSpot's 404; `unreadable` is any other read
+ * failure, so the list may well still exist.
+ */
+export type AudienceListDescriptionStatus = 'described' | 'static' | 'not_found' | 'unreadable';
+
+/** One group of a list's rules: a contact is in the group when every condition holds. */
+export interface AudienceRuleGroup {
+  conditions: string[];
+}
+
+/**
+ * A plain-English reading of who a HubSpot contact list contains, rendered by campaign-service
+ * from the list's filter tree. Deterministic, not model-written, so each condition says exactly
+ * what one HubSpot filter does.
+ */
+/** One rule group of a list description, as campaign-service sends it (`POST /audience-builder/lists/describe`). */
+export interface AudienceWireRuleGroup {
+  conditions?: string[];
+}
+
+/** One list description, as campaign-service sends it; the BFF maps it onto `AudienceListDescription`. */
+export interface AudienceWireListDescription {
+  list_id: string;
+  name?: string;
+  size?: number;
+  processing_type?: string;
+  hubspot_url?: string;
+  status?: string;
+  summary?: string;
+  match?: string;
+  groups?: AudienceWireRuleGroup[];
+  complete?: boolean;
+}
+
+/** `GET /audience-builder/newsletter-brands`, as campaign-service sends it. */
+export interface AudienceWireNewsletterBrandsResponse {
+  brands?: { brand: string; latest_email_name: string; latest_sent_at?: string; issues: number }[];
+}
+
+export interface AudienceListDescription {
+  listId: string;
+  /** Empty when the list could not be read. */
+  name: string;
+  /** Absent when HubSpot reported no size, which is not the same as an empty list. */
+  size?: number;
+  /** HubSpot's processingType as reported: DYNAMIC, MANUAL or SNAPSHOT. */
+  processingType?: string;
+  hubspotUrl: string;
+  status: AudienceListDescriptionStatus;
+  /** One sentence on who the list contains. */
+  summary: string;
+  /** How the groups combine: `any` (in ANY group) or `all` (in EVERY group). */
+  match: 'any' | 'all';
+  /** Empty unless `status` is `described`. */
+  groups: AudienceRuleGroup[];
+  /** False when some rule had a shape campaign-service does not model and is named only generically. */
+  complete: boolean;
+}
+
+export interface AudienceDescribeListsRequest {
+  listIds: string[];
+}
+
+/**
+ * One list in the Audience tab's "What this audience means" panel: the list as the tab knows it
+ * (name, size, link) and campaign-service's description of its rules once it has arrived.
+ */
+export interface AudienceSelectionSummaryItem {
+  listId: string;
+  name: string;
+  /** Known size, from the description or anything the tab has seen; absent when unknown. */
+  size?: number;
+  hubspotUrl: string;
+  /** Null until the description arrives (or when it could not be fetched). */
+  description: AudienceListDescription | null;
+}
+
+/** A summary item as the "What this audience means" panel renders it. */
+export interface AudienceSelectionSummaryRow {
+  item: AudienceSelectionSummaryItem;
+  /**
+   * The description to show, or null when there is none to show: not read yet, or a placeholder for
+   * a list the describe call did not answer for (it carries no summary), which reads as "could not be read".
+   */
+  shownDescription: AudienceListDescription | null;
+  /** HubSpot's processingType in HubSpot's own words ("Active list"); '' when unknown. */
+  kindLabel: string;
+  /** Whether the rules are worth expanding: more than the one sentence the summary already says. */
+  expandable: boolean;
+  ruleCount: number;
+}
+
+/**
+ * The brand-and-event scope the email template picker searches with before anyone has typed.
+ *
+ * Derived from the brief's event details by `deriveEmailTemplateScope`. `phrases` go to
+ * campaign-service's `match` search (whole words, ANY phrase); `editionTerms` and `year` are
+ * matched here, on the rows that come back, to tell THIS edition's templates from the brand's
+ * other editions.
+ */
+export interface CampaignEmailTemplateScope {
+  /** Display name of the brand, e.g. "KubeCon + CloudNativeCon". */
+  label: string;
+  /** Display name of this edition, e.g. "North America 2026". Empty when nothing names one. */
+  editionLabel: string;
+  /** Brand phrases for the server-side search, lower-cased. Never empty when a scope exists. */
+  phrases: string[];
+  /** Lower-cased location words naming this edition ("north america", "na", "salt lake city"). */
+  editionTerms: string[];
+  /** The edition's year, or '' when the event names none. */
+  year: string;
+  /**
+   * The edition's first day as `YYYY-MM-DD`, read from the brief's free-text dates; '' when they
+   * name none. With it, a template edited too long before or after the edition counts as another
+   * edition even when its name carries no year; without it, the year alone bounds the edit date.
+   */
+  editionStart: string;
+}
+
+/** Where a template sits relative to the event the email is for. */
+export type CampaignEmailTemplateFit = 'this-edition' | 'other-edition' | 'excluded';
+
 export interface AudienceComposeMasterRequest {
   listIds: string[];
   /** Overrides the derived `<YYQN> - <Brand> - <Event> - Master` name when non-empty. */
@@ -9879,6 +14831,8 @@ export interface AudienceComposeMasterRequest {
   excludeListIds?: string[];
   /** Edition (event name with year) whose current registrants the master also excludes. */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the master also excludes, one list each. */
+  currentRegistrantsEvents?: string[];
   /**
    * Attach the composed master to this brief, as its built send audience.
    *
@@ -10037,6 +14991,8 @@ export interface AudienceAttachExistingRequestBase {
    * `<edition> - Current Registrants` list campaign-service finds or creates by name.
    */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the send also suppresses, one list each. */
+  currentRegistrantsEvents?: string[];
   /** Human-readable note recorded on the audience row; upstream derives one when omitted. */
   inclusionSummary?: string;
 }
@@ -10342,7 +15298,13 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick' | 'survey';
+
+/** A survey or report audience redraft waiting for the operator to confirm it over the audience already drafted. */
+export interface AudienceSurveyRedraft {
+  stage: CampaignSurveyStage;
+  sourceText: string;
+}
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {
@@ -10496,3 +15458,131 @@ export interface AudienceBuilderCapabilities {
  * or `unconfirmed` (it may exist; search before creating again).
  */
 export type AudienceCustomCreateOutcome = { kind: 'created'; list: AudienceComposedList } | { kind: 'unconfirmed'; name: string };
+
+/** One upcoming Linux Foundation event, as the events site lists it, for the event picker. */
+export interface CampaignUpcomingEvent {
+  /** The events site's id for the event. */
+  id: string;
+  /** Name as the events site lists it. It carries no year. */
+  name: string;
+  /** The event's page. */
+  url: string;
+  /** First and last day, `YYYY-MM-DD`; absent when the site lists no date. */
+  startDate?: string;
+  endDate?: string;
+  /** Absent for a virtual event. */
+  city?: string;
+  country?: string;
+  virtual: boolean;
+}
+
+/** The upcoming events, soonest first. */
+export interface CampaignUpcomingEventsResult {
+  events: CampaignUpcomingEvent[];
+  /** True when the events site could not be re-read and an earlier copy is returned. */
+  stale: boolean;
+}
+
+/** How the Plan tab takes the event page: picked from the upcoming events, or typed as a URL. */
+export type CampaignEventEntryMode = 'pick' | 'url';
+
+/** Where the event picker's read of the upcoming events stands. */
+export interface CampaignUpcomingEventsState {
+  status: 'loading' | 'loaded' | 'failed';
+  events: CampaignUpcomingEvent[];
+  stale: boolean;
+}
+
+/** One row of the event picker: the event's page and the text shown and searched. */
+export interface CampaignUpcomingEventOption {
+  url: string;
+  label: string;
+}
+
+/** A brand that has sent at least one HubSpot newsletter, for the newsletter brand picker. */
+export interface AudienceNewsletterBrand {
+  brand: string;
+  latestEmailName: string;
+  /** RFC 3339; absent when the portal reported no send date. */
+  latestSentAt?: string;
+  issues: number;
+}
+
+/**
+ * What the campaigns page's FIRST selector offers: the program types, plus Newsletter. Newsletter
+ * is a UI-only choice, not a `CampaignProgramType`: a newsletter brief is stored under the default
+ * program upstream, and choosing it switches the send surface to `newsletter`.
+ */
+export type CampaignProgramPickerId = CampaignProgramType | 'newsletter';
+
+export interface CampaignProgramPickerOption {
+  id: CampaignProgramPickerId;
+  label: string;
+}
+
+/** Where a newsletter's recipients stand on Implement. */
+export type CampaignNewsletterAudienceState = 'idle' | 'loading' | 'attached' | 'suggested' | 'failed';
+
+/** Where one step of a newsletter's preparation stands, as `lfx-newsletter-progress` draws it. */
+export type NewsletterProgressStepState = 'pending' | 'active' | 'done' | 'failed' | 'skipped';
+
+/**
+ * One step of a newsletter's portal reads or staging, for the progress panel. The steps are the
+ * page's own account of what it is waiting on, not a progress channel from campaign-service.
+ */
+export interface NewsletterProgressStep {
+  key: string;
+  label: string;
+  state: NewsletterProgressStepState;
+  /** One line under the step, such as what a failure or a skip means for the operator. */
+  hint?: string;
+}
+
+/** One list in a newsletter audience suggestion. */
+export interface CampaignNewsletterAudienceList {
+  listId: string;
+  name: string;
+  size?: number;
+}
+
+/**
+ * The recipients suggested for a newsletter whose previous issue could not be reused as it was:
+ * the brand's newsletter subscription lists and the suppressions every send keeps.
+ */
+export interface CampaignNewsletterAudienceSuggestion {
+  includeLists: CampaignNewsletterAudienceList[];
+  suppressionLists: CampaignNewsletterAudienceList[];
+  /** Name of the previous issue, when there was one but its lists could not be read or reused. */
+  precedentName?: string;
+}
+
+/** What a newsletter suggestion is: an offer or discount, a call for papers, an event, a free report, or a post. */
+export type CampaignNewsletterSuggestionKind = 'offer' | 'cfp' | 'event' | 'report' | 'post';
+
+/** One item found on the brand's site that the next newsletter issue could carry. */
+export interface CampaignNewsletterSuggestion {
+  kind: CampaignNewsletterSuggestionKind;
+  title: string;
+  /** One line: what it is, the code or price, who it is for, as the page states it. */
+  detail: string;
+  /** The deadline or end date the page states, YYYY-MM-DD; '' when it states none. */
+  deadline: string;
+  /** The item's link, verified to appear on the page it came from. */
+  url: string;
+  /** The page the item was found on. */
+  sourceUrl: string;
+}
+
+/** Ask for suggestions from up to `CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS` pages of the brand's site. */
+export interface CampaignNewsletterSuggestionsRequest {
+  urls: string[];
+  brand: string;
+  /** Drop items whose deadline is before this date (YYYY-MM-DD): the issue's planned send date. Defaults to today. */
+  notBefore?: string;
+}
+
+export interface CampaignNewsletterSuggestionsResult {
+  items: CampaignNewsletterSuggestion[];
+  /** Pages that could not be read or understood; the items come from the rest. */
+  failedUrls: string[];
+}

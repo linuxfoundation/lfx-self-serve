@@ -1,6 +1,6 @@
 # End-to-End Testing Architecture
 
-E2E tests live in `apps/lfx-one/e2e/` and are driven by Playwright. This doc covers the dual-architecture approach, the `data-testid` conventions, and the Auth0 global-setup strategy. The suite covers most feature modules (badges, meetings, committees, org dashboards, formation checklist, docs, etc.); new specs should follow the same patterns as the representative examples below.
+E2E tests live in `apps/lfx-one/e2e/` and are driven by Playwright. This doc covers the dual-architecture approach, the `data-testid` conventions, and the Auth0 global-setup strategy. The suite covers most feature modules (badges, meetings, committees, org dashboards, formations, docs, etc.); new specs should follow the same patterns as the representative examples below.
 
 ## Current State
 
@@ -11,13 +11,9 @@ apps/lfx-one/
 │   ├── marketing-dashboard.spec.ts                  # content-based
 │   ├── profile-identities-verify.spec.ts            # content-based
 │   ├── profile-identities-verify-robust.spec.ts     # structural
-│   ├── formation-checklist.spec.ts                  # content-based
-│   ├── formation-checklist-robust.spec.ts           # structural
-│   ├── pending-actions-formation-item.spec.ts       # content-based — Me-lens row → checklist ?item= deep link (#2732)
-│   ├── pending-actions-formation-item-robust.spec.ts # structural
-│   ├── formation-sidebar.spec.ts                    # content-based — formation-stage project sidebar + overview redirect (#2754, #3059)
+│   ├── formation-sidebar.spec.ts                    # content-based — formation-stage project sidebar and the /project/formation redirect (#3059, #7028)
 │   ├── formation-sidebar-robust.spec.ts             # structural
-│   ├── my-formations.spec.ts                        # content-based — Me-lens My Formations page (#2753)
+│   ├── my-formations.spec.ts                        # content-based — Me-lens My Formations page (#2753, #7028)
 │   ├── my-formations-robust.spec.ts                 # structural
 │   ├── project-proposals.spec.ts                    # content-based — Propose a project intake, Submitted proposals, LF queue (#3037)
 │   ├── project-proposals-robust.spec.ts             # structural
@@ -29,14 +25,14 @@ apps/lfx-one/
 │   └── helpers/
 │       ├── auth.helper.ts           # Auth0 login helper
 │       ├── api-mock.helper.ts       # page.route() utilities
-│       ├── formation-api-mock.helper.ts # page.route() utilities for the formation checklist/queue
-│       ├── formation-checklist.helper.ts # navigation + route-mock bundles for the checklist hosts, the Me-dashboard formation row and the My Formations page
+│       ├── formation-api-mock.helper.ts # page.route() utilities for the formation people card and the queue
+│       ├── formation-page.helper.ts # navigation + route-mock bundles for the formation page, the queue and the My Formations page
 │       └── global-setup.ts          # runs once before the suite, saves auth state
 ├── playwright/
 │   └── .auth/user.json              # auth state produced by global-setup (gitignored)
 ├── scripts/
 │   └── check-e2e-collection.mjs     # CI collection-integrity guard (see below)
-└── playwright.config.ts             # dev server + 3 browser projects
+└── playwright.config.ts             # dev server + 5 browser projects
 ```
 
 Run the suite:
@@ -185,13 +181,24 @@ test('filter button aria-label updates when a filter is active', async ({ page }
 
 ## Browser Projects
 
-`playwright.config.ts` defines three projects, all sharing the saved auth state under `playwright/.auth/user.json`:
+`playwright.config.ts` defines five projects, all sharing the saved auth state under `playwright/.auth/user.json`:
 
-| Project         | Device          | Workers            | Notes                                            |
-| --------------- | --------------- | ------------------ | ------------------------------------------------ |
-| `chromium`      | Desktop Chrome  | default (parallel) | Primary dev target.                              |
-| `firefox`       | Desktop Firefox | default (parallel) | Increased `actionTimeout` / `navigationTimeout`. |
-| `mobile-chrome` | Pixel 5 (touch) | 1                  | Single worker to avoid resource contention.      |
+| Project         | Device            | Workers            | Specs               | Notes                                                 |
+| --------------- | ----------------- | ------------------ | ------------------- | ----------------------------------------------------- |
+| `chromium`      | Desktop Chrome    | default (parallel) | all                 | Primary dev target.                                   |
+| `firefox`       | Desktop Firefox   | default (parallel) | all                 | Increased `actionTimeout` / `navigationTimeout`.      |
+| `webkit`        | Desktop Safari    | 1                  | `**/mktg-*.spec.ts` | Marketing OS only. Stands in for Safari on macOS.     |
+| `mobile-chrome` | Pixel 5 (touch)   | 1                  | all                 | Single worker to avoid resource contention.           |
+| `mobile-safari` | iPhone 14 (touch) | 1                  | `**/mktg-*.spec.ts` | Marketing OS only. WebKit with the iPhone descriptor. |
+
+The two WebKit projects run only the Marketing OS specs (`e2e/mktg-*.spec.ts`); both take the glob from the `MKTG_OS_SPECS` constant in the config, so they always cover the same files. A Marketing OS spec must keep the `mktg-` prefix to be picked up. Install the browser once with `yarn playwright install webkit` (from `apps/lfx-one`; Chromium must be installed too, because global setup signs in with it), then:
+
+```bash
+yarn playwright test --project=webkit          # desktop Safari
+yarn playwright test --project=mobile-safari   # iPhone emulation
+```
+
+`mobile-safari` is WebKit with the iPhone 14 user agent, touch and scale factor. The iPhone viewport applies only to a spec that does not set its own: a spec-level `viewport` or `page.setViewportSize(...)` overrides the project's device, and most Marketing OS specs pin a desktop width (1280 or 1440), so they run the desktop layout here. A green `mobile-safari` run is therefore not "green at phone width" for those specs. It is not the phone either: the native print sheet and AirPrint are checked by hand in Safari on iOS. A plain `yarn e2e` runs every project, the two WebKit ones included.
 
 Parallelism is on by default (`fullyParallel: true`). CI caps workers to 1 and enables 2 retries.
 
@@ -277,7 +284,7 @@ A spec file that throws while loading and a spec file with nothing in it both re
 1. Playwright reports any collection error (a spec threw while loading, or a `forbidOnly` violation from a stray `test.only`), or
 2. a `*.spec.ts` file on disk under `e2e/` is missing from the collected set — catches a file that loads cleanly but silently contributes zero tests.
 
-It's wired into the `quality-checks` job in `.github/workflows/quality-check.yml`, so it runs on every PR regardless of whether the full `e2e-tests` job is enabled.
+It's wired into the `types` job (**Static Checks (types)**) in `.github/workflows/quality-check.yml`, so it runs on every PR regardless of whether the full `e2e-tests` job is enabled.
 
 ## Debugging
 

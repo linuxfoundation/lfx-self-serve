@@ -16,6 +16,7 @@ import type {
 import { isMailtoSafeEmail, orgKeyContactRolePillClass, orgPersonCodeCount } from '@lfx-one/shared/utils';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 
 const compareLabels = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base' });
@@ -23,7 +24,7 @@ const compareLabels = (a: string, b: string): number => a.localeCompare(b, undef
 /** Shared Org Lens person-detail drawer — opened via PersonDetailDrawerService (LFXV2-2195). */
 @Component({
   selector: 'lfx-person-detail-drawer',
-  imports: [DatePipe, DecimalPipe, DrawerModule, TooltipModule],
+  imports: [DatePipe, DecimalPipe, DrawerModule, DrawerOverlayDirective, TooltipModule],
   templateUrl: './person-detail-drawer.component.html',
 })
 export class PersonDetailDrawerComponent implements OnDestroy {
@@ -61,6 +62,7 @@ export class PersonDetailDrawerComponent implements OnDestroy {
   protected readonly companyEmailsUnlinked: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'unlinked_identity');
   protected readonly companyEmailsUnconfirmed: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'unconfirmed');
   protected readonly companyEmailsNoIdentity: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'no_identity');
+  protected readonly companyEmailsNoCompanyAccount: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'no_company_account');
   protected readonly companyEmailsNoneOnFile: Signal<boolean> = computed(() => this.drawer.companyEmailsResolved() && this.companyEmails().length === 0);
 
   public ngOnDestroy(): void {

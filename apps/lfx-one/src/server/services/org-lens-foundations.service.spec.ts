@@ -71,6 +71,19 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
     expect(mainBinds).toEqual(['acc-1']);
   });
 
+  it('reports only whether the company holds a board seat and a committee seat on each foundation, as yes or no', async () => {
+    execute.mockImplementation(async (sql: string) =>
+      sql.includes('ORG_MAINTAINER_ROLES')
+        ? { rows: [] }
+        : { rows: [{ ...projectRow('lf-project', true), BOARD_MEMBER_SEAT_COUNT: 2, COMMITTEE_MEMBER_SEAT_COUNT: 0 }] }
+    );
+
+    const response = await new OrgLensFoundationsService().getFoundationsAndProjects('acc-1');
+
+    expect(response.rows[0]?.governanceSeats).toEqual({ boardMember: true, committeeMember: false });
+    expect(response.statStrip).not.toHaveProperty('governanceRoles');
+  });
+
   it('serves the section with unavailable (null) roles, not zero, and never stores it, when the roles table is missing', async () => {
     execute.mockImplementation(async (sql: string) => {
       if (sql.includes('ORG_MAINTAINER_ROLES')) throw new Error(MISSING_ROLES);
@@ -88,7 +101,7 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
   });
 
   // lfx-self-serve#4685: the company's per-project roles leave team members out, as the Overview's Maintainer roles card.
-  it("leaves CDP team members' roles out of the per-project counts, under a new cache key", async () => {
+  it("leaves CDP team members' roles out of the per-project counts", async () => {
     execute.mockImplementation(async (sql: string) =>
       sql.includes('ORG_MAINTAINER_ROLES') ? { rows: [{ PROJECT_ID: 'lf-project', MAINTAINER_ROLES: 2 }] } : { rows: [projectRow('lf-project', true)] }
     );
@@ -98,7 +111,6 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
     const [rolesSql, , options] = execute.mock.calls.find(([sql]) => String(sql).includes('ORG_MAINTAINER_ROLES'))!;
     expect(rolesSql).toContain('AND NOT COALESCE(IS_CDP_TEAM_MEMBER, FALSE)');
     expect(options).toMatchObject({ expectMissingObject: 'ORG_MAINTAINER_ROLES', expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER' });
-    expect(withOrgCache.mock.calls[0]?.[1]).toBe('foundations:v4');
   });
 
   it('counts team members, and never stores the section, while the roles table has no team-member flag yet', async () => {

@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { AUDIENCE_CUSTOM_OPERATORS, AUDIENCE_SPEAKER_SCOPES } from '@lfx-one/shared/constants';
+import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
+  AUDIENCE_ATTACH_MAX_LIST_IDS,
+  AUDIENCE_CUSTOM_OPERATORS,
+  AUDIENCE_PREVIEW_MAX_LIST_IDS,
+  AUDIENCE_SPEAKER_SCOPES,
+} from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,8 +31,12 @@ const proxyMethods = {
   searchLists: vi.fn(),
   getSuppressionLists: vi.fn(),
   getLastSent: vi.fn(),
+  getBrandNewsletters: vi.fn(),
+  getNewsletterBrands: vi.fn(),
+  getUpcomingEvents: vi.fn(),
   getExistingMasterLists: vi.fn(),
   previewCount: vi.fn(),
+  describeLists: vi.fn(),
   composeMaster: vi.fn(),
   attachExisting: vi.fn(),
   runQa: vi.fn(),
@@ -409,6 +419,75 @@ describe('getLastSent', () => {
   });
 });
 
+describe('getUpcomingEvents', () => {
+  it('requires a project', async () => {
+    await controller.getUpcomingEvents(buildReq({}, { project: undefined }), buildRes(), next);
+
+    expect(proxyMethods.getUpcomingEvents).not.toHaveBeenCalled();
+  });
+
+  it('passes the project through and returns the listing', async () => {
+    const listing = { events: [{ id: '31', name: 'Synthetic Summit', url: 'https://events.example.org/synthetic-summit/', virtual: false }], stale: false };
+    proxyMethods.getUpcomingEvents.mockResolvedValue(listing);
+    const res = buildRes();
+
+    await controller.getUpcomingEvents(buildReq({}, {}), res, next);
+
+    expect(proxyMethods.getUpcomingEvents).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    expect(res.json).toHaveBeenCalledWith(listing);
+  });
+
+  it('hands an upstream failure to the error handler', async () => {
+    const failure = new Error('upstream 503');
+    proxyMethods.getUpcomingEvents.mockRejectedValue(failure);
+
+    await controller.getUpcomingEvents(buildReq({}, {}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(failure);
+  });
+});
+
+describe('getNewsletterBrands', () => {
+  it('requires a project', async () => {
+    await controller.getNewsletterBrands(buildReq({}, { project: undefined }), buildRes(), next);
+
+    expect(proxyMethods.getNewsletterBrands).not.toHaveBeenCalled();
+  });
+
+  it('passes the project through and returns the brands', async () => {
+    proxyMethods.getNewsletterBrands.mockResolvedValue([{ brand: 'OpenSSF', latestEmailName: 'x', issues: 1 }]);
+    const res = buildRes();
+
+    await controller.getNewsletterBrands(buildReq({}, {}), res, next);
+
+    expect(proxyMethods.getNewsletterBrands).toHaveBeenCalledWith(expect.anything(), 'tlf');
+  });
+});
+
+describe('getBrandNewsletters', () => {
+  it('requires a brand', async () => {
+    await controller.getBrandNewsletters(buildReq({}, {}), buildRes(), next);
+
+    expect(proxyMethods.getBrandNewsletters).not.toHaveBeenCalled();
+    expect(nextError(next)).toBeInstanceOf(ServiceValidationError);
+  });
+
+  it("refuses a brand over upstream's 120-character limit", async () => {
+    await controller.getBrandNewsletters(buildReq({}, { brand: 'x'.repeat(121) }), buildRes(), next);
+
+    expect(proxyMethods.getBrandNewsletters).not.toHaveBeenCalled();
+    expect(nextError(next)).toBeInstanceOf(ServiceValidationError);
+  });
+
+  it('passes the brand through with the limit clamped', async () => {
+    proxyMethods.getBrandNewsletters.mockResolvedValue([]);
+
+    await controller.getBrandNewsletters(buildReq({}, { brand: 'OpenSSF', limit: '50' }), buildRes(), next);
+
+    expect(proxyMethods.getBrandNewsletters).toHaveBeenCalledWith(expect.anything(), 'tlf', 'OpenSSF', 10);
+  });
+});
+
 describe('getExistingMasterLists', () => {
   it('requires an event name', async () => {
     await controller.getExistingMasterLists(buildReq({}, { brandShort: 'CNCF' }), buildRes(), next);
@@ -458,6 +537,42 @@ describe('previewCount', () => {
   });
 });
 
+describe('describeLists', () => {
+  it('answers an empty selection itself with no descriptions', async () => {
+    const res = buildRes();
+
+    await controller.describeLists(buildReq({ listIds: [] }), res, next);
+
+    // Upstream's `list_ids` has `MinLength(1)`; "nothing selected" has an empty answer.
+    expect(proxyMethods.describeLists).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith([]);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-array and an over-long selection before calling upstream', async () => {
+    await controller.describeLists(buildReq({ listIds: '10' }), buildRes(), next);
+    expect(nextError(next)).toBeInstanceOf(ServiceValidationError);
+
+    const tooMany = vi.fn();
+    const ids = Array.from({ length: 26 }, (_, i) => String(i + 1));
+    await controller.describeLists(buildReq({ listIds: ids }), buildRes(), tooMany);
+    expect(vi.mocked(tooMany).mock.calls[0]?.[0]).toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyMethods.describeLists).not.toHaveBeenCalled();
+  });
+
+  it('de-duplicates and trims the ids, then forwards the descriptions unchanged', async () => {
+    const described = [{ listId: '10', name: 'A', hubspotUrl: '', status: 'static', summary: 's', match: 'any', groups: [], complete: true }];
+    proxyMethods.describeLists.mockResolvedValue(described);
+    const res = buildRes();
+
+    await controller.describeLists(buildReq({ listIds: ['10', ' 10 ', '20'] }), res, next);
+
+    expect(proxyMethods.describeLists).toHaveBeenCalledWith(expect.anything(), 'tlf', ['10', '20']);
+    expect(res.json).toHaveBeenCalledWith(described);
+  });
+});
+
 describe('composeMaster', () => {
   const created = { listId: '100', name: '26Q3 - CNCF - KubeCon NA - Master', size: 0, hubspotUrl: 'https://app.hubspot.com/x/100' };
 
@@ -478,8 +593,12 @@ describe('composeMaster', () => {
   // compose shares the array helper with attach, so the bound is pinned at BOTH callers -- a cap
   // on one leaves the other as the way in, and compose is the one that CREATES a HubSpot list.
   it.each([
-    ['too many ids', { listIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'listIds'],
-    ['too many exclusions', { listIds: ['10'], excludeListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'excludeListIds'],
+    ['too many ids', { listIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) }, 'listIds'],
+    [
+      'too many exclusions',
+      { listIds: ['10'], excludeListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) },
+      'excludeListIds',
+    ],
     ['an over-long exclusion id', { listIds: ['10'], excludeListIds: ['5'.repeat(65)] }, 'excludeListIds'],
     // `?? []` replaced an explicit null before validation, so it composed with no exclusions.
     ['a null exclusion list', { listIds: ['10'], excludeListIds: null }, 'excludeListIds'],
@@ -670,6 +789,14 @@ describe('composeMaster payload', () => {
   });
 });
 
+describe('previewCount bound', () => {
+  it('keeps preview-count at its own 50-list bound, not the 200 attach cap', async () => {
+    const ids = Array.from({ length: AUDIENCE_PREVIEW_MAX_LIST_IDS + 1 }, (_, i) => String(1000 + i));
+    await controller.previewCount(buildReq({ listIds: ids }), buildRes(), next);
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'listIds' }]);
+  });
+});
+
 describe('attachExisting', () => {
   const attached = {
     master: { listId: '501', name: 'Prospects', hubspotUrl: 'u' },
@@ -701,6 +828,47 @@ describe('attachExisting', () => {
     expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'currentRegistrantsEvent' }]);
   });
 
+  it("accepts campaign-service's own per-array bound, not a narrower one", async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const ids = (from: number, n: number) => Array.from({ length: n }, (_, i) => String(from + i));
+    // 150 includes and 50 suppressions: each under the per-array cap, exactly the combined cap.
+    await controller.attachExisting(
+      buildReq({ briefId: 'brief-1', includeListIds: ids(1000, 150), suppressionListIds: ids(5000, AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 150) }),
+      buildRes(),
+      next
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(proxyMethods.attachExisting).toHaveBeenCalledTimes(1);
+    expect(AUDIENCE_ATTACH_MAX_LIST_IDS).toBe(200);
+  });
+
+  it('refuses includes and suppressions that together pass the combined cap, before the upstream call', async () => {
+    const ids = (from: number, n: number) => Array.from({ length: n }, (_, i) => String(from + i));
+    await controller.attachExisting(
+      buildReq({ briefId: 'brief-1', includeListIds: ids(1000, 150), suppressionListIds: ids(5000, AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 149) }),
+      buildRes(),
+      next
+    );
+    expect(proxyMethods.attachExisting).not.toHaveBeenCalled();
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'suppressionListIds' }]);
+    expect(JSON.stringify(nextError(next).toResponse())).toContain(`together cannot name more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS}`);
+  });
+
+  it('does not apply the combined cap to the single-master form, which campaign-service does not cap together', async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS }, (_, i) => String(5000 + i));
+    await controller.attachExisting(buildReq({ briefId: 'brief-1', masterListId: '501', suppressionListIds: sup }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(proxyMethods.attachExisting).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts distinct ids on each side for the combined cap, as campaign-service does', async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 1 }, (_, i) => String(5000 + i));
+    await controller.attachExisting(buildReq({ briefId: 'brief-1', includeListIds: ['1000', '1000'], suppressionListIds: sup }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('forwards a trimmed registrants edition on attach, and leaves a blank one out', async () => {
     proxyMethods.attachExisting.mockResolvedValue(attached);
 
@@ -730,7 +898,11 @@ describe('attachExisting', () => {
   // is an unbounded upstream payload reachable by any campaign manager. REFUSED, not truncated:
   // dropping ids past a cap would record a send with less suppression than was asked for.
   it.each([
-    ['too many suppression ids', { suppressionListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'suppressionListIds'],
+    [
+      'too many suppression ids',
+      { suppressionListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) },
+      'suppressionListIds',
+    ],
     ['an over-long suppression id', { suppressionListIds: ['2'.repeat(65)] }, 'suppressionListIds'],
     ['an over-long master list id', { masterListId: '5'.repeat(65) }, 'masterListId'],
     ['an over-long inclusion summary', { suppressionListIds: ['201'], inclusionSummary: 'x'.repeat(2_001) }, 'inclusionSummary'],
@@ -816,7 +988,7 @@ describe('attachExisting', () => {
     ['neither a master nor include lists', {}, 'masterListId'],
     ['an empty include list', { includeListIds: [] }, 'includeListIds'],
     ['a blank include id', { includeListIds: ['101', ' '] }, 'includeListIds'],
-    ['too many include ids', { includeListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'includeListIds'],
+    ['too many include ids', { includeListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) }, 'includeListIds'],
   ])('refuses %s', async (_label, overrides, field) => {
     await controller.attachExisting(buildReq({ briefId: 'brief-1', ...overrides }), buildRes(), next);
 

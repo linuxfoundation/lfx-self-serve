@@ -28,9 +28,11 @@ import type {
   OrgTrainingGroupRow,
   OrgTrainingGroupsParams,
   OrgTrainingGroupsResponse,
+  OrgTrainingMonthly,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
   OrgLensReadQualification,
+  OrgPeopleSource,
 } from '@lfx-one/shared/interfaces';
 import {
   hasOrgTrainingFilter,
@@ -43,10 +45,13 @@ import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { toIsoTimestamp } from '../helpers/date-format.helper';
+import { orgTrainingGroupEmployee } from '../helpers/org-training-group-employee.helper';
+import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import {
   buildOrgTrainingPairsCte,
   ORG_TRAINING_GROUP_SQL,
-  ORG_TRAINING_PAIRS_TABLE,
+  ORG_TRAINING_MONTHLY_SQL,
+  ORG_TRAINING_MONTHLY_WINDOW_MONTHS,
   orgTrainingAccountPredicate,
   orgTrainingParamSignature,
   orgTrainingStatusPredicate,
@@ -65,6 +70,13 @@ interface OrgTrainingPairStatsRow {
   TRAININGS_COMPLETED: number;
   CERTIFIED_PAIRS: number;
   PEOPLE_IN_TRAINING: number;
+}
+
+interface OrgTrainingMonthlyRow {
+  MONTH_KEY: string;
+  PEOPLE: number;
+  CERTIFIED_PEOPLE: number;
+  COURSES: number;
 }
 
 interface OrgTrainingCountRow {
@@ -86,6 +98,8 @@ interface OrgTrainingRosterMembersRow {
  */
 interface OrgTrainingSource {
   readonly accounts: readonly string[];
+  /** Whose training tables the reads use; absent is the accounts'. */
+  readonly people?: OrgPeopleSource;
   cache<T>(subResource: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T>;
 }
 
@@ -170,9 +184,36 @@ export class OrgLensTrainingService {
     return this.readTrainingStats(source, source, query);
   }
 
+  /** The Overview's Education charts: the monthly trend of the same pairs the headline counts, so chart and headline agree on scope. */
+  public async getTrainingMonthly(accountId: string, query: OrgTrainingStatsQuery, qualification: OrgLensReadQualification): Promise<OrgTrainingMonthly> {
+    const source = this.orgSource(accountId, qualification);
+    return this.readTrainingMonthly(source, source, query);
+  }
+
+  /** Monthly trend of a family roll-up: each person and each person-course pair counts once across the served accounts. */
+  public async getFamilyTrainingMonthly(scope: OrgTrainingFamilyScope, query: OrgTrainingStatsQuery): Promise<OrgTrainingMonthly> {
+    return this.readTrainingMonthly(this.familySource(scope.rollUpKey, scope.members), this.familySource(scope.rollUpKey, scope.organizations), query);
+  }
+
   /** Dropdown options: the people-list pairs in range, unfiltered. */
   public async getFilterOptions(accountId: string, range: OrgLensTimeRange, qualification: OrgLensReadQualification): Promise<OrgTrainingFilterOptions> {
     return this.readFilterOptions(this.orgSource(accountId, qualification), range);
+  }
+
+  /**
+   * The training stats of a CDP company (lfx-self-serve#2092), for the Overview, People → Trainees and Training &
+   * Certification: the same stats as an account's, over its own training pairs. It has
+   * no LF Education roster, so roster members are unknown (`null`), never zero. The caller is LF staff behind the CDP
+   * key resolver, so the entry is per CDP id.
+   */
+  public async getCdpTrainingStats(cdpId: string, query: OrgTrainingStatsQuery): Promise<OrgTrainingStats> {
+    const source = this.cdpSource(cdpId);
+    return this.readTrainingStats(source, source, query);
+  }
+
+  /** The People → Trainees dropdown options of a CDP company: its people-list pairs in range, unfiltered. */
+  public async getCdpFilterOptions(cdpId: string, range: OrgLensTimeRange): Promise<OrgTrainingFilterOptions> {
+    return this.readFilterOptions(this.cdpSource(cdpId), range);
   }
 
   /**
@@ -279,6 +320,41 @@ export class OrgLensTrainingService {
     params: OrgTrainingGroupsParams,
     qualification: OrgLensReadQualification
   ): Promise<OrgTrainingGroupsResponse> {
+    return this.readGroups(req, this.orgSource(accountId, qualification), query, params);
+  }
+
+  /** The Training & Certification page's group table of a CDP company (lfx-self-serve#6614), over its own training pairs. */
+  public async getCdpGroups(req: Request, cdpId: string, query: OrgTrainingStatsQuery, params: OrgTrainingGroupsParams): Promise<OrgTrainingGroupsResponse> {
+    return this.readGroups(req, this.cdpSource(cdpId), query, params);
+  }
+
+  /** Drill-down of one group cell: `total` is the pair count; `data` lists current employees only. */
+  public async getGroupEmployees(
+    req: Request,
+    accountId: string,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupEmployeesParams,
+    qualification: OrgLensReadQualification
+  ): Promise<OrgTrainingGroupEmployeesResponse> {
+    return this.readGroupEmployees(req, this.orgSource(accountId, qualification), query, params);
+  }
+
+  /** A CDP company's group cell drill-down: its current people, by name, from its CDP People roster. */
+  public async getCdpGroupEmployees(
+    req: Request,
+    cdpId: string,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupEmployeesParams
+  ): Promise<OrgTrainingGroupEmployeesResponse> {
+    return this.readGroupEmployees(req, this.cdpSource(cdpId), query, params);
+  }
+
+  private async readGroups(
+    req: Request,
+    source: OrgTrainingSource,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupsParams
+  ): Promise<OrgTrainingGroupsResponse> {
     const { groupBy, tab, searchQuery } = params;
     const sortField = params.sortField ?? DEFAULT_ORG_TRAINING_GROUPS_SORT_FIELD;
     const sortOrder = params.sortOrder ?? DEFAULT_ORG_TRAINING_GROUPS_SORT_ORDER;
@@ -286,7 +362,7 @@ export class OrgLensTrainingService {
     const offset = params.offset ?? 0;
 
     logger.debug(req, 'get_org_training_groups', 'Reading org training groups', {
-      account_id: accountId,
+      account_id: source.accounts[0],
       group_by: groupBy,
       tab,
       has_search: !!searchQuery,
@@ -296,10 +372,10 @@ export class OrgLensTrainingService {
       offset,
     });
 
-    if (!(await this.carriesOnlyKnownFilters(this.orgSource(accountId, qualification), query))) {
+    if (!(await this.carriesOnlyKnownFilters(source, query))) {
       return { data: [...EMPTY_ORG_TRAINING_GROUPS_RESPONSE.data], total: 0, totals: { ...EMPTY_ORG_TRAINING_GROUPS_RESPONSE.totals } };
     }
-    const raw = await this.getGroupsRaw(accountId, query, groupBy, tab, qualification);
+    const raw = await this.getGroupsRaw(source, query, groupBy, tab);
 
     const needle = searchQuery?.trim().toLowerCase();
     const matching = needle ? raw.rows.filter((row) => row.label.toLowerCase().includes(needle)) : [...raw.rows];
@@ -312,38 +388,34 @@ export class OrgLensTrainingService {
     return { data: matching.slice(offset, offset + pageSize), total: matching.length, totals: raw.totals };
   }
 
-  /** Drill-down of one group cell: `total` is the pair count; `data` lists current employees only. */
-  public async getGroupEmployees(
+  private async readGroupEmployees(
     req: Request,
-    accountId: string,
+    source: OrgTrainingSource,
     query: OrgTrainingStatsQuery,
-    params: OrgTrainingGroupEmployeesParams,
-    qualification: OrgLensReadQualification
+    params: OrgTrainingGroupEmployeesParams
   ): Promise<OrgTrainingGroupEmployeesResponse> {
     const { groupBy, groupValue, tab, status } = params;
 
     logger.debug(req, 'get_org_training_group_employees', 'Reading org training group employees', {
-      account_id: accountId,
+      account_id: source.accounts[0],
       group_by: groupBy,
       tab,
       status,
     });
 
     // A filter value the org never carries answers an empty drawer, before any cache key or statement.
-    if (!(await this.carriesOnlyKnownFilters(this.orgSource(accountId, qualification), query))) {
+    if (!(await this.carriesOnlyKnownFilters(source, query))) {
       return { groupBy, groupValue, label: ORG_TRAINING_GROUP_NONE_LABELS[groupBy], tab, status, total: 0, data: [] };
     }
     // The cell must be a group of this table: an unknown value never reaches a cache key or SQL.
-    const groups = await this.getGroupsRaw(accountId, query, groupBy, tab, qualification);
+    const groups = await this.getGroupsRaw(source, query, groupBy, tab);
     if (!groups.rows.some((row) => row.key === groupValue)) {
       throw ServiceValidationError.forField('groupValue', 'groupValue is not a group of this table', { operation: 'get_org_training_group_employees' });
     }
 
-    const raw = await this.cached(
-      qualification,
-      accountId,
+    const raw = await source.cache(
       `training-group-employees:v2:${orgTrainingFiltersSignature(query)}:${groupBy}:${orgTrainingParamSignature([groupValue])}:${tab}:${status}`,
-      () => this.fetchGroupEmployees(accountId, query, params),
+      () => this.fetchGroupEmployees(source.accounts[0], query, params, source.people),
       isGroupEmployeesRaw
     );
 
@@ -356,25 +428,69 @@ export class OrgLensTrainingService {
       const unfilteredQuery: OrgTrainingStatsQuery = { range: query.range, foundation: null, project: null, course: null, level: null, format: null };
       const unfiltered = await source.cache(
         `training-stats:v7:${orgTrainingFiltersSignature(unfilteredQuery)}`,
-        () => this.fetchTrainingStats(source.accounts, unfilteredQuery),
+        () => this.fetchTrainingStats(source.accounts, unfilteredQuery, source.people),
         isTrainingStats
       );
       return emptyTrainingStats(query.range, unfiltered.asOf, unfiltered.rosterMembers, unfiltered.rosterMembersAsOf);
     }
-    return source.cache(`training-stats:v7:${orgTrainingFiltersSignature(query)}`, () => this.fetchTrainingStats(source.accounts, query), isTrainingStats);
+    return source.cache(
+      `training-stats:v7:${orgTrainingFiltersSignature(query)}`,
+      () => this.fetchTrainingStats(source.accounts, query, source.people),
+      isTrainingStats
+    );
+  }
+
+  private async readTrainingMonthly(source: OrgTrainingSource, filterSource: OrgTrainingSource, query: OrgTrainingStatsQuery): Promise<OrgTrainingMonthly> {
+    const months = trainingMonthlyWindow(new Date());
+    // A filter value the org never carries answers zeros without touching the cache or the warehouse, as the stats read does.
+    if (!(await this.carriesOnlyKnownFilters(filterSource, query))) {
+      return zeroFilledTrainingMonthly(months, []);
+    }
+    const rows = await source.cache(
+      // The window start is part of the key: the zero-fill runs against the window at read time, so a result cached before a month
+      // rolled over must not be reused for the new window.
+      `training-monthly:v2:${months[0].key}:${orgTrainingFiltersSignature(query)}`,
+      () => this.fetchTrainingMonthlyRows(source.accounts, query, source.people),
+      isTrainingMonthlyRows
+    );
+    return zeroFilledTrainingMonthly(months, rows);
+  }
+
+  private async fetchTrainingMonthlyRows(
+    accounts: readonly string[],
+    query: OrgTrainingStatsQuery,
+    people: OrgPeopleSource = 'account'
+  ): Promise<OrgTrainingMonthlyRow[]> {
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const sql = `WITH ${cte} ${ORG_TRAINING_MONTHLY_SQL}`;
+    const result = await this.snowflakeService.execute<OrgTrainingMonthlyRow>(sql, binds, orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']));
+    return result.rows.map((row) => ({
+      MONTH_KEY: String(row.MONTH_KEY),
+      PEOPLE: Number(row.PEOPLE ?? 0),
+      CERTIFIED_PEOPLE: Number(row.CERTIFIED_PEOPLE ?? 0),
+      COURSES: Number(row.COURSES ?? 0),
+    }));
   }
 
   private readFilterOptions(source: OrgTrainingSource, range: OrgLensTimeRange): Promise<OrgTrainingFilterOptions> {
     return source.cache(
       `training-filter-options:v2:${range}`,
       async () => {
-        const { cte, binds } = buildOrgTrainingPairsCte(source.accounts, { range, foundation: null, project: null, course: null, level: null, format: null });
+        const { cte, binds } = buildOrgTrainingPairsCte(
+          source.accounts,
+          { range, foundation: null, project: null, course: null, level: null, format: null },
+          source.people
+        );
         const sql = `
           WITH ${cte}
           SELECT DISTINCT FOUNDATION_ID, FOUNDATION_NAME, PROJECT_ID, PROJECT_NAME, COURSE_NAME, COURSE_LEVEL, COURSE_FORMAT
           FROM f
         `;
-        const result = await this.snowflakeService.execute<OrgTrainingOptionRow>(sql, binds);
+        const result = await this.snowflakeService.execute<OrgTrainingOptionRow>(
+          sql,
+          binds,
+          orgPeopleQueryOptions(source.people ?? 'account', ['ORG_PEOPLE_TRAINING_PAIRS'])
+        );
         return buildFilterOptions(result.rows);
       },
       isFilterOptions
@@ -396,6 +512,14 @@ export class OrgLensTrainingService {
     return { accounts: [accountId], cache: (subResource, fetcher, accept) => this.cached(qualification, accountId, subResource, fetcher, accept) };
   }
 
+  private cdpSource(cdpId: string): OrgTrainingSource {
+    return {
+      accounts: [cdpId],
+      people: 'cdp',
+      cache: (subResource, fetcher, accept) => withOrgCache(cdpId, `cdp-${subResource}`, VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS, fetcher, accept),
+    };
+  }
+
   /**
    * A family roll-up's accounts. Every caller reaching here passed the roll-up gate for each of them, so the entry is shared
    * by callers who read the same account set and by no one else: the sorted account ids are part of the key.
@@ -411,17 +535,14 @@ export class OrgLensTrainingService {
   }
 
   private getGroupsRaw(
-    accountId: string,
+    source: OrgTrainingSource,
     query: OrgTrainingStatsQuery,
     groupBy: OrgTrainingGroupsParams['groupBy'],
-    tab: OrgTrainingGroupsParams['tab'],
-    qualification: OrgLensReadQualification
+    tab: OrgTrainingGroupsParams['tab']
   ): Promise<OrgTrainingGroupsRaw> {
-    return this.cached(
-      qualification,
-      accountId,
+    return source.cache(
       `training-groups:v2:${orgTrainingFiltersSignature(query)}:${groupBy}:${tab}`,
-      () => this.fetchGroups([accountId], query, groupBy, tab),
+      () => this.fetchGroups(source.accounts, query, groupBy, tab, false, source.people),
       isGroupsRaw
     );
   }
@@ -448,8 +569,8 @@ export class OrgLensTrainingService {
         const sql = `
           WITH known_pairs AS (
             SELECT FOUNDATION_ID, PROJECT_ID, COURSE_NAME, COURSE_LEVEL, COURSE_FORMAT
-            FROM ${ORG_TRAINING_PAIRS_TABLE}
-            WHERE ${orgTrainingAccountPredicate(source.accounts)}
+            FROM ${orgPeopleTable(source.people ?? 'account', 'ORG_PEOPLE_TRAINING_PAIRS')}
+            WHERE ${orgTrainingAccountPredicate(source.accounts, source.people)}
               AND IS_ON_PEOPLE_LIST
           )
           SELECT 'foundation' AS FILTER_KEY, FOUNDATION_ID AS FILTER_VALUE FROM known_pairs
@@ -462,16 +583,21 @@ export class OrgLensTrainingService {
           UNION
           SELECT 'format', COURSE_FORMAT FROM known_pairs
         `;
-        const result = await this.snowflakeService.execute<OrgTrainingKnownValueRow>(sql, [...source.accounts]);
+        const result = await this.snowflakeService.execute<OrgTrainingKnownValueRow>(
+          sql,
+          [...source.accounts],
+          orgPeopleQueryOptions(source.people ?? 'account', ['ORG_PEOPLE_TRAINING_PAIRS'])
+        );
         return buildKnownFilterValues(result.rows);
       },
       isKnownFilterValues
     );
   }
 
-  private async fetchTrainingStats(accounts: readonly string[], query: OrgTrainingStatsQuery): Promise<OrgTrainingStats> {
-    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query);
-    const accountPredicate = orgTrainingAccountPredicate(accounts);
+  private async fetchTrainingStats(accounts: readonly string[], query: OrgTrainingStatsQuery, people: OrgPeopleSource = 'account'): Promise<OrgTrainingStats> {
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const accountPredicate = orgTrainingAccountPredicate(accounts, people);
+    const pairsTable = orgPeopleTable(people, 'ORG_PEOPLE_TRAINING_PAIRS');
     // A family keeps one row per account and pair, so a pair certified in one account is in training in none: people in
     // training are those with a pair whose key no certified row carries. One account has one row per pair, so its own flag
     // decides, without scanning `f` again.
@@ -498,13 +624,13 @@ export class OrgLensTrainingService {
     // Across a family, a learner is outside only when no served account lists them.
     const outsideSql = `
       SELECT COUNT(DISTINCT PERSON_KEY) AS PEOPLE
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
+      FROM ${pairsTable}
       WHERE ${accountPredicate}
         AND TIME_RANGE = ?
         AND NOT IS_ON_PEOPLE_LIST
         AND PERSON_KEY NOT IN (
           SELECT PERSON_KEY
-          FROM ${ORG_TRAINING_PAIRS_TABLE}
+          FROM ${pairsTable}
           WHERE ${accountPredicate}
             AND TIME_RANGE = ?
             AND IS_ON_PEOPLE_LIST
@@ -514,7 +640,7 @@ export class OrgLensTrainingService {
     // One build time for every range of the account.
     const asOfSql = `
       SELECT MAX(DBT_RUN_AT) AS AS_OF
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
+      FROM ${pairsTable}
       WHERE ${accountPredicate}
     `;
 
@@ -528,13 +654,17 @@ export class OrgLensTrainingService {
 
     // Any filter leaves learners outside the people list uncounted (null), as their list is hidden then.
     const includeOutside = !hasOrgTrainingFilter(query);
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']);
     const [pairsResult, outsideResult, asOfResult, rosterResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingPairStatsRow>(pairsSql, binds),
+      this.snowflakeService.execute<OrgTrainingPairStatsRow>(pairsSql, binds, options),
       includeOutside
-        ? this.snowflakeService.execute<OrgTrainingCountRow>(outsideSql, [...accounts, query.range, ...accounts, query.range])
+        ? this.snowflakeService.execute<OrgTrainingCountRow>(outsideSql, [...accounts, query.range, ...accounts, query.range], options)
         : Promise.resolve({ rows: [] as OrgTrainingCountRow[] }),
-      this.snowflakeService.execute<OrgTrainingAsOfRow>(asOfSql, [...accounts]),
-      this.snowflakeService.execute<OrgTrainingRosterMembersRow>(rosterSql, [...accounts]),
+      this.snowflakeService.execute<OrgTrainingAsOfRow>(asOfSql, [...accounts], options),
+      // A CDP company has no LF Education training client, so no roster row to read.
+      people === 'account'
+        ? this.snowflakeService.execute<OrgTrainingRosterMembersRow>(rosterSql, [...accounts])
+        : Promise.resolve({ rows: [] as OrgTrainingRosterMembersRow[] }),
     ]);
 
     const pairs = pairsResult.rows[0];
@@ -579,9 +709,11 @@ export class OrgLensTrainingService {
     query: OrgTrainingStatsQuery,
     groupBy: OrgTrainingGroupsParams['groupBy'],
     tab: OrgTrainingGroupsParams['tab'],
-    perAccount = false
+    perAccount = false,
+    people: OrgPeopleSource = 'account'
   ): Promise<{ rows: (OrgTrainingGroupRow & { accountId?: string })[]; totals: OrgTrainingGroupsResponse['totals'] }> {
-    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query);
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']);
     const group = ORG_TRAINING_GROUP_SQL[groupBy];
     const tabPredicate = orgTrainingTabPredicate(tab);
 
@@ -611,8 +743,8 @@ export class OrgLensTrainingService {
     `;
 
     const [rowsResult, totalsResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingGroupSqlRow>(rowsSql, binds),
-      this.snowflakeService.execute<{ PEOPLE: number; COURSES_TAKEN: number; COMPLETED: number }>(totalsSql, binds),
+      this.snowflakeService.execute<OrgTrainingGroupSqlRow>(rowsSql, binds, options),
+      this.snowflakeService.execute<{ PEOPLE: number; COURSES_TAKEN: number; COMPLETED: number }>(totalsSql, binds, options),
     ]);
 
     const rows = rowsResult.rows.map((row) => {
@@ -646,10 +778,11 @@ export class OrgLensTrainingService {
   private async fetchGroupEmployees(
     accountId: string,
     query: OrgTrainingStatsQuery,
-    params: OrgTrainingGroupEmployeesParams
+    params: OrgTrainingGroupEmployeesParams,
+    people: OrgPeopleSource = 'account'
   ): Promise<OrgTrainingGroupEmployeesRaw> {
     const { groupBy, groupValue, tab, status } = params;
-    const { cte, binds } = buildOrgTrainingPairsCte(accountId, query);
+    const { cte, binds } = buildOrgTrainingPairsCte(accountId, query, people);
     const group = ORG_TRAINING_GROUP_SQL[groupBy];
     const where = `${group.key} = ? AND ${orgTrainingTabPredicate(tab)} AND ${orgTrainingStatusPredicate(status)}`;
     const cellBinds = [...binds, groupValue];
@@ -669,29 +802,30 @@ export class OrgLensTrainingService {
       SELECT
         p.PERSON_KEY AS CONTACT_ID,
         p.NAME       AS NAME,
-        p.TITLE      AS JOB_TITLE
+        ${people === 'account' ? 'p.TITLE AS JOB_TITLE' : 'NULL AS JOB_TITLE /* a CDP company is served without contact data */'}
       FROM f
-      INNER JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES p
-        ON p.ACCOUNT_ID = ?
+      INNER JOIN ${orgPeopleTable(people, 'ORG_PEOPLE_ALL_RANGES')} p
+        ON p.${orgPeopleKeyColumn(people)} = ?
         AND p.TIME_RANGE = 'all'
         AND p.PROJECT_SCOPE = 'all'
         AND p.IS_FORMER = FALSE
         AND p.PERSON_KEY = f.PERSON_KEY
       WHERE ${where}
-      GROUP BY p.PERSON_KEY, p.NAME, p.TITLE
+      GROUP BY p.PERSON_KEY, p.NAME${people === 'account' ? ', p.TITLE' : ''}
       ORDER BY p.NAME ASC NULLS LAST
       LIMIT ${MAX_ORG_TRAINING_GROUP_EMPLOYEES}
     `;
 
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS', 'ORG_PEOPLE_ALL_RANGES']);
     const [countResult, namesResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingGroupCountRow>(countSql, cellBinds),
-      this.snowflakeService.execute<OrgRosterEmployeeRow>(namesSql, [...binds, accountId, groupValue]),
+      this.snowflakeService.execute<OrgTrainingGroupCountRow>(countSql, cellBinds, options),
+      this.snowflakeService.execute<OrgRosterEmployeeRow>(namesSql, [...binds, accountId, groupValue], options),
     ]);
 
     return {
       label: countResult.rows[0]?.GROUP_LABEL ?? '',
       total: countResult.rows[0]?.TOTAL ?? 0,
-      data: namesResult.rows.map((row) => ({ contactId: row.CONTACT_ID, name: row.NAME ?? row.CONTACT_ID, jobTitle: row.JOB_TITLE ?? null })),
+      data: namesResult.rows.map((row, index) => orgTrainingGroupEmployee(people, row, index)),
     };
   }
 }
@@ -787,6 +921,40 @@ function rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization 
 const isNumber = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value);
 const isNullableNumber = (value: unknown): boolean => value === null || isNumber(value);
 const isNullableString = (value: unknown): boolean => value === null || typeof value === 'string';
+
+/** The calendar months of the Education charts, oldest first: the last 24 ending with the current one (to date), keyed `YYYY-MM` with a `Mon YYYY` label. */
+export function trainingMonthlyWindow(now: Date): { key: string; label: string }[] {
+  const months: { key: string; label: string }[] = [];
+  for (let back = ORG_TRAINING_MONTHLY_WINDOW_MONTHS - 1; back >= 0; back--) {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
+    months.push({
+      key: `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}`,
+      label: month.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    });
+  }
+  return months;
+}
+
+/** One entry per window month, zero where the warehouse had no row, so the chart never skips or compresses a month. */
+export function zeroFilledTrainingMonthly(months: { key: string; label: string }[], rows: readonly OrgTrainingMonthlyRow[]): OrgTrainingMonthly {
+  const byMonth = new Map(rows.map((row) => [row.MONTH_KEY, row]));
+  return {
+    monthlyLabels: months.map((month) => month.label),
+    peopleMonthly: months.map((month) => byMonth.get(month.key)?.PEOPLE ?? 0),
+    certifiedPeopleMonthly: months.map((month) => byMonth.get(month.key)?.CERTIFIED_PEOPLE ?? 0),
+    coursesMonthly: months.map((month) => byMonth.get(month.key)?.COURSES ?? 0),
+  };
+}
+
+function isTrainingMonthlyRows(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        !!row && typeof row === 'object' && typeof row.MONTH_KEY === 'string' && isNumber(row.PEOPLE) && isNumber(row.CERTIFIED_PEOPLE) && isNumber(row.COURSES)
+    )
+  );
+}
 
 /** The full OrgTrainingStats shape: a partial or stale payload misses and is refetched instead of reaching the client. */
 function isTrainingStats(value: unknown): boolean {

@@ -6,13 +6,19 @@ import { inject, Injectable, signal, WritableSignal } from '@angular/core';
 import {
   ActivityEvent,
   Committee,
+  CommitteeCreateRequest,
   CommitteeDocument,
   CommitteeDocumentType,
   CommitteeEngagementResponse,
   CommitteeEngagementWindow,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileRequest,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupRequest,
+  CommitteeMemberNameLookupResponse,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
@@ -31,9 +37,16 @@ import {
   PaginatedResponse,
   QueryServiceCountResponse,
   UpdateDocumentRequest,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
-import { catchError, map, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
+import {
+  COMMITTEE_DETAIL_CACHE_TTL_MS,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS,
+} from '@lfx-one/shared/constants';
+import { catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
+import { PendingActionsService } from './pending-actions.service';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -42,6 +55,8 @@ export class CommitteeService {
   public committee: WritableSignal<Committee | null> = signal(null);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadQueue = inject(UploadQueueService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly committeeDetailCache = new Map<string, { observable: Observable<Committee>; cachedAt: number }>();
 
   public getCommittees(params?: HttpParams): Observable<Committee[]> {
@@ -187,7 +202,7 @@ export class CommitteeService {
     );
   }
 
-  public createCommittee(committee: Partial<Committee>): Observable<Committee> {
+  public createCommittee(committee: Partial<Committee> | CommitteeCreateRequest): Observable<Committee> {
     return this.http.post<Committee>('/api/committees', committee).pipe(take(1));
   }
 
@@ -269,6 +284,40 @@ export class CommitteeService {
     );
   }
 
+  /**
+   * Names for a pasted email list (#7154), at most `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses per call. Only the group's
+   * writers get an answer. The addresses go in the POST body so they stay out of URLs and access logs.
+   */
+  public lookupMemberNames(committeeId: string, emails: string[]): Observable<CommitteeMemberNameLookupResponse> {
+    return this.http
+      .post<CommitteeMemberNameLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/name-lookup`, {
+        emails,
+      } satisfies CommitteeMemberNameLookupRequest)
+      .pipe(take(1));
+  }
+
+  /**
+   * Finds the LF account that owns an exact primary or verified email, for the Add Member dialog's
+   * typeahead (#7229). Only the group's writers get an answer. The email goes in the POST body so
+   * it stays out of URLs and access logs. Any failure (403, 429, directory outage), or an answer slower
+   * than `COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS`, degrades to `null`, so the group search results
+   * still show without waiting on a slow directory.
+   */
+  public lookupMemberAccount(committeeId: string, email: string): Observable<UserSearchResult | null> {
+    return this.http.post<CommitteeMemberAccountLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/account-lookup`, { email }).pipe(
+      take(1),
+      timeout(COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS),
+      map((response) => response?.result ?? null),
+      catchError((error: unknown) => {
+        // Status and code only — never the typed address, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error looking up member account:', { status, code });
+        return of(null);
+      })
+    );
+  }
+
   public updateCommitteeMember(committeeId: string, memberId: string, memberData: Partial<CreateCommitteeMemberRequest>): Observable<CommitteeMember> {
     return this.http.put<CommitteeMember>(`/api/committees/${committeeId}/members/${memberId}`, memberData).pipe(
       take(1),
@@ -296,6 +345,29 @@ export class CommitteeService {
   /** Creates a single committee invite. Bulk invite fans this out one call per email. */
   public createCommitteeInvite(committeeId: string, data: CreateCommitteeInviteRequest): Observable<CommitteeInvite> {
     return this.http.post<CommitteeInvite>(`/api/committees/${committeeId}/invites`, data).pipe(take(1));
+  }
+
+  /**
+   * After a direct add, asks the server to revoke this group's pending invites that belong to the same LF
+   * account as an added member under another verified email (#7277). The emails go in the POST body. Any
+   * failure (403, 429, directory or query outage), or an answer slower than
+   * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS`, resolves `null` so the dialog can warn and still close.
+   */
+  public reconcileAccountInvites(
+    committeeId: string,
+    body: CommitteeInviteAccountReconcileRequest
+  ): Observable<CommitteeInviteAccountReconcileResponse | null> {
+    return this.http.post<CommitteeInviteAccountReconcileResponse>(`/api/committees/${encodeURIComponent(committeeId)}/invites/account-reconcile`, body).pipe(
+      take(1),
+      timeout(COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS),
+      catchError((error: unknown) => {
+        // Status and code only — never the addresses, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error reconciling pending invites:', { status, code });
+        return of(null);
+      })
+    );
   }
 
   /** Revokes a pending committee invite. */
@@ -369,7 +441,11 @@ export class CommitteeService {
   public approveApplication(committeeId: string, applicationId: string, body?: ApproveCommitteeJoinApplicationRequest): Observable<CommitteeMember> {
     return this.http.post<CommitteeMember>(`/api/committees/${committeeId}/applications/${applicationId}/approve`, { notify: true, ...body }).pipe(
       take(1),
-      tap(() => this.evictCommitteeDetailCache(committeeId))
+      tap(() => {
+        this.evictCommitteeDetailCache(committeeId);
+        // The reviewed application leaves the manager's pending actions (#6983).
+        this.pendingActionsService.invalidate();
+      })
     );
   }
 
@@ -386,7 +462,10 @@ export class CommitteeService {
         reviewer_notes: reviewerNotes,
         ...body,
       })
-      .pipe(take(1));
+      .pipe(
+        take(1),
+        tap(() => this.pendingActionsService.invalidate())
+      );
   }
 
   // ── Activity Feed (LFXV2-1707) ──────────────────────────────────────────
@@ -402,6 +481,20 @@ export class CommitteeService {
       catchError((error: HttpErrorResponse) => {
         console.error('Failed to load committee activity feed:', { status: error.status, message: error.message });
         return of([]);
+      })
+    );
+  }
+
+  /** One page of the activity feed; errors reach the caller so a drawer can offer a retry. */
+  public getCommitteeActivityPage(committeeId: string, pageSize: number, pageToken?: string): Observable<PaginatedResponse<ActivityEvent>> {
+    let params = new HttpParams().set('page_size', pageSize);
+    if (pageToken) {
+      params = params.set('page_token', pageToken);
+    }
+    return this.http.get<PaginatedResponse<ActivityEvent>>(`/api/committees/${encodeURIComponent(committeeId)}/activity`, { params }).pipe(
+      catchError((error: HttpErrorResponse) => {
+        console.error('Failed to load committee activity page:', { status: error.status, message: error.message });
+        return throwError(() => error);
       })
     );
   }
@@ -439,12 +532,14 @@ export class CommitteeService {
       params = params.set('folder_uid', metadata.folder_uid);
     }
 
-    return this.http
-      .post<CommitteeDocument>(`/api/committees/${committeeId}/documents/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<CommitteeDocument>(`/api/committees/${committeeId}/documents/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   public deleteCommitteeDocument(committeeId: string, documentId: string, documentType: CommitteeDocumentType): Observable<void> {

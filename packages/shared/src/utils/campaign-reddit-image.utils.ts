@@ -6,11 +6,15 @@ import {
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_WRONG_TYPE_MESSAGE,
   isCreativeAssetMimeType,
+  REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT,
+  REDDIT_IMAGE_SIZES,
 } from '../constants/campaign.constants';
 import type {
   CampaignRedditImageAssetBlock,
   CreativeAssetUploadStatus,
+  GoogleTypedImageProbe,
   RedditImageBlockInput,
+  RedditImageSize,
   RedditImageField,
   RedditNoAdWarningInput,
 } from '../interfaces/campaign.interface';
@@ -150,14 +154,58 @@ export function redditImageFileDescribedBy(uploadStatus: CreativeAssetUploadStat
 }
 
 /**
- * The pre-submit warning that a Reddit create would make no ad, or `null`. Judged on the payload's own
- * gates (a post URL, or the image `redditImageField` sends), so it never disagrees with the request. It
- * names only the fields the operator can see: with the authored-post controls withheld, an image URL is
- * not a remedy. "Will not change that", not "stays refused": the clause has to hold on both creators (#3451).
+ * Why a Reddit create would make no ad, or `null`. Judged on the payload's own gates (a post URL, or the
+ * image `redditImageField` sends), so it never disagrees with the request. It names only the fields the
+ * operator can see: with the authored-post controls withheld, an image URL is not a remedy. Since #6877 it
+ * holds Create (`redditCreateRefusal`) rather than only warning: a create that serves nothing reported success.
  */
 export function redditNoAdWarning(input: RedditNoAdWarningInput): string | null {
   if (!input.showRedditSection || input.postUrl) return null;
   if (Object.keys(input.image).length > 0) return null;
   const missing = input.creativeAvailable ? 'No post URL and no image URL' : 'No post URL';
-  return `${missing}, so this campaign is created with no ad: the campaign and its ad group are made and the create reports success, but nothing serves. Activating it from LFX will not change that, so either supply a post above or build and launch the campaign in Reddit Ads Manager.`;
+  return `${missing}, so this campaign would be created with no ad: the campaign and its ad group would be made, but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.`;
+}
+
+/** The sizes Reddit image ads work in, as the hint under the image field lists them (#7304). */
+export function redditImageSizeHint(): string {
+  return `Use ${redditImageSizeList((size) => `${size.width}×${size.height} (${size.ratio})`)}. Vertical images are not accepted.`;
+}
+
+/** `REDDIT_IMAGE_SIZES` as one list, each entry written by `label`. */
+function redditImageSizeList(label: (size: RedditImageSize) => string): string {
+  const sizes = REDDIT_IMAGE_SIZES.map(label);
+  return `${sizes.slice(0, -1).join(', ')} or ${sizes.at(-1)}`;
+}
+
+/**
+ * Why a pasted Reddit image holds Create (#7304), or `null`. A shape outside `REDDIT_IMAGE_SIZES` (within
+ * `REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT`) is refused, and one taller than the tallest of them is called vertical: Reddit offers
+ * vertical placements, but they do not perform. A first check still loading holds Create too, so a click straight after
+ * pasting cannot send an unchecked image; the probe's timeout bounds that wait. `null` once the browser could not load
+ * it, since a host that refuses the browser may still serve campaign-service, and for an image never checked.
+ * Ratios are compared as integer cross-products (`w·H` against `h·W`), so an image exactly at the tolerance is accepted.
+ */
+export function redditImageSizeRefusal(probe: GoogleTypedImageProbe | undefined): string | null {
+  if (probe?.state === 'checking') return 'the image size is still being checked.';
+  if (probe?.state !== 'loaded' || !probe.width || !probe.height) return null;
+  const { width, height } = probe;
+  const tolerance = REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT;
+  if (REDDIT_IMAGE_SIZES.some((size) => Math.abs(width * size.height - height * size.width) * 100 <= tolerance * height * size.width)) return null;
+  const sizes = redditImageSizeList((size) => `${size.label.toLowerCase()} ${size.ratio}`);
+  // The narrowest size (smallest width / height), found by cross-multiplying too.
+  const narrowest = REDDIT_IMAGE_SIZES.reduce((a, b) => (b.width * a.height < a.width * b.height ? b : a));
+  if (width * narrowest.height * 100 < (100 - tolerance) * height * narrowest.width) {
+    return `This image is ${width}×${height}, a vertical image. Reddit offers vertical placements, but they do not perform: use ${sizes}.`;
+  }
+  return `This image is ${width}×${height}, which is not a size Reddit image ads work in: use ${sizes}.`;
+}
+
+/**
+ * The probe to record when a check of an image settles (#7304). A recheck the browser could not load keeps the size an
+ * earlier check measured, so a host that fails once cannot turn a known wrong shape back into "not checked" and release
+ * Create. Any other answer replaces what was there.
+ */
+export function settleImageProbe(previous: GoogleTypedImageProbe | undefined, next: GoogleTypedImageProbe): GoogleTypedImageProbe {
+  if (next.state === 'failed' && previous?.state === 'loaded') return { state: 'loaded', width: previous.width, height: previous.height };
+  return next;
 }

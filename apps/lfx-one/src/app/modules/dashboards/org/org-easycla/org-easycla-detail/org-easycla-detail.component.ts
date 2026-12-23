@@ -99,6 +99,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { OrgClaAutoEclaWritesService } from '@shared/services/org-cla-auto-ecla-writes.service';
@@ -186,6 +187,7 @@ export class OrgEasyclaDetailComponent {
   private readonly accountContext = inject(AccountContextService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly claService = inject(OrgLensClaService);
   private readonly claReturn = inject(OrgClaReturnService);
   private readonly autoEclaWrites = inject(OrgClaAutoEclaWritesService);
@@ -1518,7 +1520,7 @@ export class OrgEasyclaDetailComponent {
 
   private initViewOnly(): boolean {
     const group = this.claGroup();
-    return !!group && orgClaIsViewOnly(group);
+    return !!group && orgClaIsViewOnly({ ...group, claManagersCount: this.currentManagerCount() }, this.orgEditAccess.canEditSelected());
   }
 
   private initStatus(): OrgClaStatusDisplay | null {
@@ -1584,9 +1586,13 @@ export class OrgEasyclaDetailComponent {
   }
 
   private initManagersBadge(): string {
+    return String(this.currentManagerCount());
+  }
+
+  private currentManagerCount(): number {
     const loaded = this.loadedManagerCount();
     const current = loaded != null && loaded.signatureId === this.claGroup()?.id ? loaded.count : undefined;
-    return String(current ?? this.claGroup()?.claManagersCount ?? 0);
+    return current ?? this.claGroup()?.claManagersCount ?? 0;
   }
 
   private initTabs(): OrgClaDetailTabView[] {

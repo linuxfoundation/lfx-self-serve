@@ -2,21 +2,27 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. 68px is the drawer's sticky header; a page sets its own --md-head. -->
+<!-- The right card sticks 20px under the header in the drawer, 24px under the top bar on a page. -->
 <!-- 16px sides on phones. -->
 <div
   class="flex w-full flex-col gap-[20px] px-[16px] text-gray-900 sm:px-[32px]"
-  [class]="page ? 'pb-[32px] pt-[20px] sm:pb-[96px] sm:pt-[32px]' : 'pb-[48px] pt-[24px] [--md-head:68px]'">
+  [class]="page ? 'pb-[32px] pt-[20px] sm:pb-[96px] sm:pt-[32px] [--md-side-gap:24px] [--md-tabs-pad:12px]' : 'pb-[48px] pt-[24px] [--md-head:68px]'">
   @if (page) {
     <!-- The page's top bar carries the compact title, so this row scrolls away. -->
     <lfx-meeting-details-header class="-mb-[12px]" [ownActions]="ownActions() ?? null" />
+    <!-- Above the columns, so the right card lines up with the badges. -->
+    <h1
+      class="m-0 mb-[6px] font-display text-[24px] font-light leading-[30px] tracking-[-0.01em] text-gray-900 [text-wrap:pretty] break-words sm:text-[30px] sm:leading-[36px]"
+      data-testid="meeting-details-title">
+      {{ context.shownRow().title }}
+    </h1>
   } @else {
     <div class="sticky top-0 z-[5] -mx-[16px] -mt-[24px] bg-white px-[16px] pb-[12px] pt-[24px] sm:-mx-[32px] sm:px-[32px]">
       <lfx-meeting-details-header [compact]="compact()" [ownActions]="ownActions() ?? null" />
-      @if (showFades()) {
-        <span
-          class="pointer-events-none absolute inset-x-0 top-full h-[16px] bg-gradient-to-b from-white via-white/85 via-35% to-white/0"
-          aria-hidden="true"></span>
-      }
+      <span
+        class="pointer-events-none absolute inset-x-0 top-full h-[16px] bg-gradient-to-b from-white via-white/85 via-35% to-white/0"
+        aria-hidden="true"
+        data-testid="meeting-details-header-fade"></span>
     </div>
   }
 
@@ -25,13 +31,7 @@
     class="grid grid-cols-1 gap-x-[32px] gap-y-[24px] @[720px]:grid-cols-[minmax(0,1fr)_minmax(280px,calc((100%-32px)/3))] @[720px]:grid-rows-[auto_1fr]"
     data-testid="meeting-details-body">
     <div class="col-start-1 row-start-1 flex min-w-0 flex-col gap-[14px]" data-testid="meeting-details-title-block">
-      @if (page) {
-        <h1
-          class="m-0 font-display text-[24px] font-light leading-[30px] tracking-[-0.01em] text-gray-900 [text-wrap:pretty] break-words sm:text-[30px] sm:leading-[36px]"
-          data-testid="meeting-details-title">
-          {{ context.shownRow().title }}
-        </h1>
-      } @else {
+      @if (!page) {
         @if (project(); as project) {
           <lfx-meeting-details-project-link class="-mb-[6px]" [project]="project" />
         }
@@ -53,14 +53,15 @@
               tabindex="0"
               variant="solid"
               [tone]="visibilityTones[badge.kind]"
+              [class]="visibilityFills[badge.kind]"
               [attr.aria-label]="badge.title + ': ' + description"
               [lfxUiTooltip]="description"
               [attr.data-testid]="'meeting-details-visibility-' + badge.kind"
-              ><i [class]="badge.icon" aria-hidden="true"></i>{{ badge.title }}</lfx-ui-badge
+              ><i [class]="visibilityIcons[badge.kind]" aria-hidden="true"></i>{{ badge.title }}</lfx-ui-badge
             >
           } @else {
             <lfx-ui-badge variant="solid" [tone]="visibilityTones[badge.kind]" [attr.data-testid]="'meeting-details-visibility-' + badge.kind"
-              ><i [class]="badge.icon" aria-hidden="true"></i>{{ badge.title }}</lfx-ui-badge
+              ><i [class]="visibilityIcons[badge.kind]" aria-hidden="true"></i>{{ badge.title }}</lfx-ui-badge
             >
           }
         }
@@ -156,12 +157,12 @@
             </div>
           }
           @if (scheduledZone(); as zone) {
-            <!-- Top-aligned so the globe stays on the first line when the zone wraps. -->
+            <!-- Top-aligned so the globe stays on the first line when the zone wraps; ! beats the icon font's line-height of 1. -->
             <div class="relative ml-[33px] flex min-w-0 items-start gap-[6px]" data-testid="meeting-details-scheduled-zone">
               @if (organizers().length) {
                 <span class="absolute right-full top-0 w-[33px] text-center text-gray-400" aria-hidden="true">・</span>
               }
-              <i class="fa-light fa-globe leading-[18px]" aria-hidden="true"></i><span class="min-w-0">{{ zone }}</span>
+              <i class="fa-light fa-globe flex-none !leading-[18px]" aria-hidden="true"></i><span class="min-w-0">{{ zone }}</span>
             </div>
           }
         </div>
@@ -188,7 +189,7 @@
       </lfx-ui-empty-state>
     } @else {
       <div
-        class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[12px] @[720px]:sticky @[720px]:top-[calc(var(--md-head)+20px)] @[720px]:z-[3] @[720px]:col-start-2 @[720px]:row-span-2 @[720px]:row-start-1 @[720px]:self-start"
+        class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[12px] @[720px]:sticky @[720px]:top-[calc(var(--md-head)+var(--md-side-gap,20px))] @[720px]:z-[3] @[720px]:col-start-2 @[720px]:row-span-2 @[720px]:row-start-1 @[720px]:self-start"
         data-testid="meeting-details-side">
         <lfx-meeting-details-occurrence-nav />
         <div class="flex flex-col gap-[16px] rounded-ui-md bg-white p-[20px] shadow-small ring-1 ring-gray-200" data-testid="meeting-details-schedule-card">
@@ -202,7 +203,9 @@
 
       <div class="col-start-1 row-start-3 flex min-w-0 flex-col gap-[24px] @[720px]:row-start-2" data-testid="meeting-details-content">
         @if (context.canViewGuests()) {
-          <div class="sticky top-[var(--md-head)] z-[6] bg-white">
+          <!-- 8px wider on both sides, to cover the outlines and focus rings of the rows scrolling under it.
+               On a page, 12px of padding keeps the stuck tabs off the top bar's line; the negative margin hides it until then. -->
+          <div class="sticky top-[var(--md-head)] z-[6] -mx-[8px] -mt-[var(--md-tabs-pad,0px)] bg-white px-[8px] pt-[var(--md-tabs-pad,0px)]">
             <lfx-ui-tabs
               ariaLabel="Meeting details"
               idPrefix="meeting-details"
@@ -210,16 +213,21 @@
               [value]="activeTab()"
               (valueChange)="selectTab($event)"
               data-testid="meeting-details-tabs" />
-            @if (showFades()) {
+            @if (showTabsFade()) {
               <span
                 class="pointer-events-none absolute inset-x-0 top-full h-[16px] bg-gradient-to-b from-white via-white/85 via-35% to-white/0"
-                aria-hidden="true"></span>
+                aria-hidden="true"
+                data-testid="meeting-details-tabs-fade"></span>
             }
           </div>
         }
+        <!-- Beside a taller right column, a short panel sticks where it rests under the tabs (their 42px plus the 24px gap), so its rows
+             don't slide under them; a panel taller than that column has no room to stick and scrolls. z-[4] is over the right column, under the header. -->
+        @let pinned = '@[720px]:sticky @[720px]:top-[calc(var(--md-head)+var(--md-tabs-pad,0px)+66px)] @[720px]:z-[4]';
         <!-- Agenda slot: agenda and materials. -->
         <div
           class="flex-col gap-[24px]"
+          [class]="context.canViewGuests() ? pinned : ''"
           [class.flex]="activeTab() === 'agenda'"
           [class.hidden]="activeTab() !== 'agenda'"
           [attr.inert]="activeTab() === 'agenda' ? null : ''"
@@ -230,9 +238,10 @@
           <lfx-meeting-details-agenda />
         </div>
         @if (context.canViewGuests()) {
-          <!-- Guests slot: guests, or participants once the date has ended. Kept mounted while hidden, so it loads the hosts and count on open. -->
+          <!-- Load on the first Guests visit; keep the list and its filters when returning to Agenda. -->
           <div
             class="flex-col gap-[4px]"
+            [class]="pinned"
             [class.flex]="activeTab() === 'guests'"
             [class.hidden]="activeTab() !== 'guests'"
             [attr.inert]="activeTab() === 'guests' ? null : ''"
@@ -240,7 +249,9 @@
             id="meeting-details-panel-guests"
             aria-labelledby="meeting-details-tab-guests"
             data-testid="meeting-details-guests">
-            <lfx-meeting-details-guests />
+            @if (guestsMounted()) {
+              <lfx-meeting-details-guests />
+            }
           </div>
         }
       </div>

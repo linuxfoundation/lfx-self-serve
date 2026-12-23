@@ -6,6 +6,7 @@ import {
   PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL,
   PLATFORM_AUDIENCE_UNKNOWN_LABEL,
 } from '../constants/campaign-optimize.constants';
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS } from '../constants/campaign.constants';
 import type {
   CampaignServiceLinkedInAdsAudience,
   CampaignServiceMetaAdsAudience,
@@ -18,6 +19,8 @@ import type {
   PlatformAudienceSection,
   PlatformAudienceView,
 } from '../interfaces/campaign-optimize.interface';
+import { linkedInAudienceValueLabel } from './campaign-linkedin-audience.utils';
+import { redditAudienceValueLabel } from './campaign-reddit-audience.utils';
 
 /** The counters every audience bucket carries, read defensively off the unvalidated wire. */
 interface AudienceCounters {
@@ -77,10 +80,17 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     }
     case 'linkedin-ads': {
       const linkedIn = data as CampaignServiceLinkedInAdsAudience;
-      // LinkedIn reports cost as costInUsd, and every counter as an estimate.
-      view.currency = 'USD';
+      // LinkedIn reports cost in the ad account's own currency, named by account_currency (#825), and every counter as an estimate.
+      view.currency = readCurrency(linkedIn.account_currency);
       view.approximate = linkedIn.approximate !== false;
-      pending = bucketsOf(linkedIn).map((bucket) => ({ section: String(bucket.dimension), label: labelOf(bucket.value), counters: bucket }));
+      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known,
+      // campaign-service's value_name first for industry and country (#7483).
+      pending = bucketsOf(linkedIn).map((bucket) => {
+        const section = String(bucket.dimension);
+        const raw = labelOf(bucket.value);
+        const label = raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw, bucket.value_name);
+        return { section, label, counters: bucket };
+      });
       break;
     }
     case 'microsoft-ads': {
@@ -95,11 +105,12 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     case 'reddit-ads': {
       // No currency on the read: spend is in the ad account's own, which Reddit does not report.
       const reddit = data as CampaignServiceRedditAdsAudience;
-      pending = bucketsOf(reddit).map((bucket) => ({
-        section: String(bucket.dimension),
-        label: labelOf(bucket.value, PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL),
-        counters: bucket,
-      }));
+      // Placements read in words (#866); a date bucket is one UTC day, oldest first (#879).
+      pending = bucketsOf(reddit).map((bucket) => {
+        const section = String(bucket.dimension);
+        const raw = labelOf(bucket.value, PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL);
+        return { section, label: raw === PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL ? raw : redditAudienceValueLabel(section, raw), counters: bucket };
+      });
       break;
     }
     case 'twitter-ads': {
@@ -161,4 +172,15 @@ function labelOf(value: unknown, missing: string = PLATFORM_AUDIENCE_UNKNOWN_LAB
 /** `"25-34 · female"`; a missing half is shown as Unknown rather than dropped. */
 function joinLabel(first: unknown, second: unknown): string {
   return `${labelOf(first)} · ${labelOf(second)}`;
+}
+
+/**
+ * Whether an attach-existing request breaks campaign-service's cap on include and suppression
+ * lists together. `includeListIdsCount` is the number of distinct ids sent as `include_list_ids`,
+ * and 0 for the single-master form (`master_list_id`): campaign-service applies the combined cap
+ * only to `include_list_ids`, so a master plus a full suppression array is accepted there and must
+ * be here. `suppressionCount` is the number of distinct suppression ids actually posted.
+ */
+export function attachExceedsCombinedCap(includeListIdsCount: number, suppressionCount: number): boolean {
+  return includeListIdsCount > 0 && includeListIdsCount + suppressionCount > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS;
 }

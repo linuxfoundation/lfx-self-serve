@@ -54,6 +54,23 @@ export const WithIcon: Story = { args: { icon: 'fa-light fa-rocket' } };
 
 export const Disabled: Story = { args: { disabled: true } };
 
+/** Only the main action is off: its tooltip says why, and the menu still opens. The last one is busy with an action picked from the menu. */
+export const MainDisabled: Story = {
+  render: () => ({
+    template: `
+      <div class="flex w-[296px] flex-col items-start gap-[16px]">
+        <lfx-ui-split-button class="w-full" label="Recording" variant="secondary" size="large" icon="fa-light fa-play" menuIcon="fa-light fa-ellipsis" mainDisabled mainDisabledReason="Recording deleted by meeting organizer" [menu]="deletedMenu" />
+        <lfx-ui-split-button label="Recording" variant="secondary" size="small" icon="fa-light fa-circle-play" menuIcon="fa-light fa-ellipsis" mainDisabled mainDisabledReason="Recording deleted by meeting organizer" [menu]="deletedMenu" />
+        <lfx-ui-split-button label="Recording" variant="secondary" size="small" icon="fa-light fa-circle-play" menuIcon="fa-light fa-ellipsis" mainDisabled mainDisabledReason="Recording deleted by meeting organizer" menuLoading [menu]="deletedMenu" />
+      </div>
+      <ng-template #deletedMenu>
+        <lfx-ui-menu ariaLabel="Recording actions">
+          <lfx-ui-menu-item icon="fa-light fa-rotate-left">Restore recording</lfx-ui-menu-item>
+        </lfx-ui-menu>
+      </ng-template>`,
+  }),
+};
+
 /** All four sizes of both variants, side by side. */
 export const Sizes: Story = {
   render: () => ({
@@ -71,7 +88,7 @@ export const Sizes: Story = {
   }),
 };
 
-/** At the right edge of its container the menu falls back to the end edge, so it stays inside the window. */
+/** The menu lines up with the end edge, so at the right edge of its container it stays inside the window. */
 export const AtTheRightEdge: Story = {
   render: () => ({
     template: `<div class="flex justify-end"><lfx-ui-split-button label="Deploy" [menu]="deployMenu" /></div>${menuTemplate}`,

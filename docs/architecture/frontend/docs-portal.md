@@ -21,9 +21,9 @@ The pipeline is plain Node.js, lives under [`apps/lfx-one/scripts/`](../../../ap
 ```text
 docs/user/**/index.md
         │
-        ▼  walk-source.mjs        (gray-matter front-matter, mtime capture)
+        ▼  walk-source.mjs        (gray-matter front-matter, YAML/JSON only; mtime capture)
         ▼  marked-config.mjs      (custom renderer: link rewrite + heading IDs)
-        ▼  sanitize.mjs           (sanitize-html allowlist + external link rel)
+        ▼  sanitize.mjs           (sanitize-html allowlist + external link rel; re-checked at render time)
         ▼  build-manifest.mjs     (DocsArticle / DocsTopic / DocsTaxonomyNode)
         ▼  build-search-index.mjs (MiniSearch index + entries map)
         ▼  build-sitemap.mjs      (lastmod from per-article mtimes)
@@ -49,6 +49,19 @@ The app's [Turbo package configuration](../../../apps/lfx-one/turbo.json) adds `
 | coverage    | `docs:check-coverage`    | Every `index.md` indexed; every leaf article ≤ 2 hops from `/docs` (FR-010, SC-010)                   |
 | sitemap     | `docs:check-sitemap`     | Sitemap URLs ≡ manifest article URLs (SC-003a)                                                        |
 | idempotence | `docs:check-idempotence` | Two consecutive builds produce byte-identical artifacts (R17)                                         |
+
+### Article HTML boundary
+
+`DocsArticle.bodyHtml` reaches the DOM through `[innerHTML]` on `DocsArticleComponent`, and it is checked twice:
+
+1. **Build time.** [`sanitize.mjs`](../../../apps/lfx-one/scripts/lib/sanitize.mjs) runs the `sanitize-html` allowlist: a fixed set of prose, list, table and code elements, per-element attributes, `http`/`https`/`mailto`/`tel` hrefs, and heading `id`s matching `^[a-z0-9-]+$`. It also resolves bare `#fragment` hrefs against the article URL and adds `target="_blank" rel="noopener noreferrer"` to external links.
+2. **Render time.** `DocsArticleComponent` passes each body to [`isAllowlistedDocsBodyHtml`](../../../apps/lfx-one/src/app/modules/docs/utils/docs-body-html.util.ts) before trusting it. The check parses the body into an inert document (no browsing context, so nothing runs or loads) and accepts it only if every node matches what the build emits: allowlisted HTML elements and attributes, slug-shaped heading ids, allowed URL schemes or internal `/` paths, no comments, and the link `target`/`rel` invariants. It works under SSR as well as in the browser.
+   - A body that passes is bound with `bypassSecurityTrustHtml`, so heading ids reach the DOM and `#fragment` deep-links work. Angular's own sanitizer drops every `id`, which is why the trusted path exists.
+   - A body that fails is passed through Angular's sanitizer (`SecurityContext.HTML`) instead. It still renders, but without heading ids.
+
+The runtime never trusts the manifest only because the build ran. Both checks read the same allowlist: `DOCS_HTML_*` and `DOCS_HEADING_ID_PATTERN` in [`docs.constant.ts`](../../../packages/shared/src/constants/docs.constant.ts). `sanitize.mjs` keeps an in-file copy because it runs as plain Node ESM, and `sanitize.spec.mjs` fails if the copies drift. `docs-body-html.util.spec.ts` runs the render-time check over every article in the generated manifest, so a build change that would cost real articles their deep-links fails CI instead of degrading silently.
+
+No runtime sanitizer library was added: `sanitize-html` pulls in `postcss`, and DOMPurify needs a DOM shim on the server. A per-article hash was also considered and rejected, because it travels with the manifest it protects and cannot catch a faulty sanitize step.
 
 ## Routing
 
@@ -103,12 +116,22 @@ The main content area is identical in both states — only the rail swaps. This 
 | [`modules/docs/services/docs-search.service.ts`](../../../apps/lfx-one/src/app/modules/docs/services/docs-search.service.ts)       | Lazy MiniSearch loader + snippet helper              |
 | [`modules/docs/resolvers/docs-article.resolver.ts`](../../../apps/lfx-one/src/app/modules/docs/resolvers/docs-article.resolver.ts) | Slug normalization + `/docs/not-found` fallback      |
 
+## Flag-gated variants
+
+An article can carry a second text for readers who have a feature flag on, so a flagged redesign can ship its own docs without changing what everyone else reads.
+
+- **Authoring.** Put `index.<flag>.md` next to the article's `index.md`, e.g. `docs/user/meetings/dashboard/index.meetings-redesign.md`. It takes the same front-matter. The flag must be listed in `DOCS_VARIANT_FLAGS` (`docs.constant.ts`) under the article's topic; a variant of an unlisted flag is never shown, and the build warns about it (`build-manifest.mjs` mirrors the list as `DOCS_VARIANT_FLAG_TOPICS`, kept in step by its spec).
+- **Build.** `walk-source.mjs` reads the file as a record with `variantFlag`; `build-manifest.mjs` renders it like an article and attaches it to the article's `variants` (title, description, body HTML, headings, last updated). A variant without an `index.md` beside it fails the build. The article keeps its URL, topic, breadcrumb and siblings, and the search index, sitemap and coverage check read only the main text.
+- **Who sees it.** The page shows it only to signed-in readers with the flag on. Signed-out readers, crawlers and the Intercom help center, which crawls the public pages, always get the main text. This gates what is rendered, not who can read it: variant text ships in the public docs bundle like every article, so never put anything in a variant that must not be public.
+- **Runtime.** `docsArticleResolver` picks the variant. On the server, `resolveSsrFlags` evaluates the topic's flag for signed-in readers of `/docs/<topic>/**` into `ServerRequestFlags`, and the resolver hands its decision to the browser in TransferState, so hydration never swaps texts. Later client navigations ask `FeatureFlagService` once it is ready. A non-production QA override travels as the same cookie the meetings pages use.
+- **At general availability.** Replace `index.md` with the variant's text, delete the variant file, and drop the flag from `DOCS_VARIANT_FLAGS` when no variants use it.
+
 ## Contracts
 
 - [`docs-manifest.schema.json`](../../../specs/001-public-docs-portal/contracts/docs-manifest.schema.json) — manifest shape (Draft 2020-12).
 - [`search-index.schema.json`](../../../specs/001-public-docs-portal/contracts/search-index.schema.json) — search-index file shape.
 - [`docs.interface.ts`](../../../packages/shared/src/interfaces/docs.interface.ts) — TypeScript mirror of the schemas, consumed by both the build script and the Angular runtime.
-- [`docs.constant.ts`](../../../packages/shared/src/constants/docs.constant.ts) — `DOCS_ROUTE_PREFIX`, `DOCS_TAXONOMY_ORDER`.
+- [`docs.constant.ts`](../../../packages/shared/src/constants/docs.constant.ts) — `DOCS_ROUTE_PREFIX`, `DOCS_TAXONOMY_ORDER`, the article HTML allowlist (`DOCS_HTML_*`, `DOCS_HEADING_ID_PATTERN`), and `DOCS_VARIANT_FLAGS`.
 
 ## Adding content
 

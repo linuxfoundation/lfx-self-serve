@@ -5,7 +5,7 @@ import { expect, Page, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { seedEdPersona } from './helpers/campaign-planning.helper';
-import { FOUNDATION_SLUG, stubFoundationProject, stubNavLensItems } from './helpers/formation-checklist.helper';
+import { FOUNDATION_SLUG, stubFoundationProject, stubNavLensItems } from './helpers/formation-page.helper';
 
 // Auth is real; analytics and foundation selection are synthetic and deterministic.
 test.beforeEach(() => skipWhenAuthMissing());

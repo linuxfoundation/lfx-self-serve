@@ -51,6 +51,14 @@ The pure vote participation and result shaping live in `utils/vote-participation
 
 `@lfx-one/shared/server` is the separate public entry point for Node schema consumers. It exports validation and neutral document/ranking helpers without loading the browser `utils` barrel. The root and browser category barrels must not re-export it.
 
+### Shared files have no import-time side effects
+
+`packages/shared/package.json` declares `"sideEffects": false`. That tells the build (esbuild) that importing a shared file does nothing by itself, so a barrel (`@lfx-one/shared`, `@lfx-one/shared/utils`, `@lfx-one/shared/constants`) brings into a chunk only the files whose exports that chunk uses. Without the flag, every file a barrel re-exports went into the initial bundle as soon as one eager file imported the barrel (dozens do, among them `app.config.ts`, `app.routes.ts`, the route guards and `account-context.service.ts`), and the initial bundle sat at its 4 MB budget (linuxfoundation/lfx-self-serve#7522). Campaign-only code therefore stays in the lazy campaigns chunk even when the barrel re-exports it, and new shared code goes in the barrels as usual.
+
+**Rule: a file in `packages/shared/src` does nothing at import time except compute its own exports.** No global registration, polyfills, `window`/`globalThis` writes or bare side-effect imports (`import './x'`): with `"sideEffects": false` the build may drop them. Code that needs such an effect runs it from the app (`main.ts`, a provider), not from `packages/shared`. Top-level values built from pure calls (`new Set(...)`, `.map(...)`, zod schemas) are fine.
+
+Some campaign files are still deep-imported (`@lfx-one/shared/utils/<file>.utils`, `@lfx-one/shared/constants/<file>.constants`) and not re-exported, from before the flag was added. That still works; it is no longer needed to keep them out of the initial bundle.
+
 ## What Goes Where
 
 ### Interfaces (`interfaces/`)

@@ -9,12 +9,21 @@ import {
   MENTORSHIP_ADMIN_MENTOR_ACCOUNT_PENDING_LABEL,
   MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS,
   MENTORSHIP_ADMIN_MENTOR_CHANGED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITED_BY_EMAIL_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_STATUS_LABELS,
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
 } from '@lfx-one/shared/constants';
 import {
   MentorshipAdminMentorAction,
+  MentorshipAdminMentorInviteRequest,
   MentorshipAdminMentorsQuery,
   MentorshipAdminMentorsResponse,
   MentorshipAdminMentorStatusUpdate,
@@ -39,6 +48,7 @@ describe('MentorsTabComponent', () => {
     invitedOn: '2026-03-04',
     profileCreated: true,
     userId: '6f1c2d3e-4a5b-4c6d-8e7f-901234567890',
+    lfid: 'iadeyemi',
     ...overrides,
   });
 
@@ -50,6 +60,7 @@ describe('MentorsTabComponent', () => {
   let fixture: ComponentFixture<MentorsTabComponent>;
   let getProgramMentors: ReturnType<typeof vi.fn<(programId: string, query: MentorshipAdminMentorsQuery) => Observable<MentorshipAdminMentorsResponse>>>;
   let updateProgramMentor: ReturnType<typeof vi.fn<(programId: string, memberId: string, body: MentorshipAdminMentorStatusUpdate) => Observable<void>>>;
+  let inviteProgramMentor: ReturnType<typeof vi.fn<(programId: string, body: MentorshipAdminMentorInviteRequest) => Observable<void>>>;
   let dialogOpen: ReturnType<typeof vi.fn>;
 
   /** Runs the effects that start a read, then renders what it wrote. */
@@ -61,6 +72,7 @@ describe('MentorsTabComponent', () => {
   beforeEach(() => {
     getProgramMentors = vi.fn().mockReturnValue(of(firstPage()));
     updateProgramMentor = vi.fn().mockReturnValue(of(undefined));
+    inviteProgramMentor = vi.fn().mockReturnValue(of(undefined));
     dialogOpen = vi.fn(() => ({ onClose: of(undefined) }));
 
     TestBed.resetTestingModule();
@@ -70,7 +82,7 @@ describe('MentorsTabComponent', () => {
         provideNoopAnimations(),
         MessageService,
         { provide: DialogService, useValue: { open: dialogOpen } },
-        { provide: MentorshipAdminService, useValue: { getProgramMentors, updateProgramMentor } },
+        { provide: MentorshipAdminService, useValue: { getProgramMentors, updateProgramMentor, inviteProgramMentor } },
       ],
     });
 
@@ -186,6 +198,71 @@ describe('MentorsTabComponent', () => {
     expect(fixture.componentInstance['rows']().length).toBe(2);
   });
 
+  describe('accept mentor requests switch', () => {
+    const switchInput = (): HTMLInputElement | null => element().querySelector<HTMLInputElement>('[data-test="mentorship-mentors-requests-toggle"] input');
+    const showSetting = async (setting: { accept?: boolean; open?: boolean; busy?: boolean }): Promise<void> => {
+      fixture.componentRef.setInput('acceptMentorRequests', setting.accept ?? false);
+      fixture.componentRef.setInput('mentorRequestsOpen', setting.open);
+      fixture.componentRef.setInput('mentorRequestsBusy', setting.busy ?? false);
+      fixture.detectChanges();
+      // `ngModel` writes the value after a microtask; render once more so the switch shows it.
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('sits between the status filter and Invite mentor, labelled, with a named info button', async () => {
+      await showSetting({ accept: true, open: true });
+      const toolbar = Array.from(element().querySelector('[data-testid="mentorship-mentors-tab"] > div')?.children ?? []);
+      const position = (selector: string): number => toolbar.findIndex((child) => child.matches(selector) || child.querySelector(selector) !== null);
+      const section = element().querySelector('[data-testid="mentorship-mentors-requests"]');
+
+      expect(position('[data-testid="mentorship-mentors-requests"]')).toBe(position('[data-test="mentorship-mentors-status"]') + 1);
+      expect(position('[data-testid="mentorship-mentors-invite"]')).toBe(position('[data-testid="mentorship-mentors-requests"]') + 1);
+      expect(section?.textContent).toContain(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL);
+      expect(section?.querySelector('[data-testid="mentorship-mentors-requests-info"]')?.getAttribute('aria-label')).toBe(
+        MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL
+      );
+      expect(switchInput()?.checked).toBe(true);
+    });
+
+    it('puts the id on the switch input alone, so the label names and toggles it', async () => {
+      await showSetting({});
+      const matches = element().querySelectorAll('#mentorship-mentors-requests-toggle');
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toBe(switchInput());
+    });
+
+    it('emits the new value when the admin flips the switch', async () => {
+      await showSetting({});
+      const changes: boolean[] = [];
+      fixture.componentInstance.mentorRequestsChange.subscribe((accept) => changes.push(accept));
+
+      switchInput()?.click();
+
+      expect(changes).toEqual([true]);
+    });
+
+    it('disables the switch while the setting is saving', async () => {
+      await showSetting({ busy: true });
+
+      expect(switchInput()?.disabled).toBe(true);
+    });
+
+    it.each([
+      ['on but closed', { accept: true, open: false }, true],
+      ['on and open', { accept: true, open: true }, false],
+      ['on while saving, open unknown', { accept: true }, false],
+      ['off', { accept: false, open: false }, false],
+    ])('adds why requests are closed to the tooltip only when the setting is %s', async (_label, setting, closed) => {
+      await showSetting(setting);
+
+      expect(fixture.componentInstance['mentorRequestsTooltip']()).toBe(
+        closed ? `${MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP} ${MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE}` : MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP
+      );
+    });
+  });
+
   describe('invite mentor', () => {
     it('offers an Invite mentor button that opens the Invite a mentor dialog for this program', () => {
       const button = element().querySelector('[data-testid="mentorship-mentors-invite"]');
@@ -273,7 +350,8 @@ describe('MentorsTabComponent', () => {
     const confirmAction = (id: string, status: MentorshipProgramMentor['status'], key: MentorshipAdminMentorAction['key']) => {
       const confirm = confirmSpy();
       fixture.componentInstance['onMentorAction'](mentor({ id, status }), actionFor(status, key));
-      confirm.mock.calls[0][0].accept?.();
+      // A second spy on the same method is the first one, so accept this action's confirm: the latest call.
+      confirm.mock.calls[confirm.mock.calls.length - 1][0].accept?.();
       return confirm;
     };
 
@@ -288,8 +366,8 @@ describe('MentorsTabComponent', () => {
       ['pending', ['accept', 'decline']],
       ['invited', ['revoke']],
       ['approved', ['remove']],
-      ['declined', []],
-      ['withdrawn', []],
+      ['declined', ['reinvite']],
+      ['withdrawn', ['reinvite']],
     ] as const)('offers a %s mentor %j', (status, keys) => {
       getProgramMentors.mockReturnValue(of({ data: [mentor({ id: 'mem_9', status })], total: 1 }));
       fixture.componentInstance['onRetry']();
@@ -398,6 +476,118 @@ describe('MentorsTabComponent', () => {
       expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'success' });
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(getProgramMentors.mock.calls.length).toBe(reads);
+    });
+
+    describe('Invite again', () => {
+      const showRows = (...rows: MentorshipProgramMentor[]): void => {
+        getProgramMentors.mockReturnValue(of({ data: rows, total: rows.length }));
+        fixture.componentInstance['onRetry']();
+        settle();
+      };
+      const emailRow = (): MentorshipProgramMentor =>
+        mentor({
+          id: 'mem_8',
+          name: 'new.mentor@example.org',
+          email: 'new.mentor@example.org',
+          status: 'declined',
+          userId: undefined,
+          lfid: undefined,
+          accountPending: true,
+        });
+
+      it('is not offered without an LFID, nor on a program that is not published', () => {
+        showRows(mentor({ id: 'mem_3', status: 'declined', lfid: undefined }), mentor({ id: 'mem_4', status: 'withdrawn' }));
+        expect(actionIds('mem_3')).toEqual([]);
+        expect(actionIds('mem_4')).toEqual(['reinvite']);
+
+        fixture.componentRef.setInput('programPublished', false);
+        settle();
+        expect(actionIds('mem_4')).toEqual([]);
+      });
+
+      it('is offered on a declined email invitation', () => {
+        showRows(emailRow());
+
+        expect(actionIds('mem_8')).toEqual(['reinvite']);
+      });
+
+      it.each(['declined', 'withdrawn'] as const)('a confirmed Invite again on a %s mentor sends the LFID to the invite endpoint', (status) => {
+        confirmAction('mem_1', status, 'reinvite');
+
+        expect(inviteProgramMentor).toHaveBeenCalledWith('prog_1', { lfid: 'iadeyemi' });
+        expect(updateProgramMentor).not.toHaveBeenCalled();
+      });
+
+      it('sends the address of an email invitation, never the email of an account, and says it still needs an LF account', () => {
+        const toast = toasts();
+        const confirm = confirmSpy();
+        fixture.componentInstance['onMentorAction'](emailRow(), actionFor('declined', 'reinvite'));
+        confirm.mock.calls[0][0].accept?.();
+
+        expect(inviteProgramMentor).toHaveBeenCalledWith('prog_1', { email: 'new.mentor@example.org' });
+        expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'success', detail: MENTORSHIP_ADMIN_MENTOR_INVITED_BY_EMAIL_MESSAGE });
+      });
+
+      it('on success says the invitation is sent, reloads the page and has the parent refresh the counts', () => {
+        const toast = toasts();
+        const refresh = vi.fn();
+        fixture.componentRef.setInput('countsRefresh', refresh);
+        const reads = getProgramMentors.mock.calls.length;
+
+        confirmAction('mem_1', 'declined', 'reinvite');
+        settle();
+
+        expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'success', detail: MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE });
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(getProgramMentors.mock.calls.length).toBe(reads + 1);
+      });
+
+      // The 400 / 422 / 503 messages themselves are covered by `mentorshipMentorInviteErrorMessage`'s table.
+      it.each([
+        [400, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
+        [502, MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE],
+      ])('on a %i shows %s and leaves the page as it is', (status, detail) => {
+        inviteProgramMentor.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+        const toast = toasts();
+        const reads = getProgramMentors.mock.calls.length;
+
+        confirmAction('mem_1', 'declined', 'reinvite');
+        settle();
+
+        expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'error', detail });
+        expect(getProgramMentors.mock.calls.length).toBe(reads);
+      });
+
+      it('passes the server text on a 422, so upstream reasons are named', () => {
+        const body = { error: 'eligibility criteria not met: belongs to another Mentorship user', code: 'VALIDATION_ERROR' };
+        inviteProgramMentor.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 422, error: body })));
+        const toast = toasts();
+
+        confirmAction('mem_1', 'declined', 'reinvite');
+
+        expect((toast.mock.calls[0][0] as ToastMessageOptions).detail).toContain('already used by another Mentorship user');
+      });
+
+      it('on a 409 reloads the page and says the mentor changed', () => {
+        inviteProgramMentor.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+        const toast = toasts();
+        const reads = getProgramMentors.mock.calls.length;
+
+        confirmAction('mem_1', 'withdrawn', 'reinvite');
+        settle();
+
+        expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'error', detail: MENTORSHIP_ADMIN_MENTOR_CHANGED_MESSAGE });
+        expect(getProgramMentors.mock.calls.length).toBe(reads + 1);
+      });
+
+      it('waits for a status change still in flight', () => {
+        updateProgramMentor.mockReturnValue(new Subject<void>());
+
+        confirmAction('mem_1', 'approved', 'remove');
+        confirmAction('mem_2', 'declined', 'reinvite');
+
+        expect(inviteProgramMentor).not.toHaveBeenCalled();
+      });
     });
   });
 });

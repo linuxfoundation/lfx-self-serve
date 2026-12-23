@@ -32,10 +32,10 @@
       control="strategy"
       [name]="ids().name"
       value="manual"
-      label="Manual max CPC bid"
+      [label]="manualLabel()"
       [inputId]="ids().manual"
       [attr.data-testid]="'implementation-bidding-' + view().platform + '-manual'" />
-    <p class="ml-7 text-xs text-gray-500">{{ rule().manualDescription }}</p>
+    <p class="ml-7 text-xs text-gray-500">{{ view().manualDescription ?? rule().manualDescription }}</p>
   </div>
 
   @if (isManual()) {
@@ -55,7 +55,7 @@
       <p class="text-xs text-gray-500" [id]="ids().currency" [attr.data-testid]="'implementation-bidding-' + view().platform + '-currency'">
         {{ rule().currencyHint }}
       </p>
-      <p class="text-xs text-gray-500" [id]="ids().limit" [attr.data-testid]="'implementation-bidding-' + view().platform + '-limit'">{{ rule().limitText }}</p>
+      <p class="text-xs text-gray-500" [id]="ids().limit" [attr.data-testid]="'implementation-bidding-' + view().platform + '-limit'">{{ limitText() }}</p>
       @if (view().error; as message) {
         <p class="text-xs text-red-600" [id]="ids().error" [attr.data-testid]="'implementation-bidding-' + view().platform + '-error'">
           {{ message }}

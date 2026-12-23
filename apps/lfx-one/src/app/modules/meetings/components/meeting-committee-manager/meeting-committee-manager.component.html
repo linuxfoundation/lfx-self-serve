@@ -107,7 +107,7 @@
         <lfx-multi-select
           [form]="committeeForm"
           control="committees"
-          [options]="committeeOptions()"
+          [options]="selectableCommittees()"
           optionLabel="name"
           optionValue="uid"
           [placeholder]="
@@ -120,6 +120,11 @@
           appendTo="body"
           [placeholderOnly]="showGroupChips()"
           data-testid="meeting-committee-multi-select"></lfx-multi-select>
+        @if (hiddenCommitteeCount() > 0) {
+          <p class="text-xs text-gray-500" data-testid="meeting-committee-unmanageable-hint">
+            Only {{ committeeLabel.plural.toLowerCase() }} you can manage are listed.
+          </p>
+        }
         <!-- Composer guests step, `lg` up only: the picked groups as removable chips under the field -->
         @if (showGroupChips() && selectedCommitteeChips().length > 0) {
           <ul

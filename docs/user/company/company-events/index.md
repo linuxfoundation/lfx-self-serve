@@ -19,8 +19,9 @@ tags:
     speakers,
     roll-up,
     company-family,
+    non-member,
   ]
-last_updated: 2026-11-23
+last_updated: 2026-12-23
 intercom_collection: Company
 ---
 
@@ -43,7 +44,7 @@ Job titles are shown only for the company's current employees on the roster, as 
 
 ## Events page
 
-Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on.
+Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on. **Discover Events** in the page header opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab, where you can browse other Linux Foundation events.
 
 | Filter                    | What it does                                                                                                                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,6 +52,8 @@ Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcom
 | **Foundation**            | Events of one foundation. The default is **All Foundations**; the list offers the foundations that have events under the current **Show**.                                                      |
 | **Count**                 | **All** (default, registered or attended), **Registered** or **Attended**. It is disabled on the Upcoming tab, where registrations are always counted.                                          |
 | **Show**                  | **My org's activity** (default): events where the company has registrants, a submitted speaker or a sponsorship. **All foundation events** also lists events with no activity from the company. |
+
+Each tab lists events with **Event Name** (opens the event's page in a new tab), **Foundation**, **Date**, **Location**, **Event Attendees**, **Event Speakers** (_Accepted / Submitted_), and **Event Sponsor** (Yes or No). Sort by **Event Name**, **Date** or **Location**. On the **Upcoming** tab an **Action** column offers **Register** (the event's registration page) or **View** (the event's page). Narrow the list with **Search events...** and the status filter: **All Statuses**, **Registered**, **Speaker Submitted**, **Speaker Accepted**, or **Event Sponsor**.
 
 The **Event Attendees** column header and cells explain what the number counts when you point at them. Select an attendee count to open the people behind it.
 
@@ -67,7 +70,17 @@ Selecting an event's attendee count or speaker count opens a panel that names th
 
 When a panel has no one to show, it says **No attendees found for this event.** or **No speakers found for this event.** A search that matches no one says **No attendees match your search.** or **No speakers match your search.** If a panel fails to load, it says **Could not load attendees. Close this panel and open it again to retry.** or **Could not load speakers. Close this panel and open it again to retry.**
 
-The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
+The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`, `?status=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
+
+### What does the Events page show for a non-member company?
+
+LF staff can open the Events page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/events`. It is the same page, with a few differences:
+
+- It lists the events of the Linux Foundation foundations shown on the company's **Overview**, upcoming ones included, and every event the company's people registered for, attended or spoke at.
+- People are matched to the company by their work email address only, so a count of 0 can still miss someone who registered with another address.
+- Speakers are accepted speakers only. **Event Speakers** reads _accepted / —_, and the speaker panel's line says only how many were accepted.
+- **Event Sponsor** reads **Not available**, and the status filter offers neither **Speaker Submitted** nor **Event Sponsor**: no company account records them.
+- The panels show names without job titles.
 
 ### What does the Events page show for a company family?
 

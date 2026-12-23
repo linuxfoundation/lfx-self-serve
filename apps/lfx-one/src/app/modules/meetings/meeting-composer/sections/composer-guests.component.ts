@@ -9,13 +9,14 @@ import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
-import { COMPOSER_ATTENDEE_LOCK, SHOW_MEETING_ATTENDEES_FEATURE } from '@lfx-one/shared/constants';
+import { COMPOSER_ATTENDEE_LOCK, PEOPLE_SEARCH_MEETINGS_HELP, PEOPLE_SEARCH_PLACEHOLDER, SHOW_MEETING_ATTENDEES_FEATURE } from '@lfx-one/shared/constants';
 import type {
   ComposerGuestRemovalBatch,
   ComposerGuestRow,
   CommitteeMember,
   ManualGuestDialogResult,
   MeetingCommittee,
+  MeetingGuestAttendance,
   MeetingRegistrantWithState,
   MeetingSelfGuest,
 } from '@lfx-one/shared/interfaces';
@@ -61,7 +62,7 @@ export class ComposerGuestsComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   /** Adds and removes are otherwise silent rows changing below; it re-announces a repeated message, which a bound region would not. */
-  private readonly liveAnnouncer = inject(LiveAnnouncer);
+  protected readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly formService = inject(MeetingComposerFormService);
@@ -81,6 +82,9 @@ export class ComposerGuestsComponent {
   protected readonly truncatedGroupChips = signal<ReadonlySet<string>>(new Set());
 
   protected readonly showMeetingAttendeesFeature = SHOW_MEETING_ATTENDEES_FEATURE;
+  /** The guest search's shared copy (#7346): it searches the `v1_meeting_registrant` index. */
+  protected readonly guestSearchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  protected readonly guestSearchHelp = PEOPLE_SEARCH_MEETINGS_HELP;
 
   private readonly meetingTypeValue: Signal<string | null> = controlValueSignal<string>(this.form, 'meeting_type');
   private readonly restrictedValue: Signal<boolean | null> = controlValueSignal<boolean>(this.form, 'restricted');
@@ -212,7 +216,7 @@ export class ComposerGuestsComponent {
    * @description Built from every live guest, not just the visible ones: editing one occurrence hides guests
    * scoped to other occurrences, and adding one of them here again could be rejected upstream at save time.
    */
-  private readonly invitedEmails: Signal<Set<string>> = computed(
+  protected readonly invitedEmails: Signal<Set<string>> = computed(
     () =>
       new Set(
         this.formService
@@ -335,7 +339,12 @@ export class ComposerGuestsComponent {
     this.focusGuestRemoveButton(null);
   }
 
-  /** Resend is only offered once the meeting exists upstream (edit mode) and the guest is saved. */
+  /**
+   * Resend is only offered once the meeting exists upstream (edit mode) and the guest is saved.
+   * @description Edit-only, not {@link MeetingComposerFormService#needsHydration} — a duplicate's
+   * guests are tagged `'new'` (#6847) and the meeting itself doesn't exist until the organizer saves,
+   * so there is no upstream invite yet to resend.
+   */
   protected canResendInvite(guest: MeetingRegistrantWithState): boolean {
     return this.formService.isEditMode() && !!this.formService.meetingId() && this.inviteResend.canResend(guest);
   }
@@ -354,24 +363,8 @@ export class ComposerGuestsComponent {
    * `uid`/`tempId` identity the remove handler uses, so a keyless row can't flip another keyless row.
    */
   protected onToggleHost(guest: MeetingRegistrantWithState): void {
-    const key = guest.uid || guest.tempId || null;
     const host = !guest.host;
-
-    this.formService.updateGuests((current) =>
-      current.map((candidate) => {
-        const isTarget = key === null ? candidate === guest : (candidate.uid || candidate.tempId) === key;
-
-        if (!isTarget) {
-          return candidate;
-        }
-
-        return { ...candidate, host, state: candidate.state === 'new' ? 'new' : 'modified' };
-      })
-    );
-
-    // Undo restores the list as it was before the removals, so it would take this host change back with it.
-    // `guestListSignature` leaves `host` out, so the batch would still look current.
-    this.removalBatch.set(null);
+    this.patchGuest(guest, { host, hostEdited: true });
 
     void this.liveAnnouncer.announce(
       `${this.guestLabel(guest)} ${host ? 'is now a meeting host' : 'is no longer a meeting host'}. Save the meeting to apply.`,
@@ -379,10 +372,19 @@ export class ComposerGuestsComponent {
     );
   }
 
+  /** Sets a guest's attendance in place, saved the same way as a host change. */
+  protected onSetAttendance(guest: MeetingRegistrantWithState, value: string | null): void {
+    const attendance: MeetingGuestAttendance = value === 'optional' ? 'optional' : 'required';
+    if ((guest.attendance ?? 'required') !== attendance) {
+      this.patchGuest(guest, { attendance, attendanceEdited: true });
+    }
+  }
+
   protected onRemoveGuest(guest: MeetingRegistrantWithState): void {
     const label = this.guestLabel(guest);
-    // When editing, Undo appears above the list; focus goes to a neighbouring row, so say Undo is there.
-    const undoHint = this.formService.isEditMode() ? ' Undo is available above the list.' : '';
+    // When editing or duplicating, Undo appears above the list (#6847 — a duplicate starts with a
+    // prefilled list the same way edit does); focus goes to a neighbouring row, so say Undo is there.
+    const undoHint = this.formService.needsHydration() ? ' Undo is available above the list.' : '';
     void this.liveAnnouncer.announce(`${label} removed from the guest list.${undoHint}`, 'polite');
 
     // Null, not `undefined`, so the reduce below can tell "no identity" apart from a key that
@@ -401,10 +403,12 @@ export class ComposerGuestsComponent {
     // `trackId` is exactly what the template builds the button's test id from, so the two can't drift apart.
     this.focusGuestRemoveButton(neighbour?.trackId ?? null);
 
-    // Undo only when editing: a removed saved guest there is an invite withdrawn on save. On a create
-    // nobody is invited yet, and picking the person again is the whole way back. A removal joins the
-    // current batch while the list is still as the last one left it; otherwise it starts a new one.
-    const ongoing = this.formService.isEditMode() ? this.undoBatch() : null;
+    // Undo only when editing or duplicating: a removed guest there is pulled from an existing invite
+    // list (the source meeting's own guests, for a duplicate — #6847), so losing one to a stray click
+    // shouldn't mean re-finding them by search. On a create nobody is invited yet, and picking the
+    // person again is the whole way back. A removal joins the current batch while the list is still as
+    // the last one left it; otherwise it starts a new one.
+    const ongoing = this.formService.needsHydration() ? this.undoBatch() : null;
     const base = ongoing ?? {
       before: this.formService.guests(),
       suppressedBefore: new Set(this.formService.suppressedGuestEmails()),
@@ -443,7 +447,7 @@ export class ComposerGuestsComponent {
       }, [])
     );
 
-    if (this.formService.isEditMode()) {
+    if (this.formService.needsHydration()) {
       this.removalBatch.set({ ...base, labels: [...base.labels, label], signature: this.guestListSignature() });
     }
   }
@@ -455,6 +459,77 @@ export class ComposerGuestsComponent {
   /** Records whether a group chip's label is cut off, so its tooltip only shows when it adds something. */
   protected onGroupChipEnter(trackId: string, event: Event): void {
     this.truncatedGroupChips.set(updateTruncatedKeys(this.truncatedGroupChips(), trackId, event.currentTarget as HTMLElement));
+  }
+
+  /**
+   * @param hostEdited Set when `formValue['host']` came from a form that showed the organizer an explicit
+   *   "Meeting Host" checkbox (the manual dialog) rather than a default the caller hardcoded (quick-add
+   *   search, which never renders the checkbox, and "Add myself") — so a duplicate guest-load retry can
+   *   tell this guest's host choice was a deliberate edit even when it matches a freshly loaded source
+   *   registrant's own `host: false` default (#6991 review).
+   */
+  protected addDirectGuest(formValue: Record<string, unknown>, announce = true, hostEdited = false): MeetingRegistrantWithState | null {
+    const email = (formValue['email'] as string | null) ?? '';
+
+    if (email && this.invitedEmails().has(email.toLowerCase())) {
+      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
+      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
+      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
+      return null;
+    }
+
+    const guest: MeetingRegistrantWithState = {
+      ...this.formService.newGuestDefaults(),
+      email,
+      first_name: (formValue['first_name'] as string | null) ?? '',
+      last_name: (formValue['last_name'] as string | null) ?? '',
+      job_title: (formValue['job_title'] as string | null) || null,
+      org_name: (formValue['org_name'] as string | null) || null,
+      host: (formValue['host'] as boolean | null) ?? false,
+      avatar_url: (formValue['avatar_url'] as string | null) || null,
+      username: (formValue['username'] as string | null) || null,
+      type: 'direct',
+      ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
+      ...(hostEdited ? { hostEdited: true } : {}),
+    };
+
+    this.formService.updateGuests((current) => [guest, ...current]);
+    // Undo restores the list as it was before the removals, so it would drop this guest again.
+    this.removalBatch.set(null);
+    if (announce) {
+      void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
+    }
+    return guest;
+  }
+
+  /**
+   * Opens the manual guest dialog and adds the guest it returns.
+   * @description With `onDone`, the guest is handed there instead, once the dialog is destroyed: PrimeNG won't open a second one until then.
+   */
+  protected openManualDialog(prefill: Record<string, unknown> | null, onDone?: (guest: Record<string, unknown> | null) => void): void {
+    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
+      header: 'Add guest manually',
+      width: 'min(560px, 94vw)',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { prefill },
+    }) as DynamicDialogRef;
+
+    let returned: Record<string, unknown> | null = null;
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
+      returned = result?.guest ?? null;
+      if (returned && !onDone) {
+        this.addDirectGuest(returned, true, true);
+      }
+    });
+    if (onDone) {
+      dialogRef.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => onDone(returned));
+    }
+  }
+
+  protected guestLabel(guest: MeetingRegistrantWithState): string {
+    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
   }
 
   /**
@@ -539,54 +614,6 @@ export class ComposerGuestsComponent {
     return guest.occurrence_id ? 'This occurrence' : 'All occurrences';
   }
 
-  private openManualDialog(prefill: Record<string, unknown> | null): void {
-    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
-      header: 'Add guest manually',
-      width: 'min(560px, 94vw)',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { prefill },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
-      if (result?.guest) {
-        this.addDirectGuest(result.guest);
-      }
-    });
-  }
-
-  private addDirectGuest(formValue: Record<string, unknown>): MeetingRegistrantWithState | null {
-    const email = (formValue['email'] as string | null) ?? '';
-
-    if (email && this.invitedEmails().has(email.toLowerCase())) {
-      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
-      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
-      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
-      return null;
-    }
-
-    const guest: MeetingRegistrantWithState = {
-      ...this.formService.newGuestDefaults(),
-      email,
-      first_name: (formValue['first_name'] as string | null) ?? '',
-      last_name: (formValue['last_name'] as string | null) ?? '',
-      job_title: (formValue['job_title'] as string | null) || null,
-      org_name: (formValue['org_name'] as string | null) || null,
-      host: (formValue['host'] as boolean | null) ?? false,
-      avatar_url: (formValue['avatar_url'] as string | null) || null,
-      username: (formValue['username'] as string | null) || null,
-      type: 'direct',
-      ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
-    };
-
-    this.formService.updateGuests((current) => [guest, ...current]);
-    // Undo restores the list as it was before the removals, so it would drop this guest again.
-    this.removalBatch.set(null);
-    void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
-    return guest;
-  }
-
   /** Whether the list is still exactly as the batch's latest removal left it, under the same groups. */
   private isBatchCurrent(batch: ComposerGuestRemovalBatch): boolean {
     return batch.signature === this.guestListSignature() && batch.committeeKey === this.committeeKey();
@@ -632,7 +659,16 @@ export class ComposerGuestsComponent {
     );
   }
 
-  private guestLabel(guest: MeetingRegistrantWithState): string {
-    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
+  /** Edits one guest by uid/tempId and drops Undo, which would otherwise revert the edit. */
+  private patchGuest(guest: MeetingRegistrantWithState, patch: Partial<MeetingRegistrantWithState>): void {
+    const key = guest.uid || guest.tempId || null;
+
+    this.formService.updateGuests((current) =>
+      current.map((candidate) => {
+        const isTarget = key === null ? candidate === guest : (candidate.uid || candidate.tempId) === key;
+        return isTarget ? { ...candidate, ...patch, state: candidate.state === 'new' ? 'new' : 'modified' } : candidate;
+      })
+    );
+    this.removalBatch.set(null);
   }
 }

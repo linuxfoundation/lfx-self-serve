@@ -5,7 +5,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, Signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AccountCardComponent } from '@components/account-card/account-card.component';
-import { ACCOUNT_IDENTITIES_COPY, ACCOUNT_IDENTITIES_PATH } from '@lfx-one/shared/constants';
+import { ACCOUNT_IDENTITIES_COPY, ACCOUNT_IDENTITIES_PATH, IDENTITY_PROVIDER_LOGOS } from '@lfx-one/shared/constants';
 import { ConnectedIdentityFull, RemoveIdentityDialogData, VerifyIdentityDialogData } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -19,6 +19,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Observable, take } from 'rxjs';
 
+import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { ProfileIdentitiesComponent } from '../../profile/identities/profile-identities.component';
 import { AccountAddIdentityDialogComponent } from './components/add-identity-dialog/account-add-identity-dialog.component';
 import { AccountRemoveIdentityDialogComponent } from './components/remove-identity-dialog/account-remove-identity-dialog.component';
@@ -39,6 +40,8 @@ import { AccountVerifyIdentityDialogComponent } from './components/verify-identi
     UiEmptyStateComponent,
     UiMenuComponent,
     UiMenuItemComponent,
+    AccountMenuDirective,
+    AccountMenuItemDirective,
     UiNoteComponent,
     UiSkeletonComponent,
   ],
@@ -52,6 +55,8 @@ export class AccountIdentitiesComponent extends ProfileIdentitiesComponent {
 
   protected override readonly authReturnPath = ACCOUNT_IDENTITIES_PATH;
   protected readonly copy = ACCOUNT_IDENTITIES_COPY;
+  // Keyed by string here: the row template's `let-identity` is untyped.
+  protected readonly providerLogos: Readonly<Record<string, string | undefined>> = IDENTITY_PROVIDER_LOGOS;
   /** Why each verified identity can't be removed, keyed by id; absent when it can. */
   protected readonly removeBlockedReasons: Signal<Map<string, string>> = this.initRemoveBlockedReasons();
   protected readonly hasAny: Signal<boolean> = computed(() => !this.loading() && this.identities().length > 0);

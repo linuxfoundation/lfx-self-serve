@@ -31,7 +31,7 @@ import {
   MENTORSHIP_TASK_FILE_VIEW_ERROR_SUMMARY,
   MENTORSHIP_TASK_FILE_VIEW_URL_LIFE_MS,
 } from '@lfx-one/shared/constants';
-import { MentorshipMenteeTaskFileUploadResponse } from '@lfx-one/shared/interfaces';
+import { MentorshipMenteeTaskFileUploadResponse, MentorshipTaskFileOpened } from '@lfx-one/shared/interfaces';
 import { MentorshipService } from '@services/mentorship.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
@@ -359,13 +359,73 @@ describe('MentorshipTaskFileService', () => {
       expect(savedAs).toEqual([MENTORSHIP_TASK_FILE_DOWNLOAD_FALLBACK_NAME]);
     });
 
-    it('saves nothing when the response has no body', () => {
-      downloadTaskFile.mockReturnValueOnce(of(responseWith(null, 'attachment; filename="report.pdf"')));
+    it.each([
+      ['no body', null],
+      ['an empty body', new Blob([])],
+    ])('saves nothing and toasts the download error for an answer with %s', (_label, body) => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
 
       service.download(TASK_ID);
 
       expect(createObjectURL).not.toHaveBeenCalled();
       expect(savedAs).toEqual([]);
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          summary: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY,
+          detail: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK,
+        })
+      );
+    });
+
+    it('openFile saves a file browsers cannot show and emits its name', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.docx"')));
+      const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab');
+      const files: (MentorshipTaskFileOpened | null)[] = [];
+
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
+
+      expect(files).toEqual([{ fileName: 'report.docx', shown: false }]);
+      expect(savedAs).toEqual(['report.docx']);
+      expect(showInThisTab).not.toHaveBeenCalled();
+    });
+
+    it('openFile replaces the page with a PDF, re-typed, saves nothing, and emits its name', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['%PDF-1.4']), 'attachment; filename="report.pdf"')));
+      const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab').mockImplementation(() => undefined);
+      const files: (MentorshipTaskFileOpened | null)[] = [];
+
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
+
+      expect(showInThisTab).toHaveBeenCalledTimes(1);
+      expect(showInThisTab.mock.calls[0][0].type).toBe('application/pdf');
+      expect(files).toEqual([{ fileName: 'report.pdf', shown: true }]);
+      expect(savedAs).toEqual([]);
+    });
+
+    it.each([
+      ['no body', null],
+      ['an empty body', new Blob([])],
+    ])('openFile emits null and saves nothing for an answer with %s', (_label, body) => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
+      const files: (MentorshipTaskFileOpened | null)[] = [];
+
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
+
+      expect(files).toEqual([null]);
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(savedAs).toEqual([]);
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('openFile hands a failure to the caller without a toast', () => {
+      downloadTaskFile.mockReturnValueOnce(throwError(() => httpError(403, new Blob(['{}']))));
+      const errors: unknown[] = [];
+
+      service.openFile(TASK_ID).subscribe({ error: (err: unknown) => errors.push(err) });
+
+      expect(errors).toHaveLength(1);
+      expect((errors[0] as HttpErrorResponse).status).toBe(403);
       expect(add).not.toHaveBeenCalled();
     });
 

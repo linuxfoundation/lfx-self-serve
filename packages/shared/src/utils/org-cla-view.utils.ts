@@ -37,8 +37,12 @@ export function orgClaOpenLabel(group: Pick<OrgClaGroup, 'claGroupName' | 'signi
  * `viewerIsClaManager: false`, yet anyone may start signing it, so dropping the check would mark
  * the preview view only.
  */
-export function orgClaIsViewOnly(group: Pick<OrgClaGroup, 'signed' | 'viewerIsClaManager'>): boolean {
-  return group.signed === true && group.viewerIsClaManager !== true;
+export function orgClaIsViewOnly(
+  group: Pick<OrgClaGroup, 'signed' | 'viewerIsClaManager'> & Partial<Pick<OrgClaGroup, 'claManagersCount'>>,
+  canEditCompany = false
+): boolean {
+  if (group.signed !== true || group.viewerIsClaManager === true) return false;
+  return !(canEditCompany && group.claManagersCount === 0);
 }
 
 /**

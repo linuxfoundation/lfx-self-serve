@@ -1,9 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
+import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { CdpService } from '../services/cdp.service';
 import { OrganizationService } from '../services/organization.service';
 import { logger } from '../services/logger.service';
@@ -17,11 +19,15 @@ export class OrganizationController {
 
   /**
    * GET /organizations/search
+   * `cdp_partial=true` (the work-history dialogs only) adds CDP companies matched on part of their name; absent, the
+   * answer is unchanged. Any other value is a 400. Over the per-user budget (`orgSearchCdpPartialRateLimiter`) the
+   * opt-in is dropped and the answer is the one an absent flag gets.
    */
   public async searchOrganizations(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { query } = req.query;
     const startTime = logger.startOperation(req, 'search_organizations', {
       has_query: !!query,
+      cdp_partial: req.query[ORG_SEARCH_CDP_PARTIAL_PARAM] === 'true',
     });
 
     try {
@@ -50,12 +56,29 @@ export class OrganizationController {
         return;
       }
 
+      // Opt-in flag: only the exact value `true` enables it; a repeated param or any other value is a 400.
+      const cdpPartial = getStrictStringQueryParam(req, ORG_SEARCH_CDP_PARTIAL_PARAM, 'search_organizations');
+      if (cdpPartial !== undefined && cdpPartial !== 'true') {
+        const validationError = ServiceValidationError.forField(ORG_SEARCH_CDP_PARTIAL_PARAM, `${ORG_SEARCH_CDP_PARTIAL_PARAM} must be "true" when provided`, {
+          operation: 'search_organizations',
+          service: 'organization_controller',
+          path: req.path,
+        });
+
+        next(validationError);
+        return;
+      }
+      const cdpPartialRateLimited = cdpPartial === 'true' && res.locals?.[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY] === true;
+      const includeCdpPartial = cdpPartial === 'true' && !cdpPartialRateLimited;
+
       // Search for organizations
-      const suggestions = await this.organizationService.searchOrganizationsWithCdp(req, trimmedQuery);
+      const suggestions = await this.organizationService.searchOrganizationsWithCdp(req, trimmedQuery, { includeCdpPartial });
 
       // Log the success
       logger.success(req, 'search_organizations', startTime, {
         result_count: suggestions.length,
+        cdp_partial: includeCdpPartial,
+        cdp_partial_rate_limited: cdpPartialRateLimited,
       });
 
       // Send the results to the client

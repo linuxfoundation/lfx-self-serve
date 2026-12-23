@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, inject, Injector, linkedSignal, Signal, signal, viewChild, WritableSignal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { afterNextRender, Component, computed, inject, Injector, linkedSignal, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
@@ -12,25 +13,25 @@ import {
   DEFAULT_MY_EVENTS_TAB_ID,
   MY_EVENT_STATUS_OPTIONS,
   MY_EVENTS_REQUEST_TAB_IDS,
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SECTIONS_RECOMMENDED_FIRST,
+  MY_EVENTS_SECTIONS_REGISTERED_FIRST,
   MY_EVENTS_TABS,
   VALID_MY_EVENTS_TAB_IDS,
   VISA_REQUEST_STATUS_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { EventTabId, FilterOption, FilterPillOption } from '@lfx-one/shared/interfaces';
+import { EventTabId, FilterOption, FilterPillOption, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
-import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { Tooltip } from 'primeng/tooltip';
-import { catchError, combineLatest, defer, filter, finalize, map, of } from 'rxjs';
-import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
+import { combineLatest, filter, map } from 'rxjs';
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
+import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
+import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
-
-/** Dedicated toast key so the custom support-CTA template renders only for this component's Salesforce-ID error toast. */
-const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
 
 @Component({
   selector: 'lfx-my-events-dashboard',
@@ -38,7 +39,7 @@ const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
     ButtonComponent,
     CardComponent,
     CardTabsBarComponent,
-    DiscoverEventsButtonComponent,
+    RecommendedEventsCardComponent,
     EventsTopBarComponent,
     EventsListComponent,
     Tooltip,
@@ -51,10 +52,10 @@ const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
 })
 export class MyEventsDashboardComponent {
   private readonly userService = inject(UserService);
-  private readonly messageService = inject(MessageService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly platformId = inject(PLATFORM_ID);
   private readonly eventsListRef = viewChild(EventsListComponent);
 
   /** Single subscription to the route's query params — activeTab and activeEventId both derive from it. */
@@ -69,7 +70,10 @@ export class MyEventsDashboardComponent {
   private readonly consumedDeepLinkKeys = new Set<string>();
 
   protected readonly activeTab: Signal<EventTabId> = this.initActiveTab();
-  /** Event id from a deep link (`?tab=visa-letters&event=<id>`); null once the URL is stripped post-auto-open, or absent. */
+  /**
+   * Event id from a deep link (`?tab=visa-letters&event=<salesforce_event_id>`; a platform event id also resolves);
+   * null once the URL is stripped post-auto-open, or absent.
+   */
   protected readonly activeEventId: Signal<string | null> = this.initActiveEventId();
 
   protected readonly tabOptions: FilterPillOption[] = MY_EVENTS_TABS;
@@ -82,7 +86,7 @@ export class MyEventsDashboardComponent {
     this.activeTab() === 'upcoming' ? (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) : false
   );
   protected readonly isPast = computed(() => this.activeTab() === 'past');
-  /** Upcoming swaps the Status dropdown for its My Registrations / All Events pills. */
+  /** Upcoming lists registrations only, so it has no Status filter. */
   protected readonly showStatusFilter = computed(() => this.activeTab() !== 'upcoming');
 
   /** True when the active tab uses request-style filters (no role, no foundation, different statuses). */
@@ -104,20 +108,36 @@ export class MyEventsDashboardComponent {
   protected readonly registeredCount = computed(() => this.eventsListRef()?.registeredCount() ?? 0);
   protected readonly attendedCount = computed(() => this.eventsListRef()?.attendedCount() ?? 0);
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
-  protected readonly upcomingCount = computed(() => this.eventsListRef()?.tabCounts().upcoming ?? 0);
+  protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
 
-  protected readonly isSalesforceIdLoading = signal(false);
-  protected readonly salesforceErrorToastKey = SALESFORCE_ERROR_TOAST_KEY;
-  protected readonly isCreateEnabled: Signal<boolean> = this.initIsCreateEnabled();
+  protected readonly hasNoUpcomingRegistrations = computed(() => this.eventsListRef()?.hasNoUpcomingRegistrations() ?? false);
+  /** True until the registration count settles, so the blocks are not shown in one order and then swapped. */
+  protected readonly isOrderPending = computed(() => this.isUpcomingTab() && (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) === null);
+  /** Depends on the registrations only, never on the tab, so switching tabs moves nothing. */
+  protected readonly sections = computed(() => (this.registeredCount() > 0 ? MY_EVENTS_SECTIONS_REGISTERED_FIRST : MY_EVENTS_SECTIONS_RECOMMENDED_FIRST));
+  protected readonly showUpcomingHeading = computed(() => this.isUpcomingTab() && this.registeredCount() > 0);
+  /** With no registrations the Registered tab has nothing below the tab bar. */
+  protected readonly isEventsBodyEmpty = computed(() => this.isUpcomingTab() && this.hasNoUpcomingRegistrations());
+
+  /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
+  private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);
+
+  /**
+   * Keyed so the custom support-CTA template renders only for the Salesforce-ID error toast. The request dialogs raise it
+   * on submit, when the server can't resolve the applicant's Salesforce ID from their token (#6983).
+   */
+  protected readonly salesforceErrorToastKey = MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY;
 
   public constructor() {
+    this.reopenTravelFundApplication();
+
     // Auto-open the request dialog for a deep link (`?tab=visa-letters&event=<id>`). RxJS, not
     // effect(), per the frontend checklist (effect() is reserved for logging/debugging —
     // docs/reviews/frontend-checklist.md §5); afterNextRender's explicit injector keeps the
     // deferred-render timing this needs without an active injection context at fire time.
-    combineLatest([toObservable(this.activeTab), toObservable(this.isRequestTab), toObservable(this.activeEventId), toObservable(this.isCreateEnabled)])
+    combineLatest([toObservable(this.activeTab), toObservable(this.isRequestTab), toObservable(this.activeEventId)])
       .pipe(
-        map(([tab, isRequestTab, eventId, isCreateEnabled]) => (isRequestTab && isCreateEnabled && eventId ? { tab, eventId } : null)),
+        map(([tab, isRequestTab, eventId]) => (isRequestTab && eventId ? { tab, eventId } : null)),
         filter(
           (deepLink): deepLink is { tab: EventTabId; eventId: string } =>
             !!deepLink && !this.consumedDeepLinkKeys.has(buildDeepLinkKey(deepLink.tab, deepLink.eventId))
@@ -172,10 +192,9 @@ export class MyEventsDashboardComponent {
     this.selectedSearchQuery.set('');
   }
 
-  /** False when isCreateEnabled is false or the active tab's request-list child isn't rendered yet. */
-  protected openCurrentRequestDialog(): boolean {
-    if (!this.isCreateEnabled()) return false;
-    return this.eventsListRef()?.openCurrentRequestDialog() ?? false;
+  /** False when the active tab's request-list child isn't rendered yet. */
+  protected openCurrentRequestDialog(restoredApplication?: TravelFundRestoredApplication): boolean {
+    return this.eventsListRef()?.openCurrentRequestDialog(restoredApplication) ?? false;
   }
 
   /** Template wrapper — (onClick) expects void; openCurrentRequestDialog()'s boolean return would otherwise trigger preventDefault(). */
@@ -188,6 +207,46 @@ export class MyEventsDashboardComponent {
     this.selectedRole.set(null);
     this.selectedStatus.set(null);
     this.selectedSearchQuery.set('');
+  }
+
+  /**
+   * Coming back from the GitHub connect the travel fund application started: take the saved application,
+   * read how the connect ended from the callback's query params, put the page on Travel Funding with those
+   * params removed, and reopen the dialog once that tab's list has rendered. A landing with no callback params
+   * (Back from the GitHub page, before it finished) reopens it too, with no outcome: the record exists only for
+   * this round trip and expires after the TTL. Browser only: the saved application lives in sessionStorage.
+   */
+  private reopenTravelFundApplication(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+
+    const storage = browserSessionStorage();
+    const application = storage ? takePendingTravelFundApplication(storage, this.userService.user()?.sub) : null;
+    if (!application) return;
+
+    const params = this.route.snapshot.queryParamMap;
+    this.pendingTravelFundApplication.set({ application, connectOutcome: githubConnectOutcomeFrom(params.get('error'), params.get('success')) });
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: 'travel-funding', event: null, error: null, success: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+
+    combineLatest([toObservable(this.activeTab), toObservable(this.pendingTravelFundApplication)])
+      .pipe(
+        map(([tab, pending]) => (tab === 'travel-funding' ? pending : null)),
+        filter((pending): pending is TravelFundRestoredApplication => !!pending),
+        takeUntilDestroyed()
+      )
+      .subscribe((pending) => {
+        afterNextRender(
+          () => {
+            if (this.pendingTravelFundApplication() !== pending || !this.openCurrentRequestDialog(pending)) return;
+            this.pendingTravelFundApplication.set(null);
+          },
+          { injector: this.injector }
+        );
+      });
   }
 
   private initSelectedFoundation(): WritableSignal<string | null> {
@@ -206,48 +265,5 @@ export class MyEventsDashboardComponent {
 
   private initActiveEventId(): Signal<string | null> {
     return computed(() => this.queryParamMap().get('event'));
-  }
-
-  private initIsCreateEnabled(): Signal<boolean> {
-    if (this.userService.apiGatewayUserId()) {
-      return signal(true);
-    }
-
-    return toSignal(
-      defer(() => {
-        this.isSalesforceIdLoading.set(true);
-        return this.userService.getSalesforceId();
-      }).pipe(
-        map((profile) => {
-          if (profile?.id) {
-            this.userService.apiGatewayUserId.set(profile.id);
-            return true;
-          }
-
-          this.messageService.add({
-            key: SALESFORCE_ERROR_TOAST_KEY,
-            severity: 'error',
-            summary: 'Error',
-            detail: 'Your account is missing the required Salesforce ID. Please contact support.',
-            data: { showSupport: true },
-            closable: true,
-            // Sticky: the Contact Support CTA is the only remediation path — a 3s auto-dismiss
-            // (PrimeNG default life) would remove it before most users finish reading.
-            sticky: true,
-          });
-          return false;
-        }),
-        catchError(() => {
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Error',
-            detail: 'Unable to verify your account. Please refresh the page.',
-          });
-          return of(false);
-        }),
-        finalize(() => this.isSalesforceIdLoading.set(false))
-      ),
-      { initialValue: false }
-    );
   }
 }

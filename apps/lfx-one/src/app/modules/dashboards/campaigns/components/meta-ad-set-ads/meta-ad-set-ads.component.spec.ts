@@ -6,6 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { META_AD_UNLISTED_NOTE, META_ADS_READ_FAILED_MESSAGE, META_ADS_TRUNCATED_NOTE } from '@lfx-one/shared/constants';
 import type { CampaignServiceMetaAd, CampaignServiceMetaAds } from '@lfx-one/shared/interfaces';
+import { metaAdSetCampaignEligibility } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,7 +68,7 @@ describe('MetaAdSetAdsComponent', () => {
 
   const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
-  it("reads the ad set's ads on creation and renders each ad with its window, without any action", () => {
+  it("reads the ad set's ads on creation and renders each ad with its window", () => {
     listMetaAds.mockReturnValue(of(ads([ad(), ad({ id: '998', name: undefined, creative_name: undefined, status: 'PAUSED' })])));
     render();
 
@@ -85,7 +86,49 @@ describe('MetaAdSetAdsComponent', () => {
     expect(q('meta-ad-set-ads-window-111')!.textContent).toContain('Last 30 days');
     expect(q('meta-ad-set-ads-read-at-111')).not.toBeNull();
     expect(q('meta-ad-set-ads-truncated-111')).toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('button')).toHaveLength(0);
+    // Failing closed by default: the ACTIVE ad's Pause is shown but disabled, and the PAUSED ad of an
+    // ad set not created here says where to resume it.
+    expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('meta-ad-no-action-998')).not.toBeNull();
+  });
+
+  it("shows a disapproved ad's review badge, reasons and action, and each ad's rankings (#919)", () => {
+    listMetaAds.mockReturnValue(
+      of(
+        ads([
+          ad({
+            effective_status: 'DISAPPROVED',
+            review_reasons: [{ scope: 'global', key: 'Alcohol', description: 'Ads must not promote alcohol' }],
+            quality_ranking: 'BELOW_AVERAGE_10',
+          }),
+          ad({ id: '998' }),
+        ])
+      )
+    );
+    render();
+
+    expect(q('meta-ad-review-badge-999')!.textContent).toContain('Disapproved');
+    expect(q('meta-ad-review-reason-999')!.textContent).toContain('Alcohol: Ads must not promote alcohol');
+    expect(q('meta-ad-review-action-999')!.textContent).toContain("Meta's advertising standards");
+    expect(q('meta-ad-rankings-999')!.textContent).toContain('Below average (bottom 10%)');
+    // An ad with no review or rankings (or an older campaign-service) shows no badge, and "Not ranked".
+    expect(q('meta-ad-review-998')).toBeNull();
+    expect(q('meta-ad-rankings-998')!.textContent!.trim()).toBe('Not ranked');
+  });
+
+  it('asks for a Pause of one ad when unlocked, and nothing while locked', () => {
+    listMetaAds.mockReturnValue(of(ads([ad()])));
+    render({ locked: false, adSetRecorded: true, eligibility: metaAdSetCampaignEligibility('active') });
+    const asked = vi.fn();
+    fixture.componentInstance.toggleAd.subscribe(asked);
+
+    (q('meta-ad-toggle-999') as HTMLButtonElement).click();
+    expect(asked).toHaveBeenCalledWith({ ad: { id: '999', name: 'Leads — Image A' }, status: 'PAUSED', kind: 'toggle' });
+
+    fixture.componentRef.setInput('locked', true);
+    fixture.detectChanges();
+    (q('meta-ad-toggle-999') as HTMLButtonElement).click();
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('shows a window it has no label for verbatim', () => {
@@ -140,9 +183,10 @@ describe('MetaAdSetAdsComponent', () => {
     expect(q('meta-ad-row-999')).not.toBeNull();
   });
 
-  it('re-reads when the reload token is bumped, keeping the previous list on screen meanwhile', () => {
+  it('re-reads when the reload token is bumped, keeping the previous list on screen but locked meanwhile', () => {
     listMetaAds.mockReturnValue(of(ads([ad()])));
-    render();
+    render({ locked: false, adSetRecorded: true, eligibility: metaAdSetCampaignEligibility('active') });
+    expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(false);
 
     const reread = new Subject<CampaignServiceMetaAds>();
     listMetaAds.mockReturnValue(reread);
@@ -152,10 +196,13 @@ describe('MetaAdSetAdsComponent', () => {
     expect(listMetaAds).toHaveBeenCalledTimes(2);
     expect(q('meta-ad-row-999')).not.toBeNull();
     expect(q('meta-ad-set-ads-loading-111')).toBeNull();
+    // The rows on screen may predate the change being re-read: no action on them until it lands.
+    expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
 
     reread.next(ads([ad({ id: '997' })]));
     fixture.detectChanges();
     expect(q('meta-ad-row-999')).toBeNull();
     expect(q('meta-ad-row-997')).not.toBeNull();
+    expect((q('meta-ad-toggle-997') as HTMLButtonElement).disabled).toBe(false);
   });
 });

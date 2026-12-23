@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { QUERY_SERVICE_MAX_PAGES } from '@lfx-one/shared/constants';
+import { RecurrenceType } from '@lfx-one/shared/enums';
 import type {
   CreateMeetingRegistrantRequest,
   Meeting,
@@ -25,7 +26,7 @@ const { proxyRequest, proxyRequestWithResponse, committeeSvc, accessCheckSvc, ge
   proxyRequest: vi.fn(),
   proxyRequestWithResponse: vi.fn(),
   committeeSvc: { getCommitteeById: vi.fn() },
-  accessCheckSvc: { checkSingleAccess: vi.fn(), checkSingleAccessStrict: vi.fn() },
+  accessCheckSvc: { checkSingleAccess: vi.fn(), checkSingleAccessStrict: vi.fn(), addAccessToResources: vi.fn() },
 }));
 
 vi.mock('@lfx-one/shared/enums', async (importOriginal) => importOriginal());
@@ -53,8 +54,15 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   selectPrimaryPastMeetingSummary: vi.fn(),
   // Exercise the actual occurrence resolver with the real roster/page-walk path.
   selectApplicableRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectApplicableRsvp,
+  selectPreviousRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectPreviousRsvp,
+  filterStaleRsvps: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).filterStaleRsvps,
+  // Real freshness id: a one-off meeting is judged against its own start.
+  resolveRsvpFreshnessOccurrenceId: (meeting: { start_time?: string }) => String(Date.parse(meeting.start_time ?? '')),
   // The real unit-normalising comparison: a registrant row and the client can hold the same occurrence in seconds vs milliseconds.
   isSameOccurrenceId: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).isSameOccurrenceId,
+  // The real host projection, so the past host read's output is what the controller sends (#6979).
+  toPastMeetingHosts: (await vi.importActual<typeof import('@lfx-one/shared/utils/past-meeting.utils')>('@lfx-one/shared/utils/past-meeting.utils'))
+    .toPastMeetingHosts,
 }));
 vi.mock('../helpers/poll-endpoint.helper', () => ({
   pollEndpoint: vi.fn(async ({ pollFn }: { pollFn: () => Promise<boolean> }) => {
@@ -99,7 +107,7 @@ import type { Request } from 'express';
 
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
-import { ResourceNotFoundError } from '../errors';
+import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { getEffectiveEmail, getUsernameFromAuth } from '../utils/auth-helper';
 import { getPastMeetingTranscriptUrl } from '@lfx-one/shared/utils';
 
@@ -110,6 +118,34 @@ const human = (id: string): MeetingUserInfo => ({ name: `User ${id}`, username: 
 function pageOf(meetings: Partial<Meeting>[]): QueryServiceResponse<Meeting> {
   return { resources: meetings.map((m) => ({ id: `v1_meeting:${m.id}`, data: m as Meeting })), page_token: undefined } as QueryServiceResponse<Meeting>;
 }
+
+describe('MeetingService.getMeetingsByIds', () => {
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    accessCheckSvc.addAccessToResources
+      .mockReset()
+      .mockImplementation(async (_req: Request, meetings: Meeting[]) => meetings.map((meeting) => ({ ...meeting, organizer: meeting.id === 'a' })));
+  });
+
+  it('reads the listed meetings by their meeting_id tags and adds the organizer access field', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      resources: [
+        { id: 'v1_meeting:a', data: { id: 'a' } },
+        { id: 'v1_meeting:b', data: {} },
+      ],
+      page_token: undefined,
+    });
+
+    const meetings = await new MeetingService().getMeetingsByIds(req, ['a', 'b']);
+
+    expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting', tags: ['meeting_id:a', 'meeting_id:b'], page_size: 1000 });
+    expect(accessCheckSvc.addAccessToResources).toHaveBeenCalledWith(req, expect.any(Array), 'v1_meeting', 'organizer');
+    expect(meetings.map((meeting) => [meeting.id, meeting.organizer])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+});
 
 describe('MeetingService.resolveCreatedByForMeetings', () => {
   let service: MeetingService;
@@ -1057,6 +1093,29 @@ describe('MeetingService.getMeetingRegistrants', () => {
     await expect(service.getMeetingRegistrants(req, 'meeting-1', false, undefined, true)).rejects.toThrow('query service down');
   });
 
+  describe('when the meeting read that supplies response resets fails', () => {
+    beforeEach(() => {
+      const rsvp = { id: 'rsvp-1', registrant_id: 'a', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' };
+      proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+        if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+        if (params?.type === 'v1_meeting_rsvp') return Promise.resolve({ resources: [{ id: 'v1_meeting_rsvp:rsvp-1', data: rsvp }] });
+        return Promise.reject(new Error('meeting read unavailable'));
+      });
+    });
+
+    it('rejects for a strict caller instead of treating stale answers as current', async () => {
+      await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, false, undefined, undefined, false, true)).rejects.toThrow(
+        'meeting read unavailable'
+      );
+    });
+
+    it('keeps the answers visible for a display read, even one that needs the complete roster', async () => {
+      const result = await service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true);
+
+      expect(result[0].rsvp?.id).toBe('rsvp-1');
+    });
+  });
+
   it('stops paging once the roster exceeds maxResults, without fetching remaining pages', async () => {
     proxyRequest
       .mockResolvedValueOnce({ resources: [registrantRecord('a'), registrantRecord('b')], page_token: 'next' })
@@ -1154,9 +1213,10 @@ describe('MeetingService.getMeetingRegistrants', () => {
 
     const result = await service.getMeetingRegistrants(req, 'meeting-1', true);
 
-    // Exactly 2 proxyRequest calls total: one roster page, one RSVP page. Prior to the dedup fix,
-    // includeRsvp routed through getMeetingRsvps, which re-walked the roster a second time.
-    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    // 3 proxyRequest calls: one roster page, one RSVP page, and the meeting read that supplies its
+    // response resets. Prior to the dedup fix, includeRsvp routed through getMeetingRsvps, which
+    // re-walked the roster a second time.
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
     expect(result).toHaveLength(2);
     expect((result[0] as any).rsvp).toBeTruthy();
     expect((result[1] as any).rsvp).toBeNull();
@@ -1172,9 +1232,11 @@ describe('MeetingService.getMeetingRegistrants', () => {
   });
 
   it('rejects instead of silently returning registrants without RSVP data when failOnPartial is true', async () => {
-    proxyRequest
-      .mockResolvedValueOnce({ resources: [registrantRecord('a')] }) // roster page
-      .mockRejectedValueOnce(new Error('rsvp fetch down')); // getRawMeetingRsvps: rsvp page
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+      if (params?.type === 'v1_meeting_rsvp') return Promise.reject(new Error('rsvp fetch down'));
+      return Promise.resolve({ resources: [{ data: { id: 'meeting-1', start_time: '2099-01-01T10:00:00Z' } }] });
+    });
 
     await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('rsvp fetch down');
   });
@@ -1288,13 +1350,14 @@ describe('MeetingService.getMeetingRsvpForCurrentUser — unresolved recurring h
       occurrence_id: '4071031200',
       created_at: '2026-02-01T00:00:00Z',
     } as MeetingRsvp;
-    const other = { ...all, id: 'synthetic-other', registrant_id: 'another-registrant', created_at: '2026-03-01T00:00:00Z' };
-    const history = vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([all, scoped, other]);
+    // The narrow query only returns this viewer's registrant rows' answers (#6978).
+    const history = vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([all, scoped]);
 
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', undefined, true))?.id).toBe(all.id);
+    expect(history).toHaveBeenCalledWith(req, 'synthetic-series', ['synthetic-registrant']);
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', '4071031200', true))?.id).toBe(scoped.id);
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series'))?.id).toBe(scoped.id);
-    history.mockResolvedValue([scoped, other]);
+    history.mockResolvedValue([scoped]);
     expect(await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', undefined, true)).toBeNull();
   });
 });
@@ -1624,6 +1687,59 @@ describe('MeetingService.canViewPastMeetingParticipants', () => {
 
     await expect(service.canViewPastMeetingParticipants(req, PAST_UID, rows)).rejects.toThrow('access-check unreachable');
   });
+
+  // A one-page read may not hold the caller's row, so the gate asks the index for them directly (#6978).
+  describe('without the participant list', () => {
+    beforeEach(() => {
+      proxyRequest.mockReset();
+    });
+
+    it('lets a caller the index finds on the meeting see the participants', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('Ada@Example.com');
+      vi.mocked(getUsernameFromAuth).mockResolvedValue('grace');
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: rows[0] }] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(true);
+      // A page read looks the caller up under the request's own token: no options override.
+      expect(proxyRequest).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources',
+        'GET',
+        {
+          type: 'v1_past_meeting_participant',
+          filters: [`meeting_and_occurrence_id:${PAST_UID}`],
+          filters_or: ['email:ada@example.com', 'username:grace'],
+        },
+        undefined,
+        undefined,
+        undefined
+      );
+    });
+
+    it('hides the participants from a caller the index does not find', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('mallory@example.com');
+      proxyRequest.mockResolvedValueOnce({ resources: [] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+    });
+
+    it('hides the participants from a caller with no identity without querying', async () => {
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    // The include=hosts gate looks the caller up under the M2M token it is given, not whatever req.bearerToken holds (#6979).
+    it('looks the caller up under a given M2M token, and under the request token otherwise', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('ada@example.com');
+      proxyRequest.mockResolvedValue({ resources: [{ data: rows[0] }] });
+
+      await expect(service.isCallerPastMeetingParticipant(req, PAST_UID, 'm2m-token')).resolves.toBe(true);
+      await expect(service.isCallerPastMeetingParticipant(req, PAST_UID)).resolves.toBe(true);
+
+      expect(proxyRequest.mock.calls.map((call) => call[7])).toEqual([{ bearerToken: 'm2m-token' }, undefined]);
+    });
+  });
 });
 
 describe('MeetingService.getMeetingRegistrantCount', () => {
@@ -1645,6 +1761,82 @@ describe('MeetingService.getMeetingRegistrantCount', () => {
       undefined,
       { bearerToken: 'm2m-token' }
     );
+  });
+});
+
+// The join page and /rsvp/me read narrow slices instead of walking the guest list and RSVP list (#6978).
+describe('MeetingService narrow join-page queries (#6978)', () => {
+  beforeEach(() => {
+    proxyRequest.mockReset();
+  });
+
+  it("reads only the given registrants' RSVPs for the meeting", async () => {
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1' } as MeetingRsvp;
+    proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
+
+    await expect(
+      new MeetingService().getMeetingRsvpsForRegistrants(req, 'meeting-1', ['reg-1', 'reg-2', 'reg-1'], { bearerToken: 'user-token' })
+    ).resolves.toEqual([rsvp]);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      { type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1', 'registrant_id:reg-2'] },
+      undefined,
+      undefined,
+      { bearerToken: 'user-token' }
+    );
+  });
+
+  it('makes no query without registrant ids', async () => {
+    await expect(new MeetingService().getMeetingRsvpsForRegistrants(req, 'meeting-1', [])).resolves.toEqual([]);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('reads only host-flagged registrants under the M2M token, projected to the chip fields', async () => {
+    const host = { uid: 'reg-h', first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true, org_name: 'x' };
+    proxyRequest.mockResolvedValue({ resources: [{ data: host }, { data: { ...host, uid: 'reg-g', host: false } }] });
+
+    await expect(new MeetingService().getMeetingHostCandidates(req, 'meeting-1', 'm2m-token')).resolves.toEqual([
+      { first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true },
+    ]);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      { type: 'v1_meeting_registrant', parent: '', filters: ['meeting_id:meeting-1', 'host:true'] },
+      undefined,
+      undefined,
+      { bearerToken: 'm2m-token' }
+    );
+  });
+
+  it('answers /rsvp/me without walking the guest list or the whole RSVP list', async () => {
+    vi.mocked(getEffectiveEmail).mockReturnValue('synthetic@example.com');
+    const service = new MeetingService();
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'reg-1' } as MeetingRegistrant]);
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' } as MeetingRsvp;
+    proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
+
+    expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
+    // The viewer's own RSVP query, plus the meeting read that supplies its response resets.
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1'] });
+  });
+
+  it('keeps the answer visible when the meeting read that supplies response resets fails', async () => {
+    vi.mocked(getEffectiveEmail).mockReturnValue('synthetic@example.com');
+    const service = new MeetingService();
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'reg-1' } as MeetingRegistrant]);
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' } as MeetingRsvp;
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) =>
+      params?.type === 'v1_meeting_rsvp' ? Promise.resolve({ resources: [{ data: rsvp }] }) : Promise.reject(new Error('meeting read unavailable'))
+    );
+
+    expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
   });
 });
 
@@ -1714,6 +1906,21 @@ describe('MeetingService.getPastMeetingParticipants', () => {
   beforeEach(() => {
     proxyRequest.mockReset();
     service = new MeetingService();
+  });
+
+  // The default page of 50 made a large roster one request per 50 people (#6979).
+  it('sends page_size 1000 on the first and continued pages of the walk', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [participantRecord('a', { username: 'user-a' })], page_token: 'next' })
+      .mockResolvedValueOnce({ resources: [participantRecord('b', { username: 'user-b' })] });
+
+    const result = await service.getPastMeetingParticipants(req, 'meeting-1-occ-1', true);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    const [first, second] = proxyRequest.mock.calls.map((call) => call[4]);
+    expect(first).toEqual({ type: 'v1_past_meeting_participant', tags: 'meeting_and_occurrence_id:meeting-1-occ-1', page_size: 1000 });
+    expect(second).toEqual({ type: 'v1_past_meeting_participant', tags: 'meeting_and_occurrence_id:meeting-1-occ-1', page_size: 1000, page_token: 'next' });
+    expect(result).toHaveLength(2);
   });
 
   it('merges two records sharing the same LFID username, even with different emails', async () => {
@@ -1910,11 +2117,92 @@ describe('MeetingService.getPastMeetingParticipants', () => {
   });
 });
 
+describe('MeetingService.getPastMeetingParticipantsPage', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new MeetingService();
+  });
+
+  it('reads one page of participants and merges duplicate records', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      resources: [
+        { data: { uid: 'a', username: 'jdoe', email: 'jane@example.com', is_invited: true, is_attended: false } },
+        { data: { uid: 'b', username: 'jdoe', email: 'jane.alt@example.com', is_invited: false, is_attended: true } },
+        { data: { uid: 'c', username: 'grace', email: 'grace@example.com', is_invited: true, is_attended: true } },
+      ],
+    });
+
+    const result = await service.getPastMeetingParticipantsPage(req, 'meeting-1-occ-1', 16);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_past_meeting_participant',
+      tags: 'meeting_and_occurrence_id:meeting-1-occ-1',
+      page_size: 16,
+    });
+    expect(result).toHaveLength(2);
+    expect(result.find((participant) => participant.username === 'jdoe')).toMatchObject({ is_invited: true, is_attended: true });
+  });
+});
+
+describe('MeetingService.getPastMeetingHosts', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new MeetingService();
+  });
+
+  it('reads only host records, 1000 per page, and returns one host per person', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({
+        resources: [
+          { data: { uid: 'a', host: true, first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: 'a.png' } },
+        ],
+        page_token: 'next',
+      })
+      .mockResolvedValueOnce({
+        resources: [
+          { data: { uid: 'b', host: true, first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host.alt@acme.example' } },
+          // Defensive: a record the filter let through without the host flag is not a host.
+          { data: { uid: 'c', host: false, username: 'guest', email: 'guest@acme.example' } },
+        ],
+      });
+
+    const result = await service.getPastMeetingHosts(req, 'meeting-1-occ-1', 'm2m-token');
+
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    // Every page carries the M2M token itself, whatever req.bearerToken holds.
+    expect(proxyRequest.mock.calls.map((call) => call[7])).toEqual([{ bearerToken: 'm2m-token' }, { bearerToken: 'm2m-token' }]);
+    expect(proxyRequest.mock.calls[0][4]).toEqual({
+      type: 'v1_past_meeting_participant',
+      tags: 'meeting_and_occurrence_id:meeting-1-occ-1',
+      filters: ['host:true'],
+      page_size: 1000,
+    });
+    expect(proxyRequest.mock.calls[1][4]).toMatchObject({ filters: ['host:true'], page_size: 1000, page_token: 'next' });
+    expect(result).toEqual([{ first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: 'a.png', host: true }]);
+  });
+
+  it('throws on a partial walk rather than returning some of the hosts', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [{ data: { uid: 'a', host: true, username: 'host-one' } }], page_token: 'same' })
+      .mockResolvedValueOnce({ resources: [], page_token: 'same' });
+
+    await expect(service.getPastMeetingHosts(req, 'meeting-1-occ-1', 'm2m-token')).rejects.toThrow('Query service pagination stopped');
+  });
+});
+
 describe('MeetingService participant write methods', () => {
   let service: MeetingService;
 
   beforeEach(() => {
     proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    // The ETag read that precedes every ITX-proxied update, answering revision 7.
+    proxyRequestWithResponse.mockResolvedValue({ data: {}, headers: { etag: '7' } });
     service = new MeetingService();
   });
 
@@ -1979,6 +2267,9 @@ describe('MeetingService registrant write payloads', () => {
 
   beforeEach(() => {
     proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    // The ETag read that precedes every ITX-proxied update, answering revision 7.
+    proxyRequestWithResponse.mockResolvedValue({ data: {}, headers: { etag: '7' } });
     // `{}` is a body with no usable fields, which is the fallback branch on every write path here.
     // The outbound-payload tests below don't care — they read `proxyRequest`'s arguments — but the
     // tests that assert on a *returned* registrant have to set their own response, or they'd be
@@ -2257,6 +2548,30 @@ describe('MeetingService registrant write payloads', () => {
     }
   });
 
+  it('forwards attendance under its own name on create and update', async () => {
+    // No body back, so the returned registrant is the fallback built from the payload.
+    proxyRequest.mockResolvedValue(null);
+    const created = await service.addMeetingRegistrant(req, {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'optional',
+    });
+    expect(bodyOf()).toHaveProperty('attendance', 'optional');
+    expect(created.attendance).toBe('optional');
+
+    proxyRequest.mockClear();
+    await service.updateMeetingRegistrant(req, 'meeting-1', 'reg-1', {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'required',
+    });
+    expect(bodyOf()).toHaveProperty('attendance', 'required');
+  });
+
   // Self-registration is the path a registrant drives from the public meeting page, so the same
   // unusable body used to surface to them as a `{}` "created" record. Its success line has to say
   // which branch produced the result — without `has_upstream_body` and an explicit `null` uid, the
@@ -2396,6 +2711,9 @@ describe('MeetingService registrant paths reject hostile identifiers', () => {
 
   beforeEach(() => {
     proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    // The ETag read that precedes every ITX-proxied update, answering revision 7.
+    proxyRequestWithResponse.mockResolvedValue({ data: {}, headers: { etag: '7' } });
     proxyRequest.mockResolvedValue({});
     service = new MeetingService();
   });
@@ -2499,11 +2817,36 @@ describe('MeetingService.cancelOccurrence', () => {
   });
 });
 
+describe('MeetingService.deleteMeeting', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue({ resources: [] });
+    service = new MeetingService();
+  });
+
+  it('sends the note as the DELETE body', async () => {
+    await service.deleteMeeting(req, 'mtg 1', 'Series ended');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201', 'DELETE', undefined, { note: 'Series ended' });
+  });
+
+  it('sends no body without a note', async () => {
+    await service.deleteMeeting(req, 'mtg-1');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg-1', 'DELETE', undefined, undefined);
+  });
+});
+
 describe('MeetingService.updateOccurrence', () => {
   let service: MeetingService;
 
   beforeEach(() => {
     proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    // The ETag read that precedes every ITX-proxied update, answering revision 7.
+    proxyRequestWithResponse.mockResolvedValue({ data: {}, headers: { etag: '7' } });
     proxyRequest.mockResolvedValue(undefined);
     service = new MeetingService();
   });
@@ -2513,10 +2856,18 @@ describe('MeetingService.updateOccurrence', () => {
 
     await service.updateOccurrence(req, 'mtg 1', '1893456000', payload);
 
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201/occurrences/1893456000', 'PUT', undefined, {
-      start_time: '2030-01-08T15:00:00.000Z',
-      duration: 45,
-    });
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/itx/meetings/mtg%201/occurrences/1893456000',
+      'PUT',
+      undefined,
+      {
+        start_time: '2030-01-08T15:00:00.000Z',
+        duration: 45,
+      },
+      { 'If-Match': '7' }
+    );
   });
 
   it('sends a title and agenda as upstream topic and agenda', async () => {
@@ -2527,12 +2878,20 @@ describe('MeetingService.updateOccurrence', () => {
       description: 'Demo day',
     });
 
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg-1/occurrences/1893456000', 'PUT', undefined, {
-      start_time: '2030-01-08T15:00:00.000Z',
-      duration: 45,
-      topic: 'Special session',
-      agenda: 'Demo day',
-    });
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/itx/meetings/mtg-1/occurrences/1893456000',
+      'PUT',
+      undefined,
+      {
+        start_time: '2030-01-08T15:00:00.000Z',
+        duration: 45,
+        topic: 'Special session',
+        agenda: 'Demo day',
+      },
+      { 'If-Match': '7' }
+    );
   });
 
   it('refuses a dot-only occurrence id before any request goes out', async () => {
@@ -2541,6 +2900,11 @@ describe('MeetingService.updateOccurrence', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+// updateMeeting reads the stored meeting with its response headers (its ETag guards the write),
+// so that read is the proxy's first response-aware call and the PUT is the second.
+const mockExistingMeeting = (existing: unknown, headers: Record<string, string> = {}) =>
+  proxyRequestWithResponse.mockResolvedValueOnce({ data: existing, headers });
 
 describe('MeetingService.updateMeeting attendee visibility lock', () => {
   let service: MeetingService;
@@ -2566,80 +2930,80 @@ describe('MeetingService.updateMeeting attendee visibility lock', () => {
   const { show_meeting_attendees: baseChoice, ...baseUpdateWithoutChoice } = baseUpdate;
 
   it('forces show_meeting_attendees off for board meetings', async () => {
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board', restricted: false, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board', restricted: false, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, meeting_type: 'Board' });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
   it('keeps an explicit opt-in on a restricted meeting (only the meeting v2 composer sends one)', async () => {
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(true);
   });
 
   // #5438: the stored value is the organizer's choice on an invite-only meeting, so a partial update
   // must not silently clear it.
   it("keeps a restricted meeting's stored choice when the update makes none", async () => {
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: true, show_meeting_attendees: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: true, show_meeting_attendees: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdateWithoutChoice });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBeUndefined();
   });
 
   it('forwards an explicit false on a restricted meeting', async () => {
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: true, show_meeting_attendees: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: true, show_meeting_attendees: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, restricted: true, show_meeting_attendees: false });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
   it('locks on the stored values as they actually arrive, untrimmed and stringified', async () => {
     // Neither field is validated between v1 and here, so the gate has to hold on the shapes the
     // proxy really returns rather than on canonical ones.
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board ', restricted: 'true', organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board ', restricted: 'true', organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
   it('does not let a blank meeting_type lift the lock off a board meeting', async () => {
     // `""` is not nullish, so a nullish-only fallback would compare against the empty string and
     // read a board meeting as unlocked — an unvalidated body must not be able to do that.
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board', restricted: false, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board', restricted: false, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, meeting_type: '' });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
   it('still locks a board meeting when the update explicitly clears restricted', async () => {
     // `restricted: false` is meaningful, not absent, so the resolution has to be nullish —
     // a truthiness fallback would read the stored `true` here and pass for the wrong reason.
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board', restricted: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board', restricted: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, restricted: false });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
@@ -2647,44 +3011,44 @@ describe('MeetingService.updateMeeting attendee visibility lock', () => {
     // Upstream preserves fields the body omits, so a legacy board row holding `true` would keep it
     // through an unlock that makes no choice, and the next invites would expose the guest list.
     expect(baseChoice).toBe(true);
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board', restricted: false, show_meeting_attendees: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board', restricted: false, show_meeting_attendees: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdateWithoutChoice, meeting_type: 'Technical' });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(false);
   });
 
   it('honors an explicit choice made on the update that unlocks the meeting', async () => {
     // The organizer may legitimately turn sharing on as part of the same edit that lifts the lock.
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Board', restricted: false, show_meeting_attendees: false, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Board', restricted: false, show_meeting_attendees: false, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, meeting_type: 'Technical' });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(true);
   });
 
   it('leaves an unlocked meeting alone when the update makes no choice', async () => {
     // Only the unlock transition drops the stored value; an ordinary partial update must not.
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: false, show_meeting_attendees: true, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: false, show_meeting_attendees: true, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdateWithoutChoice });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBeUndefined();
   });
 
   it('forwards true when the meeting is unlocked', async () => {
-    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: false, organizers: [] });
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: false, organizers: [] });
     proxyRequestWithResponse.mockResolvedValueOnce({});
 
     await service.updateMeeting(req, 'meeting-1', { ...baseUpdate, meeting_type: 'Technical', restricted: false });
 
-    const payload = proxyRequestWithResponse.mock.calls[0][5];
+    const payload = proxyRequestWithResponse.mock.calls[1][5];
     expect(payload.show_meeting_attendees).toBe(true);
   });
 });
@@ -2733,12 +3097,177 @@ describe('MeetingService.createMeeting attendee visibility lock', () => {
   });
 });
 
+describe('MeetingService recurrence/start_time consistency (linuxfoundation/lfx-self-serve-ops#2143)', () => {
+  let service: MeetingService;
+
+  const baseFields = {
+    project_uid: 'project-1',
+    duration: 30,
+    title: 'Test',
+    description: '',
+  };
+
+  // The 2nd Monday of December 2026, in America/New_York — matches the pattern below.
+  const consistentStartTime = '2026-12-14T17:00:00Z';
+  // The 1st Monday of December 2026 — same weekday, wrong ordinal, the incident's exact shape.
+  const inconsistentStartTime = '2026-12-07T17:00:00Z';
+  const monthlySecondMonday = { type: RecurrenceType.MONTHLY, repeat_interval: 3, monthly_week: 2, monthly_week_day: 2 };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    vi.mocked(getUsernameFromAuth).mockResolvedValue('alice');
+    service = new MeetingService();
+  });
+
+  it('rejects createMeeting when start_time does not match the recurrence pattern', async () => {
+    await expect(
+      service.createMeeting(req, { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('allows createMeeting when start_time matches the recurrence pattern', async () => {
+    proxyRequest.mockResolvedValueOnce({ id: 'meeting-1' }).mockResolvedValueOnce({ id: 'meeting-1' });
+
+    await expect(
+      service.createMeeting(req, { ...baseFields, start_time: consistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).resolves.toBeDefined();
+  });
+
+  it('allows createMeeting with no recurrence at all (nothing to check)', async () => {
+    proxyRequest.mockResolvedValueOnce({ id: 'meeting-1' }).mockResolvedValueOnce({ id: 'meeting-1' });
+
+    await expect(service.createMeeting(req, { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York' })).resolves.toBeDefined();
+  });
+
+  it('rejects updateMeeting when start_time does not match the recurrence pattern', async () => {
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: false, organizers: [] });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: monthlySecondMonday,
+      })
+    ).rejects.toThrow(ServiceValidationError);
+
+    // The read happened; the write never did.
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows updateMeeting when start_time matches the recurrence pattern', async () => {
+    mockExistingMeeting({ meeting_type: 'Technical', restricted: false, organizers: [] });
+    proxyRequestWithResponse.mockResolvedValueOnce({});
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', { ...baseFields, start_time: consistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).resolves.toBeDefined();
+  });
+
+  it('falls back to the stored recurrence when the update body omits it, and still rejects an inconsistent start_time change against it', async () => {
+    // A caller changing only start_time, leaving recurrence out of the body entirely (not nulled) —
+    // upstream keeps the stored recurrence, so the check must too, not skip just because this one
+    // request didn't resend it.
+    mockExistingMeeting({
+      start_time: consistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    // baseFields carries no `recurrence` key at all — this body omits it entirely, as opposed to
+    // nulling it, which is the "leave the stored recurrence alone" case this test targets.
+    const bodyWithoutRecurrence = { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York' };
+
+    await expect(service.updateMeeting(req, 'meeting-1', bodyWithoutRecurrence)).rejects.toThrow(ServiceValidationError);
+
+    // The read happened; the write never did.
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the check when the update merely resends the start_time/recurrence already stored, even if already inconsistent (a title-only edit on a pre-existing legacy meeting)', async () => {
+    // The composer resends the series' own stored start_time when the organizer hasn't touched the
+    // date — a meeting that was already inconsistent before this check existed must stay editable.
+    mockExistingMeeting({
+      start_time: inconsistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+    proxyRequestWithResponse.mockResolvedValueOnce({});
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        title: 'Renamed, nothing else changed',
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: monthlySecondMonday,
+      })
+    ).resolves.toBeDefined();
+  });
+
+  it('runs the check when a save changes the pattern away from what was already stored, even if the result is still inconsistent', async () => {
+    mockExistingMeeting({
+      start_time: inconsistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: { ...monthlySecondMonday, monthly_week: 3 },
+      })
+    ).rejects.toThrow(ServiceValidationError);
+
+    // The read happened; the write never did.
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the check when only the timezone changes, even with an unchanged start_time and pattern', async () => {
+    // 2026-12-07T02:00:00Z is Monday Dec 7 in UTC, but still Sunday Dec 6 in America/Los_Angeles
+    // (UTC-8 in December) -- a weekly-Monday pattern is consistent under the stored timezone and
+    // inconsistent under the new one, with start_time and the pattern fields both unchanged.
+    const sameInstant = '2026-12-07T02:00:00Z';
+    const weeklyMonday = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' };
+    mockExistingMeeting({
+      start_time: sameInstant,
+      timezone: 'UTC',
+      recurrence: weeklyMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', { ...baseFields, start_time: sameInstant, timezone: 'America/Los_Angeles', recurrence: weeklyMonday })
+    ).rejects.toThrow(ServiceValidationError);
+
+    // The read happened; the write never did.
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
   it.each(['accepted', 'declined', 'maybe'] as const)('returns the successful %s answer when ITX omits its response value', async (answer) => {
     vi.clearAllMocks();
     const service = new MeetingService();
     vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
-    vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([]);
+    const ownRsvps = vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([]);
+    const fullWalk = vi.spyOn(service, 'getMeetingRsvps');
     proxyRequest.mockResolvedValueOnce({
       id: 'synthetic-rsvp',
       meeting_id: 'synthetic-meeting',
@@ -2751,13 +3280,32 @@ describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
     expect(saved.response_type).toBe(answer);
     expect(saved.scope).toBe('single');
     expect(saved.occurrence_id).toBe('1791930600');
+    // The propagation poll reads only the saving registrant's answers, not the RSVP list and guest list (#6978).
+    expect(ownRsvps).toHaveBeenCalledWith(req, 'synthetic-meeting', ['synthetic-registrant']);
+    expect(fullWalk).not.toHaveBeenCalled();
+  });
+
+  it('warns on a narrow poll read failure without failing an acknowledged RSVP', async () => {
+    vi.clearAllMocks();
+    const service = new MeetingService();
+    const error = new Error('query unavailable');
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
+    vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockRejectedValue(error);
+    proxyRequest.mockResolvedValueOnce({ id: 'synthetic-rsvp', meeting_id: 'synthetic-meeting', response: 'accepted', scope: 'all' });
+    await expect(service.createMeetingRsvp(req, 'synthetic-meeting', { response: 'accepted', scope: 'all' })).resolves.toMatchObject({
+      response_type: 'accepted',
+    });
+    expect(logger.warning).toHaveBeenCalledWith(req, 'create_meeting_rsvp_poll', 'Failed to read viewer RSVPs, continuing polling', {
+      meeting_id: 'synthetic-meeting',
+      err: error,
+    });
   });
 
   it('keeps a nonempty response supplied by ITX authoritative', async () => {
     vi.clearAllMocks();
     const service = new MeetingService();
     vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
-    vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([]);
+    vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([]);
     proxyRequest.mockResolvedValueOnce({ id: 'synthetic-rsvp', meeting_id: 'synthetic-meeting', response: 'declined', scope: 'all' });
     const saved = await service.createMeetingRsvp(req, 'synthetic-meeting', { response: 'accepted', scope: 'all' });
     expect(saved.response_type).toBe('declined');
@@ -2863,5 +3411,297 @@ describe('MeetingService.getPastMeetingTranscriptContent', () => {
   it('returns null for an HTML page served in place of the file', async () => {
     respond('<!doctype html><html><body>Sign in</body></html>', 'text/html');
     await expect(service.getPastMeetingTranscriptContent(req, 'past-1')).resolves.toBeNull();
+  });
+});
+
+describe('MeetingService past meeting artifact deletes', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue(undefined);
+    service = new MeetingService();
+  });
+
+  it("sends each delete to its ITX path with the caller's own token, never an M2M override", async () => {
+    await service.deletePastMeetingRecording(req, 'pm-1');
+    await service.deletePastMeetingTranscript(req, 'pm-1');
+    await service.deletePastMeetingSummary(req, 'pm-1', 'sum-1');
+
+    expect(proxyRequest.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/recording', 'DELETE'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/transcript', 'DELETE'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/summaries/sum-1', 'DELETE'],
+    ]);
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call.length).toBe(4);
+    }
+  });
+
+  it("sends each restore to its ITX path as a POST with the caller's own token", async () => {
+    await service.restorePastMeetingRecording(req, 'pm-1');
+    await service.restorePastMeetingTranscript(req, 'pm-1');
+
+    expect(proxyRequest.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/recording/restore', 'POST'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/transcript/restore', 'POST'],
+    ]);
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call.length).toBe(4);
+    }
+  });
+
+  it('rejects a path-climbing id on a restore before calling upstream', async () => {
+    await expect(service.restorePastMeetingRecording(req, '..')).rejects.toBeInstanceOf(ServiceValidationError);
+    await expect(service.restorePastMeetingTranscript(req, '.')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it("passes upstream's 409 for files gone from Zoom's trash through unchanged", async () => {
+    const gone = new MicroserviceError('Conflict', 409, 'CONFLICT');
+    proxyRequest.mockRejectedValueOnce(gone);
+
+    await expect(service.restorePastMeetingRecording(req, 'pm-1')).rejects.toBe(gone);
+  });
+
+  it('rejects a path-climbing id with a validation error before calling upstream', async () => {
+    await expect(service.deletePastMeetingSummary(req, 'pm-1', '..')).rejects.toBeInstanceOf(ServiceValidationError);
+    await expect(service.deletePastMeetingRecording(req, '.')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it("passes upstream's 403 for a non-organizer through unchanged", async () => {
+    const forbidden = new MicroserviceError('Forbidden', 403, 'FORBIDDEN');
+    proxyRequest.mockRejectedValueOnce(forbidden);
+
+    await expect(service.deletePastMeetingTranscript(req, 'pm-1')).rejects.toBe(forbidden);
+  });
+});
+
+/**
+ * Every ITX-proxied update guards its write with the record's revision (its ETag). The caller's own
+ * ETag, from the read its form was built from, wins; otherwise the record is read just before the
+ * write. When upstream sends no ETag (its revision change is not deployed yet) the write goes out
+ * unconditional, exactly as it did before.
+ */
+describe('MeetingService ITX-proxied updates send If-Match', () => {
+  let service: MeetingService;
+
+  const readReturning = (headers: Record<string, string>) => proxyRequestWithResponse.mockResolvedValueOnce({ data: {}, headers });
+  const putHeaders = (): Record<string, string> | undefined => proxyRequest.mock.calls[0][6];
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue({});
+    proxyRequestWithResponse.mockReset();
+    vi.mocked(getUsernameFromAuth).mockResolvedValue('alice');
+    service = new MeetingService();
+  });
+
+  it('ignores a weak caller If-Match (Express body hash) and reads the record instead', async () => {
+    readReturning({ etag: '7' });
+
+    await service.updatePastMeetingSummary(req, 'pm-1', 'sum-1', {} as never, 'W/"12-abc"');
+
+    expect(putHeaders()).toEqual({ 'If-Match': '7' });
+  });
+
+  const records = [
+    {
+      name: 'a registrant',
+      path: '/itx/meetings/mtg-1/registrants/reg-1',
+      update: () => service.updateMeetingRegistrant(req, 'mtg-1', 'reg-1', { meeting_id: 'mtg-1', email: 'a@example.com', first_name: 'A', last_name: 'B' }),
+    },
+    {
+      name: 'a past meeting participant',
+      path: '/itx/past_meetings/pm-1/participants/p-1',
+      update: () => service.updatePastMeetingParticipant(req, 'pm-1', 'p-1', {}),
+    },
+    {
+      name: 'a meeting attachment',
+      path: '/itx/meetings/mtg-1/attachments/att-1',
+      update: () => service.updateMeetingAttachment(req, 'mtg-1', 'att-1', {} as never),
+    },
+    {
+      name: 'a past meeting summary',
+      path: '/itx/past_meetings/pm-1/summaries/sum-1',
+      update: () => service.updatePastMeetingSummary(req, 'pm-1', 'sum-1', {} as never),
+    },
+    {
+      name: "an occurrence, guarded by its meeting's revision",
+      path: '/itx/meetings/mtg-1',
+      update: () => service.updateOccurrence(req, 'mtg-1', '1893456000', { start_time: '2030-01-08T15:00:00.000Z', duration: 45 }),
+    },
+  ];
+
+  it.each(records)('reads $name just before the write and sends that ETag', async ({ path, update }) => {
+    readReturning({ etag: '5' });
+
+    await update();
+
+    expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'GET');
+    expect(putHeaders()).toEqual({ 'If-Match': '5' });
+  });
+
+  it.each(records)('sends an ETag of 0 for $name, because 0 is a real revision', async ({ update }) => {
+    readReturning({ etag: '0' });
+
+    await update();
+
+    expect(putHeaders()).toEqual({ 'If-Match': '0' });
+  });
+
+  it.each(records)('leaves the write for $name unconditional when upstream sends no ETag', async ({ update }) => {
+    readReturning({});
+
+    await update();
+
+    expect(putHeaders()).toBeUndefined();
+  });
+
+  it('passes a participant ETag through unchanged, even though it is not a number', async () => {
+    readReturning({ etag: 'i7.a3' });
+
+    await service.updatePastMeetingParticipant(req, 'pm-1', 'p-1', {});
+
+    expect(putHeaders()).toEqual({ 'If-Match': 'i7.a3' });
+  });
+
+  it('does not retry a write that upstream refused as stale', async () => {
+    readReturning({ etag: '5' });
+    const stale = new MicroserviceError('Precondition Failed', 412, 'PRECONDITION_FAILED');
+    proxyRequest.mockRejectedValueOnce(stale);
+
+    await expect(service.updatePastMeetingParticipant(req, 'pm-1', 'p-1', {})).rejects.toBe(stale);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the ETag the caller holds without reading the record again', async () => {
+    await service.updatePastMeetingSummary(req, 'pm-1', 'sum-1', {} as never, ' 9 ');
+    await service.updateOccurrence(req, 'mtg-1', '1893456000', { start_time: '2030-01-08T15:00:00.000Z', duration: 45 }, '4');
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    expect(proxyRequest.mock.calls[0][6]).toEqual({ 'If-Match': '9' });
+    expect(proxyRequest.mock.calls[1][6]).toEqual({ 'If-Match': '4' });
+  });
+
+  describe('updateMeeting', () => {
+    const baseUpdate = { project_uid: 'project-1', start_time: '2026-01-01T00:00:00Z', duration: 30, timezone: 'UTC', title: 'Test', description: '' };
+
+    it("sends the stored meeting's ETag from the read it already makes for the merge", async () => {
+      mockExistingMeeting({ organizers: [] }, { etag: '12' });
+      proxyRequestWithResponse.mockResolvedValueOnce({});
+
+      await service.updateMeeting(req, 'meeting-1', baseUpdate);
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledTimes(2);
+      expect(proxyRequestWithResponse.mock.calls[1][6]).toEqual({ 'If-Match': '12' });
+    });
+
+    it('prefers the ETag the caller holds over the one it just read', async () => {
+      mockExistingMeeting({ organizers: [] }, { etag: '12' });
+      proxyRequestWithResponse.mockResolvedValueOnce({});
+
+      await service.updateMeeting(req, 'meeting-1', baseUpdate, '10');
+
+      expect(proxyRequestWithResponse.mock.calls[1][6]).toEqual({ 'If-Match': '10' });
+    });
+
+    it('leaves the write unconditional when upstream sends no ETag', async () => {
+      mockExistingMeeting({ organizers: [] });
+      proxyRequestWithResponse.mockResolvedValueOnce({});
+
+      await service.updateMeeting(req, 'meeting-1', baseUpdate);
+
+      expect(proxyRequestWithResponse.mock.calls[1][6]).toBeUndefined();
+    });
+  });
+
+  describe('getMeetingAttachmentInfo', () => {
+    it('hands the attachment ETag to the caller that asked for it, from the single-record path', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'att-1' }, headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      const result = await service.getMeetingAttachmentInfo(req, 'mtg 1', 'att-1', { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201/attachments/att-1', 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('0');
+      expect(result).toEqual({ uid: 'att-1' });
+    });
+
+    it('does not call back when upstream sends no ETag', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'att-1' }, headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getMeetingAttachmentInfo(req, 'mtg-1', 'att-1', { onEtag });
+
+      expect(onEtag).not.toHaveBeenCalled();
+    });
+
+    it('keeps the data-only read for a caller that does not ask for the ETag', async () => {
+      proxyRequest.mockResolvedValueOnce({ uid: 'att-1' });
+
+      await service.getMeetingAttachmentInfo(req, 'mtg-1', 'att-1');
+
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateMeetingAttachment', () => {
+    it('forwards the ETag the caller holds without reading the attachment again', async () => {
+      await service.updateMeetingAttachment(req, 'mtg-1', 'att-1', {} as never, ' 3 ');
+
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+      expect(proxyRequest.mock.calls[0][6]).toEqual({ 'If-Match': '3' });
+    });
+  });
+
+  describe('getPastMeetingSummaryWithEtag', () => {
+    it('returns the summary with the ETag upstream sent, read from the single-record path', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'sum-1' }, headers: { etag: '6' } });
+
+      const result = await service.getPastMeetingSummaryWithEtag(req, 'pm 1', 'sum-1');
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/past_meetings/pm%201/summaries/sum-1', 'GET');
+      expect(result).toEqual({ summary: { uid: 'sum-1' }, etag: '6' });
+    });
+
+    it('returns no ETag when upstream sent none', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'sum-1' }, headers: {} });
+
+      expect((await service.getPastMeetingSummaryWithEtag(req, 'pm-1', 'sum-1')).etag).toBeUndefined();
+    });
+  });
+
+  describe('getMeetingById', () => {
+    it('hands the ETag to the caller that asked for it', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { id: 'meeting-1' }, headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      await service.getMeetingById(req, 'meeting-1', 'v1_meeting', { access: false, onEtag });
+
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('0');
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('does not call back when upstream sends no ETag', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { id: 'meeting-1' }, headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getMeetingById(req, 'meeting-1', 'v1_meeting', { access: false, onEtag });
+
+      expect(onEtag).not.toHaveBeenCalled();
+    });
+
+    it('keeps the data-only read for every caller that does not ask for the ETag', async () => {
+      proxyRequest.mockResolvedValueOnce({ id: 'meeting-1' });
+
+      await service.getMeetingById(req, 'meeting-1', 'v1_meeting', { access: false });
+
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    });
   });
 });

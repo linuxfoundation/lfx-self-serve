@@ -39,7 +39,6 @@ vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => {
 vi.mock('../services/campaign-proxy.service', () => ({ CampaignProxyService: class {} }));
 vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {},
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));
@@ -78,6 +77,7 @@ const ACTIONS: CampaignServiceGoogleAdsConversionActions = {
       status: 'ENABLED',
       type: 'WEBPAGE',
       category: 'SIGNUP',
+      origin: 'WEBSITE',
       primary_for_goal: true,
     },
     {
@@ -102,6 +102,7 @@ describe('CampaignController.getGoogleAdsConversionActions', () => {
     checkRootCampaignManager.mockResolvedValue(false);
   });
 
+  // #7140: origin passes through when campaign-service sends it, and stays absent when it does not (pre-#770).
   it('maps the actions onto the camelCase shape, naming an unnamed action by its id', async () => {
     svcList.mockResolvedValueOnce(ACTIONS);
     const res = buildRes();
@@ -117,6 +118,7 @@ describe('CampaignController.getGoogleAdsConversionActions', () => {
           resourceName: 'customers/1234567890/conversionActions/1111111111',
           name: 'Event Registrations',
           category: 'SIGNUP',
+          origin: 'WEBSITE',
           primaryForGoal: true,
         },
         { id: '2222222222', resourceName: 'customers/1234567890/conversionActions/2222222222', name: '2222222222', category: 'LEAD', primaryForGoal: false },

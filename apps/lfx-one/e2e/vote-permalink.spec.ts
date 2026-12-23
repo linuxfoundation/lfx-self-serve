@@ -14,7 +14,7 @@
  *     inside page.route stubs)
  *
  * A forbidden-but-existing vote can't be faked end to end — `page.route` stubs don't intercept the
- * SSR fetch — so the 403 → not-found mapping is covered by vote-detail.component.spec.ts.
+ * SSR fetch — so the 403 → not-found mapping is covered by vote-detail.component.ballot-and-actions.spec.ts.
  *
  * The permalink path is hardcoded rather than built with `votePermalinkPath`: vote.utils.ts imports
  * @angular/forms, which this Node runtime can't load (.claude/rules/development-rules.md § Testing).

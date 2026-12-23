@@ -230,6 +230,16 @@ describe('OrgPeopleEventAttendeesService response', () => {
     }
   });
 
+  it('reads the verified rows and columns of a CDP company, whose tables hold no company_email ones', async () => {
+    await new OrgPeopleEventAttendeesService('cdp').getEventAttendees('cdp-one', { range: '90d', participation: 'attended' });
+
+    const calls = execute.mock.calls as [string, string[]][];
+    const summaryCall = calls.find(([sql]) => sql.includes('CDP_EVENT_PARTICIPATION_SUMMARY'))!;
+    expect(summaryCall[1]).toEqual(['cdp-one', '90d', 'verified', 'attended']);
+    expect(calls.some(([sql]) => sql.includes('IS_COUNTED_ATTENDED_VERIFIED'))).toBe(true);
+    expect(calls.every(([sql]) => !sql.includes('_COMPANY_EMAIL'))).toBe(true);
+  });
+
   it('returns zeros when the account has no summary row', async () => {
     execute.mockImplementation(async () => ({ rows: [] }));
 
@@ -464,6 +474,7 @@ interface ParticipationFixture {
   /** The row's speaker flag: an ACCEPTED talk whose own speaker record carries a company email. */
   speaker?: { verified?: boolean };
   account?: string;
+  familyRef?: number;
 }
 
 type AttendeesPick = Partial<Pick<OrgEventsFilters, 'range' | 'participation'>>;
@@ -479,6 +490,7 @@ describe('OrgPeopleEventAttendeesService predicates (SQLite)', () => {
       ACCOUNT_ID: fixture.account ?? ACCOUNT,
       EVENT_ID: `event-${fixture.days}`,
       PARTICIPANT_REF: fixture.ref,
+      CROSS_ACCOUNT_PARTICIPANT_REF: fixture.familyRef ?? fixture.ref,
       PERSON_KEY: null,
       DISPLAY_NAME: fixture.name === undefined ? `Person ${fixture.ref}` : fixture.name,
       JOB_TITLE: null,
@@ -508,7 +520,7 @@ describe('OrgPeopleEventAttendeesService predicates (SQLite)', () => {
     database = new DatabaseSync(':memory:');
     database.exec(
       `CREATE TABLE ORG_EVENT_PARTICIPATION (
-        ACCOUNT_ID TEXT, EVENT_ID TEXT, PARTICIPANT_REF INTEGER, PERSON_KEY TEXT, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
+        ACCOUNT_ID TEXT, EVENT_ID TEXT, PARTICIPANT_REF INTEGER, CROSS_ACCOUNT_PARTICIPANT_REF INTEGER, PERSON_KEY TEXT, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
         EVENT_NAME TEXT, EVENT_LOCATION TEXT, EVENT_CITY TEXT, EVENT_COUNTRY TEXT, EVENT_URL TEXT,
         EVENT_START_DATE TEXT, EVENT_END_DATE TEXT, EVENT_DATE TEXT, FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT,
         IS_COUNTED_REGISTERED_COMPANY_EMAIL INTEGER, IS_COUNTED_ATTENDED_COMPANY_EMAIL INTEGER, IS_COUNTED_ALL_COMPANY_EMAIL INTEGER,
@@ -704,5 +716,57 @@ describe('OrgPeopleEventAttendeesService predicates (SQLite)', () => {
     const response = await read({ range: '730d', participation: 'all' });
 
     expect(response.summary).toEqual({ attendeesCount: 13, speakersCount: 2, eventsCount: 6, foundationsCount: 3 });
+  });
+
+  describe('family attendees count', () => {
+    const SIBLING = 'acct-b';
+    const familyCount = (accounts: string[], pick: AttendeesPick = {}): Promise<number> =>
+      service.readFamilyAttendeesCount('family-root', accounts, pick.range ?? DEFAULT_PICK.range, pick.participation ?? DEFAULT_PICK.participation);
+
+    it('counts a participant credited by two companies of the family once', async () => {
+      addRow({ ref: 1, days: -5, familyRef: 2_000_000 });
+      addRow({ ref: 7, days: -6, account: SIBLING, familyRef: 2_000_000 });
+      addRow({ ref: 8, days: -6, account: SIBLING, familyRef: 3 });
+
+      expect(await familyCount([ACCOUNT, SIBLING])).toBe(2);
+    });
+
+    it('keeps participants known only within one company apart', async () => {
+      addRow({ ref: 1, days: -5, familyRef: 1 });
+      addRow({ ref: 1, days: -5, account: SIBLING, familyRef: 2 });
+
+      expect(await familyCount([ACCOUNT, SIBLING])).toBe(2);
+    });
+
+    it("equals one company's listed participants for the same pick", async () => {
+      addRow({ ref: 1, days: -5, attended: true });
+      addRow({ ref: 2, days: -40 });
+      addRow({ ref: 3, days: -5, registered: false });
+      addRow({ ref: 4, days: -5, companyEmail: false });
+      addRow({ ref: 5, days: 1 });
+      addRow({ ref: 1, days: -6 });
+
+      for (const pick of [{}, { range: '30d' }, { participation: 'attended' }, { range: 'all', participation: 'all' }] as AttendeesPick[]) {
+        expect(await familyCount([ACCOUNT], pick)).toBe(new Set(await refs(pick)).size);
+      }
+    });
+
+    it('reads only the served companies', async () => {
+      addRow({ ref: 1, days: -5 });
+      addRow({ ref: 2, days: -5, account: SIBLING });
+
+      expect(await familyCount([ACCOUNT])).toBe(1);
+      expect(await familyCount([])).toBe(0);
+    });
+
+    it('keeps a separate cache entry per served company set', async () => {
+      addRow({ ref: 1, days: -5 });
+      addRow({ ref: 2, days: -5, account: SIBLING });
+
+      expect(await familyCount([ACCOUNT, SIBLING])).toBe(2);
+      expect(await familyCount([ACCOUNT])).toBe(1);
+      expect(await familyCount([SIBLING, ACCOUNT])).toBe(2);
+      expect(execute).toHaveBeenCalledTimes(2);
+    });
   });
 });

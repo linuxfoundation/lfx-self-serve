@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { UiOptionLabelParts } from './uikit.interface';
+
 /**
  * Decoded claims from an LFX access token (JWT payload).
  */
@@ -63,6 +65,24 @@ export interface ImpersonationStartResponse {
  * The page-blocking impersonation change in flight; the page reloads once it completes.
  */
 export type ImpersonationTransition = 'starting' | 'switching' | 'stopping';
+
+/**
+ * What the impersonation dialog is opened with. `switching` is true when the banner opens it to swap the active target
+ * rather than start a session.
+ */
+export interface ImpersonationDialogData {
+  switching?: boolean;
+}
+
+/**
+ * One row of the impersonation picker: the person, the name the row and the field show, and that name split around the
+ * typed text, which the row shows in weight 500.
+ */
+export interface ImpersonationPickerRow {
+  person: ImpersonationSuggestion;
+  label: string;
+  labelParts: UiOptionLabelParts;
+}
 
 /**
  * A person offered by the impersonation picker, from the directory search or the recents list.

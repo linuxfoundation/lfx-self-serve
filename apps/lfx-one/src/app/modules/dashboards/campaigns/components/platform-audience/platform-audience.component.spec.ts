@@ -68,7 +68,7 @@ describe('PlatformAudienceComponent', () => {
     );
     render('meta-ads', 'Meta');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days');
+    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days', []);
     expect(q('platform-audience-section-age_gender')!.textContent).toContain('25-34 · female');
     expect(q('platform-audience-section-age_gender')!.textContent).toContain('1,200');
     expect(q('platform-audience-section-placement')!.textContent).toContain('instagram · feed');
@@ -92,11 +92,11 @@ describe('PlatformAudienceComponent', () => {
     getPlatformAudience.mockReturnValue(of({ window: 'last_7_days', bucket_count: 0, buckets: [], all_counters_null: false }));
     render('twitter-ads', 'X');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'twitter-ads', 'last_7_days');
+    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'twitter-ads', 'last_7_days', []);
     expect(q('platform-audience-window-last_30_days')).toBeNull();
     (q('platform-audience-window-yesterday') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'twitter-ads', 'yesterday');
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'twitter-ads', 'yesterday', []);
     expect(q('platform-audience-empty')!.textContent).toContain('No X audience activity');
   });
 
@@ -137,11 +137,41 @@ describe('PlatformAudienceComponent', () => {
     );
     render('reddit-ads', 'Reddit');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'reddit-ads', 'last_30_days');
+    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'reddit-ads', 'last_30_days', []);
     expect(q('platform-audience-row-gender-0')!.textContent).toContain('Unattributed');
     expect(q('platform-audience-section-community')!.textContent).toContain('devops');
     expect(q('platform-audience-window-yesterday')).toBeNull();
     expect(text()).toContain('Spend (acct. currency)');
+  });
+
+  it("offers Reddit's breakdown sets and reads the picked one's dimensions (#866, #879)", () => {
+    getPlatformAudience.mockReturnValue(of({ window: 'last_30_days', bucket_count: 0, buckets: [] }));
+    render('reddit-ads', 'Reddit');
+
+    q('platform-audience-breakdown-trend')!.click();
+    fixture.detectChanges();
+
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'reddit-ads', 'last_30_days', ['date']);
+    expect(q('platform-audience-breakdown-trend')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('platform-audience-breakdown-ads')).toBeNull();
+  });
+
+  it('offers Reddit results by ad group and by ad only when the read says this deployment has them (#7494)', () => {
+    getPlatformAudience.mockReturnValue(
+      of({
+        window: 'last_30_days',
+        bucket_count: 1,
+        adResultsEnabled: true,
+        buckets: [{ dimension: 'ad_group', value: '142154364526', impressions: 10, clicks: 1, cost_micros: 0, ctr: 0.1 }],
+      })
+    );
+    render('reddit-ads', 'Reddit');
+
+    q('platform-audience-breakdown-ads')!.click();
+    fixture.detectChanges();
+
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'reddit-ads', 'last_30_days', ['ad_group', 'ad']);
+    expect(q('platform-audience-section-ad_group')!.textContent).toContain('142154364526');
   });
 
   it('states a 409 (Reddit mixed provenance, a campaign cap or a malformed id: campaign-service does not say which) with every cause and both remedies', () => {
@@ -160,6 +190,7 @@ describe('PlatformAudienceComponent', () => {
       of({
         window: 'last_30_days',
         bucket_count: 1,
+        account_currency: 'EUR',
         approximate: true,
         buckets: [{ dimension: 'seniority', value: 'urn:li:seniority:5', impressions: 300, clicks: 3, cost_micros: 1, ctr: 0.01 }],
       })
@@ -173,7 +204,27 @@ describe('PlatformAudienceComponent', () => {
     for (const cell of cells) {
       expect(cell.textContent).toContain('≈');
     }
-    expect(text()).toContain('Spend (USD)');
+    // LinkedIn spend is in the account currency the read names (#7397), no longer a fixed USD.
+    expect(text()).toContain('Spend (EUR)');
+    // The seniority URN is shown by its LinkedIn name (#7383).
+    expect(q('platform-audience-row-seniority-0')!.textContent).toContain('Manager');
+    expect(text()).not.toContain('urn:li:seniority:5');
+  });
+
+  it('claims no currency for LinkedIn spend when the read names none', () => {
+    getPlatformAudience.mockReturnValue(
+      of({
+        window: 'last_30_days',
+        bucket_count: 1,
+        approximate: true,
+        buckets: [{ dimension: 'seniority', value: 'urn:li:seniority:5', impressions: 300, clicks: 3, cost_micros: 1, ctr: 0.01 }],
+      })
+    );
+    render('linkedin-ads', 'LinkedIn');
+
+    expect(text()).toContain('Spend (currency not reported)');
+    expect(text()).toContain('The spend currency was not reported.');
+    expect(text()).not.toContain('acct. currency');
   });
 
   it.each([

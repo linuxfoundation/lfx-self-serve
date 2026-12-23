@@ -7,10 +7,14 @@ import {
   GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS,
   GOOGLE_DEMAND_GEN_VIDEO_MAX_VIDEOS,
   googleAdsDecodedText,
-  googleAdsToLower,
-  googleAdsUrlParseFlaw,
 } from '../constants/campaign.constants';
-import type { GoogleCreativeFieldSpec } from '../interfaces/campaign.interface';
+import type { GoogleCreativeFieldSpec, GoogleCreativeImageRef } from '../interfaces/campaign.interface';
+import {
+  googleCreativeImageUrlUsable,
+  googleCreativeRawEntries,
+  googleCreativeSingularLabel,
+  googleCreativeTextRepeatIndex,
+} from './campaign-google-creative.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
@@ -79,21 +83,17 @@ export function googleDemandGenVideoCreativeRefusal(creative: unknown): string |
   const videos = googleDemandGenVideoIdsRefusal(stringList(ad['youtubeVideoIds']));
   if (videos !== null) return videos;
 
-  const logoImages: unknown[] = Array.isArray(ad['logoImages']) ? ad['logoImages'] : [];
-  const logos = logoImages.length;
-  if (logos !== 1) {
-    return `The Demand Gen video ad needs exactly one logo image, and ${logos} ${logos === 1 ? 'is' : 'are'} set. ${logos > 1 ? 'Remove the extra ones' : 'Add a square logo'} and create again.`;
-  }
-  if (!googleDemandGenVideoLogoUsable(logoImages[0])) {
-    return "The Demand Gen video ad's logo must be a well-formed https image URL with a host, or an image from the brief's library. Correct it and create again.";
-  }
+  // The field's own verdict, plus the floor it leaves to the judge: no logo at all.
+  const logo = googleDemandGenVideoListProblem('logoImages', ad['logoImages']);
+  if (logo !== null) return logo;
+  if (googleCreativeRawEntries(ad['logoImages']).length === 0) return logoCountRefusal(0);
 
   // Widened to the interface: the `as const` catalogue gives each entry only the keys it sets.
   const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS;
   for (const control of ['headlines', 'longHeadlines', 'descriptions'] as const) {
     const field = fields.find((entry) => entry.control === control);
     if (field === undefined) continue;
-    const refusal = copyListRefusal(field, stringList(ad[control]));
+    const refusal = copyListRefusal(field, stringList(ad[control]), true);
     if (refusal !== null) return refusal;
   }
 
@@ -111,33 +111,49 @@ export function googleDemandGenVideoCreativeRefusal(creative: unknown): string |
   return null;
 }
 
-/** `https://` followed by an authority: the scheme case-insensitively, then everything up to the path, query or fragment. */
-const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
+/**
+ * The video ad judge's verdict on ONE of its list fields, or `null` — the same sentence
+ * {@link googleDemandGenVideoCreativeRefusal} gives for it, on the same normalised entries, so the
+ * Implement tab can say it under the field (#7387). Without the floors: an empty field is the "no ad"
+ * shell upstream accepts, and the section alert names a started ad's missing pieces.
+ *
+ * - `logoImages`: pasted URLs and stored images together — more than one is the count; one that is
+ *   neither a well-formed https URL nor a stored image is the URL.
+ * - `headlines`, `longHeadlines`, `descriptions`: the count, then each line's width before its repeat.
+ * - `youtubeVideoIds`: {@link googleDemandGenVideoIdsRefusal}.
+ */
+export function googleDemandGenVideoListProblem(control: string, value: unknown): string | null {
+  if (control === 'youtubeVideoIds') {
+    const ids = stringList(value);
+    return ids.length === 0 ? null : googleDemandGenVideoIdsRefusal(ids);
+  }
+  if (control === 'logoImages') {
+    const logos = googleCreativeRawEntries(value);
+    if (logos.length > 1) return logoCountRefusal(logos.length);
+    if (logos.length === 1 && !googleDemandGenVideoLogoUsable(logos[0])) {
+      return "The Demand Gen video ad's logo must be a well-formed https image URL with a host, or an image from the brief's library. Correct it and create again.";
+    }
+    return null;
+  }
+  if (control !== 'headlines' && control !== 'longHeadlines' && control !== 'descriptions') return null;
+  const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS;
+  const field = fields.find((entry) => entry.control === control);
+  return field === undefined ? null : copyListRefusal(field, stringList(value), false);
+}
+
+/** "Exactly one logo", worded for how many the ad holds. */
+function logoCountRefusal(logos: number): string {
+  return `The Demand Gen video ad needs exactly one logo image, and ${logos} ${logos === 1 ? 'is' : 'are'} set. ${logos > 1 ? 'Remove the extra ones' : 'Add a square logo'} and create again.`;
+}
 
 /**
  * Whether campaign-service would accept this logo entry before fetching it (`validateImageEntries`):
- * a stored library image (`{ imageAssetId }`, resolved upstream) or an `https` URL with a host.
- *
- * Upstream parses with Go's `net/url` and refuses a URL `url.Parse` rejects, then requires `Scheme`
- * to be https and `Host` non-empty. {@link googleAdsUrlParseFlaw} mirrors the parse (a bad port, a
- * bad `%` escape, a control character, a byte Go refuses in the host or userinfo). The pattern reads
- * the other two: the scheme, and the authority with any `user@` part removed (Go's `Host` excludes
- * the userinfo). A scheme-relative, opaque (`https:host`) or host-less (`https:///x`,
- * `https://user@/x`) entry is refused, as upstream refuses it.
+ * a stored library image (resolved upstream) or a pasted URL the shared image-URL rule accepts
+ * ({@link googleCreativeImageUrlUsable}), the one the image creatives are held to too. The entry is
+ * already normalised ({@link googleCreativeRawEntries}): a decoded, trimmed URL or a non-blank asset id.
  */
-function googleDemandGenVideoLogoUsable(entry: unknown): boolean {
-  if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
-    const id = (entry as Record<string, unknown>)['imageAssetId'];
-    return typeof id === 'string' && googleAdsDecodedText(id) !== '';
-  }
-  if (typeof entry !== 'string') return false;
-  const url = googleAdsDecodedText(entry);
-  if (googleAdsUrlParseFlaw(url)) return false;
-  const match = HTTPS_AUTHORITY_PATTERN.exec(url);
-  if (match === null) return false;
-  const authority = match[1];
-  const host = authority.slice(authority.lastIndexOf('@') + 1);
-  return host !== '';
+function googleDemandGenVideoLogoUsable(entry: GoogleCreativeImageRef): boolean {
+  return typeof entry !== 'string' || googleCreativeImageUrlUsable(entry);
 }
 
 /**
@@ -154,33 +170,28 @@ function stringList(value: unknown): string[] {
     .filter((entry) => entry !== '');
 }
 
-/** `validateCreativeText`'s rules for one copy list: the count, each line's display width, and repeats. */
-function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[]): string | null {
+/** `validateCreativeText`'s rules for one copy list: the count, each line's display width, and repeats; the floor only when `withMin`. */
+function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[], withMin: boolean): string | null {
   const label = field.label.toLowerCase();
   if (field.max !== undefined && lines.length > field.max) {
     return `The Demand Gen video ad takes at most ${field.max} ${label}, and ${lines.length} are set. Remove ${lines.length - field.max} and create again.`;
   }
-  const seen = new Set<string>();
+  // The case-insensitive repeat rule the image creatives share (#7376), so the two cannot drift. Judged
+  // inside the walk, after each line's width, so the first bad line wins as upstream reports it.
+  const repeat = googleCreativeTextRepeatIndex(lines);
   for (const [index, line] of lines.entries()) {
     // Named by position, not echoed: copy is free text and can hold a pasted link (see
     // googleDemandGenVideoIdsRefusal).
-    const which = `${singular(label)} ${index + 1}`;
+    const which = `${googleCreativeSingularLabel(label)} ${index + 1}`;
     if (field.width !== undefined && googleAdsTextWeight(line) > field.width) {
       return `The Demand Gen video ad's ${which} is longer than the ${field.width} characters Google Ads allows; CJK and full-width characters count double. Shorten it and create again.`;
     }
-    const key = googleAdsToLower(line);
-    if (seen.has(key)) {
+    if (index === repeat) {
       return `The Demand Gen video ad's ${which} repeats an earlier one; Google Ads compares them ignoring case. Remove the repeat and create again.`;
     }
-    seen.add(key);
   }
-  if (field.min !== undefined && lines.length < field.min) {
-    return `The Demand Gen video ad needs at least ${field.min} ${field.min === 1 ? singular(label) : label}.`;
+  if (withMin && field.min !== undefined && lines.length < field.min) {
+    return `The Demand Gen video ad needs at least ${field.min} ${field.min === 1 ? googleCreativeSingularLabel(label) : label}.`;
   }
   return null;
-}
-
-/** `headlines` → `headline`: the three list labels are regular plurals. */
-function singular(label: string): string {
-  return label.endsWith('s') ? label.slice(0, -1) : label;
 }

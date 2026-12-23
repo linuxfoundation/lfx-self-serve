@@ -9,7 +9,7 @@
  *   2. Navbar account menu — the "Settings" action (→ /profile/settings) and the
  *      "Profile & Account" action (→ /profile), each of which also activates the Me lens.
  * Those run with the profile redesign flag pinned off. With it pinned on (#6069), the me card splits into Profile and
- * Account & Settings, and the account menu's Settings opens the /account landing page.
+ * Account & Settings, and the account menu shows the same two labels, its Account & Settings opening the /account landing page.
  *
  * Both surfaces are desktop-shell affordances; on mobile the navbar sits in a drawer,
  * so these specs skip on the narrow (mobile) viewport.
@@ -238,6 +238,8 @@ test.describe('Navbar account menu', () => {
     // openUserMenu starts on the foundation lens (me card hidden), so the assertions below prove the
     // action both navigated and switched the lens back to Me.
     await openUserMenu(page);
+    await expect(page.getByTestId('lens-profile')).toHaveText('Profile & Account');
+    await expect(page.getByTestId('lens-settings')).toHaveText('Settings');
 
     await page.getByTestId('lens-settings').click();
 
@@ -289,12 +291,14 @@ test.describe('Profile redesign entry points', () => {
     await expect(account).not.toHaveClass(/\bis-active\b/);
   });
 
-  test('S7: the account menu Settings action opens the Account & Settings landing page', async ({ page }) => {
+  test('S7: the account menu names Profile and Account & Settings, and the latter opens its landing page', async ({ page }) => {
     await openUserMenu(page);
+    await expect(page.getByTestId('lens-profile')).toHaveText('Profile');
+    await expect(page.getByTestId('lens-settings')).toHaveText('Account & Settings');
 
     await page.getByTestId('lens-settings').click();
 
-    await expect(page, 'Settings should open /account').toHaveURL(/\/account$/, { timeout: ELEMENT_TIMEOUT });
-    await expect(page.getByTestId('me-selector'), 'Settings action should switch the lens to Me').toBeVisible({ timeout: ELEMENT_TIMEOUT });
+    await expect(page, 'Account & Settings should open /account').toHaveURL(/\/account$/, { timeout: ELEMENT_TIMEOUT });
+    await expect(page.getByTestId('me-selector'), 'Account & Settings should switch the lens to Me').toBeVisible({ timeout: ELEMENT_TIMEOUT });
   });
 });

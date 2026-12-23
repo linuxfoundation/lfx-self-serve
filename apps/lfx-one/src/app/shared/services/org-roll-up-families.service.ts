@@ -61,12 +61,6 @@ export class OrgRollUpFamiliesService {
     () => this.sourceInternal() === 'pending' || this.lookupOutcomeInternal() !== 'ok' || this.answeredForInternal() !== this.requestKey()
   );
 
-  /**
-   * True once the server has answered — completely, partly or with a failure. Unlike `!unsettled`,
-   * a bad answer counts: this says only that no answer is still owed.
-   */
-  public readonly answered: Signal<boolean> = computed(() => this.sourceInternal() !== 'pending' && this.answeredForInternal() === this.requestKey());
-
   /** True once an answer has landed that is a lower bound or unknown — the switcher's incomplete-list notice and its Retry cover it. */
   public readonly incomplete: Signal<boolean> = computed(() => this.sourceInternal() === 'server' && this.lookupOutcomeInternal() !== 'ok');
 

@@ -2,24 +2,36 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, Signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { DocumentsTableComponent } from '@components/documents-table/documents-table.component';
 import { FilterPillsComponent } from '@components/filter-pills/filter-pills.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
-import { Committee, CommitteeDocument, FilterPillOption, MyDocumentItem, MyDocumentSource } from '@lfx-one/shared/interfaces';
-import { compareDocumentsByRecency } from '@lfx-one/shared/utils';
+import {
+  Committee,
+  CommitteeDocument,
+  DocumentUpdateDialogData,
+  DocumentUpdateMode,
+  DocumentUpdatePatch,
+  FilterPillOption,
+  GroupsIOArtifact,
+  MyDocumentItem,
+  MyDocumentSource,
+} from '@lfx-one/shared/interfaces';
+import { applyDocumentUpdates, compareDocumentsByRecency, getArtifactId, mergeDocumentUpdate } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, combineLatest, debounceTime, distinctUntilChanged, filter, finalize, map, merge, of, startWith, Subject, switchMap, take } from 'rxjs';
 
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
+import { DocumentUpdateDialogComponent } from '@components/document-update-dialog/document-update-dialog.component';
 
 @Component({
   selector: 'lfx-committee-documents',
@@ -35,6 +47,8 @@ export class CommitteeDocumentsComponent {
   // === Services ===
   private readonly committeeService = inject(CommitteeService);
   private readonly documentService = inject(DocumentService);
+  private readonly mailingListService = inject(MailingListService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly dialogService = inject(DialogService);
   private readonly messageService = inject(MessageService);
 
@@ -54,7 +68,7 @@ export class CommitteeDocumentsComponent {
   // === Subjects ===
   /** Emits immediately when the search box is programmatically cleared (e.g. on folder open),
    *  bypassing the 300 ms debounce so `searchQuery()` resets in the same tick. */
-  private readonly clearSearch$ = new Subject<string>();
+  protected readonly clearSearch$ = new Subject<string>();
 
   // === Writable Signals ===
   protected readonly loading = signal<boolean>(true);
@@ -62,13 +76,19 @@ export class CommitteeDocumentsComponent {
   protected readonly refreshTrigger = signal<number>(0);
   /** Uids of group documents deleted in this session, hidden from the list even if a reload still returns them. */
   private readonly deletedDocumentUids = signal<ReadonlySet<string>>(new Set());
+  /** Row ids of mailing list documents deleted in this session. The related list is not refetched, so they are hidden here. */
+  private readonly deletedRelatedIds = signal<ReadonlySet<string>>(new Set());
+  /** Mailing list documents renamed in this session, by row id, laid over the related list for the same reason. */
+  private readonly renamedRelatedNames = signal<ReadonlyMap<string, string>>(new Map());
+  /** Renames and moves made in this session, laid over a fetched list that may not show them yet (see `applyDocumentUpdates`). */
+  private readonly updatedDocuments = signal<ReadonlyMap<string, DocumentUpdatePatch>>(new Map());
   /** Selected source pill: 'all' or a source bucket (link, file, meeting, mailing_list). */
   protected readonly sourceTab = signal<string>('all');
   /** UID of the folder the user has drilled into; null means the root view. */
   protected readonly currentFolderUid = signal<string | null>(null);
 
   // === Static Options ===
-  private readonly baseSourceTabOptions: FilterPillOption[] = [
+  protected readonly baseSourceTabOptions: FilterPillOption[] = [
     { id: 'all', label: 'All' },
     { id: 'link', label: 'Links' },
     { id: 'file', label: 'Files' },
@@ -84,9 +104,13 @@ export class CommitteeDocumentsComponent {
   /** The group's own folders, links and files, leaving out rows deleted in this session. */
   protected readonly committeeDocuments: Signal<CommitteeDocument[]> = this.initCommitteeDocuments();
   /** Meeting and mailing list documents associated with the committee (committee links are excluded; they come from committeeDocuments). */
-  protected readonly relatedDocuments: Signal<MyDocumentItem[]> = this.initRelatedDocuments();
+  private readonly fetchedRelatedDocuments: Signal<MyDocumentItem[]> = this.initRelatedDocuments();
+  /** The related documents with this session's mailing list deletes and renames applied, and Rename/Delete offered on the lists the viewer can write to. */
+  protected readonly relatedDocuments: Signal<MyDocumentItem[]> = this.initDisplayedRelatedDocuments();
   protected readonly documents: Signal<MyDocumentItem[]> = this.initDocuments();
   private readonly flattenedDocuments: Signal<MyDocumentItem[]> = this.initFlattenedDocuments();
+  /** Documents per source pill ('all' included) for the current folder and search; null while loading. */
+  protected readonly sourceCounts: Signal<ReadonlyMap<string, number> | null> = this.initSourceCounts();
   protected readonly sourceTabOptions: Signal<FilterPillOption[]> = this.initSourceTabOptions();
   protected readonly filteredDocuments: Signal<MyDocumentItem[]> = this.initFilteredDocuments();
   protected readonly folderOptions: Signal<{ label: string; value: string }[]> = this.initFolderOptions();
@@ -172,6 +196,11 @@ export class CommitteeDocumentsComponent {
     const type = doc.manageableType;
     if (!type) return;
 
+    if (doc.source === 'mailing_list') {
+      this.deleteMailingListDocument(doc);
+      return;
+    }
+
     // Row ids are `committee_<type>:<uid>`.
     const documentUid = doc.id.slice(doc.id.indexOf(':') + 1);
 
@@ -192,6 +221,20 @@ export class CommitteeDocumentsComponent {
           });
         },
       });
+  }
+
+  /** Opens the rename dialog for a group document the user picked in the table. */
+  public onDocumentRename(doc: MyDocumentItem): void {
+    if (doc.source === 'mailing_list') {
+      this.openMailingListRenameDialog(doc);
+      return;
+    }
+    this.openUpdateDialog(doc, 'rename');
+  }
+
+  /** Opens the move dialog for a group file or link the user picked in the table. */
+  public onDocumentMove(doc: MyDocumentItem): void {
+    this.openUpdateDialog(doc, 'move');
   }
 
   public openUploadFileDialog(): void {
@@ -319,23 +362,32 @@ export class CommitteeDocumentsComponent {
     });
   }
 
-  private initSourceTabOptions(): Signal<FilterPillOption[]> {
+  private initSourceCounts(): Signal<ReadonlyMap<string, number> | null> {
     return computed(() => {
-      // Don't show counts while either list is still loading; zero counts keep the plain label.
-      if (this.isLoading()) return this.baseSourceTabOptions;
+      // Don't count while either list is still loading.
+      if (this.isLoading()) return null;
       const query = this.searchQuery().toLowerCase().trim();
       // At the root the counts cover every document in the group, including those inside folders,
       // since choosing a pill lists them flat; inside a folder they cover that folder's contents.
       // Folders are structural navigation, not content, so they are not counted.
       const base = this.currentFolderUid() ? this.documents() : this.flattenedDocuments();
       const rows = base.filter((doc) => !doc.isFolder && this.matchesSearch(doc, query));
-      const counts = new Map<string, number>();
+      const counts = new Map<string, number>([['all', rows.length]]);
       for (const doc of rows) {
         const bucket = this.sourceBucket(doc);
         counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
       }
+      return counts;
+    });
+  }
+
+  private initSourceTabOptions(): Signal<FilterPillOption[]> {
+    return computed(() => {
+      const counts = this.sourceCounts();
+      if (!counts) return this.baseSourceTabOptions;
+      // Zero counts keep the plain label.
       return this.baseSourceTabOptions.map((option) => {
-        const count = option.id === 'all' ? rows.length : (counts.get(option.id) ?? 0);
+        const count = counts.get(option.id) ?? 0;
         return count > 0 ? { ...option, label: `${option.label} (${count})` } : option;
       });
     });
@@ -375,14 +427,16 @@ export class CommitteeDocumentsComponent {
   }
 
   /**
-   * The fetched list without the rows deleted in this session. Files are read through an index that updates after the
-   * delete returns, so the refetch right after a delete can still contain the row; hiding it by id keeps it gone (and
-   * the folder's child count right) until the index catches up.
+   * The fetched list without the rows deleted in this session, and with the renames and moves made in it. Files are
+   * read through an index that updates after the write returns, so the refetch right after can still contain a deleted
+   * row or an old name or folder; applying what this session did keeps the list right (and the folder's child count)
+   * until the index catches up.
    */
   private initCommitteeDocuments(): Signal<CommitteeDocument[]> {
     return computed(() => {
       const deleted = this.deletedDocumentUids();
-      return deleted.size === 0 ? this.fetchedCommitteeDocuments() : this.fetchedCommitteeDocuments().filter((doc) => !deleted.has(doc.uid));
+      const fetched = deleted.size === 0 ? this.fetchedCommitteeDocuments() : this.fetchedCommitteeDocuments().filter((doc) => !deleted.has(doc.uid));
+      return applyDocumentUpdates(fetched, this.updatedDocuments());
     });
   }
 
@@ -397,6 +451,77 @@ export class CommitteeDocumentsComponent {
       ),
       { initialValue: [] as CommitteeDocument[] }
     );
+  }
+
+  private initDisplayedRelatedDocuments(): Signal<MyDocumentItem[]> {
+    return computed(() => {
+      const deleted = this.deletedRelatedIds();
+      const renamed = this.renamedRelatedNames();
+      return this.fetchedRelatedDocuments()
+        .filter((item) => !deleted.has(item.id))
+        .map((item) => {
+          if (item.source !== 'mailing_list') return item;
+          const manageableType = item.mailingListUid && item.mailingListWritable ? item.documentKind : undefined;
+          return {
+            ...item,
+            name: renamed.get(item.id) ?? item.name,
+            manageableType: manageableType === 'link' || manageableType === 'file' ? manageableType : undefined,
+          };
+        });
+    });
+  }
+
+  /** Removes a mailing list document from LFX the user already confirmed in the table. The Groups.io message is untouched. */
+  private deleteMailingListDocument(doc: MyDocumentItem): void {
+    // Row ids are `groupsio_artifact:<artifact id>`.
+    this.mailingListService
+      .deleteArtifact(doc.mailingListUid ?? '', getArtifactId(doc.id))
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.messageService.add({ severity: 'success', summary: 'Deleted', detail: `"${doc.name}" was deleted.` });
+          this.deletedRelatedIds.update((ids) => new Set(ids).add(doc.id));
+          this.documentsChanged.emit();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Delete failed',
+            detail: getHttpErrorDetail(err, `Failed to delete "${doc.name}". Please try again.`),
+          });
+        },
+      });
+  }
+
+  private openMailingListRenameDialog(doc: MyDocumentItem): void {
+    const type = doc.manageableType;
+    if (!type) return;
+
+    const data: DocumentUpdateDialogData = {
+      mode: 'rename',
+      entityType: 'mailing_list',
+      entityId: doc.mailingListUid ?? '',
+      documentUid: getArtifactId(doc.id),
+      documentType: type,
+      name: doc.name,
+      parentUid: null,
+      folders: [],
+    };
+
+    const dialogRef: DynamicDialogRef | null = this.dialogService.open(DocumentUpdateDialogComponent, {
+      header: `Rename ${type}`,
+      width: '480px',
+      modal: true,
+      closable: true,
+      data,
+    });
+
+    dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((updated: GroupsIOArtifact | undefined) => {
+      if (!updated?.name) return;
+      const name = updated.name;
+      this.messageService.add({ severity: 'success', summary: 'Renamed', detail: `"${name}" was updated.` });
+      this.renamedRelatedNames.update((names) => new Map(names).set(doc.id, name));
+    });
   }
 
   private initRelatedDocuments(): Signal<MyDocumentItem[]> {
@@ -450,8 +575,7 @@ export class CommitteeDocumentsComponent {
       isChild,
       downloadUrl: isFile && ownerCommitteeUid ? `/api/committees/${ownerCommitteeUid}/documents/${doc.uid}/download` : undefined,
       uploadedBy: doc.uploaded_by,
-      // Folders have no delete yet (see COMMITTEE_DOCUMENT_DELETE_TYPES), so their rows get no actions menu.
-      manageableType: doc.type === 'folder' ? undefined : doc.type,
+      manageableType: doc.type,
     };
   }
 
@@ -468,6 +592,43 @@ export class CommitteeDocumentsComponent {
       const uid = this.currentFolderUid();
       if (!uid) return null;
       return this.committeeDocuments().find((doc) => doc.type === 'folder' && doc.uid === uid) ?? null;
+    });
+  }
+
+  private openUpdateDialog(doc: MyDocumentItem, mode: DocumentUpdateMode): void {
+    const type = doc.manageableType;
+    if (!type) return;
+
+    // Row ids are `committee_<type>:<uid>`.
+    const documentUid = doc.id.slice(doc.id.indexOf(':') + 1);
+    const current = this.committeeDocuments().find((d) => d.uid === documentUid);
+    const data: DocumentUpdateDialogData = {
+      mode,
+      entityType: 'committee',
+      entityId: this.committee().uid,
+      documentUid,
+      documentType: type,
+      name: current?.name ?? doc.name,
+      parentUid: current?.parent_uid ?? null,
+      folders: this.folderOptions(),
+    };
+
+    const dialogRef: DynamicDialogRef | null = this.dialogService.open(DocumentUpdateDialogComponent, {
+      header: `${mode === 'rename' ? 'Rename' : 'Move'} ${type}`,
+      width: '480px',
+      modal: true,
+      closable: true,
+      data,
+    });
+
+    dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((updated: CommitteeDocument | undefined) => {
+      if (!updated) return;
+      this.messageService.add({ severity: 'success', summary: mode === 'rename' ? 'Renamed' : 'Moved', detail: `"${updated.name}" was updated.` });
+      // Both fields come from the response, the full record: a patch holding only one would carry the other's old value under a newer timestamp.
+      this.updatedDocuments.update((patches) =>
+        mergeDocumentUpdate(patches, documentUid, { name: updated.name, parent_uid: updated.parent_uid ?? null, updated_at: updated.updated_at })
+      );
+      this.onDocumentsChanged();
     });
   }
 }

@@ -1,0 +1,64 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, EVENTS_REGISTER_FALLBACK_PATH, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import { NextFunction, Request, Response } from 'express';
+
+import { EventsService } from '../services/events.service';
+import { logger } from '../services/logger.service';
+import { getRegistrationModeResolver, RegistrationModeResolver } from '../services/registration-mode-resolver.service';
+
+/**
+ * `GET /events/:slug/register` (#6530 D4). Mounted after `authMiddleware`, so a signed-out visitor signs in first and returns to this exact
+ * URL, query included. native/mixed fall through to the Angular register route; cvent/other get a 302 to the resolved URL with utm_*, `ref`
+ * and click ids kept; none goes to the events page. The `event-registration` user flag alone decides who reaches the register page (#7136): the
+ * page asks the event service whether the event is served and says so when it is not.
+ */
+export function createEventsRegisterHandler(
+  deps: {
+    resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
+    events?: Pick<EventsService, 'getEventLinksBySlug'>;
+  } = {}
+) {
+  const resolver = deps.resolver ?? getRegistrationModeResolver();
+  const events = deps.events ?? new EventsService();
+
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const slug = (req.params['slug'] ?? '').toLowerCase();
+    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
+      next();
+      return;
+    }
+
+    // The requests the register page makes before it takes `?code=` out of the address bar send no query in their Referer (#7722).
+    const incoming = new URL(req.originalUrl, 'http://localhost').searchParams;
+    if ([...incoming.keys()].some((key) => key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM)) {
+      res.setHeader('Referrer-Policy', 'strict-origin');
+    }
+
+    try {
+      // A person with the `event-registration` flag always opens the register page: it asks the event service about this event and shows the
+      // "not available in LFX yet" fallback (with the Cvent link) when the event is not served. Everyone else gets the redirect rules below.
+      const status = await resolver.getNativeStatus(req, slug);
+      if (status === 'native' || status === 'mixed') {
+        next();
+        return;
+      }
+
+      const links = await events.getEventLinksBySlug(req, slug);
+      const registration = await resolver.resolve(
+        req,
+        { slug, eventUrl: links?.eventUrl ?? null, registrationUrl: links?.registrationUrl ?? null },
+        incoming,
+        status
+      );
+
+      res.redirect(302, registration.url ?? EVENTS_REGISTER_FALLBACK_PATH);
+    } catch (error) {
+      logger.warning(req, 'events_register_redirect', 'Register deep link failed, sending to the events page', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      res.redirect(302, EVENTS_REGISTER_FALLBACK_PATH);
+    }
+  };
+}

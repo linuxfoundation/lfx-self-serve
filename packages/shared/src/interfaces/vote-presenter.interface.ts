@@ -51,6 +51,8 @@ export interface VotePresenterTallyRow {
   text: string;
   count: number;
   percent: number;
+  /** Bar geometry, kept separate from the rounded percent label for Majority votes. */
+  barPercent: number;
   barClass: string;
 }
 
@@ -59,6 +61,8 @@ export interface VotePresenterTallyQuestion {
   questionId: string;
   question: string;
   rows: VotePresenterTallyRow[];
+  /** Majority winning threshold drawn as a tick on every bar (#6485); null when there is none */
+  thresholdPercent: number | null;
 }
 
 /** Rendering state of the client-generated QR: `pending` while the encoder loads, `failed` if it could not encode. */

@@ -14,7 +14,6 @@
       (click)="step(-1)"
       data-testid="meeting-details-occurrence-prev" />
     <lfx-ui-button
-      class="[font-variant-numeric:tabular-nums]"
       variant="tertiary"
       size="small"
       icon="fa-light fa-calendars"
@@ -23,7 +22,7 @@
       popoverPadding="none"
       popoverAlign="center"
       [popover]="menu"
-      [popoverWidth]="320"
+      [popoverWidth]="menuWidth"
       (click)="menuTab.set(null)"
       data-testid="meeting-details-occurrence-menu-button">
       Occurrence {{ index() + 1 }} of {{ timeline().length }}
@@ -42,51 +41,75 @@
 
 <ng-template #menu let-close="close">
   <div class="flex flex-col p-[4px]" data-testid="meeting-details-occurrence-menu">
-    <lfx-ui-switch class="m-[4px] mb-[6px] flex" size="small" ariaLabel="Occurrences" [value]="shownTab()" (valueChange)="selectTab($event)">
+    <!-- shortcut: stretches the switch through its inner markup. revisit: when a second switch needs full width, add a uikit input. -->
+    <lfx-ui-switch
+      class="m-[4px] mb-[6px] [&_[data-testid=ui-switch-option-label]]:flex-1 [&_[data-testid=ui-switch-option-segment]]:w-full [&_[data-testid=ui-switch-option-segment]]:justify-center [&_[role=radiogroup]]:w-full"
+      size="small"
+      ariaLabel="Occurrences"
+      [value]="shownTab()"
+      (valueChange)="selectTab($event)"
+      data-testid="meeting-details-occurrence-tabs">
       <lfx-ui-switch-option class="flex-1" value="upcoming" label="Upcoming" />
       <lfx-ui-switch-option class="flex-1" value="past" label="Past" />
     </lfx-ui-switch>
-    <ul class="m-0 flex max-h-[300px] list-none flex-col gap-[2px] overflow-y-auto p-0 py-[6px] [scrollbar-width:none]" aria-label="Jump to occurrence">
-      @for (option of items(); track option.occurrence.start_time) {
-        @let shown = isShown(option);
-        <li>
-          <button
-            type="button"
-            class="flex w-full items-center gap-[10px] rounded-[8px] px-[10px] py-[8px] text-left [font-variant-numeric:tabular-nums] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            [class.bg-blue-50]="shown"
-            [class.hover:bg-gray-50]="!shown"
-            [class.cursor-not-allowed]="option.cancelled"
-            [class.opacity-[.55]]="option.cancelled"
-            [attr.aria-disabled]="option.cancelled || null"
-            [attr.aria-current]="shown ? 'date' : null"
-            (click)="pick(option, close)"
-            data-testid="meeting-details-occurrence-option">
-            <span class="flex h-[38px] w-[36px] flex-none flex-col overflow-hidden rounded-[7px] border border-gray-200 bg-white" aria-hidden="true">
-              <span
-                class="flex h-[12px] flex-none items-center justify-center text-[7.5px] font-semibold uppercase leading-none tracking-[.08em] text-white"
-                [class]="option.cancelled || shownTab() === 'past' ? 'bg-gray-400' : 'bg-blue-500'"
-                >{{ option.occurrence.start_time | date: 'MMM' }}</span
-              >
-              <span class="flex flex-auto items-center justify-center text-[15px] leading-none text-gray-900">{{
-                option.occurrence.start_time | date: 'd'
-              }}</span>
-            </span>
-            <span class="flex min-w-0 flex-auto flex-col gap-[2px]">
-              <span class="text-[13px] font-medium leading-[18px] text-gray-900">{{ option.occurrence.start_time | date: 'EEE, MMMM d, y' }}</span>
-              <span class="text-[12px] leading-[16px] text-gray-500">{{ timeOf(option) }}</span>
-            </span>
-            @if (option.cancelled) {
-              <lfx-ui-badge size="sm" data-testid="meeting-details-occurrence-cancelled">Cancelled</lfx-ui-badge>
-            } @else if (option.next) {
-              <lfx-ui-badge size="sm" tone="accent" data-testid="meeting-details-occurrence-next-badge">Next</lfx-ui-badge>
-            }
-          </button>
-        </li>
-      } @empty {
-        <li class="px-[10px] py-[8px] text-[13px] text-gray-500" data-testid="meeting-details-occurrence-empty">
-          {{ shownTab() === 'past' ? 'No past occurrences' : 'No upcoming occurrences' }}
-        </li>
-      }
-    </ul>
+    <!-- The dates fade out under the tabs once scrolled, and at the bottom while more follow. The list's scroll padding keeps a focused date clear of the fades. -->
+    <div class="relative">
+      <ul
+        class="m-0 flex max-h-[300px] list-none scroll-py-[24px] flex-col gap-[2px] overflow-y-auto p-0 py-[6px] [scrollbar-width:none]"
+        aria-label="Jump to occurrence"
+        lfxScrollShadow
+        data-testid="meeting-details-occurrence-list">
+        @for (option of items(); track option.occurrence.start_time) {
+          @let shown = isShown(option);
+          <li>
+            <button
+              type="button"
+              class="flex w-full items-center gap-[10px] rounded-[8px] px-[10px] py-[8px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              [class.bg-blue-50]="shown"
+              [class.hover:bg-gray-50]="!shown"
+              [class.cursor-not-allowed]="option.cancelled"
+              [class.opacity-[.55]]="option.cancelled"
+              [attr.aria-disabled]="option.cancelled || null"
+              [attr.aria-current]="shown ? 'date' : null"
+              (click)="pick(option, close)"
+              data-testid="meeting-details-occurrence-option">
+              <span class="flex h-[38px] w-[36px] flex-none flex-col overflow-hidden rounded-[7px] border border-gray-200 bg-white" aria-hidden="true">
+                <span
+                  class="flex h-[12px] flex-none items-center justify-center text-[7.5px] font-semibold uppercase leading-none tracking-[.08em] text-white"
+                  [class]="option.cancelled || shownTab() === 'past' ? 'bg-gray-400' : 'bg-blue-500'"
+                  >{{ option.occurrence.start_time | date: 'MMM' }}</span
+                >
+                <span class="flex flex-auto items-center justify-center text-[15px] leading-none text-gray-900">{{
+                  option.occurrence.start_time | date: 'd'
+                }}</span>
+              </span>
+              <span class="flex min-w-0 flex-auto flex-col gap-[2px]">
+                <span class="text-[13px] font-medium leading-[18px] text-gray-900">{{ option.occurrence.start_time | date: 'EEE, MMMM d, y' }}</span>
+                <span class="text-[12px] leading-[16px] text-gray-500">{{ timeOf(option) }}</span>
+              </span>
+              @if (option.cancelled) {
+                <lfx-ui-badge size="sm" data-testid="meeting-details-occurrence-cancelled">Cancelled</lfx-ui-badge>
+              } @else if (option.next) {
+                <lfx-ui-badge size="sm" tone="accent" data-testid="meeting-details-occurrence-next-badge">Next</lfx-ui-badge>
+              }
+            </button>
+          </li>
+        } @empty {
+          <li class="px-[10px] py-[8px] text-[13px] text-gray-500" data-testid="meeting-details-occurrence-empty">
+            {{ shownTab() === 'past' ? 'No past occurrences' : 'No upcoming occurrences' }}
+          </li>
+        }
+      </ul>
+      <span
+        class="pointer-events-none absolute inset-x-0 top-0 h-[24px] bg-gradient-to-b from-white to-white/0 transition-opacity duration-150 motion-reduce:transition-none"
+        [class.opacity-0]="!listScroll()?.showTopShadow()"
+        aria-hidden="true"
+        data-testid="meeting-details-occurrence-fade-top"></span>
+      <span
+        class="pointer-events-none absolute inset-x-0 bottom-0 h-[24px] bg-gradient-to-t from-white to-white/0 transition-opacity duration-150 motion-reduce:transition-none"
+        [class.opacity-0]="!listScroll()?.showBottomShadow()"
+        aria-hidden="true"
+        data-testid="meeting-details-occurrence-fade-bottom"></span>
+    </div>
   </div>
 </ng-template>

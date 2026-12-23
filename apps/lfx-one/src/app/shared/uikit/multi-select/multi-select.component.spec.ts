@@ -33,16 +33,17 @@ const OPTIONS: TestOption[] = [
 class MultiSelectHostComponent {
   public readonly multiSelect = viewChild.required(UiMultiSelectComponent);
   /** Which composition the template renders. */
-  public readonly mode = input<'basic' | 'groups' | 'form'>('basic');
+  public readonly mode = input<'basic' | 'groups' | 'form' | 'all' | 'search'>('basic');
   public readonly options = input<TestOption[]>(OPTIONS);
   public readonly values = model<string[]>([]);
   public readonly ariaLabel = input<string>('');
   public readonly size = input<UiInputSize>('medium');
   public readonly disabled = input<boolean>(false);
+  public readonly maxValues = input<number | null>(null);
   public readonly control = new FormControl<string[]>(['preview'], { nonNullable: true });
 }
 
-const create = (mode: 'basic' | 'groups' | 'form'): ComponentFixture<MultiSelectHostComponent> => {
+const create = (mode: 'basic' | 'groups' | 'form' | 'all' | 'search'): ComponentFixture<MultiSelectHostComponent> => {
   const created = TestBed.createComponent(MultiSelectHostComponent);
   created.componentRef.setInput('mode', mode);
   return created;
@@ -607,6 +608,294 @@ describe('UiMultiSelectComponent', () => {
       formFixture.componentInstance.control.reset([]);
       await formFixture.whenStable();
       expect(formTrigger().getAttribute('aria-label')).toBe('Environments');
+    });
+  });
+
+  describe('with a select all row', () => {
+    const allBox = (): HTMLInputElement => document.querySelector('[data-testid="ui-multi-select-all"] input[type="checkbox"]') as HTMLInputElement;
+
+    beforeEach(async () => {
+      fixture.destroy();
+      fixture = create('all');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+    });
+
+    it('is not shown without a label', async () => {
+      fixture.destroy();
+      fixture = create('basic');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+      expect(document.querySelector('[data-testid="ui-multi-select-all"]')).toBeNull();
+    });
+
+    it('picks every enabled option, then drops them all', async () => {
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview', 'dev']);
+      expect(allBox().checked).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual([]);
+    });
+
+    it('fills to the cap, then clears enabled picks while preserving disabled picks', async () => {
+      await set('maxValues', 2);
+      await set('values', ['staging']);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging', 'prod']);
+      expect(allBox().indeterminate).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(allBox().indeterminate).toBe(false);
+    });
+
+    it('does not emit unchanged values when only disabled picks fill the cap', async () => {
+      await set('maxValues', 1);
+      await set('values', ['staging']);
+      const change = vi.fn();
+      fixture.componentInstance.multiSelect().registerOnChange(change);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(change).not.toHaveBeenCalled();
+      expect(allBox().checked).toBe(false);
+      expect(allBox().disabled).toBe(true);
+      (document.querySelector('[data-testid="ui-multi-select-all"]') as HTMLElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(change).not.toHaveBeenCalled();
+      expect(allBox().checked).toBe(false);
+      await set('maxValues', 2);
+      expect(allBox().disabled).toBe(false);
+    });
+
+    it('shows a partial pick as indeterminate and completes it', async () => {
+      box(0).click();
+      await fixture.whenStable();
+      expect(allBox().indeterminate).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview', 'dev']);
+    });
+
+    it('is disabled and inert when no option can be picked', async () => {
+      await set('options', [{ value: 'staging', label: 'Staging', disabled: true }]);
+      expect(allBox().disabled).toBe(true);
+
+      (document.querySelector('[data-testid="ui-multi-select-all"]') as HTMLElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual([]);
+    });
+
+    it('is the first row the arrow keys reach', async () => {
+      expect(document.activeElement).toBe(allBox());
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
+    });
+  });
+
+  describe('searchable, with a cap', () => {
+    const search = (): HTMLInputElement => document.querySelector('[data-testid="ui-multi-select-search"]') as HTMLInputElement;
+    const shown = (): string[] =>
+      rows()
+        .filter((row) => !row.classList.contains('hidden'))
+        .map((row) => row.querySelector('[data-testid="ui-option-content"]')?.textContent?.trim() ?? '');
+    const type = async (text: string): Promise<void> => {
+      search().value = text;
+      search().dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+    };
+
+    beforeEach(async () => {
+      fixture.destroy();
+      fixture = create('search');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+    });
+
+    it('focuses a named search field when the list opens', () => {
+      expect(document.activeElement).toBe(search());
+      expect(search().getAttribute('aria-label')).toBe('Search environments');
+      expect(search().closest('[role="group"]')).toBe(panel());
+    });
+
+    it('hides rows whose label does not contain the text, emphasising the match', async () => {
+      await type('PRE');
+
+      expect(shown()).toEqual(['Preview']);
+      expect(rows()[1].querySelector('strong')?.textContent).toBe('Pre');
+    });
+
+    it('says when nothing matches', async () => {
+      const status = (): HTMLElement => document.querySelector('[data-testid="ui-multi-select-no-matches"]') as HTMLElement;
+      expect(status().getAttribute('role')).toBe('status');
+      expect(status().textContent?.trim()).toBe('');
+      expect(status().classList.contains('empty:hidden')).toBe(false);
+      expect(status().classList.contains('empty:p-0')).toBe(true);
+
+      await type('zzz');
+
+      expect(shown()).toEqual([]);
+      expect(status().textContent?.trim()).toBe('No matches');
+    });
+
+    it('moves from the search to the first shown row with Arrow Down, and back with Arrow Up', async () => {
+      await type('dev');
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(3));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('moves from the search to the first shown row with Arrow Down even when a later row is picked', async () => {
+      box(3).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['dev']);
+      search().focus();
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('skips rows the search hides when moving between rows', async () => {
+      // "o" keeps Production and Development and hides Preview between them.
+      await type('o');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(3));
+    });
+
+    it('keeps Home, End and the side arrows for editing the text', async () => {
+      await type('pro');
+      for (const key of ['Home', 'End', 'ArrowLeft', 'ArrowRight']) {
+        const event = await press(key);
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(search());
+      }
+    });
+
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+        it(`leaves ${key} to the composing search field (${JSON.stringify(composition)})`, async () => {
+          await type('pro');
+          const event = await press(key, composition);
+
+          expect(event.defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(search());
+          expect(search().value).toBe('pro');
+          expect(panel()).not.toBeNull();
+          expect(values()).toEqual([]);
+        });
+      }
+    }
+
+    it('closes on Escape from the search and clears the text', async () => {
+      await type('pro');
+      await press('Escape');
+
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+
+      await open();
+      expect(search().value).toBe('');
+      expect(shown().length).toBe(OPTIONS.length);
+    });
+
+    it('reaches Only when all matching checkboxes are cap-locked, replaces the selection and returns to search', async () => {
+      const selected = Array.from({ length: 20 }, (_, index) => ({ value: `group-${index}`, label: `Group ${index}` }));
+      await set('options', [...selected, { value: 'replacement', label: 'Replacement' }]);
+      await set('maxValues', 20);
+      await set(
+        'values',
+        selected.map((option) => option.value)
+      );
+      await type('Replacement');
+      expect(shown()).toEqual(['Replacement']);
+      expect(box(20).disabled).toBe(true);
+      rows()[20].click();
+      await fixture.whenStable();
+      expect(values()).toHaveLength(20);
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(only(20));
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+      await press('ArrowDown');
+      const enter = await press('Enter');
+      expect(enter.defaultPrevented).toBe(false);
+      // jsdom does not synthesize a native button's Enter click.
+      (document.activeElement as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['replacement']);
+      expect(box(20).disabled).toBe(false);
+
+      await press('Escape');
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+      await open();
+      await type('Replacement');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(20));
+      await press('Enter');
+      expect(values()).toEqual([]);
+    });
+
+    it.each([false, true])('closes on Tab from a cap-locked Only action (shift=%s)', async (shiftKey) => {
+      await set('maxValues', 1);
+      await set('values', ['prod']);
+      await type('Preview');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(only(1));
+
+      const event = await press('Tab', { shiftKey });
+      expect(event.defaultPrevented).toBe(shiftKey);
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+      expect(values()).toEqual(['prod']);
+    });
+
+    it('stops picking at maxValues, disabling the other rows until one is dropped', async () => {
+      await set('maxValues', 2);
+      const limit = (): string => document.querySelector('[data-testid="ui-multi-select-limit"]')?.textContent?.trim() ?? '';
+      const status = document.querySelector('[data-testid="ui-multi-select-limit"]') as HTMLElement;
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.classList.contains('empty:hidden')).toBe(false);
+      expect(status.classList.contains('empty:p-0')).toBe(true);
+      expect(status.classList.contains('empty:border-0')).toBe(true);
+      box(0).click();
+      await fixture.whenStable();
+      expect(limit()).toBe('');
+      box(1).click();
+      await fixture.whenStable();
+
+      expect(values()).toEqual(['prod', 'preview']);
+      expect(box(3).disabled).toBe(true);
+      expect(limit()).toBe('Up to 2 can be selected');
+
+      // A click on the row's padding is ignored as well.
+      rows()[3].click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview']);
+
+      box(0).click();
+      await fixture.whenStable();
+      expect(box(3).disabled).toBe(false);
     });
   });
 });

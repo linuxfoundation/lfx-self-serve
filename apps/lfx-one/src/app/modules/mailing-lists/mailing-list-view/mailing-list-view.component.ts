@@ -38,6 +38,7 @@ import { syncEntityProjectContext } from '@shared/utils/entity-project-context.u
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
 import { restoreMeLensOnBrowserBack } from '@shared/utils/restore-me-lens.util';
 
+import { MailingListDocumentsComponent } from '../components/mailing-list-documents/mailing-list-documents.component';
 import { MailingListMembersComponent } from '../components/mailing-list-members/mailing-list-members.component';
 import { MailingListSyncSettingsComponent } from '../components/mailing-list-sync-settings/mailing-list-sync-settings.component';
 
@@ -51,6 +52,7 @@ import { MailingListSyncSettingsComponent } from '../components/mailing-list-syn
     RouterLink,
     MailingListVisibilitySeverityPipe,
     StripHtmlPipe,
+    MailingListDocumentsComponent,
     MailingListMembersComponent,
     MailingListSyncSettingsComponent,
     TooltipModule,

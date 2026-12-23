@@ -3,8 +3,8 @@ title: Manage Votes
 description: How to find, edit, delete, cancel, vote on, and send reminders for votes in LFX Self Serve.
 audience: [all]
 product_area: Votes
-tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link]
-last_updated: 2026-11-24
+tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -15,7 +15,11 @@ This article is for people who manage votes for a project, foundation, or group,
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Switch to your **Project** or **Foundation** lens, then select **Votes** from the left navigation sidebar.
 3. The dashboard opens on the **Active** tab. Select **All**, **Draft**, or **Ended** to see votes with other statuses.
-4. Use the search box and the group filter to narrow the list.
+4. Use the search box, the **All Groups** filter and the **All Voting Types** filter to narrow the list.
+
+The **All Voting Types** filter sits to the right of **All Groups**. Choose **Plurality vote**, **Majority vote**, **Ranked choice (Condorcet IRV)**, **Instant runoff vote** or **Meek STV** to show only votes that use that method. Every method is listed. Older votes saved without a voting method count as **Plurality vote**. The voting type combines with search, group and the status tab, and changing it returns the list to its first page. On the Project and Foundation dashboards, it checks the complete indexed set of votes you can access before pagination. The dashboard's status-tab counts follow it too. Choose **All Voting Types** to remove only this filter, or select **Reset filters** to clear every filter. The **Sort** control after it sets the order of the list; see [Sort votes](../#sort-votes).
+
+The same filter appears in the **Me** lens, where it filters your returned personal feed before pagination, and on a group's **Votes** tab. Group tabs filter only their loaded feed, currently their first 100 votes with active votes first and then the newest created; a matching vote outside that feed won't appear. Group tabs don't show dashboard status counts or summary cells.
 
 In the **Group** column, select a group's name to open its details page. A vote with no group shows a dash. On a group's own **Votes** tab the name is plain text, since you are already on that group's page.
 
@@ -86,7 +90,7 @@ Once a vote has ended, whether it was closed early, ended because everyone voted
 You vote from the **Me** lens, where **Votes** lists the votes you are invited to. You can also open a vote's page, for example from a reminder email, and select **Cast vote**.
 
 1. Find the active vote. Its button reads **Vote** if you haven't voted yet. Select **Vote**, or select the vote's name. A drawer opens with the vote's details and questions. The description keeps its paragraphs, line breaks, and lists, subject to the [description formatting rules](../create-vote/#description-formatting) for mixed placeholders and HTML. On a small screen a long description scrolls inside its own box so the ballot stays in view.
-2. Answer each question. Single-selection questions use radio buttons to pick one option. Multiple-selection questions use checkboxes, so select all that apply. For ranked-choice questions, drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to put the options in your preferred order, with your first choice at the top.
+2. Answer each question. Single-selection questions use radio buttons to pick one option. Multiple-selection questions use checkboxes, so select all that apply. For ranked-choice questions, drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to put the options in your preferred order, with your first choice at the top. On a Meek STV vote, a note above the questions says how many seats are being filled, for example **3 seats are being filled. Rank the options you want elected.** A personalized ballot link shows the same note.
 3. If the vote has comment questions, optionally answer them under **Additional Comments (Optional)**. Each comment can be up to 5,000 characters.
 4. If the vote allows abstaining, you can select **Abstain from this vote** instead. An abstention is recorded as a non-vote and overrides your choices, though any comments are still submitted.
 5. Select **Submit Vote** at the bottom of the drawer. If the vote doesn't allow changes, a notice at the top of the ballot, before the vote's description, says **Once you submit, your vote can't be changed.** The **Submit Vote** button stays pinned to the bottom of the drawer.
@@ -95,7 +99,7 @@ The same notice appears when you vote elsewhere. In Pending Actions on your dash
 
 If you are the last invited member who hasn't responded, submitting ends the vote. Before your first ballot is recorded, a **Submitting will end this vote** dialog asks you to confirm. Select **Submit and end vote** to submit your ballot and end the vote, or **Go back** to return to your ballot without submitting. You can't change your choices, comments or abstention afterward. The dialog appears whether or not the vote allows changes. It works the same in the ballot drawer, in Pending Actions on your dashboard, and on a personalized ballot link. Changing a ballot you already submitted never shows it. If the check can't be completed, your ballot is submitted without the dialog.
 
-After you submit, the row's button changes to **Review** and your **Your vote** column shows **Voted**. In the **Me** lens, **Review** opens the same drawer with your recorded choices, rankings, abstention and comments. When changes are allowed, edit your response and select **Update Vote** to resubmit it, or use your personalized ballot link. When changes are not allowed, the drawer stays read-only and says **Your vote is final and can't be changed.** The **Your ballot** section on the voter view of the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+After you submit a ballot, select **Review** in **Me → Votes** to see your recorded choices, rankings, abstention and comments while the vote is still open. If **Update Vote** is available, make your changes and select it to resubmit. You can also use a personalized ballot link if it allows changes. If the ballot can't be changed, the drawer is read-only. The **Your ballot** section on the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. Once it closes, including when you submit the final ballot, select **Results** instead. You can't change your ballot if the vote has ended or you've been removed from it. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
 The creator's management page has no ballot-changing controls. If you also manage the vote and are an invited voter, switch to **Me → Votes → Review** to change your own ballot when allowed. Managing a vote never lets you change anyone else's response.
 
@@ -130,6 +134,8 @@ Remind eligible voters who haven't voted yet on an active vote. Only users who c
 3. Select **Send reminder**. A dialog lists every eligible voter who hasn't voted yet, with all of them selected.
 4. Clear the voters you don't want to remind, or use the header checkbox to select or clear everyone.
 5. Select **Send**. Each selected voter receives the vote email again.
+
+You can also open the same dialog from the vote's page: select **Send reminder** in its header or, on an open Majority vote that hasn't reached its quorum, on the quorum card.
 
 If everyone has voted, the dialog says so and there is no one to remind. If the vote has closed, it explains that reminders can no longer be sent.
 

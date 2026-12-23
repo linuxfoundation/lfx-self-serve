@@ -12,12 +12,15 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { describe, expect, it } from 'vitest';
 
+import { ServiceValidationError } from '../errors';
+
 import {
   mapMentorshipAdminHeaderProgram,
   mapMentorshipAdminMentorRow,
   mapMentorshipAdminProgram,
   mapMentorshipAdminTermRow,
   mentorshipPublishedProgramStatus,
+  parseMentorshipMentorRequestsSetting,
 } from './mentorship-admin-program.helper';
 
 const upstream = (overrides: Partial<MentorshipUpstreamAdministeredProgram> = {}): MentorshipUpstreamAdministeredProgram => ({
@@ -178,6 +181,15 @@ describe('mentorshipPublishedProgramStatus', () => {
     expect(mentorshipPublishedProgramStatus(terms, NOW)).toBe(expected);
   });
 
+  // The application window stays open until its end date has ended in UTC−12, at 12:00 UTC the next day, as upstream's.
+  it.each([
+    ['accepting', 'a second before', '2026-11-09T11:59:59Z'],
+    ['in-progress', 'at', '2026-11-09T12:00:00Z'],
+  ])('reads an application window that ended yesterday as %s %s 12:00 UTC today', (expected, _when, now) => {
+    const ended = [term('open', { application_start_date: at('2026-11-01'), application_end_date: '2026-11-08T23:59:59.999Z' })];
+    expect(mentorshipPublishedProgramStatus(ended, new Date(now))).toBe(expected);
+  });
+
   // Beside a term whose application window is still ahead, a running term reads In Progress and one that is not
   // running reads Upcoming, so these cases fail if the running check is dropped or compares by day.
   describe('compares the term window to the time, not the day, ahead of Upcoming', () => {
@@ -246,9 +258,20 @@ describe('mapMentorshipAdminHeaderProgram', () => {
       projectName: 'Energy Project',
       status: 'in-progress',
       stats: { mentors: 2, mentees: 3, graduated: 1 },
+      acceptMentorRequests: false,
+      mentorRequestsOpen: false,
       createdOn: '2026-01-01T00:00:00Z',
       updatedOn: '2026-01-02T00:00:00Z',
     });
+  });
+
+  it('maps the accept mentor requests setting and whether requests are open', () => {
+    const base = header('published');
+    const program = (accept: boolean, open: boolean) =>
+      mapMentorshipAdminHeaderProgram({ ...base, program: { ...base.program, accept_mentor_requests: accept, mentor_requests_open: open } }).program;
+
+    expect(program(true, true)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: true });
+    expect(program(true, false)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: false });
   });
 
   it('leaves logoMissing to the list row, even for a pending program without a logo', () => {
@@ -281,9 +304,17 @@ describe('mapMentorshipAdminMentorRow', () => {
         status: 'approved',
         invitedOn: '2026-02-03',
         profileCreated: true,
+        lfid: 'ada',
       },
       unknownStatus: false,
     });
+  });
+
+  it('keeps the trimmed username as the LFID Invite again sends, and none for an email invitation', () => {
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: '  ada  ' })).mentor.lfid).toBe('ada');
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: '   ' })).mentor).not.toHaveProperty('lfid');
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: undefined })).mentor).not.toHaveProperty('lfid');
+    expect(mapMentorshipAdminMentorRow(memberRow({ user_id: '', pending_account: true })).mentor).not.toHaveProperty('lfid');
   });
 
   it.each([
@@ -373,5 +404,20 @@ describe('mapMentorshipAdminTermRow', () => {
 
   it('drops a deleted term', () => {
     expect(mapMentorshipAdminTermRow(termRow({ status: 'deleted' }))).toBeNull();
+  });
+});
+
+describe('parseMentorshipMentorRequestsSetting', () => {
+  it.each([true, false])('returns accept %s', (accept) => {
+    expect(parseMentorshipMentorRequestsSetting({ accept }, 'op')).toBe(accept);
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['no accept', {}],
+    ['a string', { accept: 'true' }],
+    ['a number', { accept: 1 }],
+  ])('refuses %s', (_label, body) => {
+    expect(() => parseMentorshipMentorRequestsSetting(body, 'op')).toThrow(ServiceValidationError);
   });
 });

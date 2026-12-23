@@ -230,6 +230,25 @@ describe('apiErrorHandler — JSON parser errors', () => {
   });
 
   it.each([
+    ['entity.too.large', 413, 'PAYLOAD_TOO_LARGE'],
+    ['parameters.too.many', 413, 'PAYLOAD_TOO_LARGE'],
+    ['encoding.unsupported', 415, 'UNSUPPORTED_MEDIA_TYPE'],
+    ['charset.unsupported', 415, 'UNSUPPORTED_MEDIA_TYPE'],
+    ['request.aborted', 400, 'BAD_REQUEST'],
+    ['request.size.invalid', 400, 'BAD_REQUEST'],
+  ])('maps the body parser refusal %s to %i without exposing its message', (type, status, code) => {
+    const submittedData = 'synthetic-private-body';
+    const error = Object.assign(new Error(`Parser refusal near ${submittedData}`), { type, status, expose: true });
+    const { res } = handle(error);
+
+    expect(res.statusCode).toBe(status);
+    expect(res.body).toMatchObject({ code });
+    expect(JSON.stringify(res.body)).not.toContain(submittedData);
+    expect(emittedLogText()).not.toContain(submittedData);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
     Object.assign(new Error('Unexpected failure'), { status: 400 }),
     Object.assign(new SyntaxError('Unexpected syntax failure'), { status: 400 }),
     Object.assign(new SyntaxError('Unexpected parser status'), { type: 'entity.parse.failed', status: 500 }),

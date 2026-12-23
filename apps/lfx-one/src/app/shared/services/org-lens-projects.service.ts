@@ -3,6 +3,7 @@
 
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { CDP_COMPANY_ID_PATTERN, ORG_PROJECTS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type {
   OrgLensProjectSearchResponse,
   OrgLensProjectsResponse,
@@ -19,17 +20,28 @@ import { map, Observable } from 'rxjs';
 export class OrgLensProjectsService {
   private readonly http = inject(HttpClient);
 
-  /** `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only. */
+  /**
+   * `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only.
+   * A CDP id (lfx-self-serve#6610) is answered with the default list only, and the server refuses the account-only
+   * parameters for it, so for a CDP id only `orgName` is sent: no `slugs`, `orgScope`, `teamMembers` or `company`.
+   */
   public getProjects(
     orgUid: string,
     orgName: string,
     slugs: readonly string[],
     orgScope: OrgScopeFilter,
-    teamMembers: OrgTeamMembersFilter
+    teamMembers: OrgTeamMembersFilter,
+    company = ''
   ): Observable<OrgLensProjectsResponse> {
-    let params = new HttpParams().set('orgName', orgName).set('orgScope', orgScope).set('teamMembers', teamMembers);
-    if (slugs.length) {
-      params = params.set('slugs', slugs.join(','));
+    let params = new HttpParams().set('orgName', orgName);
+    if (!CDP_COMPANY_ID_PATTERN.test(orgUid)) {
+      params = params.set('orgScope', orgScope).set('teamMembers', teamMembers);
+      if (slugs.length) {
+        params = params.set('slugs', slugs.join(','));
+      }
+      if (company) {
+        params = params.set(ORG_PROJECTS_COMPANY_QUERY_PARAM, company);
+      }
     }
     return this.http.get<OrgLensProjectsResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/projects`, { params }).pipe(
       // Mirrors the BFF rule: no `healthOverallScore` means unavailable, so badge and popup agree.

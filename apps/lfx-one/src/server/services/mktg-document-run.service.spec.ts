@@ -14,6 +14,7 @@ import {
   MKTG_STARTED_RUN_FAILURE_BYTES,
   MEMBER_360_FAILURE_MESSAGES,
   MKTG_ONE_OFF_STOPPED_MESSAGE,
+  MKTG_RUN_SLOT_TTL_MS,
   MKTG_STARTED_RUN_READ_CONCURRENCY,
 } from '@lfx-one/shared/constants';
 
@@ -36,6 +37,7 @@ const flows = vi.hoisted(() => ({
   author: vi.fn(),
   interrupt: vi.fn(),
   linkedin: vi.fn(),
+  aeo: vi.fn(),
   member: vi.fn(),
   attribution: vi.fn(),
   project: vi.fn(),
@@ -100,6 +102,14 @@ vi.mock('./linkedin-post.service', () => ({
     }
   },
 }));
+vi.mock('./aeo-geo.service', () => ({
+  AeoGeoService: class {
+    public getResult = flows.aeo;
+    public constructor(...args: unknown[]) {
+      flows.attribution(...args);
+    }
+  },
+}));
 vi.mock('./member-360.service', async (original) => {
   const actual = await original<typeof import('./member-360.service')>();
   return {
@@ -139,7 +149,23 @@ vi.mock('./object-store.service', () => ({
       const object = objects.get(key);
       return object ? { ...object, metadata: { ...object.metadata }, etag: flows.omitEtag ? undefined : hash(object.body) } : null;
     }
+    public getPrivateObject(_req: unknown, _purpose: string, key: string) {
+      const object = objects.get(key);
+      return Promise.resolve(object ? { ...object, etag: flows.omitEtag ? undefined : hash(object.body) } : null);
+    }
+    public async putPrivateObjectIfAbsent(_req: unknown, _purpose: string, key: string, input: ObjectStorePutInput) {
+      await Promise.resolve();
+      if (objects.has(key)) return false;
+      objects.set(key, { body: Buffer.from(input.body).toString('utf8'), metadata: {}, lastModified: new Date() });
+      return true;
+    }
     public async putConditionalObject(_req: unknown, _purpose: string, key: string, input: ObjectStorePutInput) {
+      // A slot reservation is not a run record: none of the run-record hooks below apply to it.
+      if (key.startsWith('document-run-slots/')) {
+        if (input.ifMatch !== hash(objects.get(key)?.body ?? '')) return false;
+        objects.set(key, { body: Buffer.from(input.body).toString('utf8'), metadata: {}, lastModified: new Date() });
+        return true;
+      }
       await flows.beforeConditionalPut(input.metadata);
       const previous = objects.get(key);
       if (
@@ -185,6 +211,7 @@ vi.mock('./object-store.service', () => ({
 }));
 
 import { MktgDocumentRunService } from './mktg-document-run.service';
+import { GuildService } from './guild.service';
 import { AuthorizationError, ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { logger } from './logger.service';
 import type {
@@ -215,6 +242,9 @@ const ready = (agentKey = types[0].agentKey): MktgRunResultResponse => ({
   version: 1,
   persistence: { project, version: 1, s3_key: 'synthetic-key', content_sha256: 'a'.repeat(64), document_location: location(agentKey) },
 });
+/** A one-off start that reaches no Guild session: the slot is reserved, its runs are checked, and it is released. */
+const oneOffSlot = (service: MktgDocumentRunService, who: Request, agentId: string, discard?: string): Promise<void> =>
+  service.withOneOffSlot(who, project, agentId, discard, () => Promise.resolve());
 function stored(value = session) {
   const object = objects.get(key(value));
   if (!object) {
@@ -242,6 +272,7 @@ describe('MktgDocumentRunService core', () => {
     flows.interrupt.mockReset().mockResolvedValue(undefined);
     flows.author.mockReset().mockResolvedValue(null);
     flows.linkedin.mockReset().mockResolvedValue({ status: 'pending' });
+    flows.aeo.mockReset().mockResolvedValue({ status: 'pending' });
     flows.member.mockReset().mockResolvedValue({ status: 'pending' });
     flows.project.mockResolvedValue({ uid: project, writer: true });
     flows.ensure.mockResolvedValue(undefined);
@@ -648,6 +679,58 @@ describe('MktgDocumentRunService core', () => {
       expect(flows.claim).toHaveBeenCalledTimes(1);
       expect(JSON.parse(stored().body)).toMatchObject({ state: 'writing', answeredBy: 'synthetic-linkedin-creator' });
     });
+    it('tracks an AEO/GEO audit: one active run per creator, and only the first answer to its questions wins', async () => {
+      const creator = writerRequest('synthetic-audit-creator');
+      await service.startForOneOff(creator, 'aeo-geo', project, session);
+      const second = await oneOffSlot(service, creator, 'aeo-geo').catch((err: unknown) => err);
+      expect(second).toMatchObject({ statusCode: 409, code: 'MKTG_RUN_ACTIVE' });
+      expect(second instanceof ConflictError ? second.toResponse() : null).toMatchObject({
+        message: 'Your AEO/GEO report run is in progress.',
+        startedByViewer: true,
+        startedAt: new Date().toISOString(),
+        activeRunId: hash(session),
+        agentKey: 'aeo-geo',
+        documentId: `run-${hash(session).slice(0, 24)}`,
+        state: 'writing',
+      });
+      // Another writer's slot is their own; a visitor's Documents read stores the report as the creator's.
+      await expect(oneOffSlot(service, writerRequest('synthetic-other-writer'), 'aeo-geo')).resolves.toBeUndefined();
+      flows.aeo.mockResolvedValue({ status: 'questions', questionsId, questions });
+      await service.readProgress(writerRequest('synthetic-other-writer'), project);
+      expect(flows.attribution).toHaveBeenLastCalledWith({ creatorSubject: 'synthetic-audit-creator' });
+      expect(await service.ownedOneOffResult(creator, project, 'aeo-geo', session, {})).toMatchObject({ status: 'questions', questionsId });
+      await service.claimSessionAnswers(creator, project, session, questionsId, 'aeo-geo', answers);
+      flows.author.mockResolvedValue({ name: 'Synthetic Auditor' });
+      await expect(service.claimSessionAnswers(creator, project, session, questionsId, 'aeo-geo', answers)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'MKTG_RUN_ANSWERED',
+        details: { runId: hash(session), questionsId, answeredBy: 'Synthetic Auditor', answeredAt: new Date().toISOString() },
+      });
+      expect(flows.claim).toHaveBeenCalledTimes(1);
+      // The answered turn read again from Guild never reopens the questions.
+      await service.ownedOneOffResult(creator, project, 'aeo-geo', session, {});
+      expect(JSON.parse(stored().body)).toMatchObject({ state: 'writing', answeredQuestionsId: questionsId });
+    });
+    it.each([
+      ['aeo-geo', flows.aeo],
+      ['linkedin-post', flows.linkedin],
+    ] as const)('does not offer a claimed %s questions turn again when Guild still shows it open (delivery failed after the claim)', async (agentId, read) => {
+      const creator = writerRequest('synthetic-one-off-creator');
+      await service.startForOneOff(creator, agentId, project, session);
+      const activity = [{ id: 'synthetic-step', kind: 'checking', label: 'Checking the answers', status: 'running' }];
+      read.mockResolvedValue({ status: 'questions', questionsId, questions, activity });
+      // A send that failed before the claim leaves the turn open: it is offered again and the retry goes through.
+      expect(await service.ownedOneOffResult(creator, project, agentId, session, {})).toMatchObject({ status: 'questions', questionsId, questions });
+      await service.claimSessionAnswers(creator, project, session, questionsId, agentId, answers);
+      // The claim stands and the answers never reached Guild, which keeps reporting the same turn: the poll reads writing,
+      // never questions a second answer could only be refused for.
+      expect(await service.ownedOneOffResult(creator, project, agentId, session, {})).toEqual({ status: 'pending', activity });
+      expect(JSON.parse(stored().body)).toMatchObject({ state: 'writing', answeredQuestionsId: questionsId });
+      // A turn the agent asks afterwards is a new one.
+      const next = 'd'.repeat(64);
+      read.mockResolvedValue({ status: 'questions', questionsId: next, questions });
+      expect(await service.ownedOneOffResult(creator, project, agentId, session, {})).toMatchObject({ status: 'questions', questionsId: next });
+    });
     it('binds creator transports to their catalog agent before using the same conditional claim', async () => {
       await waiting();
       const writer = writerRequest('synthetic-original-writer');
@@ -1001,14 +1084,14 @@ describe('MktgDocumentRunService core', () => {
   it('requires a separate confirmation for each legacy duplicate one-off run', async () => {
     await service.startForOneOff(req, 'member-360', project, session);
     await service.startForOneOff(req, 'member-360', project, 'legacy-other-session');
-    await expect(service.assertSingleActiveOneOffRun(req, project, 'member-360', hash(session))).rejects.toMatchObject({
+    await expect(oneOffSlot(service, req, 'member-360', hash(session))).rejects.toMatchObject({
       statusCode: 409,
       details: { activeRunId: hash('legacy-other-session') },
     });
     expect(stored().metadata['state']).toBe('discarded');
     expect(stored('legacy-other-session').metadata['state']).toBe('writing');
     expect(flows.interrupt).toHaveBeenCalledTimes(1);
-    await expect(service.assertSingleActiveOneOffRun(req, project, 'member-360', hash('legacy-other-session'))).resolves.toBeUndefined();
+    await expect(oneOffSlot(service, req, 'member-360', hash('legacy-other-session'))).resolves.toBeUndefined();
     expect(stored('legacy-other-session').metadata['state']).toBe('discarded');
   });
 
@@ -1016,11 +1099,11 @@ describe('MktgDocumentRunService core', () => {
     const owner = Object.assign({} as Request, { oidc: { user: { sub: 'synthetic-owner' } } });
     const other = Object.assign({} as Request, { oidc: { user: { sub: 'synthetic-other' } } });
     await service.startForOneOff(owner, 'member-360', project, session);
-    await expect(service.assertSingleActiveOneOffRun(other, project, 'member-360', hash(session))).resolves.toBeUndefined();
+    await expect(oneOffSlot(service, other, 'member-360', hash(session))).resolves.toBeUndefined();
     expect(flows.author).not.toHaveBeenCalled();
     expect(flows.interrupt).not.toHaveBeenCalled();
     expect(stored().metadata['state']).toBe('writing');
-    await expect(service.assertSingleActiveOneOffRun(owner, project, 'member-360')).rejects.toMatchObject({ statusCode: 409 });
+    await expect(oneOffSlot(service, owner, 'member-360')).rejects.toMatchObject({ statusCode: 409 });
     expect(flows.author).not.toHaveBeenCalled();
   });
 
@@ -1049,7 +1132,7 @@ describe('MktgDocumentRunService core', () => {
 
   it('uses the caller-facing message for the caller own one-off conflict', async () => {
     await service.startForOneOff(req, 'member-360', project, session);
-    const conflict = await service.assertSingleActiveOneOffRun(req, project, 'member-360').catch((err: unknown) => err);
+    const conflict = await oneOffSlot(service, req, 'member-360').catch((err: unknown) => err);
     expect(conflict).toBeInstanceOf(ConflictError);
     if (!(conflict instanceof ConflictError)) return;
     expect(conflict.toResponse()).toMatchObject({ startedBy: 'Another writer', startedByViewer: true, message: 'Your Member 360 run is in progress.' });
@@ -1066,7 +1149,7 @@ describe('MktgDocumentRunService core', () => {
       details: { activeRunId: hash('active-session') },
     });
     expect(stored().metadata['state']).toBe('failed');
-    await service.assertSingleActiveOneOffRun(actor, project, 'member-360', hash('active-session'));
+    await oneOffSlot(service, actor, 'member-360', hash('active-session'));
     await expect(service.retry(actor, project, 'member-360', documentId, hash(session))).resolves.toBeUndefined();
     expect(stored().metadata['state']).toBe('writing');
   });
@@ -1205,6 +1288,235 @@ describe('MktgDocumentRunService core', () => {
       expect(audits('mktg_run_dismiss_audit')).toHaveLength(0);
     });
 
+    describe('when someone closed or retried the run first', () => {
+      const closer = writerRequest('synthetic-closer');
+      const retrier = writerRequest('synthetic-retrier');
+      const late = writerRequest('synthetic-late-dismisser');
+      const retriedAt = '2026-10-19T12:00:00.001Z';
+      const refusal = (actor: Request, agentKey = types[0].agentKey, documentId = 'living') =>
+        service.dismiss(actor, project, agentKey, documentId, runId).then(
+          () => null,
+          (err: unknown) => (err instanceof ConflictError ? err.toResponse() : err)
+        );
+      const logged = () => JSON.stringify([logger.info, logger.warning, logger.debug].map((log) => vi.mocked(log).mock.calls));
+
+      it('names who closed it and when, with no second write or audit and no name in the store or the log', async () => {
+        await failedRun();
+        await service.dismiss(closer, project, types[0].agentKey, 'living', runId);
+        const closed = JSON.stringify(stored());
+        flows.beforePut.mockClear();
+        flows.author.mockResolvedValue({ name: 'Synthetic Closer' });
+        expect(await refusal(late)).toEqual({
+          code: 'MKTG_RUN_NOT_FAILED',
+          runId,
+          change: 'closed',
+          changedBy: 'Synthetic Closer',
+          changedByViewer: false,
+          changedAt: '2026-10-19T12:00:00.000Z',
+          message: 'Synthetic Closer already closed this run.',
+          error: 'Synthetic Closer already closed this run.',
+          service: 'object_store',
+        });
+        expect(flows.author).toHaveBeenCalledExactlyOnceWith(late, 'synthetic-closer');
+        expect(JSON.stringify(stored())).toBe(closed);
+        expect(flows.beforePut).not.toHaveBeenCalled();
+        expect(audits('mktg_run_dismiss_audit')).toHaveLength(1);
+        expect(redraft.settle).not.toHaveBeenCalled();
+        expect(closed).not.toContain('Synthetic Closer');
+        expect(logged()).not.toContain('Synthetic Closer');
+      });
+
+      it('answers the closer’s own second dismiss as before, naming nobody', async () => {
+        await failedRun();
+        await service.dismiss(closer, project, types[0].agentKey, 'living', runId);
+        expect(await refusal(closer)).toBeNull();
+        expect(flows.author).not.toHaveBeenCalled();
+        expect(audits('mktg_run_dismiss_audit')).toHaveLength(1);
+      });
+
+      it('names the other writer whose dismiss landed between this read and this write', async () => {
+        await failedRun();
+        redraft.forSession.mockImplementationOnce(async () => {
+          await new MktgDocumentRunService().dismiss(closer, project, types[0].agentKey, 'living', runId);
+          return null;
+        });
+        flows.author.mockResolvedValue({ name: 'Synthetic Closer' });
+        expect(await refusal(late)).toMatchObject({ change: 'closed', changedBy: 'Synthetic Closer', changedByViewer: false });
+        expect(stored().metadata['closed-by']).toBe('synthetic-closer');
+        expect(audits('mktg_run_dismiss_audit').map((call) => call[3]?.['discardedBySubject'])).toEqual(['synthetic-closer']);
+      });
+
+      it('names the writer whose retry landed between this read and this write, closing nothing', async () => {
+        await failedRun();
+        redraft.forSession.mockImplementationOnce(async () => {
+          await new MktgDocumentRunService().retry(retrier, project, types[0].agentKey, 'living', runId);
+          return null;
+        });
+        flows.author.mockResolvedValue({ name: 'Synthetic Retrier' });
+        expect(await refusal(late)).toMatchObject({ change: 'retried', changedBy: 'Synthetic Retrier', changedByViewer: false, changedAt: retriedAt });
+        expect(stored().metadata).toMatchObject({ state: 'writing', 'retried-by': 'synthetic-retrier', 'retried-at': retriedAt });
+        expect(stored().metadata).not.toHaveProperty('closed-by');
+        expect(audits('mktg_run_dismiss_audit')).toHaveLength(0);
+      });
+
+      it('records who retried and when as an opaque subject, and names them to a later dismiss', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        expect(stored().metadata).toMatchObject({ state: 'writing', 'retry-at': retriedAt, 'retried-by': 'synthetic-retrier', 'retried-at': retriedAt });
+        const retried = JSON.stringify(stored());
+        flows.author.mockResolvedValue({ name: 'Synthetic Retrier' });
+        expect(await refusal(late)).toEqual({
+          code: 'MKTG_RUN_NOT_FAILED',
+          runId,
+          change: 'retried',
+          changedBy: 'Synthetic Retrier',
+          changedByViewer: false,
+          changedAt: retriedAt,
+          message: 'Synthetic Retrier already retried this run.',
+          error: 'Synthetic Retrier already retried this run.',
+          service: 'object_store',
+        });
+        expect(flows.author).toHaveBeenCalledExactlyOnceWith(late, 'synthetic-retrier');
+        expect(JSON.stringify(stored())).toBe(retried);
+        expect(retried).not.toContain('Synthetic Retrier');
+        expect(logged()).not.toContain('Synthetic Retrier');
+        expect(audits('mktg_run_dismiss_audit')).toHaveLength(0);
+      });
+
+      it('says You for the viewer’s own retry without a directory lookup', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        expect(await refusal(retrier)).toMatchObject({
+          change: 'retried',
+          changedBy: null,
+          changedByViewer: true,
+          changedAt: retriedAt,
+          message: 'You already retried this run.',
+        });
+        expect(flows.author).not.toHaveBeenCalled();
+      });
+
+      it.each([null, 'synthetic-retrier@example.test', 'synthetic-retrier', 'auth0|synthetic'])(
+        'never returns the unavailable or non-display name %s',
+        async (name) => {
+          await failedRun();
+          await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+          flows.author.mockResolvedValue(name ? { name } : null);
+          expect(await refusal(late)).toMatchObject({
+            change: 'retried',
+            changedBy: null,
+            changedByViewer: false,
+            message: 'Someone on your team already retried this run.',
+          });
+        }
+      );
+
+      it('records an impersonated retry with its time and no subject, so it names nobody', async () => {
+        await failedRun();
+        const impersonated = Object.assign(writerRequest('synthetic-operator'), {
+          impersonationActive: true,
+          appSession: { impersonationUser: { sub: 'synthetic-target' } },
+        }) as unknown as Request;
+        await service.retry(impersonated, project, types[0].agentKey, 'living', runId);
+        expect(stored().metadata).toMatchObject({ state: 'writing', 'retried-at': retriedAt });
+        expect(stored().metadata).not.toHaveProperty('retried-by');
+        expect(JSON.parse(stored().body)).not.toHaveProperty('retriedBySubject');
+        expect(await refusal(writerRequest('synthetic-target'))).toMatchObject({
+          change: 'retried',
+          changedBy: null,
+          changedByViewer: false,
+          changedAt: retriedAt,
+          message: 'Someone on your team already retried this run.',
+        });
+        expect(flows.author).not.toHaveBeenCalled();
+      });
+
+      it('keeps the retry on record while the run moves on, and names it after the run completed', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        vi.setSystemTime('2026-10-19T12:05:00Z');
+        await service.resumeAfterQuestions(req, project, session, 'a1234567');
+        expect(stored().metadata).toMatchObject({ 'retry-at': '2026-10-19T12:05:00.000Z', 'retried-by': 'synthetic-retrier', 'retried-at': retriedAt });
+        flows.result.mockResolvedValue(ready());
+        expect(await service.readProgress(req, project)).toEqual({ runs: [] });
+        expect(stored().metadata).toMatchObject({ state: 'completed', 'retried-by': 'synthetic-retrier', 'retried-at': retriedAt });
+        flows.author.mockResolvedValue({ name: 'Synthetic Retrier' });
+        expect(await refusal(late)).toMatchObject({ change: 'retried', changedBy: 'Synthetic Retrier', changedAt: retriedAt });
+      });
+
+      it('dismisses a run that failed again after a retry, and then names the closer, not the retry', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        flows.result.mockResolvedValue({ status: 'failed', failureText: 'Synthetic second failure.' });
+        await service.readProgress(req, project);
+        // The failure ends what the retry started: nothing of it stays on the record.
+        expect(stored().metadata['state']).toBe('failed');
+        expect(stored().metadata).not.toHaveProperty('retried-by');
+        expect(stored().metadata).not.toHaveProperty('retried-at');
+        expect(stored().body).not.toContain('retried');
+        await expect(service.dismiss(closer, project, types[0].agentKey, 'living', runId)).resolves.toBeUndefined();
+        expect(stored().metadata).toMatchObject({ state: 'discarded', 'closed-by': 'synthetic-closer' });
+        expect(stored().metadata).not.toHaveProperty('retried-by');
+        expect(await refusal(late)).toMatchObject({ change: 'closed', changedByViewer: false });
+        expect(flows.author).toHaveBeenCalledExactlyOnceWith(late, 'synthetic-closer');
+      });
+
+      it('names nobody for a retry that predates the latest failure, once a late result completed the run', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        flows.result.mockResolvedValue({ status: 'failed', failureText: 'Synthetic second failure.' });
+        await service.readProgress(req, project);
+        expect(stored().metadata['state']).toBe('failed');
+        flows.result.mockResolvedValue(ready());
+        await service.recordResult(req, session, ready(), project);
+        expect(stored().metadata['state']).toBe('completed');
+        expect(stored().metadata).not.toHaveProperty('retried-by');
+        expect(stored().metadata).not.toHaveProperty('retried-at');
+        // Nobody retried it after the failure this viewer's row still shows: the same 204 as any completed run.
+        expect(await refusal(late)).toBeNull();
+        expect(flows.author).not.toHaveBeenCalled();
+        expect(audits('mktg_run_dismiss_audit')).toHaveLength(0);
+      });
+
+      it('records an impersonated discard with its time and no closer, so a later dismiss names nobody', async () => {
+        await service.start(writerRequest('synthetic-creator'), project, types[0].agentKey, session);
+        const impersonated = Object.assign(writerRequest('synthetic-operator'), {
+          impersonationActive: true,
+          appSession: { impersonationUser: { sub: 'synthetic-target' } },
+        }) as unknown as Request;
+        // "Discard and start over" resends the start with the confirmed run to discard.
+        await service.assertSingleActiveRun(impersonated, project, types[0].agentKey, { discard: runId });
+        expect(stored().metadata).toMatchObject({ state: 'discarded', 'closed-at': '2026-10-19T12:00:00.000Z' });
+        expect(stored().metadata).not.toHaveProperty('closed-by');
+        expect(await refusal(late)).toBeNull();
+        expect(await refusal(writerRequest('synthetic-target'))).toBeNull();
+        expect(flows.author).not.toHaveBeenCalled();
+      });
+
+      it('names a Member 360 retry through the conditional member write', async () => {
+        await service.startForOneOff(writerRequest('synthetic-creator-a'), 'member-360', project, session);
+        stored().metadata['state'] = 'failed';
+        const documentId = `run-${runId.slice(0, 24)}`;
+        await service.retry(retrier, project, 'member-360', documentId, runId);
+        expect(stored().metadata).toMatchObject({ state: 'writing', 'retried-by': 'synthetic-retrier', 'retried-at': retriedAt });
+        flows.author.mockResolvedValue({ name: 'Synthetic Retrier' });
+        expect(await refusal(late, 'member-360', documentId)).toMatchObject({ change: 'retried', changedBy: 'Synthetic Retrier', changedAt: retriedAt });
+      });
+
+      it('names nobody once a new turn rewrote the record, or when the stored time is unusable', async () => {
+        await failedRun();
+        await service.retry(retrier, project, types[0].agentKey, 'living', runId);
+        stored().metadata['retried-at'] = 'not-a-time';
+        expect(await refusal(late)).toEqual(expect.objectContaining({ code: 'MKTG_RUN_NOT_FAILED', runId }));
+        expect(await refusal(late)).not.toHaveProperty('change');
+        stored().metadata['retried-at'] = retriedAt;
+        await service.start(retrier, project, types[0].agentKey, session, 0, 'second-turn');
+        expect(stored().metadata).not.toHaveProperty('retried-by');
+        expect(await refusal(late)).not.toHaveProperty('change');
+        expect(flows.author).not.toHaveBeenCalled();
+      });
+    });
+
     it('answers 404 for another agent, document or unknown run and 400 for a malformed id, without writing', async () => {
       await failedRun();
       await expect(service.dismiss(req, project, 'member-360', 'living', runId)).rejects.toBeInstanceOf(ResourceNotFoundError);
@@ -1306,6 +1618,65 @@ describe('MktgDocumentRunService core', () => {
     await expect(service.assertRunOpen(owner, project, 'linkedin-post', session)).rejects.toMatchObject({ statusCode: 409, code: 'MKTG_RUN_CLOSED' });
   });
 
+  it.each([
+    ['discarded', 'aeo-geo'],
+    ['superseded', 'aeo-geo'],
+    ['discarded', 'linkedin-post'],
+    ['superseded', 'linkedin-post'],
+  ] as const)("refuses the creator's result poll of a %s %s run: no agent result is read and nothing is stored", async (state, agentId) => {
+    const creator = writerRequest('synthetic-creator');
+    await service.startForOneOff(creator, agentId, project, session);
+    stored().metadata['state'] = state;
+    const before = JSON.stringify([...objects]);
+    // A late report is waiting: reading it is what would store the closed run's document.
+    flows.aeo.mockResolvedValue(ready(agentId));
+    flows.linkedin.mockResolvedValue(ready(agentId));
+    await expect(service.ownedOneOffResult(creator, project, agentId, session, {})).rejects.toMatchObject({ statusCode: 409, code: 'MKTG_RUN_CLOSED' });
+    expect(flows.aeo).not.toHaveBeenCalled();
+    expect(flows.linkedin).not.toHaveBeenCalled();
+    expect(flows.events).not.toHaveBeenCalled();
+    expect(JSON.stringify([...objects])).toBe(before);
+  });
+
+  it.each(types.flatMap((type) => (['discarded', 'superseded'] as const).map((state) => [state, type.agentKey] as const)))(
+    'refuses the result poll of a %s %s run and lets the open run through, reading no agent result',
+    async (state, agentKey) => {
+      await service.start(req, project, agentKey, session);
+      await expect(service.assertResultOpen(req, session, ` ${project} `)).resolves.toBeUndefined();
+      stored().metadata['state'] = state;
+      const before = JSON.stringify([...objects]);
+      await expect(service.assertResultOpen(req, session, project)).rejects.toMatchObject({ statusCode: 409, code: 'MKTG_RUN_CLOSED' });
+      // The record is looked up where the poll would store: no project, a malformed one or no writer grant stores nothing.
+      flows.get.mockClear();
+      await expect(service.assertResultOpen(req, session)).resolves.toBeUndefined();
+      await expect(service.assertResultOpen(req, session, 'other/project')).resolves.toBeUndefined();
+      flows.project.mockResolvedValueOnce({ uid: project, writer: false }).mockRejectedValueOnce(new MicroserviceError('Synthetic lookup', 503, 'TEST'));
+      await expect(service.assertResultOpen(req, session, project)).resolves.toBeUndefined();
+      await expect(service.assertResultOpen(req, session, project)).resolves.toBeUndefined();
+      expect(flows.get).not.toHaveBeenCalled();
+      // A session with no record in that project reads as before.
+      await expect(service.assertResultOpen(req, 'untracked-session', project)).resolves.toBeUndefined();
+      expect(flows.result).not.toHaveBeenCalled();
+      expect(flows.events).not.toHaveBeenCalled();
+      expect(JSON.stringify([...objects])).toBe(before);
+    }
+  );
+
+  it('lets a result poll through when the run record cannot be read for a moment, and fails on any other read error', async () => {
+    await service.start(req, project, types[0].agentKey, session);
+    stored().metadata['state'] = 'discarded';
+    flows.get.mockImplementationOnce(() => {
+      throw Object.assign(new Error('private provider message'), { $metadata: { httpStatusCode: 503 } });
+    });
+    await expect(service.assertResultOpen(req, session, project)).resolves.toBeUndefined();
+    expect(logger.warning).toHaveBeenCalledWith(req, 'mktg_run_result_open', expect.any(String), { project, status: 503, code: 'http' });
+    expect(JSON.stringify(vi.mocked(logger.warning).mock.calls)).not.toContain('private provider message');
+    flows.get.mockImplementationOnce(() => {
+      throw Object.assign(new Error('Non-transient synthetic permission failure'), { code: 'EACCES' });
+    });
+    await expect(service.assertResultOpen(req, session, project)).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
   it('keeps selected closed records lightweight even when omitted from discovery', async () => {
     await service.start(req, project, types[0].agentKey, session);
     stored().metadata['state'] = 'discarded';
@@ -1351,8 +1722,7 @@ describe('MktgDocumentRunService core', () => {
     expect((await reader.readProgress(req, project, agent, id)).runs).toEqual([]);
   });
 
-  it('classifies a settled linkedin-post runtime failure on a Documents read before its writing deadline', async () => {
-    const agent = 'linkedin-post';
+  it.each(['linkedin-post', 'aeo-geo'])('classifies a settled %s runtime failure on a Documents read before its writing deadline', async (agent) => {
     await service.startForOneOff(req, agent, project, session);
     const startedAt = new Date().toISOString();
     vi.advanceTimersByTime(61_000);
@@ -2120,5 +2490,170 @@ describe('MktgDocumentRunService core', () => {
     flows.result.mockResolvedValue(ready());
     expect(await service.refreshFailure(req, project, types[0].agentKey, 'living', hash(session))).toBeNull();
     expect(stored().metadata['state']).toBe('completed');
+  });
+});
+
+describe('MktgDocumentRunService active slot', () => {
+  const agentKey = types[0].agentKey;
+  const agentId = types[0].catalogAgentId ?? '';
+  const label = types[0].itemLabel.replace(/\s+run$/i, '');
+  const writerA = writerRequest('synthetic-writer-a');
+  const writerB = writerRequest('synthetic-writer-b');
+  const slot = { project, agentKey, slotId: hash('document:living') };
+  const slotKey = `document-run-slots/${project}/${agentKey}/${slot.slotId}.json`;
+  const reservation = () => JSON.parse(objects.get(slotKey)?.body ?? '{}') as { claim?: string; expiresAt?: number };
+  const guildAnswers = (answer: object | Error) => (): Promise<string> => {
+    vi.stubGlobal('fetch', answer instanceof Error ? vi.fn().mockRejectedValue(answer) : vi.fn().mockResolvedValue(answer));
+    return new GuildService().createSession(writerA, { message: 'Synthetic intake', handle: 'synthetic-agent' });
+  };
+  let service: MktgDocumentRunService;
+  let sessions: number;
+  /** One whole start as a controller runs it: the Guild session, then its run record, both inside the slot. */
+  const start = (who: Request, id: string, create: () => Promise<unknown> = () => Promise.resolve()): Promise<string> =>
+    service.withCatalogSlot(who, project, agentId, undefined, async () => {
+      await create();
+      sessions++;
+      return service.startForCatalogAgent(who, agentId, project, id);
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime('2026-10-19T12:00:00Z');
+    vi.clearAllMocks();
+    objects.clear();
+    for (const hook of [flows.beforePut, flows.beforeConditionalPut, flows.beforePredicate, flows.beforeClaim, flows.beforeMark]) hook.mockReset();
+    flows.omitEtag = false;
+    redraft.forSession.mockResolvedValue(null);
+    flows.interrupt.mockReset().mockResolvedValue(undefined);
+    flows.author
+      .mockReset()
+      .mockImplementation(async (_req: Request, subject: string) => (subject === 'synthetic-writer-a' ? { name: 'Synthetic Writer' } : null));
+    vi.stubEnv('GUILD_API_KEY', 'synthetic-key');
+    vi.stubEnv('GUILD_API_URL', 'https://guild.test');
+    sessions = 0;
+    service = new MktgDocumentRunService();
+  });
+  afterEach(async () => {
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('gives two simultaneous starts exactly one Guild session and one 409 with who and when, naming no run before its record exists', async () => {
+    const [first, second] = await Promise.allSettled([start(writerA, 'session-a'), start(writerB, 'session-b')]);
+    expect(sessions).toBe(1);
+    expect(first).toEqual({ status: 'fulfilled', value: hash('session-a') });
+    const refused = second.status === 'rejected' ? second.reason : null;
+    expect(refused).toBeInstanceOf(ConflictError);
+    expect(refused instanceof ConflictError ? refused.toResponse() : null).toMatchObject({
+      code: 'MKTG_RUN_ACTIVE',
+      message: `Synthetic Writer's ${label} run is starting. Try again in a moment.`,
+      agentKey,
+      startedBy: 'Synthetic Writer',
+      startedByViewer: false,
+      startedAt: '2026-10-19T12:00:00.000Z',
+    });
+    // The winner had no run record yet: the refusal names nobody's run to open or discard, and the loser recorded nothing.
+    expect(refused instanceof ConflictError ? Object.keys(refused.details ?? {}).sort() : null).toEqual([
+      'agentKey',
+      'startedAt',
+      'startedBy',
+      'startedByViewer',
+    ]);
+    expect(objects.has(key('session-b'))).toBe(false);
+    // The record is published and the reservation released: a later start reserves the slot and is told about that run.
+    expect(reservation().expiresAt).toBe(0);
+    await expect(start(writerB, 'session-b')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { activeRunId: hash('session-a'), state: 'writing', documentId: 'living', startedBy: 'Synthetic Writer' },
+    });
+    expect(reservation().expiresAt).toBe(0);
+    expect(sessions).toBe(1);
+  });
+
+  it.each([
+    ['writer@example.com', 'Another writer'],
+    ['synthetic-writer-a', 'Another writer'],
+    ['<b>Synthetic Writer</b>', 'Another writer'],
+    ['Synthetic Writer', 'Synthetic Writer'],
+  ])('names a reservation holder only by a display name, never an email, the subject or markup (%s)', async (name, startedBy) => {
+    flows.author.mockResolvedValue({ name });
+    const [, second] = await Promise.allSettled([start(writerA, 'session-a'), start(writerB, 'session-b')]);
+    const refused = second.status === 'rejected' ? second.reason : null;
+    const response = refused instanceof ConflictError ? refused.toResponse() : null;
+    expect(response).toMatchObject({ message: `${startedBy}'s ${label} run is starting. Try again in a moment.`, startedBy, startedByViewer: false });
+    expect(JSON.stringify(response).includes(name)).toBe(name === startedBy);
+  });
+
+  it.each<[string, boolean, () => Promise<unknown>]>([
+    ['a failure before anything is sent', false, () => Promise.reject(new MicroserviceError('Source unavailable.', 503, 'SYNTHETIC_SOURCE'))],
+    ['a refusal by Guild', false, guildAnswers({ ok: false, status: 400, statusText: 'Bad Request', text: () => Promise.resolve('') })],
+    ['an unreachable Guild', false, guildAnswers(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))],
+    ['a Guild timeout', true, guildAnswers(Object.assign(new Error('Timed out'), { name: 'TimeoutError' }))],
+    ['a Guild 5xx', true, guildAnswers({ ok: false, status: 502, statusText: 'Bad Gateway', text: () => Promise.resolve('') })],
+    ['a 2xx with no session id', true, guildAnswers({ ok: true, status: 200, json: () => Promise.resolve({}) })],
+    [
+      'a session whose run could not be recorded',
+      true,
+      () =>
+        guildAnswers({ ok: true, status: 201, json: () => Promise.resolve({ id: 'session-a' }) })().then(() =>
+          Promise.reject(new MicroserviceError('The run could not be recorded.', 503, 'DOCUMENT_RUN_STORAGE_UNAVAILABLE'))
+        ),
+    ],
+  ])('ends a start with %s: the slot stays reserved until it expires = %s', async (_ending, kept, create) => {
+    await expect(start(writerA, 'session-a', create)).rejects.toBeInstanceOf(MicroserviceError);
+    expect(sessions).toBe(0);
+    if (kept) {
+      // Guild may hold a session nobody can follow: no second one is created while the reservation lasts.
+      vi.advanceTimersByTime(MKTG_RUN_SLOT_TTL_MS - 1);
+      await expect(start(writerB, 'session-b')).rejects.toMatchObject({ statusCode: 409, code: 'MKTG_RUN_ACTIVE', details: { startedBy: 'Synthetic Writer' } });
+      expect(sessions).toBe(0);
+      vi.advanceTimersByTime(1);
+    }
+    await expect(start(writerB, 'session-b')).resolves.toBe(hash('session-b'));
+    expect(sessions).toBe(1);
+  });
+
+  it('refuses a start while another holds the slot without discarding anything, and names a published run first', async () => {
+    let finish = (): void => undefined;
+    const holding = start(writerA, 'session-a', () => new Promise<void>((resolve) => (finish = resolve)));
+    await vi.waitFor(() => expect(reservation().expiresAt).toBeGreaterThan(Date.now()));
+    // A run published outside this start (a legacy duplicate, a retried run) is the one named, and it is not discarded.
+    await service.start(writerB, project, agentKey, session);
+    const refused = service.withCatalogSlot(writerB, project, agentId, hash(session), () => Promise.reject(new Error('This start must not run.')));
+    await expect(refused).rejects.toMatchObject({ statusCode: 409, details: { activeRunId: hash(session), startedByViewer: true } });
+    expect(stored().metadata['state']).toBe('writing');
+    expect(flows.interrupt).not.toHaveBeenCalled();
+    finish();
+    await expect(holding).resolves.toBe(hash('session-a'));
+  });
+
+  it('releases the reservation when the slot holds an active run, so the requester can discard it and start', async () => {
+    await service.start(writerA, project, agentKey, session);
+    await expect(start(writerB, 'session-b')).rejects.toMatchObject({ statusCode: 409, details: { activeRunId: hash(session) } });
+    expect(reservation().expiresAt).toBe(0);
+    await expect(service.withCatalogSlot(writerB, project, agentId, 'not-a-run-id', () => Promise.resolve())).rejects.toMatchObject({ statusCode: 400 });
+    const replaced = service.withCatalogSlot(writerB, project, agentId, hash(session), () =>
+      service.startForCatalogAgent(writerB, agentId, project, 'session-b')
+    );
+    await expect(replaced).resolves.toBe(hash('session-b'));
+    expect(stored().metadata['state']).toBe('discarded');
+  });
+
+  it('refuses a start naming nobody and no run when the reservation cannot be read or written over', async () => {
+    // The claim and release rules themselves are covered in mktg-run-slot.service.spec.ts; this is the start's answer.
+    objects.set(slotKey, { body: 'not a reservation', metadata: {}, lastModified: new Date() });
+    flows.omitEtag = true;
+    const unnamed = await start(writerB, 'session-b').catch((err: unknown) => err);
+    expect(unnamed instanceof ConflictError ? unnamed.toResponse() : null).toMatchObject({
+      code: 'MKTG_RUN_ACTIVE',
+      message: `Another ${label} run is starting. Try again in a moment.`,
+    });
+    expect(unnamed instanceof ConflictError ? unnamed.details : null).toEqual({ agentKey });
+    expect(sessions).toBe(0);
+    flows.omitEtag = false;
+    await expect(start(writerB, 'session-b')).resolves.toBe(hash('session-b'));
+    expect(reservation()).toMatchObject({ ...slot, expiresAt: 0 });
   });
 });

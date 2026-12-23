@@ -66,7 +66,7 @@ export class MenteeProfileDetailsComponent {
    *   - Rendering has to go through `[innerHTML]` after `DomSanitizer.sanitize`,
    *     otherwise the template interpolates the tags literally.
    * The length goes through `mentorshipDescriptionLength` so a stored value over the raw cap
-   * skips the quadratic strip (lfx-self-serve-ops#37).
+   * skips the strip (lfx-self-serve-ops#37).
    */
   protected readonly aboutMeHtml = this.initAboutMeHtml();
   protected readonly aboutMeIsEmpty = computed(() => mentorshipDescriptionLength(this.aboutMeHtml()) === 0);

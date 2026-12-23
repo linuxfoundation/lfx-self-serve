@@ -12,10 +12,11 @@
       <lfx-linkedin-targeting-facet-group
         [projectSlug]="projectSlug()"
         placement="include"
-        [testId]="'linkedin-targeting-editor-clause-' + i + '-facets'"
+        [testId]="idPrefix() + '-clause-' + i + '-facets'"
         [unavailable]="draft().exclude"
         [picks]="clause"
         [segments]="audiences()"
+        [extraFacets]="extraFacets()"
         (segmentsRetry)="retryAudiences()"
         (picksChange)="onClauseChange(i, $event)" />
       <lfx-button
@@ -48,10 +49,11 @@
     <lfx-linkedin-targeting-facet-group
       [projectSlug]="projectSlug()"
       placement="exclude"
-      testId="linkedin-targeting-editor-exclude-facets"
+      [testId]="idPrefix() + '-exclude-facets'"
       [unavailable]="included()"
       [picks]="draft().exclude"
       [segments]="audiences()"
+      [extraFacets]="extraFacets()"
       (segmentsRetry)="retryAudiences()"
       (picksChange)="onExcludeChange($event)" />
   </fieldset>

@@ -42,6 +42,13 @@ describe('ProfileSaveSyncService', () => {
     expect(user.uploadedAvatarUrl()).toBe('https://cdn.example/a.png');
   });
 
+  it('shows a removed photo as no photo on the shared avatar, and leaves the Mentorship photo alone', () => {
+    service.apply({ picture: '' }, SAVED_USER);
+
+    expect(user.uploadedAvatarUrl()).toBe('');
+    expect(queueLfxProfileSync).not.toHaveBeenCalled();
+  });
+
   it('sends Mentorship nothing when the name is unchanged and no picture was uploaded', () => {
     service.apply({ given_name: 'Ada', family_name: 'Lovelace', city: 'London' }, SAVED_USER);
 

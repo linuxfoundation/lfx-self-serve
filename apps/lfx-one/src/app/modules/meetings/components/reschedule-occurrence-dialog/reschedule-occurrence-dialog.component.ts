@@ -306,6 +306,9 @@ export class RescheduleOccurrenceDialogComponent {
     if (error.status === 404) {
       return 'This occurrence no longer exists. Please refresh the page.';
     }
+    if (error.status === 412) {
+      return 'This meeting was changed by someone else since you opened it. Please refresh the page and try again.';
+    }
     if (error.status === 0) {
       return 'Network error. Please check your connection and try again.';
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormControl } from '@angular/forms';
 import {
   GOOGLE_CREATIVE_EITHER_OR_RULES,
   GOOGLE_CREATIVE_FIELD_SPECS,
@@ -9,15 +10,16 @@ import {
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_SHORTFALL,
 } from '@lfx-one/shared/constants';
-import type { GoogleCreativeChannel, GoogleCreativeFieldSpec } from '@lfx-one/shared/interfaces';
+import type { GoogleCopyWarning, GoogleCreativeChannel, GoogleCreativeFieldSpec } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  DISPLAY_COMPLETE,
   configureGoogleTab,
+  DISPLAY_COMPLETE,
+  giveDemandGenAudience,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -64,6 +66,7 @@ describe('ImplementationTabComponent google creative minimums', () => {
     STATE_ONLY,
     (control) => {
       const c = seedChannel(fixture, { [control]: true });
+      giveDemandGenAudience(c);
 
       expect(c['googleCreativePayload']()).toEqual({});
       expect(c['googleCreativeError']()).toBeNull();
@@ -192,6 +195,125 @@ describe('ImplementationTabComponent google creative minimums', () => {
       const display = seedChannel(fixture, { includeDemandGen: false, includeDisplay: true });
       display['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, descriptions: wide(90) });
       expect(display['googleCreativeError']()).toBeNull();
+    });
+
+    /** #7376, #7377: a case-insensitive repeat and a non-https pasted image URL flag their fields and hold Create, untouched. */
+    it('flags a repeated headline and a non-https image URL under their fields', STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includePerformanceMax: true });
+      const group = c['campaignForm'].controls.performanceMaxCreative;
+      group.patchValue({
+        ...PMAX_COMPLETE,
+        descriptions: 'Short one\nShort two',
+        headlines: 'Join us\nRegister\nJOIN US',
+        marketingImages: 'http://example.com/a.png',
+      });
+
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toContain('Headline 3 repeats an earlier one');
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.marketingImages']).toContain('is not a well-formed https URL');
+      expect(c['canSubmit']()).toBe(false);
+
+      // A list that also has a line over the width still says the repeat Create names, untouched.
+      group.patchValue({ headlines: `Join us\nJOIN US\n${'x'.repeat(40)}`, marketingImages: PMAX_COMPLETE.marketingImages });
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toContain('Headline 2 repeats an earlier one');
+      expect(c['createBlockedReason']()).toContain('Headline 2 repeats an earlier one');
+
+      group.patchValue({ headlines: PMAX_COMPLETE.headlines, marketingImages: PMAX_COMPLETE.marketingImages });
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toBeUndefined();
+      expect(c['canSubmit']()).toBe(true);
+    });
+  });
+
+  /**
+   * #7376, #7377 (review on #7387): every way the shared entries check holds Create is named beside Create
+   * by the BFF's own sentence, not as a missing field or a creative below Google's minimums.
+   */
+  describe('names the cause beside Create', () => {
+    const repeated = 'Join us\nJOIN US';
+    const image = { headlines: 'One headline', descriptions: 'A description', businessName: 'Acme', logoImages: 'https://example.com/logo.png' };
+    type Setup = (c: Record<string, any>) => void;
+    it.each<[string, Record<string, unknown>, Setup, string]>([
+      [
+        'Display: repeated copy',
+        { includeDisplay: true },
+        (c) => c['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, headlines: repeated }),
+        'Display ad: Headline 2 repeats an earlier one',
+      ],
+      [
+        'Display: a pasted URL that is not https',
+        { includeDisplay: true },
+        (c) => c['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, marketingImages: 'http://example.com/a.png' }),
+        'is not a well-formed https URL',
+      ],
+      [
+        'Display: a pasted URL listed twice',
+        { includeDisplay: true },
+        (c) =>
+          c['campaignForm'].controls.displayCreative.patchValue({
+            ...DISPLAY_COMPLETE,
+            marketingImages: 'https://example.com/a.png\nhttps://example.com/a.png',
+          }),
+        'Display ad: Entry 2 in',
+      ],
+      [
+        'Display: an ad group',
+        { includeDisplay: true },
+        (c) => {
+          c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+          c['onDisplayAdGroupsSplitChange']();
+          c['campaignForm'].controls.displayAdGroups.at(0).controls.name.setValue('Retargeting');
+          c['campaignForm'].controls.displayAdGroups.at(0).controls.creative.patchValue({ ...DISPLAY_COMPLETE, descriptions: 'Come\ncome' });
+        },
+        'Display ad in ad group 1: Description 2 repeats',
+      ],
+      [
+        'Demand Gen image ad',
+        { includeDemandGen: true },
+        (c) => c['campaignForm'].controls.demandGenCreative.patchValue({ ...image, headlines: repeated }),
+        'Demand Gen image ad: Headline 2 repeats',
+      ],
+      [
+        'Demand Gen: a second ad',
+        { includeDemandGen: true },
+        (c) => {
+          c['campaignForm'].controls.demandGenCreative.patchValue(image);
+          c['addDemandGenAd'](null);
+          c['campaignForm'].controls.demandGenAds
+            .at(0)
+            .controls.creative.patchValue({ ...image, logoImages: 'https://example.com/l.png\nhttps://example.com/l.png' });
+        },
+        'Demand Gen image ad 2: Entry 2 in',
+      ],
+      [
+        'Demand Gen: an ad group',
+        { includeDemandGen: true },
+        (c) => {
+          c['campaignForm'].controls.demandGenAdGroupsSplit.setValue(true);
+          c['onDemandGenAdGroupsSplitChange']();
+          c['campaignForm'].controls.demandGenAdGroups.at(0).controls.name.setValue('Prospecting');
+          c['campaignForm'].controls.demandGenAdGroups.at(0).controls.creative.patchValue({ ...image, headlines: repeated });
+        },
+        'Demand Gen image ad in ad group 1: Headline 2 repeats',
+      ],
+      [
+        'Performance Max',
+        { includePerformanceMax: true },
+        (c) => c['campaignForm'].controls.performanceMaxCreative.patchValue({ longHeadlines: 'Long one\nlong ONE' }),
+        'Performance Max asset group: Long headline 2 repeats',
+      ],
+      [
+        'Search assets',
+        { includeSearch: true },
+        (c) => c['campaignForm'].controls.searchAssets.patchValue({ adImages: 'https://user@/a.png' }),
+        'Search campaign assets: Entry 1 in',
+      ],
+    ])('%s', STATE_ONLY, (_label, channel, setup, cause) => {
+      const c = seedChannel(fixture, channel);
+      giveDemandGenAudience(c);
+      setup(c);
+
+      expect(c['createBlockedReason']()).toContain(cause);
+      expect(c['createBlockedReason']()).not.toContain('minimums');
+      expect(c['canSubmit']()).toBe(false);
     });
   });
 
@@ -460,5 +582,63 @@ describe('ImplementationTabComponent google creative minimums', () => {
     c['campaignForm'].controls.displayCreative.patchValue({ businessName: 'Acme' });
     fixture.detectChanges();
     expect(find('implementation-google-creative-error')?.getAttribute('role')).toBe('alert');
+  });
+
+  /**
+   * The reviewer's copy warnings (#7013): the rules are the shared `googleCopyWarnings`, tested there; this checks
+   * only that the Search ad's form copy and the Demand Gen creative reach it, and that a warning never holds Create.
+   */
+  describe('copy warnings', () => {
+    const swapped = ['Register for KubeCon 2026', 'Register for OSSCon 2026'];
+
+    function typeSearchHeadlines(c: Record<string, any>, headlines: string[]): void {
+      const array = c['campaignForm'].controls.headlines;
+      array.clear();
+      for (const headline of headlines) array.push(new FormControl(headline));
+    }
+
+    it('judges the search headlines and the demand gen creative, without holding Create', STATE_ONLY, () => {
+      const search = seedChannel(fixture, { includeSearch: true });
+      typeSearchHeadlines(search, swapped);
+      expect(search['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
+      expect(search['canSubmit']()).toBe(true);
+
+      const demandGen = seedChannel(fixture, { includeSearch: false, includeDemandGen: true });
+      demandGen['campaignForm'].controls.demandGenCreative.patchValue({ headlines: swapped.join('\n'), descriptions: 'A description' });
+      expect(demandGen['googleCreativeCopyWarnings']()['demand-gen'].map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
+    });
+
+    it('judges the display ad, then each named ad group in its place (#7399)', STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeDemandGen: false, includeDisplay: true });
+      const display = (): GoogleCopyWarning[] => c['googleCreativeCopyWarnings']()['display'] ?? [];
+      c['campaignForm'].controls.displayCreative.patchValue({ headlines: swapped.join('\n'), longHeadline: 'Get hired', descriptions: 'A description' });
+      expect(display().map((warning) => warning.rule)).toEqual(expect.arrayContaining(['near-duplicate', 'job-promise']));
+
+      c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+      c['onDisplayAdGroupsSplitChange']();
+      const group = c['campaignForm'].controls.displayAdGroups.at(0).controls;
+      group.name.setValue('EU');
+      group.creative.patchValue({ headlines: swapped.join('\n') });
+      expect(display().length).toBeGreaterThan(0);
+      expect(display().every((warning) => warning.message.startsWith('Ad group 1 (EU): '))).toBe(true);
+    });
+
+    it("passes the search campaign's sitelink count (#7084)", STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeSearch: true });
+      const rules = (): string[] => c['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule);
+      expect(rules()).toContain('few-sitelinks');
+      c['googleSitelinks'].set(['Schedule', 'Venue', 'Travel', 'FAQ'].map((text) => ({ text, finalUrl: `https://example.org/${text}` })));
+      expect(rules()).not.toContain('few-sitelinks');
+      expect(c['canSubmit']()).toBe(true);
+    });
+
+    it("leaves a course's copy alone", STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+      fixture.componentRef.setInput('briefData', { eventDetails: { name: 'Kubernetes Fundamentals' }, programType: 'education', keywords: [] });
+      typeSearchHeadlines(c, swapped);
+      c['campaignForm'].controls.demandGenCreative.patchValue({ headlines: swapped.join('\n') });
+      expect(c['googleSearchCopyWarnings']()).toEqual([]);
+      expect(c['googleCreativeCopyWarnings']()).toEqual({});
+    });
   });
 });

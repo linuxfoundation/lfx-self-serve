@@ -8,7 +8,15 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference } from '@lfx-one/shared/interfaces';
-import { trimmedMinLength, trimmedRequired, validCommitteeReference, validTimeFormat, voteDeadlineValidator } from '@lfx-one/shared/validators';
+import {
+  majorityRulesValidator,
+  meekStvSeatsValidator,
+  trimmedMinLength,
+  trimmedRequired,
+  validCommitteeReference,
+  validTimeFormat,
+  voteDeadlineValidator,
+} from '@lfx-one/shared/validators';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeSelectorComponent } from '@components/committee-selector/committee-selector.component';
@@ -44,8 +52,13 @@ function buildForm(): FormGroup {
       timezone: new FormControl<string>('Pacific/Honolulu', { nonNullable: true, validators: [Validators.required] }),
       allow_abstain: new FormControl<boolean>(false, { nonNullable: true }),
       allow_vote_change: new FormControl<boolean>(true, { nonNullable: true }),
+      quorum_percentage: new FormControl<number | 'custom' | null>(null),
+      quorum_percentage_custom: new FormControl<number | null>(null),
+      winning_threshold_percentage: new FormControl<number | 'custom' | null>(50),
+      winning_threshold_percentage_custom: new FormControl<number | null>(null),
+      num_winners: new FormControl<number | null>(2),
     },
-    { validators: voteDeadlineValidator() }
+    { validators: [voteDeadlineValidator(), majorityRulesValidator(), meekStvSeatsValidator()] }
   );
 }
 
@@ -366,16 +379,123 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(form.get('poll_type')?.value).toBe(PollType.CONDORCET_IRV);
   });
 
-  it('offers Plurality and Condorcet IRV, describing the selected one', async () => {
+  it('offers Plurality, Majority, Instant Runoff, Condorcet IRV and Meek STV, describing the selected one', async () => {
     await render(PollType.CONDORCET_IRV);
 
     expect(element('vote-method-select')).not.toBeNull();
     expect(fixture.componentInstance.methodOptions.map((option) => [option.label, option.value])).toEqual([
       ['Plurality', PollType.GENERIC],
+      ['Majority', PollType.MAJORITY],
+      ['Instant Runoff', PollType.INSTANT_RUNOFF_VOTE],
       ['Condorcet IRV', PollType.CONDORCET_IRV],
+      ['Meek STV', PollType.MEEK_STV],
     ]);
     expect(element('vote-method-description')?.textContent).toContain('Voters rank the options.');
     expect(element('vote-method-locked')).toBeNull();
+  });
+
+  describe('Meek STV Seats to fill (#6630)', () => {
+    it.each([PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('hides Seats to fill for %s', async (pollType) => {
+      await render(pollType);
+
+      expect(element('vote-basics-seats')).toBeNull();
+    });
+
+    it('shows Seats to fill at 2 with its range, and flags an out-of-range value once touched', async () => {
+      await render(PollType.MEEK_STV);
+
+      const seatsInput = element('vote-basics-seats')?.querySelector('input');
+      expect(seatsInput?.getAttribute('type')).toBe('number');
+      expect(form.get('num_winners')?.value).toBe(2);
+      expect(element('vote-basics-seats-block')?.textContent).toContain('How many options will be elected. From 2 to 50.');
+      expect(element('vote-basics-seats-error')).toBeNull();
+
+      form.get('num_winners')?.setValue(51);
+      form.get('num_winners')?.markAsTouched();
+      await fixture.whenStable();
+
+      expect(element('vote-basics-seats-error')?.textContent?.trim()).toBe('Enter a whole number from 2 to 50.');
+      expect(seatsInput?.getAttribute('aria-invalid')).toBe('true');
+      expect(seatsInput?.getAttribute('aria-describedby')).toBe('vote-seats-hint vote-seats-error');
+
+      form.get('num_winners')?.setValue(50);
+      await fixture.whenStable();
+      expect(element('vote-basics-seats-error')).toBeNull();
+    });
+
+    it.each([
+      [2, { status: 'loaded', count: 2 }, 'Meek STV needs more eligible voters than seats. This group has 2; choose another group.'],
+      [null, { status: 'loaded', count: 2 }, 'Meek STV needs more eligible voters than seats. This group has 2; choose another group.'],
+      [3, { status: 'loaded', count: 3 }, 'Meek STV needs more eligible voters than seats. This group has 3; lower Seats to fill or choose another group.'],
+      [3, { status: 'loaded', count: 4 }, null],
+      [3, { status: 'loading', count: null }, null],
+    ])('with %s seats and %j shows warning %j', async (seats, state, warning) => {
+      form.get('num_winners')?.setValue(seats);
+      await render(PollType.MEEK_STV, { eligibleVoterCountState: state });
+
+      expect(element('vote-basics-min-voters-warning')?.textContent?.trim() ?? null).toBe(warning);
+    });
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it.each([PollType.GENERIC, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('hides the Quorum and Winning Threshold for %s', async (pollType) => {
+      await render(pollType);
+
+      expect(element('vote-basics-majority-rules')).toBeNull();
+      expect(element('vote-basics-quorum')).toBeNull();
+      expect(element('vote-basics-threshold')).toBeNull();
+    });
+
+    it('shows both rule selects with their defaults and helper copy for Majority', async () => {
+      await render(PollType.MAJORITY);
+
+      expect(element('vote-basics-quorum')?.textContent).toContain('No quorum');
+      expect(element('vote-basics-threshold')?.textContent).toContain('50% or more');
+      expect(fixture.componentInstance.thresholdOptions.map((option) => option.label)).toEqual([
+        'No threshold (most votes wins)',
+        '50% or more',
+        '75% or more',
+        'Custom',
+      ]);
+      expect(fixture.componentInstance.quorumOptions.map((option) => option.label)).toEqual(['No quorum', '25%', '50%', '75%', 'Custom']);
+      expect(element('vote-basics-majority-rules')?.textContent).toContain(
+        'Share of eligible voters who must take part (votes and abstentions) for the vote to count.'
+      );
+      expect(element('vote-basics-majority-rules')?.textContent).toContain('Share of the votes cast for an option that the leading option needs to win.');
+      expect(element('vote-basics-quorum-custom')).toBeNull();
+      expect(element('vote-basics-threshold-custom')).toBeNull();
+    });
+
+    it('reveals a number input for Custom and flags an out-of-range value once touched', async () => {
+      await render(PollType.MAJORITY);
+      form.get('quorum_percentage')?.setValue('custom');
+      form.get('winning_threshold_percentage')?.setValue('custom');
+      await fixture.whenStable();
+
+      const quorumInput = element('vote-basics-quorum-custom')?.querySelector('input');
+      expect(quorumInput?.getAttribute('type')).toBe('number');
+      expect(element('vote-basics-threshold-custom')?.querySelector('input')).not.toBeNull();
+      expect(element('vote-basics-quorum-error')).toBeNull();
+      // Untouched: the empty Custom value is already invalid, but nothing is announced until the error renders.
+      expect(form.errors?.['majorityRules']).toEqual({ quorum: true, threshold: true });
+      expect(quorumInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(quorumInput?.getAttribute('aria-describedby')).toBeNull();
+
+      form.get('quorum_percentage_custom')?.setValue(0);
+      form.get('quorum_percentage_custom')?.markAsTouched();
+      await fixture.whenStable();
+
+      expect(element('vote-basics-quorum-error')?.textContent?.trim()).toBe('Enter a whole number from 1 to 100.');
+      expect(quorumInput?.getAttribute('aria-invalid')).toBe('true');
+      expect(quorumInput?.getAttribute('aria-describedby')).toBe('vote-quorum-error');
+      const thresholdInput = element('vote-basics-threshold-custom')?.querySelector('input');
+      expect(thresholdInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(thresholdInput?.getAttribute('aria-describedby')).toBeNull();
+
+      form.get('quorum_percentage_custom')?.setValue(60);
+      await fixture.whenStable();
+      expect(element('vote-basics-quorum-error')).toBeNull();
+    });
   });
 
   it('explains the lock in edit mode', async () => {
@@ -387,19 +507,46 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(element('vote-method-description')?.textContent).toContain('Voters rank the options.');
   });
 
-  it.each([
-    [PollType.MAJORITY, 'Majority vote'],
-    [PollType.INSTANT_RUNOFF_VOTE, 'Instant runoff vote'],
-    [PollType.MEEK_STV, 'Meek STV'],
-  ])('shows the locked %s method even when it is not offered for creation', async (pollType, label) => {
-    form.get('poll_type')?.disable();
-    await render(pollType, { isEditMode: true });
+  it('keeps an Instant Runoff vote on its offered option, with its own description, in edit mode (#2936)', async () => {
+    await render(PollType.INSTANT_RUNOFF_VOTE, { isEditMode: true });
 
-    expect(element('vote-method-select')?.textContent).toContain(label);
-    expect(element('vote-method-description')?.textContent?.trim()).not.toBe('');
+    expect(element('vote-method-locked')?.textContent).toContain("The voting method can't be changed after the vote is created.");
+    expect(element('vote-method-select')?.textContent).toContain('Instant Runoff');
+    expect(element('vote-method-description')?.textContent).toContain('The option with the fewest first choices is eliminated');
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+  });
+
+  it('keeps an existing Meek STV vote on its offered option, locked, in edit mode (#6630)', async () => {
+    form.get('poll_type')?.disable();
+    await render(PollType.MEEK_STV, { isEditMode: true });
+
+    expect(element('vote-method-select')?.textContent).toContain('Meek STV');
+    expect(element('vote-method-description')?.textContent).toContain('Voters rank the options to fill several seats.');
     expect(form.get('poll_type')?.disabled).toBe(true);
-    expect(form.get('poll_type')?.value).toBe(pollType);
-    expect(fixture.componentInstance.methodOptions.map((option) => option.value)).toEqual([PollType.GENERIC, PollType.CONDORCET_IRV]);
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+    expect(element('vote-basics-seats')).not.toBeNull();
+  });
+
+  it('appends an unrecognized existing method, with its keep-method description, in edit mode', async () => {
+    form.get('poll_type')?.disable();
+    await render('ranked_pairs' as PollType, { isEditMode: true });
+
+    expect(fixture.componentInstance.methodDisplayOptions()).toEqual([
+      ...fixture.componentInstance.methodOptions,
+      { label: 'ranked_pairs', value: 'ranked_pairs', description: 'This vote keeps its original voting method.', icon: '' },
+    ]);
+    expect(element('vote-method-description')?.textContent).toContain('This vote keeps its original voting method.');
+  });
+
+  it('keeps an existing Majority vote on its offered option in edit mode (#6303)', async () => {
+    form.get('poll_type')?.disable();
+    await render(PollType.MAJORITY, { isEditMode: true });
+
+    expect(element('vote-method-select')?.textContent).toContain('Majority');
+    expect(element('vote-method-description')?.textContent).toContain('The leading option must reach the winning threshold');
+    expect(element('vote-method-description')?.textContent).toContain('you can require a minimum turnout (quorum)');
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+    expect(element('vote-basics-quorum')).not.toBeNull();
   });
 
   it('warns when Condorcet IRV has fewer than three eligible voters', async () => {
@@ -413,17 +560,58 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     ['three eligible voters', PollType.CONDORCET_IRV, { status: 'loaded', count: 3 }],
     ['a count still loading', PollType.CONDORCET_IRV, { status: 'loading', count: null }],
     ['a plurality vote', PollType.GENERIC, { status: 'loaded', count: 1 }],
+    ['an instant runoff vote', PollType.INSTANT_RUNOFF_VOTE, { status: 'loaded', count: 1 }],
   ])('shows no warning for %s', async (_label, pollType, state) => {
     await render(pollType, { eligibleVoterCountState: state });
 
     expect(element('vote-basics-min-voters-warning')).toBeNull();
   });
 
-  it('notes, without blocking, when the eligible count could not be checked', async () => {
-    await render(PollType.CONDORCET_IRV, { eligibleVoterCountState: { status: 'error', count: null } });
+  it.each([PollType.CONDORCET_IRV, PollType.MEEK_STV])('notes, without blocking, when the %s eligible count could not be checked', async (pollType) => {
+    await render(pollType, { eligibleVoterCountState: { status: 'error', count: null } });
 
     expect(element('vote-basics-min-voters-unchecked')?.textContent).toContain("We couldn't check how many people are eligible to vote.");
     expect(element('vote-basics-min-voters-warning')).toBeNull();
+  });
+
+  describe('Majority quorum hint (#6488)', () => {
+    const loaded = (count: number) => ({ eligibleVoterCountState: { status: 'loaded', count } });
+
+    it('puts a preset quorum in people once the count loads', async () => {
+      form.get('quorum_percentage')?.setValue(50);
+      await render(PollType.MAJORITY, loaded(20));
+
+      expect(element('vote-basics-quorum-voters')?.textContent?.trim()).toBe('50% = 10 of 20 eligible voters must take part');
+    });
+
+    it('puts a valid Custom quorum in people', async () => {
+      form.get('quorum_percentage')?.setValue('custom');
+      form.get('quorum_percentage_custom')?.setValue(33);
+      await render(PollType.MAJORITY, loaded(20));
+
+      expect(element('vote-basics-quorum-voters')?.textContent?.trim()).toBe('33% = 7 of 20 eligible voters must take part');
+    });
+
+    it.each([
+      ['an invalid Custom quorum', 'custom', 0, loaded(20)],
+      ['a count still loading', 50, null, { eligibleVoterCountState: { status: 'loading', count: null } }],
+      ['no group chosen', 50, null, { eligibleVoterCountState: { status: 'idle', count: null } }],
+      ['a failed count', 50, null, { eligibleVoterCountState: { status: 'error', count: null } }],
+    ])('shows no hint for %s', async (_label, quorum, custom, inputs) => {
+      form.get('quorum_percentage')?.setValue(quorum);
+      form.get('quorum_percentage_custom')?.setValue(custom);
+      await render(PollType.MAJORITY, inputs);
+
+      expect(element('vote-basics-majority-rules')).not.toBeNull();
+      expect(element('vote-basics-quorum-voters')).toBeNull();
+    });
+
+    it('stays silent, without the unchecked note, when a Majority count fails', async () => {
+      await render(PollType.MAJORITY, { eligibleVoterCountState: { status: 'error', count: null } });
+
+      expect(element('vote-basics-min-voters-unchecked')).toBeNull();
+      expect(element('vote-basics-min-voters-warning')).toBeNull();
+    });
   });
 });
 

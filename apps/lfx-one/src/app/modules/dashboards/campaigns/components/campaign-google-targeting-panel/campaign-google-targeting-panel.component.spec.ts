@@ -79,6 +79,15 @@ describe('CampaignGoogleTargetingPanelComponent', () => {
     fixture.destroy();
   });
 
+  // #6545: the windows start collapsed with none set, and a restored window opens them.
+  it('collapses the ad schedule windows until one is set', () => {
+    render({});
+    expect(query<HTMLDetailsElement>('implementation-google-ad-schedule-options')?.open).toBe(false);
+
+    render({ adSchedules: [{ dayOfWeek: 'MONDAY', startHour: 9, startMinute: 0, endHour: 17, endMinute: 0 }] });
+    expect(query<HTMLDetailsElement>('implementation-google-ad-schedule-options')?.open).toBe(true);
+  });
+
   it('adds an all-day window on the first day without one', () => {
     render({ adSchedules: [{ dayOfWeek: 'MONDAY', startHour: 9, startMinute: 0, endHour: 17, endMinute: 0 }] });
 

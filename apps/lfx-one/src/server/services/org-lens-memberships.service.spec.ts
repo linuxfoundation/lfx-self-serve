@@ -335,6 +335,13 @@ describe('OrgLensMembershipsService — family roll-up', () => {
       expect(cacheKeys[0]).toBe('memberships-active');
       expect(response.memberships[0].organization).toBeUndefined();
       expect(response.organizations).toBeUndefined();
+      expect(response.rollUp).toBeUndefined();
+    });
+
+    it('passes the roll-up scope coverage through to the page', async () => {
+      const response = await new OrgLensMembershipsService().getFamilyActiveMemberships({ ...scope(), complete: false, excludedCount: 2 });
+
+      expect(response.rollUp).toEqual({ complete: false, excludedCount: 2 });
     });
   });
 
@@ -391,6 +398,12 @@ describe('OrgLensMembershipsService — family roll-up', () => {
 
       const parent = await service.getFamilyExpiredMemberships(scope(), undefined, PARENT);
       expect(parent.memberships.find((m) => m.foundationId === 'lfn')?.activeSiblings).toEqual([SUBSIDIARY_ORG]);
+    });
+
+    it('passes the roll-up scope coverage through to the page', async () => {
+      const response = await new OrgLensMembershipsService().getFamilyExpiredMemberships({ ...scope(), complete: false, excludedCount: 1 });
+
+      expect(response.rollUp).toEqual({ complete: false, excludedCount: 1 });
     });
   });
 });

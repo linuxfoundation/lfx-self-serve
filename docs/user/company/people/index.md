@@ -1,10 +1,27 @@
 ---
 title: People
-description: How to read the People page for the selected company — its All Employees, Board, Committee, Key Contacts, Contributors, Event Attendees, Trainees and Company Lens Access tabs — filter each tab, change board, committee and key contact seats as an Admin, and how the time range carries to Code Contributions.
+description: How to read the People page for the selected company — its All Employees, Board, Committee, Key Contacts, Contributors, Event Attendees, Trainees and Company Lens Access tabs — filter each tab, change board, committee and key contact seats as an Admin, how the time range carries to Code Contributions, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, people, employees, contributors, maintainers, board, committee, key-contacts, events, training, time-range, team-members]
-last_updated: 2026-11-17
+tags:
+  [
+    company,
+    org,
+    org-lens,
+    people,
+    employees,
+    contributors,
+    maintainers,
+    board,
+    committee,
+    key-contacts,
+    events,
+    training,
+    time-range,
+    team-members,
+    company-family,
+  ]
+last_updated: 2026-12-23
 intercom_collection: Company
 ---
 
@@ -94,7 +111,7 @@ Someone whose roles are all left out still appears in **All Employees**, with a 
 
 The **Contributors** tab shows the employees who made at least one code contribution in the time range, with their role, their code count, when they were last active, and the project they were most active in.
 
-Four cards at the top count **Maintainer roles**, **Contributors**, **Projects** and **Foundations**. Hover the info icon next to **Maintainer roles** or **Contributors** for how each is counted. All four cards follow the time range, project type and **Team members**. **Contributors**, **Projects** and **Foundations** also follow **Employment** and **Company scope**; **Maintainer roles** does not. The cards do not change with the code count, the search box, the foundation or the project.
+Four cards at the top count **Maintainer roles**, **Contributors**, **Projects** and **Foundations**. Hover the info icon next to **Maintainer roles** or **Contributors** for how each is counted. All four cards follow the time range, project type and **Team members**. **Contributors**, **Projects** and **Foundations** also follow **Employment**, **Maintainers** and **Company scope**; **Maintainer roles** does not. Select the **Maintainer roles** card to show only maintainers (the same as setting **Maintainers** to **Maintainers only**). The card counts roles, including roles held by people with no code contribution in the time range, and one person can hold several, so it can be higher than the number of maintainers listed. The cards do not change with the code count, the search box, the foundation or the project.
 
 | Column                  | What it shows                                                                                               |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -114,7 +131,9 @@ The tab shows 30 people at first. Select **Show All** at the bottom to see the r
 
 ## What do the Board, Committee and Key Contacts tabs show?
 
-The **Board**, **Committee** and **Key Contacts** tabs list the employees who hold seats or contact roles on the company's foundation memberships, one row per person. Select a row to expand it and see each seat or role by foundation. These tabs have no time range.
+The **Board** and **Committee** tabs cover the whole company, including seats at foundations where the company is not a member. **Key Contacts** lists contact roles on the company's foundation memberships. Select a person's row to see each seat or role by foundation. These tabs have no time range.
+
+**Total Board Members** and **Committee** → **Individuals** each count a person once across foundations. Someone in both groups counts in both. The [Company Overview](../company-overview/) adds these two counts for **Governance Roles**. If a seat has neither an email address nor a person identifier, **Board** counts it separately and **Committee** leaves it out of **Individuals**.
 
 | Tab              | Cards                                                                                    | Columns                                      | Expanded row                                             |
 | ---------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
@@ -172,12 +191,16 @@ You filter a People tab with the search box and menus above its table. Which men
 3. On **All Employees**, pick an activity: **All Activity**, **Board & Committee**, **Code contributions** (or **Commits**, when you count commits), **Events** or **Training**.
 4. Select a time range: **Past 30 days**, **Past 90 days**, **Past 365 days**, **Past 2 years** or **All time**. **Past 2 years** is the default.
 5. Select a project type: **LF and non-LF projects** (the default), **LF projects** or **Non-LF projects**. LF projects are Linux Foundation (LF) projects.
-6. Select **More filters** to show the code count, **Employment**, **Company email** (All Employees only), **Key Contact** (All Employees only), **Team members** and **Company scope**. The link counts how many of them are set to something other than their default, such as **More filters (1)**.
+6. Select **More filters** to show the code count, **Employment**, **Maintainers** (Contributors only), **Company email** (All Employees only), **Key Contact** (All Employees only), **Team members** and **Company scope**. The link counts how many of them are set to something other than their default, such as **More filters (1)**.
 7. On **All Employees** and **Contributors**, select **Clear filters** to put every filter back to its default, the time range included. It shows once a filter is changed.
 
 On **All Employees**, **Contributors** and **Event Attendees**, a search made only of spaces or invisible formatting characters acts like an empty search. It does not narrow the list or, by itself, show **Clear filters** where that button is available. Other filters still apply.
 
 **Employment** offers **Current employees**, **Former employees** and **All employees** (the default). On **All Employees** under **Current employees**, the **Code Contributors** card leaves out people who have since left. With **All employees** it shows the same number as the **Contributors** tab's **Contributors** card for the same time range, project type, company scope and team members choice.
+
+**Maintainers** offers **All contributors** (the default) and **Maintainers only**, which lists only people who hold at least one maintainer role in the time range and project type. It is on **Contributors** only, and **Clear filters** resets it.
+
+Whether someone is current or former follows the company's employment records for them, not their seats: a former employee who still holds a board or committee seat, or Company Lens access, stays under **Former employees** and is not listed under **Current employees**. A key contact role on one of the company's active memberships is the exception and still counts as current.
 
 **Company email**, on **All Employees**, offers **All email statuses** (the default), **Has company email**, **No verified company email** and **Unlinked profile**. **No verified company email** means the person has an LF account with no verified address on the company's domains. **Has company email** includes a key contact with no LF account whose key contact record carries an address on the company's domains. **Unlinked profile** means their emails could not be checked: mostly contributor profiles and key contacts with no LF account behind them, plus people whose LF username could not be matched to one LF account. These match the answer a person's details give (see [Which emails do a person's details show?](#which-emails-do-a-persons-details-show)). The filter is kept in the page address (`?companyEmail=`). The statuses are refreshed with the company data, so a just-added address can take up to a day to count. When they cannot be read, everyone is listed under **All email statuses** only.
 
@@ -208,6 +231,21 @@ Yes. The time range you pick on People carries to **Code Contributions** when yo
 - **Clear filters** on **All Employees** or **Contributors** puts the time range back to **Past 2 years**, so **Code Contributions** then opens on **Past 2 years** too.
 
 See [Code Contributions](../code-contributions/) for that page.
+
+## What does the People page show for a company family?
+
+For a company family, the People page combines the employees of every company in that family that you have access to. You pick a family in the company selector, where it is listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**). The page heading then reads **People — All Acme Companies**.
+
+For a company family, the page shows only the **All Employees** list, with no tabs. A link to another People tab opens **All Employees**.
+
+- The table has one row per person and company, with a **Company** column after **Employee**. A person who works at two of the family's companies has a row for each, and each row shows that company's own seats, contact roles, code, events and training. Select the **Company** heading to sort by company.
+- Selecting a person's name, or expanding their row, shows their details for that row's company.
+- The cards count across the whole family, and count a person once even when more than one of the family's companies lists them. The line under the cards says **A person at more than one company is counted once.** A person who is new since the data was last refreshed, such as someone recently given a board seat, can count once for each company until the next refresh.
+- A **Company** filter, next to the search, narrows the table and the cards to one company of the family. It starts on **All Companies**. It is kept in the page address (`?company=`), and **Clear filters** resets it. A company that is not in the family is removed from the address, and the page shows every company.
+- When you pick a company, a **Foundation** filter set to a foundation that company has no activity in goes back to **All Foundations**.
+- **Company scope** applies to each company separately: **Insights company** counts only each company's own LFX Insights page, and a company with no LFX Insights page counts all its related companies instead. **All related companies** counts every company related to each of them.
+
+If some of the family's companies are left out, a notice under the filters says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded. When none of the companies has anyone to list, the table says **No employees found for these companies.**
 
 ## Why is a People tab empty, or why did it fail to load?
 

@@ -4,10 +4,12 @@
 import {
   DEFAULT_ORG_EMPLOYMENT,
   DEFAULT_ORG_SCOPE,
+  DEFAULT_ORG_MAINTAINERS,
   DEFAULT_ORG_TEAM_MEMBERS,
   EMPTY_ORG_CONTRIBUTORS_RESPONSE,
   ORG_CONTRIBUTOR_PROJECT_COLUMNS,
   ORG_CONTRIBUTOR_ROW_COLUMNS,
+  ORG_PEOPLE_UNKNOWN_MEMBER_NAME,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import type {
@@ -24,7 +26,9 @@ import type {
   OrgContributorStatsBaseline,
   OrgEmploymentFilter,
   OrgLensTimeRange,
+  OrgPeopleSource,
   OrgProjectScope,
+  OrgMaintainersFilter,
   OrgScopeFilter,
   OrgTeamMembersFilter,
 } from '@lfx-one/shared/interfaces';
@@ -38,6 +42,13 @@ import {
   orgContributorsScopePredicate,
 } from '../helpers/org-contributors-sql.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
+import {
+  orgMaintainerRolesTableName,
+  orgPeopleContactColumn,
+  orgPeopleKeyColumn,
+  orgPeopleQueryOptions,
+  orgPeopleTable,
+} from '../helpers/org-people-source.helper';
 import { readOrgEmploymentPersonKeys } from '../helpers/org-people-employment.helper';
 import {
   orgTeamMembersPredicate,
@@ -54,7 +65,8 @@ import { withOrgCache, withOrgCompactCache } from './valkey.service';
 export class OrgPeopleContributorsService {
   private readonly snowflakeService: SnowflakeService;
 
-  public constructor() {
+  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
   }
 
@@ -75,7 +87,9 @@ export class OrgPeopleContributorsService {
    * a flag is not in the warehouse, team members stay in, the response says so (`teamMembersUnavailable`) and the
    * roles are not stored. `orgScope` (lfx-self-serve-ops#1219) picks whose code the rows count: under `insights` (when
    * the account has an Insights organization) only that organization's code in repositories LFX Insights counts, so
-   * someone with none drops out. The roles are not scoped.
+   * someone with none drops out. The roles are not scoped. `maintainers: 'only'` (lfx-self-serve#7359) keeps the people
+   * holding at least one of those same roles (so the list, the badges and the Maintainer roles tile read one source); the
+   * roles tile still counts every role, with or without code. With the roles table missing nobody qualifies.
    */
   public async getContributors(
     accountId: string,
@@ -83,13 +97,14 @@ export class OrgPeopleContributorsService {
     filters: OrgCommitFilters,
     employment: OrgEmploymentFilter = DEFAULT_ORG_EMPLOYMENT,
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
-    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
+    maintainers: OrgMaintainersFilter = DEFAULT_ORG_MAINTAINERS
   ): Promise<OrgContributorsResponse> {
     if (!accountId) {
       return { ...EMPTY_ORG_CONTRIBUTORS_RESPONSE, timeRange };
     }
 
-    const scope = await resolveOrgScope(this.snowflakeService, accountId, orgScope);
+    const scope = await resolveOrgScope(this.snowflakeService, accountId, orgScope, this.source);
     // The roles filter team members in SQL, so their entry is per pick:
     // `people-contributors-roles:v2:{timeRange}:{projectScope}:{teamMembers}` (`v1` held every role).
     let rolesTeamMembersUnavailable = false;
@@ -111,14 +126,18 @@ export class OrgPeopleContributorsService {
         // are roles read with team members while the flag is missing.
         (value) => value !== null && !rolesTeamMembersUnavailable
       ),
-      readOrgEmploymentPersonKeys(this.snowflakeService, accountId, timeRange, filters.projectScope, employment),
-      readOrgTeamMemberPersonKeys(this.snowflakeService, accountId, teamMembers),
+      readOrgEmploymentPersonKeys(this.snowflakeService, accountId, timeRange, filters.projectScope, employment, this.source),
+      readOrgTeamMemberPersonKeys(this.snowflakeService, accountId, teamMembers, this.source),
     ]);
     const excluded = teamMemberKeys.excluded;
+    const maintainerKeys = maintainers === 'only' ? new Set((roles ?? []).map((role) => role.PERSON_KEY)) : null;
     const keptRows = rows.filter(
-      (row) => (employmentKeys === null || employmentKeys.has(row.PERSON_KEY)) && (excluded === null || !excluded.has(row.PERSON_KEY))
+      (row) =>
+        (employmentKeys === null || employmentKeys.has(row.PERSON_KEY)) &&
+        (excluded === null || !excluded.has(row.PERSON_KEY)) &&
+        (maintainerKeys === null || maintainerKeys.has(row.PERSON_KEY))
     );
-    const response = buildResponse(accountId, timeRange, filters, keptRows, roles);
+    const response = buildResponse(accountId, timeRange, filters, keptRows, roles, this.source);
     return teamMemberKeys.unavailable || rolesTeamMembersUnavailable ? { ...response, teamMembersUnavailable: true } : response;
   }
 
@@ -167,7 +186,7 @@ export class OrgPeopleContributorsService {
         MAX(lf_username) AS lf_username,
         MIN(cdp_member_id) AS cdp_member_id,
         MAX(display_name) AS display_name,
-        MAX(title) AS title,
+        ${orgPeopleContactColumn(this.source, 'TITLE', 'MAX(title) AS title')},
         MAX(project_name) AS project_name,
         MAX(project_slug) AS project_slug,
         MAX(foundation_id) AS foundation_id,
@@ -177,15 +196,19 @@ export class OrgPeopleContributorsService {
         SUM(${columns.mergedCommits}) AS merged_commits,
         SUM(${columns.codeActivities}) AS code_activities,
         MAX(activity_date) AS last_active_date
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_CONTRIBUTORS_DAILY
-      WHERE account_id = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_CONTRIBUTORS_DAILY')}
+      WHERE ${orgPeopleKeyColumn(this.source).toLowerCase()} = ?
         ${orgContributorsActivityPredicate(timeRange)}
         ${orgProjectScopePredicate(projectScope)}
         ${orgContributorsScopePredicate(orgScope)}
       GROUP BY person_key, project_id
     `;
 
-    const result = await this.snowflakeService.execute<ContributorPersonProjectRow>(query, [accountId]);
+    const result = await this.snowflakeService.execute<ContributorPersonProjectRow>(
+      query,
+      [accountId],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_CONTRIBUTORS_DAILY'])
+    );
     return result.rows;
   }
 
@@ -202,15 +225,15 @@ export class OrgPeopleContributorsService {
     const overlap = orgMaintainerRoleOverlap(timeRange);
     const query = `
       SELECT PERSON_KEY, MEMBER_ID, SEGMENT_ID, PROJECT_ID
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_MAINTAINER_ROLES')}
+      WHERE ${orgPeopleKeyColumn(this.source)} = ?
         AND ${overlap.sql}
         ${orgProjectScopePredicate(projectScope, 'IS_LF_PROJECT')}
         ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
     `;
     return readMaintainerRoles<OrgContributorMaintainerRoleRow>(
       this.snowflakeService,
-      'ORG_MAINTAINER_ROLES',
+      orgMaintainerRolesTableName(this.source),
       query,
       [accountId, ...overlap.binds],
       orgTeamMembersQueryOptions(teamMembers)
@@ -223,13 +246,16 @@ export class OrgPeopleContributorsService {
  * metric), stats, foundationOptions[], projectOptions[]. `commits` is the commit scope's column (authored or merged).
  * A person is a Maintainer when they hold a role in `roles`; a project row, when they hold one on that project.
  * `roles` is `null` when the roles table is missing: nobody is badged and the Maintainer roles stat is `null`.
+ * A person with no name is named by their crowd.dev member id on an account's list; a CDP company's list, which never
+ * shows a member id, names them by their LF username, else as an unknown member.
  */
 function buildResponse(
   accountId: string,
   timeRange: OrgLensTimeRange,
   filters: OrgCommitFilters,
   raw: ContributorPersonProjectRow[],
-  roles: OrgContributorMaintainerRoleRow[] | null
+  roles: OrgContributorMaintainerRoleRow[] | null,
+  source: OrgPeopleSource
 ): OrgContributorsResponse {
   const maintainerPeople = new Set((roles ?? []).map((role) => role.PERSON_KEY));
   const maintainerPersonProjects = new Set((roles ?? []).map((role) => tupleKey([role.PERSON_KEY, role.PROJECT_ID])));
@@ -280,7 +306,7 @@ function buildResponse(
     if (!existing) {
       personMap.set(row.PERSON_KEY, {
         personKey: row.PERSON_KEY,
-        displayName: row.DISPLAY_NAME ?? row.CDP_MEMBER_ID,
+        displayName: row.DISPLAY_NAME ?? (source === 'cdp' ? (row.LF_USERNAME ?? ORG_PEOPLE_UNKNOWN_MEMBER_NAME) : row.CDP_MEMBER_ID),
         title: row.TITLE,
         lfid: row.LFID,
         lfUsername: row.LF_USERNAME,

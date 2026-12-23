@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser, NgClass } from '@angular/common';
 import { Component, computed, ElementRef, inject, input, model, output, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   BOARD_SCOPED_PERSONA_PRIORITY,
@@ -34,6 +34,7 @@ import { AutoFocus } from 'primeng/autofocus';
 import { InputTextModule } from 'primeng/inputtext';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { TooltipModule } from 'primeng/tooltip';
+import { filter } from 'rxjs';
 
 @Component({
   selector: 'lfx-project-selector',
@@ -147,6 +148,24 @@ export class ProjectSelectorComponent {
         this.navigationService.setSearchTerm(this.lens(), term);
       }
     });
+
+    // A hybrid promotion while the panel is open (the post-hydration writer-summary lookup or a persona refresh) adds a
+    // tab whose list nothing has asked for; ask now. A closed selector stays lazy until its next open or prefetch (#6981).
+    // Desktop and mobile share the backdrop flag; only the selector with a visible popover owns the search. A curated
+    // selector filters its own `items` and never touches the navigation lists.
+    toObservable(this.hybridMode)
+      .pipe(
+        filter((hybrid) => hybrid && !this.isCurated() && this.popoverRef()?.overlayVisible === true),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        const term = this.searchTerm();
+        this.navigationService.setSearchTerm('foundation', term);
+        this.navigationService.setSearchTerm('project', term);
+        if (!term.trim()) {
+          this.requestNavLoad('open');
+        }
+      });
   }
 
   /** Closes the selector panel without moving focus — for a host that is going away (e.g. a closing drawer), since the panel is appended to `body`. */
@@ -160,7 +179,28 @@ export class ProjectSelectorComponent {
   }
 
   protected togglePanel(event: Event, popover: Popover): void {
+    // Only an opening click asks for the list; the click that closes the panel needs nothing.
+    if (!this.isPanelOpen()) {
+      this.requestNavLoad('open');
+    }
     popover.toggle(event);
+  }
+
+  /**
+   * Asks `NavigationService` for the list this selector shows (#6981): on panel open, and as a prefetch when the pointer
+   * or keyboard focus reaches the trigger. The service skips a request while one is in flight or the list is fresh.
+   * The hybrid merged selector shows both lists. Curated mode is fed by its `items` input and never asks.
+   */
+  protected requestNavLoad(trigger: 'open' | 'prefetch'): void {
+    if (this.isCurated()) {
+      return;
+    }
+    if (this.hybridMode()) {
+      this.navigationService.requestLoad('foundation', trigger);
+      this.navigationService.requestLoad('project', trigger);
+    } else {
+      this.navigationService.requestLoad(this.lens(), trigger);
+    }
   }
 
   protected onPopoverShow(): void {

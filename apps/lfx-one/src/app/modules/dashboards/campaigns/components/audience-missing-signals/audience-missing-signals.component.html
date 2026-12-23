@@ -39,20 +39,6 @@
     }
   </div>
 
-  <!-- Speaker lists are scoped in HubSpot rather than being one list, so the three scopes are named
-       explicitly: an operator looking for "speakers" otherwise cannot tell which of the three a
-       search result is, and picking the wrong scope changes who gets the email. -->
-  <div class="flex flex-col gap-2" data-testid="audience-missing-signals-speaker-scopes">
-    <h5 class="text-sm font-semibold text-gray-900">Speaker list scopes</h5>
-    <div class="flex flex-wrap gap-2">
-      @for (scope of speakerScopes; track scope.key) {
-        <span class="rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-700" [attr.data-testid]="'audience-missing-signals-scope-' + scope.key">{{
-          scope.label
-        }}</span>
-      }
-    </div>
-  </div>
-
   <div class="flex flex-col gap-2" data-testid="audience-missing-signals-search">
     <h5 class="text-sm font-semibold text-gray-900">Search and add a list manually</h5>
     <div class="relative">

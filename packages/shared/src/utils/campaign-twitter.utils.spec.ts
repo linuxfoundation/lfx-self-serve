@@ -3,8 +3,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { TWITTER_MAX_TWEET_WEIGHTED_CHARS, TWITTER_TCO_URL_WEIGHT } from '../constants/campaign.constants';
-import { twitterComposedTweetLength, twitterStartDateTooSoon, twitterTweetTextError, twitterWeightedLength } from './campaign-twitter.utils';
+import { TWITTER_MAX_GEO_TARGETS, TWITTER_MAX_TWEET_WEIGHTED_CHARS, TWITTER_TCO_URL_WEIGHT } from '../constants/campaign.constants';
+import {
+  normalizeTwitterGeoTargets,
+  twitterGeoCodeError,
+  twitterComposedTweetLength,
+  twitterGeoTargetsRefusal,
+  twitterStartDateTooSoon,
+  twitterTweetTextError,
+  twitterWeightedLength,
+} from './campaign-twitter.utils';
 
 describe('twitterWeightedLength', () => {
   it('counts Latin text one per character', () => {
@@ -97,5 +105,41 @@ describe('twitterStartDateTooSoon', () => {
     expect(twitterStartDateTooSoon('2099-01-02', Date.parse('2099-01-01T23:55:00Z'))).toBe(true);
     expect(twitterStartDateTooSoon('2099-01-02', Date.parse('2099-01-01T23:54:59Z'))).toBe(false);
     expect(twitterStartDateTooSoon('not-a-date', Date.parse('2099-01-01T10:00:00Z'))).toBe(false);
+  });
+});
+
+describe('X locations (#7015)', () => {
+  const many = (n: number): string[] => Array.from({ length: n }, (_, i) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)));
+
+  it.each<[string, unknown, string[]]>([
+    ['trimmed, uppercased and de-duplicated', [' nl', 'NL', 'de '], ['NL', 'DE']],
+    ['anything not two letters dropped', ['USA', 'U1', '', 7, 'fr'], ['FR']],
+    ['none for null', null, []],
+  ])('normalizes %s', (_label, codes, expected) => {
+    expect(normalizeTwitterGeoTargets(codes as unknown[] | null)).toEqual(expected);
+  });
+
+  it.each<[string, string, boolean]>([
+    ['a padded lowercase code', ' ca ', true],
+    ['an alpha-3 code', 'USA', false],
+    ['a country name', 'Canada', false],
+    ['a digit', 'U1', false],
+  ])('takes a typed %s: %s', (_label, code, ok) => {
+    expect(twitterGeoCodeError(code) === null).toBe(ok);
+  });
+
+  it.each<[string, unknown, string | null]>([
+    ['absent', undefined, null],
+    ['an empty list', [], null],
+    ['padded lowercase codes', [' us', 'de'], null],
+    ['the cap, counting duplicates once', [...many(TWITTER_MAX_GEO_TARGETS), 'AA'], null],
+    ['not a list', 'US', 'must be a list'],
+    ['a blank entry', ['US', ' '], 'X location 2 must be a two-letter'],
+    ['an alpha-3 code', ['USA'], 'X location 1 must be a two-letter'],
+    ['over the cap', many(TWITTER_MAX_GEO_TARGETS + 1), `at most ${TWITTER_MAX_GEO_TARGETS} countries`],
+  ])('judges %s', (_label, geoTargets, refused) => {
+    const message = twitterGeoTargetsRefusal(geoTargets);
+    if (refused === null) expect(message).toBeNull();
+    else expect(message).toContain(refused);
   });
 });

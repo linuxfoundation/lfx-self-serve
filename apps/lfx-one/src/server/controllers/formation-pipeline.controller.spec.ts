@@ -3,10 +3,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getPipeline } = vi.hoisted(() => ({ getPipeline: vi.fn() }));
+const { getPipeline, getSummary } = vi.hoisted(() => ({ getPipeline: vi.fn(), getSummary: vi.fn() }));
 
 vi.mock('@lfx-one/shared/constants', () => ({
   FORMATION_PIPELINE_SEARCH_MAX_LENGTH: 100,
+  FOUNDATION_UID_PATTERN: /^[A-Za-z0-9_-]{1,128}$/,
   FORMATION_PIPELINE_STAGES: ['prospect', 'exploratory', 'engaged', 'on_hold', 'disengaged', 'confidential', 'archived'],
 }));
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
@@ -19,12 +20,12 @@ vi.mock('../helpers/validation.helper', () => ({
     return false;
   }),
 }));
-vi.mock('../services/formation-pipeline.service', () => ({ formationPipelineService: { getPipeline } }));
+vi.mock('../services/formation-pipeline.service', () => ({ formationPipelineService: { getPipeline, getSummary } }));
 vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-import { getFormationPipeline } from './formation-pipeline.controller';
+import { getFormationPipeline, getFormationPipelineSummary } from './formation-pipeline.controller';
 
 function buildReq(query: Record<string, unknown> = {}): any {
   return { query, path: '/api/formations/pipeline' };
@@ -90,5 +91,30 @@ describe('formation-pipeline.controller — getFormationPipeline', () => {
     await getFormationPipeline(buildReq(), buildRes(), next);
 
     expect(next).toHaveBeenCalledWith(failure);
+  });
+});
+
+describe('formation-pipeline.controller — getFormationPipelineSummary', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(['uid:x OR stage:Active', 'a/b', 'x'.repeat(129)])('rejects the malformed projectUid %j without calling the service', async (projectUid) => {
+    const next = vi.fn();
+
+    await getFormationPipelineSummary({ params: { projectUid }, path: '/x' } as any, buildRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    expect(getSummary).not.toHaveBeenCalled();
+  });
+
+  it('serves the summary for a valid uid, uncached', async () => {
+    getSummary.mockResolvedValue({ uid: 'p1', stage: 'engaged' });
+    const res = buildRes();
+
+    await getFormationPipelineSummary({ params: { projectUid: 'p1' }, path: '/x' } as any, res, vi.fn());
+
+    expect(getSummary).toHaveBeenCalledWith(expect.anything(), 'p1');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: 'p1', stage: 'engaged' });
   });
 });

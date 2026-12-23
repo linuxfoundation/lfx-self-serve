@@ -23,6 +23,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { FundType } from '@lfx-one/shared/enums';
 import {
+  CF_SUBSCRIPTION_STATUS_TO_RECURRING_STATUS,
   CROWDFUNDING_ATTRIBUTION_TYPES,
   CROWDFUNDING_INITIATIVE_STATUSES,
   SPONSORSHIP_TIER_NAMES,
@@ -211,10 +212,14 @@ export function mapOrgDonation(d: BackendOrgDonation): OrgDonation {
   };
 }
 
-const VALID_RECURRING_STATUSES: RecurringDonationStatus[] = ['active', 'paused', 'canceled'];
+/** True when Self Serve knows how to show this CF subscription status (lfx-crowdfunding#512). */
+export function isKnownCfSubscriptionStatus(value: unknown): boolean {
+  return typeof value === 'string' && Object.hasOwn(CF_SUBSCRIPTION_STATUS_TO_RECURRING_STATUS, value);
+}
 
-function toValidRecurringStatus(value: unknown): RecurringDonationStatus {
-  return VALID_RECURRING_STATUSES.includes(value as RecurringDonationStatus) ? (value as RecurringDonationStatus) : 'active';
+/** Maps a CF subscription status to the status Self Serve shows; an unknown one becomes `inactive`, never `active`. */
+export function toRecurringDonationStatus(value: unknown): RecurringDonationStatus {
+  return typeof value === 'string' && isKnownCfSubscriptionStatus(value) ? CF_SUBSCRIPTION_STATUS_TO_RECURRING_STATUS[value] : 'inactive';
 }
 
 export function mapAnnouncementWire(b: BackendAnnouncement): Announcement {
@@ -235,7 +240,7 @@ export function mapSubscriptionToRecurringDonation(s: BackendSubscription): Recu
     id: s.id,
     name: s.initiative_name ?? '',
     icon: s.initiative_logo_url ?? '',
-    status: toValidRecurringStatus(s.status),
+    status: toRecurringDonationStatus(s.status),
     amount: s.amount_cents / 100,
     billingDescription: s.frequency,
     startDate: s.created_on,

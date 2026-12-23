@@ -22,11 +22,15 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/object.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-events-filters.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/event-registration-link.utils')),
 }));
 vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await import('../../../../../packages/shared/src/constants/valkey-cache.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-events-filters.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-lens-time-range.constants')),
+  // The CDP twin table names the `cdp` source reads, and the schema they are read from.
+  ...(await import('../../../../../packages/shared/src/constants/org-people.constants')),
+  ...(await import('../../../../../packages/shared/src/constants/org-lens-projects.constants')),
 }));
 // Only the query-string reader of the real helper is needed; the rest pulls barrels this environment cannot load.
 vi.mock('../helpers/validation.helper', () => ({
@@ -61,6 +65,9 @@ vi.mock('ioredis', () => ({
   },
 }));
 vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn() }));
+// The real resolver reaches Cvent and LaunchDarkly; this spec covers the org events service, so the resolver is a controllable stub.
+const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./valkey.service', async () => {
   const actual = await vi.importActual<typeof import('./valkey.service')>('./valkey.service');
   return {
@@ -169,9 +176,11 @@ function addEvent(fixture: EventFixture = {}): string {
     EVENT_URL: 'https://events.example.test/summit',
     EVENT_REGISTRATION_URL: 'https://events.example.test/register',
     EVENT_REGISTRATIONS_GOAL: 10000,
-    // Speaker counts come from ORG_EVENT_PARTICIPATION (company-email speakers), never from these ORG_EVENTS columns.
-    ORG_SPEAKER_ACCEPTED_COUNT: 0,
-    ORG_SPEAKER_SUBMITTED_COUNT: 0,
+    // Account-credited speakers, personal emails included: the page must never show these for an account.
+    ORG_SPEAKER_ACCEPTED_COUNT: 90,
+    ORG_SPEAKER_SUBMITTED_COUNT: 99,
+    SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL: 0,
+    SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL: 0,
     IS_ORG_SPONSOR: fixture.sponsor ? 1 : 0,
     REGISTERED_COUNT_COMPANY_EMAIL: fixture.registered?.verified ?? 0,
     ATTENDED_COUNT_COMPANY_EMAIL: fixture.attended?.verified ?? 0,
@@ -189,6 +198,8 @@ interface ParticipantFixture {
   title?: string | null;
   /** The email on this registration (or speaker record) is a company address. A personal address never counts. Default `true`. */
   companyEmail?: boolean;
+  /** The email on the speaker record, when it differs from the registration's. Default `companyEmail`. */
+  speakerCompanyEmail?: boolean;
   /** An LF account on the roster no longer qualifies a registration; only the registration's own email does. */
   roster?: boolean;
   registered?: boolean;
@@ -212,25 +223,36 @@ function countsFlags(fixture: { companyEmail?: boolean; registered?: boolean; at
 }
 
 /** The speaker flags dbt computes from the speaker record's own email: accepted and company email counts; submitted and company email lists. */
-function speakerFlags(fixture: { companyEmail?: boolean; speaker?: 'Accepted' | 'Submitted' }): Record<string, number> {
-  const companyEmail = fixture.companyEmail !== false;
+function speakerFlags(fixture: Pick<ParticipantFixture, 'companyEmail' | 'speakerCompanyEmail' | 'speaker'>): Record<string, number> {
+  const companyEmail = (fixture.speakerCompanyEmail ?? fixture.companyEmail) !== false;
   return {
     IS_SPK_COMPANY_EMAIL: fixture.speaker && companyEmail ? 1 : 0,
-    IS_SPEAKER_SUBMITTED: fixture.speaker ? 1 : 0,
     IS_COUNTED_SPEAKER_COMPANY_EMAIL: fixture.speaker === 'Accepted' && companyEmail ? 1 : 0,
   };
 }
 
 function addParticipant(fixture: ParticipantFixture): void {
+  const account = fixture.account ?? ACCOUNT;
+  const eventId = fixture.eventId ?? 'event-one';
+  const flags = speakerFlags(fixture);
+  // dbt counts the ORG_EVENTS speaker columns from the same participation rows.
+  database
+    .prepare(
+      `UPDATE ORG_EVENTS SET
+        SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL = SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL + ?,
+        SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL = SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL + ?
+      WHERE ACCOUNT_ID = ? AND EVENT_ID = ?`
+    )
+    .run(flags['IS_COUNTED_SPEAKER_COMPANY_EMAIL'], flags['IS_SPK_COMPANY_EMAIL'], account, eventId);
   insert('ORG_EVENT_PARTICIPATION', {
-    ACCOUNT_ID: fixture.account ?? ACCOUNT,
-    EVENT_ID: fixture.eventId ?? 'event-one',
+    ACCOUNT_ID: account,
+    EVENT_ID: eventId,
     EVENT_NAME: 'Community Summit',
     PARTICIPANT_REF: fixture.ref,
     DISPLAY_NAME: fixture.name === undefined ? `Person ${fixture.ref}` : fixture.name,
     JOB_TITLE: fixture.title === undefined ? 'Engineer' : fixture.title,
     ...countsFlags(fixture.speaker && fixture.registered === undefined ? { ...fixture, registered: false } : fixture),
-    ...speakerFlags(fixture),
+    ...flags,
     IS_LISTABLE: fixture.listable === false ? 0 : 1,
   });
 }
@@ -249,15 +271,33 @@ beforeEach(() => {
       EVENT_START_DATE TEXT, EVENT_END_DATE TEXT, EVENT_DATE TEXT, IS_PAST_EVENT INTEGER,
       EVENT_LOCATION TEXT, EVENT_CITY TEXT, EVENT_COUNTRY TEXT, EVENT_URL TEXT, EVENT_REGISTRATION_URL TEXT,
       EVENT_REGISTRATIONS_GOAL INTEGER, ORG_SPEAKER_ACCEPTED_COUNT INTEGER, ORG_SPEAKER_SUBMITTED_COUNT INTEGER, IS_ORG_SPONSOR INTEGER,
-      REGISTERED_COUNT_COMPANY_EMAIL INTEGER, ATTENDED_COUNT_COMPANY_EMAIL INTEGER, ALL_COUNT_COMPANY_EMAIL INTEGER, HAS_FOOTPRINT_COMPANY_EMAIL INTEGER
+      REGISTERED_COUNT_COMPANY_EMAIL INTEGER, ATTENDED_COUNT_COMPANY_EMAIL INTEGER, ALL_COUNT_COMPANY_EMAIL INTEGER, HAS_FOOTPRINT_COMPANY_EMAIL INTEGER,
+      SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL INTEGER, SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL INTEGER
     )`
   );
   database.exec(
     `CREATE TABLE ORG_EVENT_PARTICIPATION (
       ACCOUNT_ID TEXT, EVENT_ID TEXT, EVENT_NAME TEXT, PARTICIPANT_REF INTEGER, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
       IS_COUNTED_REGISTERED_COMPANY_EMAIL INTEGER, IS_COUNTED_ATTENDED_COMPANY_EMAIL INTEGER, IS_COUNTED_ALL_COMPANY_EMAIL INTEGER,
-      IS_COUNTED_SPEAKER_COMPANY_EMAIL INTEGER, IS_SPEAKER_SUBMITTED INTEGER, IS_SPK_COMPANY_EMAIL INTEGER,
+      IS_COUNTED_SPEAKER_COMPANY_EMAIL INTEGER, IS_SPK_COMPANY_EMAIL INTEGER,
       IS_LISTABLE INTEGER
+    )`
+  );
+  // A CDP company's twins (lfx-self-serve#6613): keyed by CDP_ID; submitted talks and sponsorship are NULL, never 0.
+  database.exec(
+    `CREATE TABLE CDP_EVENTS (
+      CDP_ID TEXT, EVENT_ID TEXT, EVENT_NAME TEXT, FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT,
+      EVENT_START_DATE TEXT, EVENT_END_DATE TEXT, EVENT_DATE TEXT, IS_PAST_EVENT INTEGER,
+      EVENT_LOCATION TEXT, EVENT_CITY TEXT, EVENT_COUNTRY TEXT, EVENT_URL TEXT, EVENT_REGISTRATION_URL TEXT,
+      EVENT_REGISTRATIONS_GOAL INTEGER, ORG_SPEAKER_ACCEPTED_COUNT INTEGER, ORG_SPEAKER_SUBMITTED_COUNT INTEGER, IS_ORG_SPONSOR INTEGER,
+      REGISTERED_COUNT_VERIFIED INTEGER, ATTENDED_COUNT_VERIFIED INTEGER, ALL_COUNT_VERIFIED INTEGER, HAS_FOOTPRINT_VERIFIED INTEGER
+    )`
+  );
+  database.exec(
+    `CREATE TABLE CDP_EVENT_PARTICIPATION (
+      CDP_ID TEXT, EVENT_ID TEXT, EVENT_NAME TEXT, PARTICIPANT_REF INTEGER, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
+      IS_COUNTED_REGISTERED_VERIFIED INTEGER, IS_COUNTED_ATTENDED_VERIFIED INTEGER, IS_COUNTED_ALL_VERIFIED INTEGER,
+      IS_COUNTED_SPEAKER_VERIFIED INTEGER
     )`
   );
 
@@ -267,6 +307,7 @@ beforeEach(() => {
       .replaceAll('ANALYTICS.PLATINUM_LFX_ONE.', '')
       .replaceAll(/DATEADD\(day, -(\d+), CURRENT_DATE\(\)\)/g, "date('now', '-$1 day')")
       .replaceAll('CURRENT_DATE()', "date('now')")
+      .replaceAll(/TO_VARCHAR\(([A-Z_]+)\)/g, 'CAST($1 AS TEXT)')
       .replaceAll('ILIKE', 'LIKE');
     // SQLite has no BOOLEAN: hand the service true/false for the flag columns, as Snowflake does.
     const rows = database
@@ -287,6 +328,31 @@ afterEach(() => {
   ValkeyService.resetInstance();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+});
+
+describe('OrgLensEventsService list — registration', () => {
+  beforeEach(() => {
+    resolveMany.mockReset();
+    addEvent({ registered: { verified: 1 }, registeredOrAttended: { verified: 1 }, isPast: false });
+  });
+
+  it('adds the resolved registration beside eventRegistrationUrl', async () => {
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'native', url: '/events/x/register' })));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data[0].registration).toEqual({ mode: 'native', url: '/events/x/register' });
+    expect(list.data[0].eventRegistrationUrl).toBe('https://events.example.test/register');
+  });
+
+  it('returns the events without registration when resolution fails', async () => {
+    resolveMany.mockRejectedValue(new Error('boom'));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data).toHaveLength(1);
+    expect(list.data[0].registration).toBeUndefined();
+  });
 });
 
 describe('OrgLensEventsService list — option columns', () => {
@@ -592,8 +658,8 @@ describe('OrgLensEventsService speakers drawer', () => {
   it('returns a neutral label rather than an address and never searches by address', async () => {
     addParticipant({ ref: 1, name: 'Ada Lovelace', speaker: 'Accepted' });
     addParticipant({ ref: 2, name: null, speaker: 'Submitted' });
-    // The warehouse nulls a name that holds an address.
-    addParticipant({ ref: 3, name: null, speaker: 'Submitted' });
+    // The guard does not rely on the warehouse nulling a name that holds an address.
+    addParticipant({ ref: 3, name: 'nameless@company.test', speaker: 'Submitted' });
 
     const drawer = await service.getEventSpeakers(REQ, ACCOUNT, 'event-one');
     const byAddress = await service.getEventSpeakers(REQ, ACCOUNT, 'event-one', 'nameless@');
@@ -624,8 +690,12 @@ describe('OrgLensEventsService speakers drawer', () => {
   });
 
   it('lists a person who registered with a personal email and spoke with a company email as a speaker only', async () => {
-    addParticipant({ ref: 1, name: 'Both Addresses', speaker: 'Accepted', registered: true, companyEmail: true });
+    addParticipant({ ref: 1, name: 'Both Addresses', registered: true, companyEmail: false, speaker: 'Accepted', speakerCompanyEmail: true });
+
+    const attendees = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { participation: 'registered' });
     const speakers = await service.getEventSpeakers(REQ, ACCOUNT, 'event-one');
+
+    expect(attendees.data).toEqual([]);
     expect(speakers.data.map((speaker) => speaker.name)).toEqual(['Both Addresses']);
   });
 
@@ -656,14 +726,14 @@ describe('OrgLensEventsService Speakers column and filter', () => {
     expect(byId.get('company-speaker')).toMatchObject({ orgSpeakerAcceptedCount: 1, orgSpeakerSubmittedCount: 1 });
     expect(byId.get('personal-speaker')).toMatchObject({ orgSpeakerAcceptedCount: 0, orgSpeakerSubmittedCount: 0 });
     const drawer = await service.getEventSpeakers(REQ, ACCOUNT, 'company-speaker');
-    expect(drawer.data).toHaveLength(byId.get('company-speaker')!.orgSpeakerSubmittedCount);
+    expect(byId.get('company-speaker')?.orgSpeakerSubmittedCount).toBe(drawer.data.length);
   });
 
   it.each(['speaker-accepted', 'speaker-submitted'])('%s keeps events with a company-email speaker and never shows a 0 row', async (status) => {
     const events = await list(status);
 
     expect(events.data.map((event) => event.eventId)).toEqual(['company-speaker']);
-    expect(events.data.every((event) => event.orgSpeakerSubmittedCount > 0)).toBe(true);
+    expect(events.data.every((event) => (event.orgSpeakerSubmittedCount ?? 0) > 0)).toBe(true);
   });
 });
 
@@ -1009,5 +1079,111 @@ describe('OrgLensEventsService family roll-up', () => {
     expect(summary.pastEvents).toBe(2);
     expect(list.total).toBe(2);
     expect(foundations.data.map((foundation) => foundation.id)).toEqual(['foundation-one']);
+  });
+});
+
+describe('OrgLensEventsService for a CDP company (lfx-self-serve#6613)', () => {
+  const CDP = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const OTHER_CDP = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
+  let cdpService: OrgLensEventsService;
+
+  function addCdpEvent(cdpId: string, eventId: string, accepted: number): void {
+    const date = dayOffset(-10);
+    insert('CDP_EVENTS', {
+      CDP_ID: cdpId,
+      EVENT_ID: eventId,
+      EVENT_NAME: 'Community Summit',
+      FOUNDATION_ID: 'foundation-one',
+      FOUNDATION_NAME: 'Foundation One',
+      EVENT_START_DATE: date,
+      EVENT_END_DATE: date,
+      EVENT_DATE: date,
+      IS_PAST_EVENT: 1,
+      EVENT_LOCATION: null,
+      EVENT_CITY: 'Austin',
+      EVENT_COUNTRY: 'USA',
+      EVENT_URL: null,
+      EVENT_REGISTRATION_URL: null,
+      EVENT_REGISTRATIONS_GOAL: 0,
+      ORG_SPEAKER_ACCEPTED_COUNT: accepted,
+      ORG_SPEAKER_SUBMITTED_COUNT: null,
+      IS_ORG_SPONSOR: null,
+      REGISTERED_COUNT_VERIFIED: 2,
+      ATTENDED_COUNT_VERIFIED: 1,
+      ALL_COUNT_VERIFIED: 2,
+      HAS_FOOTPRINT_VERIFIED: 1,
+    });
+  }
+
+  function addCdpParticipant(cdpId: string, ref: number, name: string, flags: { attended?: boolean; speaker?: boolean }): void {
+    insert('CDP_EVENT_PARTICIPATION', {
+      CDP_ID: cdpId,
+      EVENT_ID: 'event-one',
+      EVENT_NAME: 'Community Summit',
+      PARTICIPANT_REF: ref,
+      DISPLAY_NAME: name,
+      // A populated warehouse title must still never reach the panel.
+      JOB_TITLE: 'Principal Engineer',
+      IS_COUNTED_REGISTERED_VERIFIED: flags.speaker ? 0 : 1,
+      IS_COUNTED_ATTENDED_VERIFIED: flags.attended ? 1 : 0,
+      IS_COUNTED_ALL_VERIFIED: flags.speaker ? 0 : 1,
+      IS_COUNTED_SPEAKER_VERIFIED: flags.speaker ? 1 : 0,
+    });
+  }
+
+  beforeEach(() => {
+    cdpService = new OrgLensEventsService('cdp');
+    addCdpEvent(CDP, 'event-one', 1);
+    addCdpEvent(OTHER_CDP, 'event-other', 3);
+    addCdpParticipant(CDP, 1, 'Ada Lovelace', { attended: true });
+    addCdpParticipant(CDP, 2, 'Grace Hopper', {});
+    addCdpParticipant(CDP, 3, 'Joan Clarke', { speaker: true });
+    addCdpParticipant(OTHER_CDP, 4, 'Someone Else', { speaker: true });
+  });
+
+  it('lists its own events, with submitted talks and sponsorship not measured (null), never 0 or "No"', async () => {
+    const list = await cdpService.getOrgEvents(REQ, CDP, listOptions({ isPast: true, participation: 'attended' }));
+
+    expect(list.data.map((event) => [event.eventId, event.orgAttendeeCount, event.orgSpeakerAcceptedCount])).toEqual([['event-one', 1, 1]]);
+    expect(list.data[0].orgSpeakerSubmittedCount).toBeNull();
+    expect(list.data[0].isOrgSponsor).toBeNull();
+  });
+
+  it('counts its own tiles and foundations only', async () => {
+    const summary = await cdpService.getOrgEventsSummary(REQ, CDP, { participation: 'registered', scope: 'activity', foundation: '', range: '730d' });
+    const foundations = await cdpService.getOrgEventFoundations(REQ, CDP, { scope: 'activity' });
+
+    expect(summary).toEqual({ totalEvents: 1, pastEvents: 1, upcomingEvents: 0 });
+    expect(foundations.data).toEqual([{ id: 'foundation-one', name: 'Foundation One' }]);
+  });
+
+  it('names its attendees from its participation rows, without a title', async () => {
+    const drawer = await cdpService.getEventAttendees(REQ, CDP, 'event-one', { participation: 'registered' });
+
+    expect(drawer.data.map((person) => [person.name, person.jobTitle])).toEqual([
+      ['Ada Lovelace', null],
+      ['Grace Hopper', null],
+    ]);
+  });
+
+  it('names its accepted speakers only, with no submitted count, and searches names', async () => {
+    const speakers = await cdpService.getEventSpeakers(REQ, CDP, 'event-one');
+    const searched = await cdpService.getEventSpeakers(REQ, CDP, 'event-one', 'nobody');
+
+    expect(speakers).toMatchObject({ eventName: 'Community Summit', acceptedCount: 1, submittedCount: null });
+    expect(speakers.data).toEqual([{ contactId: '0', name: 'Joan Clarke', jobTitle: null, status: 'ACCEPTED' }]);
+    expect(searched.data).toEqual([]);
+    expect(searched.acceptedCount).toBe(0);
+  });
+
+  it('never reads an account table, and binds one value per placeholder', async () => {
+    await cdpService.getOrgEvents(REQ, CDP, listOptions({ isPast: true, foundation: 'foundation-one', searchQuery: 'summit' }));
+    await cdpService.getEventAttendees(REQ, CDP, 'event-one', { participation: 'all', searchQuery: 'ada' });
+    await cdpService.getEventSpeakers(REQ, CDP, 'event-one', 'joan');
+
+    for (const [sql, binds] of execute.mock.calls as [string, string[]][]) {
+      expect(sql).not.toMatch(/\bORG_EVENTS\b|\bORG_EVENT_PARTICIPATION\b|EVENT_SPEAKERS/);
+      expect(sql.match(/\?/g)?.length ?? 0).toBe(binds.length);
+    }
   });
 });

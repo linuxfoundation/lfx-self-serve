@@ -1,17 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_ACCESS_UNVERIFIABLE_MESSAGE, ORG_LENS_ROLLUP_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import { ORG_ACCESS_UNVERIFIABLE_MESSAGE, ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY } from '@lfx-one/shared/constants';
 import type { AccessAwareOrgsResult, OrgLensRollUpScope, OrgRollUpSetOrg, OrgStaffRollUpFamily } from '@lfx-one/shared/interfaces';
 import { orgRollUpRootUid } from '@lfx-one/shared/utils/org-lens-url.utils';
 import type { Request } from 'express';
 
 import { MicroserviceError, ServiceValidationError } from '../errors';
-import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { OrgRoleGrantsService } from '../services/org-role-grants.service';
 import { getEffectiveUsername } from '../utils/auth-helper';
 import { assertOrgLensRead } from './org-lens-read-access.helper';
+import { settleInBatches } from './settle-in-batches.helper';
 
 const roleGrants = new OrgRoleGrantsService();
 
@@ -88,7 +88,7 @@ async function resolveScope(req: Request, rollUpKey: string, operation: string):
   let family = grantFamily;
   let familyComplete = true;
   let checkAuditor: ((orgUid: string) => Promise<boolean>) | undefined;
-  if (roster.isStaff && (await LaunchDarklyServerService.getInstance().isFlagEnabled(req, ORG_LENS_ROLLUP_ENABLED_FLAG, false))) {
+  if (roster.isStaff) {
     let staffFamily: OrgStaffRollUpFamily | null = null;
     let lookupError: unknown;
     try {
@@ -125,7 +125,9 @@ async function resolveScope(req: Request, rollUpKey: string, operation: string):
   }
 
   const sharedRoster = Promise.resolve(roster);
-  const checks = await Promise.allSettled(family.orgs.map((org) => assertOrgLensRead(req, org.accountId, operation, sharedRoster, checkAuditor)));
+  const checks = await settleInBatches(family.orgs, ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY, (org) =>
+    assertOrgLensRead(req, org.accountId, operation, sharedRoster, checkAuditor)
+  );
   const members: OrgRollUpSetOrg[] = [];
   checks.forEach((check, index) => {
     if (check.status === 'fulfilled') {

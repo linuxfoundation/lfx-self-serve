@@ -3,15 +3,20 @@
 
 import {
   ALLOWED_FILE_TYPES,
-  COMMITTEE_DOCUMENT_DELETE_TYPES,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
+  DOCUMENT_DELETE_TYPES,
   COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
   DOCUMENT_UPDATE_TYPES,
   MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
 } from '@lfx-one/shared/constants';
 import { MeetingVisibility } from '@lfx-one/shared/enums';
 import {
   AcceptCommitteeInviteRequest,
   CommitteeCreateData,
+  CommitteeInviteAccountReconcileResponse,
+  CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupResponse,
   CommitteeOrganizationReference,
   CommitteeUpdateData,
   CreateCommitteeDocumentRequest,
@@ -23,13 +28,14 @@ import {
   RejectCommitteeJoinApplicationRequest,
   UploadCommitteeDocumentRequest,
 } from '@lfx-one/shared/interfaces';
-import { canViewCommitteeRoster, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
+import { canViewCommitteeRoster, isEmailShape, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 
 import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseDocumentUpdateRequest } from '../helpers/document-update.helper';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
@@ -37,6 +43,7 @@ import { getStringQueryParam, validateFoundationUidParameter } from '../helpers/
 import { GroupsEngagementStatsService } from '../services/groups-engagement-stats.service';
 import { logger } from '../services/logger.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
+import { CommitteeMemberNameLookupService } from '../services/committee-member-name-lookup.service';
 import { CommitteeService } from '../services/committee.service';
 import { MeetingService } from '../services/meeting.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
@@ -49,6 +56,7 @@ const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export class CommitteeController {
   private committeeService: CommitteeService = new CommitteeService();
   private meetingService: MeetingService = new MeetingService();
+  private committeeMemberNameLookupService: CommitteeMemberNameLookupService = new CommitteeMemberNameLookupService();
   private groupsEngagementStatsService: GroupsEngagementStatsService = new GroupsEngagementStatsService();
 
   /**
@@ -420,10 +428,11 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      // memberId is interpolated into the upstream request path, so anything other than a UUID is
+      // rejected before it reaches the proxy layer
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'get_committee_member_by_id',
           service: 'committee_controller',
           path: req.path,
@@ -571,6 +580,161 @@ export class CommitteeController {
   }
 
   /**
+   * POST /committees/:id/members/account-lookup
+   *
+   * Finds the LF account that owns an exact primary or verified email for the Add Member dialog
+   * (#7229). Only the group's writers may look accounts up, so the endpoint can't be used to check
+   * whether an address has an LF account: `assertCommitteeWrite` runs before any directory call.
+   * The email arrives in the body (never the URL) and is never logged.
+   */
+  public async lookupCommitteeMemberAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'lookup_committee_member_account', { committee_id: id });
+
+    try {
+      if (!id || !isUuid(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
+            operation: 'lookup_committee_member_account',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const email: unknown = req.body?.email;
+      if (typeof email !== 'string' || !isEmailShape(email)) {
+        next(
+          ServiceValidationError.forField('email', 'A full email address is required', {
+            operation: 'lookup_committee_member_account',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'lookup_committee_member_account');
+
+      const result = await this.committeeService.lookupMemberAccountByEmail(req, email);
+
+      logger.success(req, 'lookup_committee_member_account', startTime, { committee_id: id, found: result !== null });
+
+      const response: CommitteeMemberAccountLookupResponse = { result };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/members/name-lookup
+   *
+   * Names for a pasted email list (#7154). Only the group's writers may call it. The body is validated before
+   * `assertCommitteeWrite`, which runs before any lookup. Each result carries the address, both names and the
+   * source, nothing else; only counts are logged.
+   */
+  public async lookupCommitteeMemberNames(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'lookup_committee_member_names', { committee_id: id });
+    const invalid = (field: string, message: string): ServiceValidationError =>
+      ServiceValidationError.forField(field, message, { operation: 'lookup_committee_member_names', service: 'committee_controller', path: req.path });
+
+    try {
+      if (!id || !isUuid(id)) {
+        next(invalid('id', 'Committee ID must be a valid UUID'));
+        return;
+      }
+
+      const emails: unknown = req.body?.emails;
+      if (
+        !Array.isArray(emails) ||
+        emails.length === 0 ||
+        emails.length > MEMBER_NAME_LOOKUP_MAX_EMAILS ||
+        !emails.every((email) => typeof email === 'string' && isEmailShape(email))
+      ) {
+        next(invalid('emails', `Provide 1 to ${MEMBER_NAME_LOOKUP_MAX_EMAILS} email addresses`));
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'lookup_committee_member_names');
+
+      // The shape check trims before testing, so trim here too: a padded address would match no record.
+      const results = await this.committeeMemberNameLookupService.lookupNames(
+        req,
+        emails.map((email: string) => email.trim())
+      );
+
+      logger.success(req, 'lookup_committee_member_names', startTime, { committee_id: id, requested: emails.length, found: results.length });
+
+      const response: CommitteeMemberNameLookupResponse = { results };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/invites/account-reconcile
+   *
+   * After a direct add, revokes this group's pending invites that belong to the same LF account as an added
+   * member under another verified email (#7277). Only the group's writers may call it, and the body is
+   * validated before `assertCommitteeWrite`. The response is counts only, never an email or username, and
+   * the emails are never logged.
+   */
+  public async reconcileCommitteeInviteAccounts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'reconcile_committee_invite_accounts', { committee_id: id });
+
+    try {
+      const fail = (field: string, message: string): void =>
+        next(
+          ServiceValidationError.forField(field, message, {
+            operation: 'reconcile_committee_invite_accounts',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+
+      if (!id || !isUuid(id)) {
+        fail('id', 'Committee ID must be a valid UUID');
+        return;
+      }
+
+      const memberEmails = this.parseReconcileList(req.body?.member_emails, isEmailShape);
+      if (!memberEmails) {
+        fail('member_emails', `member_emails must list 1 to ${COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS} full email addresses`);
+        return;
+      }
+
+      const inviteUids = this.parseReconcileList(req.body?.invite_uids, isUuid);
+      if (!inviteUids) {
+        fail('invite_uids', `invite_uids must list 1 to ${COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS} invite UUIDs`);
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'reconcile_committee_invite_accounts');
+
+      const { revoked, unresolved, failed } = await this.committeeService.reconcileAccountInvites(req, id, memberEmails, inviteUids);
+
+      logger.success(req, 'reconcile_committee_invite_accounts', startTime, {
+        committee_id: id,
+        member_count: memberEmails.length,
+        invite_count: inviteUids.length,
+        revoked,
+        unresolved,
+        failed,
+      });
+
+      const response: CommitteeInviteAccountReconcileResponse = { revoked, unresolved, failed };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * PUT /committees/:id/members/:memberId
    */
   public async updateCommitteeMember(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -582,10 +746,11 @@ export class CommitteeController {
     });
 
     try {
-      // Check if the committee ID is provided
-      if (!id) {
+      // id and memberId are interpolated into the upstream request path, so anything other than a
+      // UUID is rejected before it reaches the proxy layer
+      if (!id || !isUuid(id)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('id', 'Committee ID is required', {
+        const validationError = ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
           operation: 'update_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -596,10 +761,9 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'update_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -640,10 +804,11 @@ export class CommitteeController {
     });
 
     try {
-      // Check if the committee ID is provided
-      if (!id) {
+      // id and memberId are interpolated into the upstream request path, so anything other than a
+      // UUID is rejected before it reaches the proxy layer
+      if (!id || !isUuid(id)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('id', 'Committee ID is required', {
+        const validationError = ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
           operation: 'delete_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -654,10 +819,9 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'delete_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -1347,7 +1511,7 @@ export class CommitteeController {
   public async deleteCommitteeDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { id, documentId } = req.params;
     const documentType = req.query['type'] as string;
-    const validDeleteTypes: readonly string[] = COMMITTEE_DOCUMENT_DELETE_TYPES;
+    const validDeleteTypes: readonly string[] = DOCUMENT_DELETE_TYPES;
     const startTime = logger.startOperation(req, 'delete_committee_document', {
       committee_id: id,
       document_id: documentId,
@@ -1831,5 +1995,16 @@ export class CommitteeController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * A reconcile body list (#7277): an array of 1 to `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` strings that
+   * each pass `isValid`, or `null` for anything else.
+   */
+  private parseReconcileList(value: unknown, isValid: (entry: string) => boolean): string[] | null {
+    if (!Array.isArray(value) || value.length === 0 || value.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS) {
+      return null;
+    }
+    return value.every((entry) => typeof entry === 'string' && isValid(entry)) ? (value as string[]) : null;
   }
 }

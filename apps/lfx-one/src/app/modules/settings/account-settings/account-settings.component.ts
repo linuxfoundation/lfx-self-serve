@@ -350,7 +350,7 @@ export class AccountSettingsComponent {
   // ══════════════════════════════════════════
 
   public sendVerificationCode(): void {
-    if (this.addEmailForm.invalid || this.sendingCode()) {
+    if (this.addEmailForm.invalid || this.sendingCode() || this.impersonating()) {
       return;
     }
 
@@ -389,7 +389,8 @@ export class AccountSettingsComponent {
   }
 
   public verifyAndLink(): void {
-    if (this.otpForm.invalid) {
+    // Also guards the keyboard: Enter in the code boxes reaches here while a check is still running.
+    if (this.otpForm.invalid || this.verifyingOtp()) {
       return;
     }
 
@@ -403,6 +404,7 @@ export class AccountSettingsComponent {
         next: (response) => {
           if (response.success) {
             this.cancelOtpStep();
+            this.onEmailAdded();
             this.emailRefresh.next();
             // An address already connected to this account was not added — don't claim it was.
             const detail = response.status === EMAIL_ALREADY_CONNECTED_STATUS ? EMAIL_ALREADY_CONNECTED_MESSAGE : 'Email address added successfully';
@@ -726,6 +728,11 @@ export class AccountSettingsComponent {
   // EMAIL PROTECTED METHODS
   // ══════════════════════════════════════════
 
+  /** Runs once a new address is verified and linked; the Account & Settings page closes its add dialog here. */
+  protected onEmailAdded(): void {
+    return;
+  }
+
   /** Asks before deleting `email`, then runs `accept` or `reject`. Account & Settings › Email settings asks in its own dialog. */
   protected confirmDeleteEmail(email: string, accept: () => void, reject: () => void): void {
     this.confirmationService.confirm({
@@ -787,6 +794,12 @@ export class AccountSettingsComponent {
   private initEmailState(): Signal<EmailSettingsState> {
     // Only Email settings shows these; Password and Developer settings on their own pages skip the fetch.
     if (!this.showsSection(ACCOUNT_SETTINGS_SECTIONS.EMAIL_SETTINGS)) {
+      return signal<EmailSettingsState>({ emails: null, invite: null, inviteLoadFailed: false });
+    }
+    // Browser only (#6983): these reads are credentialed, so a server-rendered copy can't reach the browser and the page
+    // would fetch them twice. The server renders the loading state; the browser fetches on hydration.
+    if (!isPlatformBrowser(this.platformId)) {
+      this.emailLoading.set(true);
       return signal<EmailSettingsState>({ emails: null, invite: null, inviteLoadFailed: false });
     }
     return toSignal(

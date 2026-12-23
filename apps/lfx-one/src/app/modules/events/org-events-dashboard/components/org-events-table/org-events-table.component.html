@@ -121,7 +121,7 @@
       <!-- Event Attendees: this org's registrants. The event-wide goal rides alongside only for LF
            staff — for an external admin the field is absent from the payload entirely (#4432). -->
       <td [attr.data-testid]="'org-event-attendees-' + event.rowKey" [attr.title]="attendeesCaption()">
-        @if (event.orgAttendeeCount > 0) {
+        @if (event.orgAttendeeCount > 0 && !employeeView()) {
           <button
             type="button"
             class="text-sm text-gray-900 whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
@@ -142,32 +142,40 @@
       </td>
 
       <!-- Event Speakers: Accepted / Submitted -->
-      <td [attr.data-testid]="'org-event-speakers-' + event.rowKey">
-        @if (event.orgSpeakerAcceptedCount > 0 || event.orgSpeakerSubmittedCount > 0) {
+      <td [attr.data-testid]="'org-event-speakers-' + event.rowKey" [attr.title]="event.orgSpeakerSubmittedCount === null ? notMeasuredTooltip : null">
+        @if ((event.orgSpeakerAcceptedCount > 0 || (event.orgSpeakerSubmittedCount ?? 0) > 0) && !employeeView()) {
           <button
             type="button"
             class="text-sm text-gray-900 whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
             (click)="speakersClick.emit(event)">
-            {{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount }}
+            {{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}
           </button>
+        } @else if (employeeView()) {
+          <span class="text-sm text-gray-900 whitespace-nowrap"
+            >{{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span
+          >
         } @else {
-          <span class="text-sm text-gray-400 whitespace-nowrap">0 / 0</span>
+          <span class="text-sm text-gray-400 whitespace-nowrap">0 / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span>
         }
       </td>
 
       <!-- Event Sponsor -->
       <td [attr.data-testid]="'org-event-sponsor-' + event.rowKey">
-        <span class="text-sm text-gray-700">{{ event.isOrgSponsor ? 'Yes' : 'No' }}</span>
+        @if (event.isOrgSponsor === null) {
+          <span class="text-sm text-gray-400" [title]="notMeasuredTooltip" [attr.aria-label]="notMeasuredTooltip">{{ notMeasuredLabel }}</span>
+        } @else {
+          <span class="text-sm text-gray-700">{{ event.isOrgSponsor ? 'Yes' : 'No' }}</span>
+        }
       </td>
 
       <!-- Action -->
       @if (showAction()) {
         <td [attr.data-testid]="'org-event-action-' + event.rowKey">
-          @if (event.eventRegistrationUrl) {
+          @if (registerTargets().get(event.rowKey); as target) {
             <a
-              [href]="event.eventRegistrationUrl"
-              target="_blank"
-              rel="noopener noreferrer"
+              [href]="target.href"
+              [attr.target]="target.internal ? null : '_blank'"
+              [attr.rel]="target.internal ? null : 'noopener noreferrer'"
               class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
               Register
             </a>

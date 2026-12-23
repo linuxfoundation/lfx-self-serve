@@ -3,12 +3,21 @@
 
 import type { MEETING_ALLOWED_VOTING_STATUSES } from '../constants/committees.constants';
 import type { PUBLIC_SELF_REGISTRATION_RESPONSE_KEYS } from '../constants/meeting-registrant.constants';
-import type { MEETING_COMPOSER_SECTIONS, MEETING_REMOVAL_SOURCES, PAST_MEETING_SORT, MEETING_FEATURE_BY_KEY } from '../constants/meeting.constants';
+import type {
+  MEETING_COMPOSER_SECTIONS,
+  MEETING_REMOVAL_SOURCES,
+  PAST_MEETING_SORT,
+  MEETING_FEATURE_BY_KEY,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+  PUBLIC_PAST_MEETING_INCLUDE_HOSTS,
+} from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
-import type { TagSeverity } from './components.interface';
+import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
+import type { UiChoiceboxIconTone } from './uikit.interface';
 
 // ============================================================================
 // V1 Legacy Summary Interfaces (still used by transformV1SummaryToV2)
@@ -222,7 +231,7 @@ export interface MeetingOrganizerChipModel {
 }
 
 /** Visible status wording for a guest row. `Invite declined` is a calendar/Zoom invite decline, not an RSVP. */
-export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending';
+export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending' | 'Needs reconfirmation';
 
 /** Role label a guest carries in the guest panel: a listed organizer, a Meeting Host who isn't one, or neither. */
 export type MeetingGuestRole = 'organizer' | 'host' | null;
@@ -262,6 +271,14 @@ export interface Meeting {
   modified_at: string;
   /** Write access permission for current user (response only) */
   organizer?: boolean;
+  /**
+   * Whether the current user may review, edit and approve this past meeting's AI summary (response only).
+   * Maps to the FGA relation `v1_past_meeting#summary_approver` (`organizer or host`), which the meeting
+   * service's summary PUT rule also checks. Wider than `organizer`: a Meeting Host holds it without being
+   * able to update or delete the meeting. Only set on past-meeting responses; readers go through
+   * `canReviewPastMeetingSummary`, which also accepts `organizer`.
+   */
+  can_review_summary?: boolean;
   /**
    * The meeting creator, used to display the organizer's name (response only).
    * Present on the indexed `v1_meeting` list projection; the ITX detail payload and
@@ -378,10 +395,29 @@ export interface Meeting {
    */
   invited_via_committee?: boolean;
   /**
-   * Total registrant count. `GET /public/api/meetings/:id` sets it for an invitee who is not an
-   * organizer, so they see how many are invited even when the guest list is hidden from them.
+   * Total registrant count. Public meeting detail sets it for non-organizer invitees by default, and for
+   * organizers and invitees with `include=join_page`, from the count-only query so the join page can show
+   * how many are invited without loading the guest list. Unset when the count query fails.
    */
   registrant_count?: number;
+  /**
+   * The meeting's host-flagged registrants (response only), with `include=join_page` on public meeting detail.
+   * Only organizers or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list receive it; verified-alias-only invitees do not. Public past-meeting detail also sets it, from the
+   * host participants, for organizers and the people on the participant list. Unset when the query fails.
+   */
+  roster_hosts?: MeetingHostCandidate[];
+  /**
+   * Whether the viewer may open the guest list (response only), with `include=join_page` on public meeting detail's
+   * full-access tiers: organizers, or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list. False for a verified-alias-only invitee, whom `/my-meeting-registrants` gives an empty list. Unset elsewhere.
+   */
+  can_view_guests?: boolean;
+  /**
+   * Series timeline for a recurring meeting (response only). Public meeting detail with `include=join_page`
+   * sets it on full-access tiers with the same body as `/occurrences`. Unset when the query fails.
+   */
+  series_timeline?: PublicMeetingOccurrencesResponse;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
   individual_registrants_count?: number;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
@@ -405,6 +441,9 @@ export interface Meeting {
    * no future occurrence exists. Lets recurring cards show the next scheduled date instead of the
    * series origin (`start_time`) when the list payload's `occurrences` array isn't usable. */
   next_occurrence_start_time?: string;
+  /** Schedule changes after which RSVPs recorded earlier no longer apply to the dates they cover.
+   * Present on the ITX detail payload and the indexed meeting record; absent when the schedule never changed. */
+  response_resets?: MeetingResponseReset[];
   /**
    * Cancelled occurrence IDs — the canonical `occurrence_id` keys (each the occurrence start
    * as a 10-digit Unix-second timestamp, per the upstream meeting-service contract; distinct
@@ -422,10 +461,14 @@ export interface Meeting {
    * Null confirms no response; undefined means enrichment was unavailable (or another endpoint).
    * A date-scoped response may not apply to the meeting's current/next occurrence. */
   my_rsvp?: MeetingRsvp | null;
+  /** The viewer's latest answer for the shown date that a schedule change has since made stale. Set only when `my_rsvp` is
+   * null, so the UI can say the answer needs reconfirmation and what it was. */
+  my_previous_rsvp?: MeetingRsvp | null;
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
-  /** Viewer's RSVPs from active registrations (/api/user/meetings only); [] confirms none, undefined means unavailable. */
+  /** Viewer's RSVPs from active registrations, enriched by /api/user/meetings and public meeting detail with
+   * `include=join_page` for invitees when invite responses are enabled; [] confirms none, undefined means unavailable. */
   my_rsvps?: MeetingRsvp[];
   /** Project name — populated on query-service list payloads; on the authenticated detail
    * response (`GET /api/meetings/:uid`) it is populated via BFF enrichment and is
@@ -460,6 +503,8 @@ export interface MeetingOccurrence {
   duration: number;
   /** Occurrence status ("available" or "cancel") */
   status?: string;
+  /** Cancellation flag on the query-service `v1_meeting` index, where `status` is unset */
+  is_cancelled?: boolean;
   /** Total registrant count for this occurrence */
   registrant_count?: number;
   /** "Yes" responses for this occurrence; set by the v1_meeting index only */
@@ -479,6 +524,24 @@ export interface MeetingOccurrence {
   recurrence?: MeetingRecurrence | null;
   /** Guest responses for this date; organizers only, with `include=attendance`. */
   rsvp_summary?: MeetingRsvpSummary;
+  /**
+   * Set only when this occurrence's effective time comes from a single-occurrence override (a
+   * moved occurrence) rather than the series' base recurrence pattern. Absent for every other
+   * occurrence, including the first occurrence of a new all-following schedule — that's a visible
+   * schedule change, not a silent one. Present on the live ITX detail payload this app's meeting
+   * GET actually hydrates from (linuxfoundation/lfx-v2-meeting-service#386); not yet populated on
+   * the indexed query-service payload (linuxfoundation/lfx-v2-meeting-service#385 is the list-view
+   * half of the same feature). See linuxfoundation/lfx-self-serve-ops#2143.
+   */
+  overridden?: OccurrenceOverrideInfo;
+}
+
+/** A single-occurrence override's original (pre-move) time — see {@link MeetingOccurrence.overridden}. */
+export interface OccurrenceOverrideInfo {
+  /** The occurrence ID (unix timestamp as string) this override replaced */
+  original_occurrence_id: string;
+  /** original_occurrence_id resolved to RFC3339 */
+  original_start_time: string;
 }
 
 /**
@@ -623,6 +686,9 @@ export interface RegistrantEmailExtraction {
   skippedNoEmail: number;
 }
 
+/** Whether a guest's attendance is required or optional */
+export type MeetingGuestAttendance = 'required' | 'optional';
+
 /**
  * Meeting registrant information from microproxy service
  * @description Individual registrant/guest for a meeting
@@ -640,6 +706,8 @@ export interface MeetingRegistrant {
   last_name: string;
   /** Whether this registrant has host access */
   host: boolean;
+  /** `optional` for an optional guest; absent means required */
+  attendance?: MeetingGuestAttendance;
   /** Registrant's job title */
   job_title: string | null;
   /** Registrant's organization name */
@@ -698,6 +766,8 @@ export interface MeetingRegistrant {
   attended: boolean | null;
   /** Registrant's RSVP (only included when include_rsvp=true) */
   rsvp?: MeetingRsvp | null;
+  /** The registrant's latest answer for the requested date that a schedule change has since made stale; set only when `rsvp` is null. */
+  previous_rsvp?: MeetingRsvp | null;
 }
 
 /**
@@ -797,6 +867,8 @@ export interface CreateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted means required */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string;
   /** User's organization */
@@ -856,6 +928,8 @@ export interface UpdateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted on update keeps the stored value */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string | null;
   /** User's organization */
@@ -892,6 +966,10 @@ export interface MeetingRegistrantWithState extends MeetingRegistrant {
   rsvpStatus?: RsvpResponse;
   /** Added through "Add myself"; the only guest whose LFID and avatar go on the create body */
   selfAdded?: boolean;
+  /** Set by the composer when the organizer explicitly toggles Meeting Host, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  hostEdited?: boolean;
+  /** Set by the composer when the organizer explicitly changes attendance, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  attendanceEdited?: boolean;
 }
 
 /**
@@ -958,6 +1036,103 @@ export interface ComposerGuestRow {
    * can be removed: upstream cannot exclude a series guest from a single occurrence, so those are read-only.
    */
   removable: boolean;
+}
+
+/** A guest row in the redesigned composer: the shared row plus the `You` badge and the line after the email. */
+export interface ComposerRedesignGuestRow extends ComposerGuestRow {
+  /** Whether the guest is the signed-in user. */
+  isSelf: boolean;
+  /** `{email} · {meta}`: how the guest got here (group, series) or who they are, with empty parts dropped. */
+  subline: string;
+  /** Whether the row offers to resend the guest's invite: an edit, with the guest saved upstream. */
+  canResend: boolean;
+  /** Whether a resend for this guest is in flight. */
+  resending: boolean;
+}
+
+/** An address read from a pasted guest list, with the display name from a `Name <email>` entry ('' when there was none). */
+export interface NamedEmailAddress {
+  name: string;
+  email: string;
+}
+
+/** What a chip in the composer's guests input stands for: a directory person, an address not in the directory, or text that isn't an address. */
+export type ComposerGuestChipKind = 'person' | 'email' | 'invalid';
+
+/** A chip in the composer's guests input, carrying what the guest list needs once it is added. */
+export interface ComposerGuestChip {
+  kind: ComposerGuestChipKind;
+  /** The address as typed or found; the chip's identity, compared without case. */
+  email: string;
+  first_name: string;
+  last_name: string;
+  job_title: string | null;
+  org_name: string | null;
+  username: string | null;
+  /** The person's name for a `person` chip, the address otherwise. */
+  label: string;
+  initials: string;
+}
+
+/** A directory person in the guests input's dropdown. */
+export interface ComposerGuestOption {
+  email: string;
+  name: string;
+  /** `email · company`, without the company when it is unknown. */
+  subline: string;
+  initials: string;
+  /** Already on the meeting: shown ticked and can't be picked. */
+  invited: boolean;
+  /** In the field as a chip. */
+  selected: boolean;
+  /** Linked to an LF account: has a username. */
+  lfAccount: boolean;
+  chip: ComposerGuestChip;
+}
+
+/** A group in the redesigned composer's picker or its selected list. */
+export interface ComposerGroupRow {
+  uid: string;
+  name: string;
+  /** `{category} · {n} members`, with unknown parts dropped. */
+  meta: string;
+  /** Whether the voting-status filter applies to this group. */
+  voting: boolean;
+  /** Font Awesome class for the group's category. */
+  icon: string;
+  /** Emails of the group's members no longer on the guest list; set only when some are missing. */
+  missing?: string[];
+}
+
+/** A selected group's members against the guest list. */
+export interface ComposerGroupRoster {
+  total: number;
+  /** Emails of members who are not invited. */
+  missing: string[];
+}
+
+/** Where a composer menu opens from its trigger, and how tall it may grow there. */
+export interface ComposerMenuPlacement {
+  /** Whether it opens above the trigger. */
+  up: boolean;
+  /** Height cap in px, so it stays inside the visible part of the step. */
+  maxHeight: number;
+}
+
+/** The vertical extent of an element on screen, in px. */
+export interface ComposerMenuSpan {
+  top: number;
+  bottom: number;
+}
+
+/** The icon chip on a redesigned composer access tile (visibility or join restriction). */
+export interface ComposerAccessIcon {
+  /** Icon at rest. */
+  icon: string;
+  /** Icon once the tile is chosen. */
+  checkedIcon: string;
+  /** Chip fill once the tile is chosen. */
+  tone: UiChoiceboxIconTone;
 }
 
 /**
@@ -1064,6 +1239,36 @@ export interface BatchRegistrantOperationResponse<T = unknown> {
     successful: number;
     failed: number;
   };
+  /**
+   * Guests added successfully but without the link to the group they were picked from.
+   * @description Present only on a registrant create that had such guests. The meeting's committee link could not be
+   * made (the group is not attached to the meeting, or has no v1 counterpart upstream), so each guest was added as a
+   * direct guest. The organizer needs to be told, because re-saving the meeting does not restore the link (PCC-1745).
+   */
+  without_group?: GuestWithoutGroup[];
+}
+
+/**
+ * A guest added to a meeting without the group link they were picked with
+ */
+export interface GuestWithoutGroup {
+  /** Email of the guest as sent in the request */
+  email: string;
+  /** v2 UID of the group the guest was picked from */
+  committee_uid: string;
+  /** Name of the group, when the meeting carries it */
+  committee_name?: string;
+}
+
+/**
+ * A guest the BFF stripped the group link from before the create, with the position and the reason.
+ * @description Server-side working shape behind `GuestWithoutGroup`; `index` lines it up with the batch results.
+ */
+export interface RegistrantWithoutGroup extends GuestWithoutGroup {
+  /** Position of the guest in the registrants sent upstream */
+  index: number;
+  /** `no_v1_mapping`: the group is on the meeting but has no v1 counterpart. `not_in_meeting`: the UID is not one of the meeting's groups. */
+  reason: 'no_v1_mapping' | 'not_in_meeting';
 }
 
 /**
@@ -1149,6 +1354,10 @@ export interface PastMeeting extends Meeting {
   ai_summary_awaiting_approval?: boolean;
   /** Uid of the summary those flags describe — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
   ai_summary_uid?: string;
+  /** Whether the organizer deleted the recording — /api/user/past-meetings?include=artifacts only */
+  recording_deleted?: boolean;
+  /** Whether the organizer deleted the AI summary — /api/user/past-meetings?include=artifacts only */
+  ai_summary_deleted?: boolean;
 }
 
 /** Angular router target for navigating to a specific meeting occurrence. */
@@ -1559,7 +1768,7 @@ export interface MeetingCancelOccurrenceResult {
   error?: string;
 }
 
-/** Request body for canceling a single occurrence of a recurring meeting */
+/** Request body for canceling a single occurrence of a recurring meeting, or deleting a whole meeting */
 export interface CancelMeetingOccurrenceRequest {
   /** Note included in the cancellation emails sent to guests */
   note?: string;
@@ -1671,11 +1880,77 @@ export interface RecordingFile {
   platform_meeting_id: string;
 }
 
+/** A past meeting artifact an organizer can delete. */
+export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
+
+/** How a past meeting artifact is named in buttons, tooltips and confirmations. */
+export interface PastMeetingArtifactCopy {
+  /** Sentence-start name, e.g. "AI summary". */
+  title: string;
+  /** Mid-sentence name, e.g. "AI summary" or "recording". */
+  noun: string;
+}
+
+/** Confirmation copy for deleting one past meeting artifact. */
+export interface PastMeetingArtifactDeleteConfirmation {
+  header: string;
+  message: string;
+  acceptLabel: string;
+}
+
+/**
+ * Deletion marker on a past meeting artifact. lfx-v2-meeting-service keeps the indexed record after an
+ * organizer deletes the artifact, with its links and content stripped, so the UI can say it was deleted.
+ */
+export interface PastMeetingArtifactTombstone {
+  /** When the organizer deleted the artifact; absent while it exists. */
+  deleted_at?: string;
+  /** The organizer who deleted it; the index keeps only these fields, never the email or profile picture. */
+  deleted_by?: PastMeetingArtifactDeletedBy;
+}
+
+/** User reference of the organizer who deleted a past meeting artifact, as lfx-v2-meeting-service indexes it. */
+export interface PastMeetingArtifactDeletedBy {
+  user_id?: string;
+  username?: string;
+  name?: string;
+}
+
+/** One past meeting artifact an organizer asked to delete. */
+export interface PastMeetingArtifactDeleteRequest {
+  kind: PastMeetingArtifactKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+  /** Uid of the summary; required when `kind` is `summary`. */
+  summaryUid?: string;
+}
+
+/** The artifacts an organizer can restore: Zoom has no restore for an AI summary, so only the recording and the transcript. */
+export type PastMeetingArtifactRestoreKind = Exclude<PastMeetingArtifactKind, 'summary'>;
+
+/** One deleted past meeting artifact an organizer asked to restore. */
+export interface PastMeetingArtifactRestoreRequest {
+  kind: PastMeetingArtifactRestoreKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+}
+
+/** Review status badge on a past meeting's AI summary button, e.g. "Approved" or "Pending". */
+export interface PastMeetingSummaryStatusBadge {
+  label: string;
+  severity: BadgeSeverity;
+}
+
+/** What an artifact dialog closes with once the organizer deleted its artifact. */
+export interface PastMeetingArtifactDeletedResult {
+  deleted: PastMeetingArtifactKind;
+}
+
 /**
  * Past meeting recording information
  * @description Recording data for a completed past meeting
  */
-export interface PastMeetingRecording {
+export interface PastMeetingRecording extends PastMeetingArtifactTombstone {
   /** Unique identifier for the recording */
   uid: string;
   /** Past meeting UID this recording belongs to */
@@ -1704,7 +1979,7 @@ export interface PastMeetingRecording {
  * separate query-service resource (v1_past_meeting_transcript) from recordings —
  * they are NOT part of PastMeetingRecording.recording_files.
  */
-export interface PastMeetingTranscript {
+export interface PastMeetingTranscript extends PastMeetingArtifactTombstone {
   /** Resource id (equals meeting_and_occurrence_id for transcripts) */
   id?: string;
   /** Original meeting UID */
@@ -1746,6 +2021,12 @@ export interface TranscriptCue {
   text: string;
 }
 
+/** A transcript cue with its speaker's photo resolved once, for the transcript dialog. */
+export interface TranscriptCueRow extends TranscriptCue {
+  /** Photo URL from the matching participant, or empty for initials. */
+  photo: string;
+}
+
 /**
  * Summary data for a past meeting
  * @description Contains the AI-generated summary content and metadata
@@ -1780,7 +2061,7 @@ export interface ZoomSummaryConfig {
  * Past meeting summary information
  * @description AI-generated summary data for a completed past meeting
  */
-export interface PastMeetingSummary {
+export interface PastMeetingSummary extends PastMeetingArtifactTombstone {
   /** Unique identifier for the summary */
   uid: string;
   /** Original meeting UID */
@@ -1851,6 +2132,44 @@ export interface MeetingRsvpSummary {
 export type MeetingRsvpSummaries = Record<string, MeetingRsvpSummary>;
 
 /**
+ * The viewer's RSVPs and active registrations, as the BFF reads them to set `my_rsvp` on a meeting list
+ */
+export interface ViewerRsvpLookup {
+  /** Every RSVP of the viewer, by identity and by registrant id */
+  userRsvps: MeetingRsvp[];
+  /** The viewer's active registrations */
+  activeRegistrants: {
+    /** Registrant uids */
+    uids: Set<string>;
+    /** Meetings the viewer is registered to */
+    meetingIds: Set<string>;
+    /** Meetings the viewer is registered to through a committee */
+    committeeMeetingIds: Set<string>;
+    /** Registrant uids by meeting id */
+    uidsByMeeting: Map<string, string[]>;
+  };
+}
+
+/**
+ * Guest responses of one upcoming meeting the viewer organizes, for its meetings-home rows
+ * @description `rsvp_summary` is the count of the row without an occurrence; `occurrences` is keyed by occurrence id.
+ */
+export interface MeetingRsvpSummaryPatch {
+  /** Count for the series or one-off row, when the meeting has one */
+  rsvp_summary?: MeetingRsvpSummary;
+  /** Counts of the occurrence rows, by occurrence id */
+  occurrences: MeetingRsvpSummaries;
+}
+
+/**
+ * Response of GET /api/meetings/rsvp-summaries
+ * @description Keyed by meeting id; meetings the viewer does not organize, or whose lookup failed, are left out.
+ */
+export interface MeetingRsvpSummariesResponse {
+  data: Record<string, MeetingRsvpSummaryPatch>;
+}
+
+/**
  * One meetings-home row of a meeting the viewer organizes, as the BFF tallies it
  */
 export interface MeetingRsvpSummaryRow {
@@ -1891,6 +2210,30 @@ export interface RsvpCounts {
   total: number;
 }
 
+/** A meeting's `response_resets` with the date a one-off meeting's answers are judged against (its own start). */
+export interface MeetingResponseResets {
+  resets: MeetingResponseReset[];
+  /** Set for a non-recurring meeting only; recurring meetings are judged per requested occurrence. */
+  oneOffOccurrenceId?: string;
+}
+
+/**
+ * A schedule change after which RSVPs recorded before `reset_at` no longer apply to the dates it covers.
+ * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
+ * kept but ignored once a reset covers their date.
+ */
+export interface MeetingResponseReset {
+  /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
+  from_occurrence_id: string;
+  /** SEQUENCE of the updated invite that asked guests to confirm again. A response counts only if it answered an invite
+   * with at least this SEQUENCE. Absent on resets recorded before sequences were tracked, which fall back to `reset_at`. */
+  ics_sequence?: number;
+  /** When true only `from_occurrence_id` is covered; otherwise that date and every later one */
+  single_occurrence?: boolean;
+  /** RFC3339 time the reset was recorded; only used to judge resets that carry no `ics_sequence` */
+  reset_at: string;
+}
+
 /**
  * Meeting RSVP information
  * @description User's RSVP response for a meeting
@@ -1924,6 +2267,8 @@ export interface MeetingRsvp {
   updated_at?: string;
   /** Timestamp of the RSVP response */
   response_date?: string;
+  /** SEQUENCE of the invite this response answered; absent when unknown (older records, or a reply that did not say) */
+  ics_sequence?: number | null;
 }
 
 /**
@@ -2000,6 +2345,8 @@ export interface ITXMeetingResponseResult {
   created_at: string;
   /** Last update timestamp */
   updated_at: string;
+  /** SEQUENCE of the invite the response answers; absent when unknown */
+  ics_sequence?: number;
 }
 
 // ============================================================================
@@ -2075,6 +2422,12 @@ export interface PublicPastMeetingResponse {
  * Fields absent upstream are omitted rather than returned as `undefined`.
  */
 export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS)[number]>>;
+
+/** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
+export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
+
+/** An `include` value of public past meeting detail: `hosts` returns only the host participants (#6979). */
+export type PublicPastMeetingInclude = typeof PUBLIC_PAST_MEETING_INCLUDE_HOSTS;
 
 /**
  * Response from the public live/upcoming meeting endpoint.
@@ -2248,7 +2601,17 @@ export interface PublicCalendarMeeting {
   duration: number;
   /** IANA timezone (e.g. "America/New_York") */
   timezone: string;
-  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts */
+  /** Meeting type (e.g. "Board", "Technical"); drives chip colour and the type label */
+  meeting_type: string | null;
+  /** Invite-only: listed on the calendar, but only invited guests can join */
+  restricted: boolean;
+  /** Series recurrence pattern; null for a one-time meeting and on past-occurrence rows, which carry none upstream */
+  recurrence: MeetingRecurrence | null;
+  /** Agenda; only on live-series rows of non-restricted meetings, matching `GET /public/api/meetings/:id` */
+  description?: string;
+  /** RFC3339 start of the next upcoming occurrence with schedule edits applied; live-series rows only. Anchors date expansion when `occurrences` is empty. */
+  next_occurrence_start_time?: string;
+  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts; see `isMeetingOccurrenceCancelled` for cancelled ones */
   occurrences?: MeetingOccurrenceSummary[];
   /** Cancelled occurrence IDs from the live series (10-digit Unix-second keys) */
   cancelled_occurrences?: string[];
@@ -2283,8 +2646,8 @@ export interface PublicProjectMeetingsResponse {
   meetings: PublicCalendarMeeting[];
   /** Number of entries in `meetings` */
   total: number;
-  /** Slim project envelope; `name` is empty for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
-  project: { uid: string; name: string };
+  /** Slim project envelope; `name` is empty and `logo_url` null for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
+  project: { uid: string; name: string; logo_url: string | null };
 }
 
 /** Confidence-driven tab in the attendance reconciliation drawer */
@@ -2295,6 +2658,8 @@ export interface MeetingRegistrantOperationResult {
   type: 'add' | 'update' | 'delete';
   success: number;
   failed: number;
+  /** Guests added without their group link; only set on an `add` where the server reported some (PCC-1745). */
+  withoutGroup?: GuestWithoutGroup[];
 }
 
 /** Aggregated outcome of the attachment deletions, file uploads, and link creations run on submit. */
@@ -2304,8 +2669,8 @@ export interface MeetingAttachmentOperationResults {
   links: { successes: MeetingAttachment[]; failures: { linkName: string; error: unknown }[] };
 }
 
-/** Whether the meeting composer is creating a new meeting or editing an existing one. */
-export type MeetingComposerMode = 'create' | 'edit';
+/** Whether the meeting composer is creating a new meeting, editing an existing one, or duplicating a past/existing one into a new draft. */
+export type MeetingComposerMode = 'create' | 'edit' | 'duplicate';
 
 /**
  * Identifier of a meeting composer section.
@@ -2319,6 +2684,16 @@ export type MeetingComposerSectionId = (typeof MEETING_COMPOSER_SECTIONS)[number
  * section or renaming one of its fields fails the build here instead of drifting silently.
  */
 export type MeetingComposerSection = (typeof MEETING_COMPOSER_SECTIONS)[number];
+
+/** One row of the redesigned composer's start-time list. */
+export interface MeetingTimeSlot {
+  /** 12-hour label, e.g. `9:30 AM`. */
+  label: string;
+  /** Value written to `startTime`; a stored time keeps its own spelling. */
+  value: string;
+  /** Minutes after midnight, for ordering and matching. */
+  minuteOfDay: number;
+}
 
 /**
  * A rail row's derived display state for one composer section.
@@ -2362,12 +2737,33 @@ export interface MeetingComposerPreviewDateChip {
   month: string;
 }
 
+/** The composer preview's organizer line and the full list of names behind it. */
+export interface MeetingComposerPreviewOrganizer {
+  /** `Organized by You +2` */
+  label: string;
+  /** Every name the label stands for, comma-separated. */
+  tip: string;
+}
+
+/** A guest as the composer preview's organizer line reads it. */
+export interface MeetingComposerPreviewHost {
+  name: string;
+  email: string;
+  host: boolean;
+}
+
 /** A label + icon pair rendered as one row in the composer preview. */
 export interface MeetingComposerPreviewRow {
   label: string;
   icon: string;
   /** Set only where the icon renders as a filled chip (visibility), matching its card in the form. */
   color?: string;
+}
+
+/** Options for `MeetingComposerFormService.initialize()` that differ between composer surfaces. */
+export interface MeetingComposerInitOptions {
+  /** Create only: recording and AI summary start on. Meant for the redesigned modal; the drawer leaves it off. */
+  featureDefaultsOn?: boolean;
 }
 
 /**
@@ -2377,8 +2773,18 @@ export interface MeetingComposerPreviewRow {
  */
 export interface MeetingComposerContext {
   mode: MeetingComposerMode;
-  /** Required in edit mode — the meeting being edited. */
+  /**
+   * Required in edit mode — the meeting being edited.
+   * @description Also used by duplicate mode when the source is an upcoming (live) meeting;
+   * use `sourcePastMeetingUid` instead when the source is a past meeting.
+   */
   meetingUid?: string;
+  /**
+   * Duplicate mode only: the past meeting record to seed the form from, when the source is a
+   * past meeting rather than a live one. Guests are still fetched from the source's live
+   * `meeting_id`, not from past-meeting attendance.
+   */
+  sourcePastMeetingUid?: string;
   /** Group/committee the meeting is scoped to; in create mode it pre-fills and locks the committees field. */
   committeeUid?: string;
   /**
@@ -2409,6 +2815,38 @@ export interface MeetingComposerEditScope {
   kind: RecurringMeetingEditScope;
   /** Set for `occurrence` only. */
   label?: string;
+}
+
+/** What the redesigned composer's scope note says an edit changes. */
+export interface MeetingComposerScopeNote {
+  /** `single` is a one-time meeting; the other two are the scopes of a recurring one. */
+  kind: 'single' | RecurringMeetingEditScope;
+  /** Title of the meeting as loaded. */
+  title: string;
+  /** Saved start of the meeting or occurrence; absent for a series. */
+  label?: string;
+}
+
+/** An occurrence moved off its pattern date, as the composer's whole-series save warning lists it. */
+export interface MeetingComposerMovedOccurrence {
+  occurrenceId: string;
+  /** Short date it was scheduled on, in the meeting's time zone. */
+  originalDate: string;
+  /** Short date it was moved to. */
+  currentDate: string;
+}
+
+/** What the redesigned composer's delete dialog shows about the meeting it deletes. */
+export interface MeetingComposerDeleteDialogData {
+  meeting: Meeting;
+  /** Registered guests the delete notifies, as saved; `null` when the meeting carries no count. */
+  guestCount: number | null;
+}
+
+/** Project the redesigned composer names above its title. */
+export interface MeetingComposerProjectLabel {
+  name: string;
+  logoUrl: string;
 }
 
 /** Options for the show-attendees lock (`isShowMeetingAttendeesLocked` and its helpers). */

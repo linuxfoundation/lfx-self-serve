@@ -23,7 +23,7 @@ export function tierRibbonClasses(tierClass: MembershipTierClass | null | undefi
     return 'bg-gray-100 text-gray-600';
   }
 
-  if (rowKind === 'non_member') {
+  if (rowKind === 'non_member' || rowKind === 'lf_membership_unknown') {
     return 'bg-amber-50 text-amber-700 border border-amber-200';
   }
 

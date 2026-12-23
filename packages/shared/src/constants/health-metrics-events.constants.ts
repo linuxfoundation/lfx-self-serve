@@ -124,6 +124,9 @@ export const HEALTH_METRICS_EVENTS_BLANK: HealthMetricsL2Blank = {
 /** Prefix for a section's DOM id; the fragment is the bare section key. */
 export const HEALTH_METRICS_EVENTS_SECTION_ID_PREFIX = 'sec-evt-';
 
+/** Sections that only apply in year to date: the tab hides them, and their sub-nav entries, for a completed year. */
+export const HEALTH_METRICS_EVENTS_YTD_ONLY_SECTIONS: readonly HealthMetricsEventsSectionKey[] = ['forecast'];
+
 /** Sections whose body reads data, so a deep link waits for them. Each section's issue adds its key. */
 export const HEALTH_METRICS_EVENTS_DATA_SECTIONS = [
   'kpi',
@@ -165,7 +168,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_WITHHELD_GOAL_RATIO = 10;
 /** Words in an event's city or location that dbt reads as a virtual event; such a city names no place. */
 export const HEALTH_METRICS_EVENTS_VIRTUAL_PLACE_TERMS: readonly string[] = ['online', 'virtual'];
 
-/** Rows per page of the forecast's upcoming events, past events and revenue by event. */
+/** Rows per page of the Events tab's past events and revenue by event. */
 export const HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE = 10;
 
 /** The at-a-glance tooltip on Participating companies. */

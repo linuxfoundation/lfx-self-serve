@@ -1,6 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
-import { COMMITTEE_WRITE_FEATURES } from '@lfx-one/shared/constants';
+import { COMMITTEE_WRITE_FEATURES, PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
 import type { EntityWithProject } from '@lfx-one/shared/interfaces';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
@@ -50,7 +50,7 @@ import { hasMeetingWriteAccess, probeCommitteeWriters, resolveEntityWriteSlug, r
  * two-step approach works for both SPA navigation and full-page-load (SSR) scenarios where
  * MessageService.add() on the server has no client-side effect.
  * A transient fetch failure (status 0/408/429/5xx, per isTransientHttpError) is retried once
- * via retryTransientHttpError; if it still fails, the redirect carries `_notice=error` instead —
+ * via retryTransientHttpError (the project leg inside ProjectService's shared lookup entry); if it still fails, the redirect carries `_notice=error` instead —
  * AppComponent shows a "couldn't verify access, try again" error toast, so a server blip is
  * never silent and never misreported as a permission denial. The one non-HTTP signal in that
  * class: the BFF omits `meetingCoordinator` (HTTP 200, field undefined) when its coordinator FGA
@@ -182,8 +182,12 @@ export const writerGuard: CanActivateFn = (route: ActivatedRouteSnapshot) => {
 
       // getProjectStrict (not getProject): it propagates the HttpErrorResponse so a transient
       // BFF failure classifies as `_notice=error` instead of a mislabeled "Access Denied".
-      return projectService.getProjectStrict(slug, { meetingCoordinator: writeFeature === 'meetings' }).pipe(
-        retryTransientHttpError(),
+      // PROJECT_ACCESS_LOOKUP (#6980) is the same entry the selected-project guards and
+      // ProjectContextService request on page load, so this leg rides their request. It carries
+      // the meeting_coordinator answer every write feature may read, though only 'meetings' does.
+      // Its one transient retry runs inside that shared entry, so a recovered blip reaches this
+      // guard and the page's lookups alike — no second retry here.
+      return projectService.getProjectStrict(slug, PROJECT_ACCESS_LOOKUP).pipe(
         switchMap((project) => {
           if (project.writer === true) {
             return of(true as const);

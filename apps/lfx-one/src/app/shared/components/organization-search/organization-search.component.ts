@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEveryRender, Component, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
+import { afterEveryRender, Component, computed, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { normalizeToUrl, OrganizationResolveResult, OrganizationSuggestion } from '@lfx-one/shared';
@@ -29,6 +29,8 @@ export class OrganizationSearchComponent {
   public styleClass = input<string>();
   public inputStyleClass = input<string>();
   public panelStyleClass = input<string>();
+  /** Raises the suggestions above a CDK modal, whose container sits at z-index 10000. */
+  public baseZIndex = input<number>(0);
   public dataTestId = input<string>('organization-search');
   /** Forwarded to the search box so a parent `<label for>` can name it. */
   public inputId = input<string>();
@@ -72,6 +74,11 @@ export class OrganizationSearchComponent {
    *  so the control always holds what the box shows. Defaults to true, which leaves every existing
    *  consumer's behavior unchanged. */
   public resolveOnSelect = input<boolean>(true);
+  /** When true, the search also lists CDP companies matched on part of their name (`cdp_partial=true`), under
+   *  their CDP name with a CDP id and no domain, so a pick takes the resolved-id path with no website prompt. Only
+   *  the work-history dialogs set it: they store the id. Defaults to false, which leaves every other consumer's
+   *  request unchanged. */
+  public includeCdpPartial = input<boolean>(false);
 
   public readonly onOrganizationSelect = output<OrganizationSuggestion>();
   public readonly onOrganizationResolved = output<OrganizationResolveResult>();
@@ -99,6 +106,8 @@ export class OrganizationSearchComponent {
   /** resolveOnSelect=false only: the name just picked. PrimeNG writes it back into the box, and the debounced
    *  search would then look up the name the user already chose; that one search is skipped. */
   private pickedTerm: string | null = null;
+  /** Last query the user typed, restored when an ambiguous pick is rejected (PrimeNG writes the pick first). */
+  private typedQuery = '';
 
   // True once the typed query has diverged from selectedName and been synced to the parent
   // form as free text. Kept separate from the string comparison in onSearchComplete so a
@@ -117,6 +126,23 @@ export class OrganizationSearchComponent {
 
   // Initialize suggestions as a signal based on search query changes
   protected suggestions: Signal<OrganizationSuggestion[]>;
+
+  protected readonly pickerSuggestions = computed(() => {
+    const suggestions = this.suggestions();
+    if (!this.includeCdpPartial()) return suggestions;
+
+    const nameCounts = new Map<string, number>();
+    for (const org of suggestions) {
+      if (org.id && !org.domain.trim()) {
+        const name = org.name.trim().toLowerCase();
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+      }
+    }
+    return suggestions.map((org) => {
+      const ambiguous = !!org.id && !org.domain.trim() && (nameCounts.get(org.name.trim().toLowerCase()) ?? 0) > 1;
+      return { ...org, ambiguous };
+    });
+  });
 
   public constructor() {
     afterEveryRender(() => {
@@ -185,7 +211,7 @@ export class OrganizationSearchComponent {
           }
         }
 
-        return this.organizationService.searchOrganizations(trimmedTerm);
+        return this.organizationService.searchOrganizations(trimmedTerm, { includeCdpPartial: this.includeCdpPartial() });
       }),
       catchError(() => of([]))
     );
@@ -255,6 +281,7 @@ export class OrganizationSearchComponent {
       return;
     }
 
+    this.typedQuery = event.query;
     this.organizationForm.get('organizationSearch')?.setValue(event.query);
     this.mirrorTypedText(event.query);
   }
@@ -291,6 +318,13 @@ export class OrganizationSearchComponent {
 
   public onOrganizationSelected(event: AutoCompleteSelectEvent): void {
     const selectedOrganization = event.value as OrganizationSuggestion;
+    if ('ambiguous' in selectedOrganization && selectedOrganization.ambiguous) {
+      // PrimeNG still commits a disabled option to the box (see UserSearchComponent), so put the typed query back;
+      // emitting lets the stale-selection listener re-sync the parent controls to it.
+      this.organizationForm.get('organizationSearch')?.setValue(this.typedQuery);
+      this.mirrorTypedText(this.typedQuery);
+      return;
+    }
 
     // Invalidate any resolve still in flight from a previous selection and clear the id
     // control up front, before the new selection resolves — otherwise a stale id (from a
@@ -312,6 +346,7 @@ export class OrganizationSearchComponent {
       domain: selectedOrganization.domain,
       logo: selectedOrganization.logo,
       id: selectedOrganization.id,
+      cdpPartial: selectedOrganization.cdpPartial,
     });
 
     // Update form controls if they are specified

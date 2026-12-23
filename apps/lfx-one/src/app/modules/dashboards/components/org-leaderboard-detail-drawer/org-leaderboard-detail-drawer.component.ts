@@ -21,6 +21,7 @@ import type {
 import { orgLeaderboardDetailCategoryRows } from '@lfx-one/shared/utils';
 import { OrgLensProjectDetailService } from '@services/org-lens-project-detail.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -36,7 +37,7 @@ import { catchError, combineLatest, map, Observable, of, startWith, switchMap } 
  */
 @Component({
   selector: 'lfx-org-leaderboard-detail-drawer',
-  imports: [DecimalPipe, DrawerModule, SkeletonModule, TooltipModule],
+  imports: [DecimalPipe, DrawerModule, DrawerOverlayDirective, SkeletonModule, TooltipModule],
   templateUrl: './org-leaderboard-detail-drawer.component.html',
 })
 export class OrgLeaderboardDetailDrawerComponent {

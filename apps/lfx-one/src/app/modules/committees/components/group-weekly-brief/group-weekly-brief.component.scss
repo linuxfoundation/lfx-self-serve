@@ -1,0 +1,21 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// The week badge moves under the title when the brief is narrow.
+.gwb {
+  container: gbrief / inline-size;
+}
+
+.gwb-week-below {
+  display: none;
+}
+
+@container gbrief (max-width: 520px) {
+  .gwb-week-right {
+    display: none;
+  }
+
+  .gwb-week-below {
+    display: inline-flex;
+  }
+}

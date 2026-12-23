@@ -4,11 +4,12 @@
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveEmployeeView } = vi.hoisted(() => ({ resolveEmployeeView: vi.fn() }));
+const { resolveEmployeeView, getCompanyLogoUrl } = vi.hoisted(() => ({ resolveEmployeeView: vi.fn(), getCompanyLogoUrl: vi.fn() }));
 vi.mock('./org-employee-view.service', () => ({
   OrgEmployeeViewService: class {
     public resolveReduced = resolveEmployeeView;
     public getRoleGrantEmployeeView = vi.fn().mockResolvedValue({});
+    public getCompanyLogoUrl = getCompanyLogoUrl;
   },
 }));
 
@@ -17,16 +18,13 @@ vi.mock('./org-employee-view.service', () => ({
 vi.mock('@lfx-one/shared/constants', () => ({
   ORG_CATALOGUE_FILTERED_PAGE_SKIP_CAP: 5,
   ORG_CATALOGUE_SEARCH_MIN_CHARS: 2,
-  ORG_LENS_ROLLUP_ENABLED_FLAG: 'org-lens-rollup-enabled',
 }));
 
-const { proxyRequest, getAccessAwareOrgs, resolveFamilyRoots, isFlagEnabled, getEffectiveUsername, isImpersonating, listClaOnlyOrgs } = vi.hoisted(() => ({
+const { proxyRequest, getAccessAwareOrgs, resolveFamilyRoots, getEffectiveUsername, listClaOnlyOrgs } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   getAccessAwareOrgs: vi.fn(),
   resolveFamilyRoots: vi.fn(),
-  isFlagEnabled: vi.fn(),
   getEffectiveUsername: vi.fn(),
-  isImpersonating: vi.fn(() => false),
   listClaOnlyOrgs: vi.fn(),
 }));
 
@@ -42,8 +40,7 @@ vi.mock('./org-role-grants.service', () => ({
     public resolveFamilyRoots = resolveFamilyRoots;
   },
 }));
-vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
-vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername, isImpersonating }));
+vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername }));
 // The real predicate is pinned in org-cla-only-orgs.service.spec.ts; the service's own imports reach
 // the Angular-bearing shared barrel, so it cannot be loaded here.
 vi.mock('./org-cla-only-orgs.service', () => ({
@@ -70,9 +67,8 @@ beforeEach(() => {
   // resetAllMocks, not clearAllMocks: a queued `mockResolvedValueOnce` survives the latter and would
   // be answered to the next test's first request.
   vi.resetAllMocks();
+  getCompanyLogoUrl.mockResolvedValue(null);
   delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED'];
-  delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY'];
-  isImpersonating.mockReturnValue(false);
   resolveEmployeeView.mockResolvedValue({ eligible: false, reason: 'no-verified-company-email' });
   getEffectiveUsername.mockReturnValue('staffer');
   // The defining staff shape: the catalogue is the only source of rows.
@@ -84,16 +80,11 @@ beforeEach(() => {
     username: 'staffer',
     isStaff: true,
   });
-  isFlagEnabled.mockResolvedValue(false);
   resolveFamilyRoots.mockResolvedValue(new Map());
 });
 
 describe('OrgNavigationService — family roll-up labels on a staff search (#5942)', () => {
   const ROOT = { rootUid: 'top', rootName: 'Top Co', rootLogoUrl: null };
-
-  beforeEach(() => {
-    isFlagEnabled.mockResolvedValue(true);
-  });
 
   it('labels a family company with its top account and leaves a standalone company unlabelled', async () => {
     proxyRequest.mockResolvedValue(cataloguePage(['child', 'solo'], null));
@@ -101,7 +92,6 @@ describe('OrgNavigationService — family roll-up labels on a staff search (#594
 
     const response = await new OrgNavigationService().getOrgItems(req, { name: 'org' });
 
-    expect(isFlagEnabled).toHaveBeenCalledWith(req, 'org-lens-rollup-enabled', false);
     expect(response.items.find((item) => item.uid === 'child')).toMatchObject({ familyRootUid: 'top', familyRootName: 'Top Co' });
     expect(response.items.find((item) => item.uid === 'solo')).not.toHaveProperty('familyRootUid');
   });
@@ -122,16 +112,6 @@ describe('OrgNavigationService — family roll-up labels on a staff search (#594
     const docs = resolveFamilyRoots.mock.calls[0][1] as Map<string, unknown>;
     expect([...docs.keys()].sort()).toEqual(['found', 'owned']);
     expect(docs.get('owned')).toMatchObject({ parent_uid: 'top' });
-  });
-
-  it('labels nothing and skips the climb while the roll-up flag is off for the caller', async () => {
-    isFlagEnabled.mockResolvedValue(false);
-    proxyRequest.mockResolvedValue(cataloguePage(['child'], null));
-
-    const response = await new OrgNavigationService().getOrgItems(req, { name: 'org' });
-
-    expect(resolveFamilyRoots).not.toHaveBeenCalled();
-    expect(response.items[0]).not.toHaveProperty('familyRootUid');
   });
 
   it('still answers the search, unlabelled, when the climb fails', async () => {
@@ -158,15 +138,26 @@ describe('OrgNavigationService — family roll-up labels on a staff search (#594
 
     const response = await new OrgNavigationService().getOrgItems(req, { name: 'own' });
 
-    expect(isFlagEnabled).not.toHaveBeenCalled();
     expect(resolveFamilyRoots).not.toHaveBeenCalled();
     expect(response.items[0]).not.toHaveProperty('familyRootUid');
   });
 
-  it('does not evaluate the flag for an unsearched list', async () => {
-    await new OrgNavigationService().getOrgItems(req, {});
+  it('does not climb for an unsearched list', async () => {
+    getAccessAwareOrgs.mockResolvedValue({
+      resolved: new Map([['owned', { roleSource: 'direct-writer' }]]),
+      orgDocByUid: new Map([['owned', { name: 'Owned Org', parent_uid: 'top' }]]),
+      upstreamFailed: false,
+      loadedAt: 'now',
+      username: 'staffer',
+      isStaff: true,
+      staffCheck: 'ok',
+    });
 
-    expect(isFlagEnabled).not.toHaveBeenCalled();
+    const response = await new OrgNavigationService().getOrgItems(req, {});
+
+    expect(response.items.map((item) => item.uid)).toEqual(['owned']);
+    expect(resolveFamilyRoots).not.toHaveBeenCalled();
+    expect(response.items[0]).not.toHaveProperty('familyRootUid');
   });
 });
 
@@ -491,6 +482,18 @@ describe('OrgNavigationService — all employee view company (#5845)', () => {
     listClaOnlyOrgs.mockResolvedValue({ orgs: [], failed: false });
   });
 
+  it('gives the employee company row its logo, and keeps the row when the logo read answers nothing', async () => {
+    resolveEmployeeView.mockResolvedValue(eligible);
+    getCompanyLogoUrl.mockResolvedValueOnce('https://logos.example/acme.png').mockResolvedValueOnce(null);
+
+    const withLogo = await new OrgNavigationService().getOrgItems(req, {});
+    const withoutLogo = await new OrgNavigationService().getOrgItems(req, {});
+
+    expect(getCompanyLogoUrl).toHaveBeenCalledWith(req, COMPANY_A);
+    expect(withLogo.items[0]).toMatchObject({ uid: COMPANY_A, logoUrl: 'https://logos.example/acme.png', employeeView: true });
+    expect(withoutLogo.items[0]).toMatchObject({ uid: COMPANY_A, logoUrl: null, employeeView: true });
+  });
+
   it('lists the employee company as a row flagged employeeView for a caller who holds nothing', async () => {
     resolveEmployeeView.mockResolvedValue(eligible);
 
@@ -512,6 +515,23 @@ describe('OrgNavigationService — all employee view company (#5845)', () => {
 
       expect(response.items).toEqual([]);
       expect(response.upstream_failed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not hold the list on a hung logo read: the qualified row is listed with no logo once the budget passes', async () => {
+    vi.useFakeTimers();
+    try {
+      resolveEmployeeView.mockResolvedValue(eligible);
+      getCompanyLogoUrl.mockReturnValue(new Promise(() => undefined));
+
+      const pending = new OrgNavigationService().getOrgItems(req, {});
+      await vi.advanceTimersByTimeAsync(5001);
+      const response = await pending;
+
+      expect(response.items).toEqual([expect.objectContaining({ uid: COMPANY_A, logoUrl: null, employeeView: true })]);
+      expect(response.upstream_failed).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -585,29 +605,6 @@ describe('OrgNavigationService — all employee view company (#5845)', () => {
 
     expect(response.items).toEqual([]);
     expect(response.upstream_failed).toBe(true);
-  });
-
-  describe('staff preview (impersonation-only)', () => {
-    beforeEach(() => {
-      delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED'];
-      process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY'] = 'true';
-      resolveEmployeeView.mockResolvedValue(eligible);
-    });
-
-    it('lists the employee company only while staff impersonate the caller', async () => {
-      isImpersonating.mockReturnValue(true);
-
-      const response = await new OrgNavigationService().getOrgItems(req, {});
-
-      expect(response.items).toEqual([expect.objectContaining({ uid: COMPANY_A, employeeView: true })]);
-    });
-
-    it('asks nothing and lists nothing for a real, non-impersonated caller', async () => {
-      const response = await new OrgNavigationService().getOrgItems(req, {});
-
-      expect(resolveEmployeeView).not.toHaveBeenCalled();
-      expect(response.items).toEqual([]);
-    });
   });
 
   it('does not ask while the flag is off', async () => {

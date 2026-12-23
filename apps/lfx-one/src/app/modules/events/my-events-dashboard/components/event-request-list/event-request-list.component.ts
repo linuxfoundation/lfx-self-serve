@@ -18,7 +18,7 @@ import {
   VISA_LETTER_MANUAL_ERROR_CODE,
   VISA_LETTER_NOT_ISSUED_ERROR_CODE,
 } from '@lfx-one/shared/constants';
-import { PageChangeEvent, RequestType, VisaRequestsResponse } from '@lfx-one/shared/interfaces';
+import { PageChangeEvent, RequestType, TravelFundRestoredApplication, VisaRequestsResponse } from '@lfx-one/shared/interfaces';
 import { downloadFromUrl, parseContentDispositionFilename } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
@@ -102,14 +102,15 @@ export class EventRequestListComponent {
       });
   }
 
-  public openApplicationDialog(): void {
+  /** `restoredApplication` reopens a travel fund application saved before the applicant left to connect GitHub. */
+  public openApplicationDialog(restoredApplication?: TravelFundRestoredApplication): void {
     this.dialogService.open(this.config().dialogComponent, {
       header: this.config().dialogHeader,
       width: '800px',
       modal: true,
       closable: true,
       closeOnEscape: true,
-      data: { initialEventId: this.initialEventId() },
+      data: { initialEventId: this.initialEventId(), restoredApplication: restoredApplication ?? null },
     });
   }
 

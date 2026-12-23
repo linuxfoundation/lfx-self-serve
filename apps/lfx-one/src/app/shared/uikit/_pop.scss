@@ -3,9 +3,14 @@
 
 // Enter-only fade and scale for dropdown, menu and tooltip panels, as in the library; gated on reduced motion.
 @mixin enter($selector) {
-  @media (prefers-reduced-motion: no-preference) {
+  // Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+  #{$selector} {
+    animation: ui-pop var(--ui-duration-fast) var(--ui-ease-standard);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
     #{$selector} {
-      animation: ui-pop var(--ui-duration-fast) var(--ui-ease-standard);
+      animation: none;
     }
   }
 

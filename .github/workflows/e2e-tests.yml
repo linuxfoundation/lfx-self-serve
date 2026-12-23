@@ -93,7 +93,6 @@ jobs:
         uses: aws-actions/aws-secretsmanager-get-secrets@v2
         with:
           secret-ids: |
-            SUPABASE, /cloudops/managed-secrets/cloud/supabase/api_key
             AUTH0,  /cloudops/managed-secrets/auth0/LFX_ONE
             AUTH,  /cloudops/managed-secrets/auth0/LFX_V2_Meeting_Join_M2M
 
@@ -110,15 +109,6 @@ jobs:
             AUTH0_CLIENT_SECRET=$(echo "$AUTH0" | jq -r '.client_secret // empty')
             if [ -z "$AUTH0_CLIENT_ID" ] || [ -z "$AUTH0_CLIENT_SECRET" ]; then
               missing_secrets="$missing_secrets AUTH0.client_id or AUTH0.client_secret (from AWS Secrets Manager)"
-            fi
-          fi
-          if [ -z "$SUPABASE" ]; then
-            missing_secrets="$missing_secrets SUPABASE (from AWS Secrets Manager)"
-          else
-            SUPABASE_URL=$(echo "$SUPABASE" | jq -r '.url // empty')
-            SUPABASE_API_KEY=$(echo "$SUPABASE" | jq -r '.api_key // empty')
-            if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_API_KEY" ]; then
-              missing_secrets="$missing_secrets SUPABASE.url or SUPABASE.api_key (from AWS Secrets Manager)"
             fi
           fi
           if [ -z "$AUTH" ]; then
@@ -199,22 +189,6 @@ jobs:
             echo "✅ M2M_AUTH secrets set as masked environment variables"
           fi
 
-
-          # Parse and set SUPABASE secrets
-          if [ -n "$SUPABASE" ]; then
-            SUPABASE_URL=$(echo "$SUPABASE" | jq -r '.url // empty')
-            SUPABASE_API_KEY=$(echo "$SUPABASE" | jq -r '.api_key // empty')
-
-            # Explicitly mask the values
-            echo "::add-mask::$SUPABASE_URL"
-            echo "::add-mask::$SUPABASE_API_KEY"
-
-            # Set as environment variables
-            echo "SUPABASE_URL=$SUPABASE_URL" >> $GITHUB_ENV
-            echo "POSTGRES_API_KEY=$SUPABASE_API_KEY" >> $GITHUB_ENV
-            echo "✅ SUPABASE secrets set as masked environment variables"
-          fi
-
           # Set AI secrets
           echo "::add-mask::${{ secrets.AI_API_KEY }}"
           echo "::add-mask::${{ secrets.AI_PROXY_URL }}"
@@ -286,7 +260,6 @@ jobs:
           echo ""
           echo "AWS Secrets Manager (required):"
           echo "  - /cloudops/managed-secrets/auth0/LFX_ONE (AUTH0 configuration)"
-          echo "  - /cloudops/managed-secrets/cloud/supabase/api_key (SUPABASE configuration)"
           echo "  - /cloudops/managed-secrets/ai/ai_config (AI configuration)"
           echo ""
           echo "GitHub Secrets (required for authenticated tests):"

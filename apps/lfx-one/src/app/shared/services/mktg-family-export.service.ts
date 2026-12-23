@@ -31,10 +31,12 @@ import {
   mktgFamilyExportAgentKeys,
   mktgFamilyPrintConflicts,
   mktgFamilyPrintDocument,
+  mktgFamilyPrintKitOpenItems,
   mktgFamilyPrintBrand,
   mktgFamilyPrintNumberConflicts,
   mktgPrintBrand,
   readBrandKitRevision,
+  readMktgFamilyExportRunning,
 } from '@lfx-one/shared/utils';
 import { pollMktgSlidesExport } from '@shared/utils/mktg-slides-export-poll.util';
 import { catchError, finalize, forkJoin, map, Observable, shareReplay, startWith, switchMap, take, throwError } from 'rxjs';
@@ -55,6 +57,8 @@ export class MktgFamilyExportService {
     const params = new HttpParams().set('project', target.project).set('familyId', target.familyId);
     const lookup = this.http.get<MktgFamilyExportLastResponse>(`${MKTG_FAMILY_EXPORT_API_PATH}/last`, { params }).pipe(
       take(1),
+      // Who is exporting reaches a card only as validated display facts; an answer without them says nothing is running.
+      map((response) => ({ ...response, running: readMktgFamilyExportRunning(response.running) })),
       catchError((error: unknown) => {
         // Status only: the poller re-reads through an outage, and no upstream payload may enter diagnostics on each retry.
         console.error('[mktg-family-export] Last export read failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
@@ -137,7 +141,7 @@ export class MktgFamilyExportService {
       map((responses) => {
         // Each member by its kind in the family (never an agent list): the kind names the reader its revision needs.
         const kindOf = (agentKey: string): MktgFamilyExportKind | null =>
-          agentKey in MKTG_FAMILY_EXPORT_KINDS ? MKTG_FAMILY_EXPORT_KINDS[agentKey as MktgFamilyExportAgentKey] : null;
+          Object.hasOwn(MKTG_FAMILY_EXPORT_KINDS, agentKey) ? MKTG_FAMILY_EXPORT_KINDS[agentKey as MktgFamilyExportAgentKey] : null;
         const ofKind = (kind: MktgFamilyExportKind): MktgRevisionResponse | undefined => responses.find((response) => kindOf(response.type.agentKey) === kind);
         const kitResponse = ofKind('kit');
         const kit = kitResponse ? readBrandKitRevision(kitResponse.sidecar) : null;
@@ -177,7 +181,9 @@ export class MktgFamilyExportService {
         // The book's chapters, in exporter order (the family's asset order, not an agent list), each with what its run left open.
         const openItems: Record<MktgFamilyExportKind, string[]> = {
           framework: frameworkAsset?.report?.gaps ?? [],
-          kit: kit?.report.findings?.missing_assets.map((missing) => missing.reason) ?? [],
+          // The kit's missing-asset reasons, then the report gaps no missing asset already states (a gap that restates a
+          // reason in other words prints once, in the reason's words).
+          kit: mktgFamilyPrintKitOpenItems(kit?.report),
           boilerplates: boilerplates?.report.gaps ?? [],
           // A question the FAQ left unanswered prints nowhere else (the FAQ pages print answered questions only), so it
           // is an open item too, once, whether or not the run's report repeats it as a gap.

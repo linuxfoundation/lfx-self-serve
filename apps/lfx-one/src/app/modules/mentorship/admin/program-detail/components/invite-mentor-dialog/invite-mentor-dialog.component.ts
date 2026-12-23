@@ -15,7 +15,6 @@ import {
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_FAILED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MAX_SEARCH_LENGTH,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MIN_SEARCH_LENGTH,
-  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_MATCH_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_TOO_LONG_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
@@ -26,7 +25,6 @@ import {
   MENTORSHIP_ADMIN_MENTOR_INVITE_DIALOG_SUBTITLE,
   MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_INVITE_PROMPT,
-  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
   MENTORSHIP_ADMIN_MENTOR_INVITE_SEARCH_PLACEHOLDER,
   MENTORSHIP_ADMIN_MENTOR_INVITE_SEND_LABEL,
   MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
@@ -40,7 +38,7 @@ import {
   MentorshipInviteMentorDialogData,
   MentorshipInviteMentorSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { isValidEmail, mentorshipPersonAvatarClass, mentorshipPersonInitials, mentorshipUpstreamReasonMessage } from '@lfx-one/shared/utils';
+import { isValidEmail, mentorshipMentorInviteErrorMessage, mentorshipPersonAvatarClass, mentorshipPersonInitials } from '@lfx-one/shared/utils';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -249,8 +247,8 @@ export class InviteMentorDialogComponent {
 
   /**
    * A 409 means the person is already invited or a mentor, so the list reloads to show them and the dialog closes. A 400
-   * (an unpublished program), a 422 (no LF account, or another reason upstream names; see
-   * `MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS`), a 503 (account lookup down) and every other failure keep the
+   * (an unpublished program), a 422 (no LF account, or another reason upstream names), a 503 (account lookup down),
+   * each with `mentorshipMentorInviteErrorMessage`'s message, and every other failure keep the
    * dialog open so the admin can retry.
    */
   private onInviteError(err: unknown): void {
@@ -260,17 +258,9 @@ export class InviteMentorDialogComponent {
       this.onListChanged();
       return;
     }
-    if (status === 400) {
-      this.showToast('error', 'Error', MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE, 5000);
-      return;
-    }
-    if (status === 422) {
-      const reason = mentorshipUpstreamReasonMessage(MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS, serverAuthoredMessage(err, ''));
-      this.showToast('error', 'Error', reason ?? MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE, 5000);
-      return;
-    }
-    if (status === 503) {
-      this.showToast('error', 'Error', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE, 5000);
+    const message = mentorshipMentorInviteErrorMessage(status, serverAuthoredMessage(err, ''));
+    if (message) {
+      this.showToast('error', 'Error', message, 5000);
       return;
     }
     if (status === 403 && (err as HttpErrorResponse).error?.code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE) {

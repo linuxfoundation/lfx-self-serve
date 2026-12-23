@@ -277,6 +277,14 @@ export async function requireGoogleUserListsAccess(req: Request, res: Response, 
 }
 
 /**
+ * Google shared negative keyword list read only (#6837; lfx-v2-campaign-service#715): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireGoogleSharedNegativeKeywordListsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * Google Ads Audience read only (#5244; lfx-v2-campaign-service#504): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */
@@ -293,10 +301,42 @@ export async function requireMetaCustomAudiencesAccess(req: Request, res: Respon
 }
 
 /**
+ * Reddit custom-audience read (#6108 row 1; lfx-v2-campaign-service#549) and the retargeting audience create beside it
+ * (#7567; lfx-v2-campaign-service#951) only: `deferToControllerMarketingOpsCheck`. Never use for any other route.
+ */
+export async function requireRedditCustomAudiencesAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Reddit pixel read only (#6108 row 5; lfx-v2-campaign-service#549): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireRedditPixelsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * Meta lead form read only (#5940; lfx-v2-campaign-service#550): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */
 export async function requireMetaLeadFormsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Meta pixel read only (#7418; lfx-v2-campaign-service#846): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPixelsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Meta Publisher Block List read only (#7418; lfx-v2-campaign-service#848): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPublisherBlockListsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   await deferToControllerMarketingOpsCheck(req, res, next);
 }
 
@@ -313,5 +353,13 @@ export async function requireLinkedInAudiencesAccess(req: Request, res: Response
  * Never use for any other route.
  */
 export async function requireLinkedInConversionsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * LinkedIn lead form read only (lfx-v2-campaign-service#664): `deferToControllerMarketingOpsCheck`. Never use for any
+ * other route.
+ */
+export async function requireLinkedInLeadFormsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   await deferToControllerMarketingOpsCheck(req, res, next);
 }

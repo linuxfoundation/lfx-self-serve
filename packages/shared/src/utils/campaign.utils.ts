@@ -251,12 +251,16 @@ export function campaignSurveySourceTextTooLong(sourceText: string): boolean {
 
 /** A value as a brief slug: lowercase ASCII words joined by hyphens, at most 100 characters. */
 function slugifyForBrief(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 100);
+  return (
+    value
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      // One hyphen at most at each end: the line above collapses every run to one. `-+` here was
+      // polynomial on a long run (CodeQL js/polynomial-redos) for no difference in the result.
+      .replace(/^-|-$/g, '')
+      .slice(0, 100)
+  );
 }
 
 /**
@@ -283,23 +287,53 @@ export function deriveSurveySlug(url: string, sourceText: string): string {
 }
 
 /**
+ * The slug a NEWSLETTER issue's brief is keyed on: `<brand>-newsletter-<issue>`, e.g.
+ * `openssf-newsletter-november-2026`. '' when either half is blank, because a brief keyed on the
+ * brand alone would hold every issue in one row and each new issue would overwrite the last.
+ */
+export function deriveNewsletterSlug(brand: string, issue: string): string {
+  const brandSlug = slugifyForBrief(brand);
+  const issueSlug = slugifyForBrief(issue);
+  if (brandSlug === '' || issueSlug === '') {
+    return '';
+  }
+  return `${brandSlug}-newsletter-${issueSlug}`;
+}
+
+/**
+ * The operator-facing name of a newsletter issue's brief, "OpenSSF Newsletter - November 2026".
+ * It becomes the brief's event name, which campaign-service requires before it writes copy.
+ */
+export function newsletterBriefName(brand: string, issue: string): string {
+  return `${brand.trim()} Newsletter - ${issue.trim()}`;
+}
+
+/**
  * The year-suffixed slugs a saved-brief lookup tries after the bare one misses (#5492):
  * `<slug>-<year>` for `currentYear` and each of the next `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD`
- * years, LATEST FIRST.
+ * years, NEAREST FIRST.
  *
  * The lookup offers the first one it finds, so the order decides which edition a yearly event page
- * offers when several are stored. Latest first, because the current year's edition has often
- * already happened (KubeCon Europe is in the spring), and restoring it would file the new campaign
- * on last year's brief.
+ * offers when several are stored. Nearest first, because a year-less event page describes its next
+ * edition, and the lookup already skips a brief whose edition has started (`campaignBriefIsEarlierEdition`,
+ * #6654): KubeCon Europe's spring edition this year is passed over, and the upcoming one is offered
+ * rather than the one after it (#6885). A this-year answer the skip cannot judge (an unreadable row, or
+ * dates with no full day) is held until the later keys are asked (`campaignBriefLookupKeepsLooking`).
+ * Latest first offered the 2028 brief for the 2027 edition on a reload or a link, where the page knows
+ * no picked edition.
  *
  * Empty when the slug is empty or already ends in a four-digit year (`open-source-summit-europe-2027`):
  * the URL then names the edition itself, so the bare lookup is the only one that can be right.
+ *
+ * `postEvent` looks back instead, for a Post-Event send: its edition is the one that just ran, this
+ * year's or, in January, last year's, never a later one (#6654).
  */
-export function briefSlugYearCandidates(slug: string, currentYear: number): string[] {
+export function briefSlugYearCandidates(slug: string, currentYear: number, postEvent = false): string[] {
   if (slug === '' || /-\d{4}$/.test(slug)) {
     return [];
   }
-  return Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => `${slug}-${currentYear + CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD - index}`);
+  const years = postEvent ? [currentYear, currentYear - 1] : Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => currentYear + index);
+  return years.map((year) => `${slug}-${year}`);
 }
 
 /**

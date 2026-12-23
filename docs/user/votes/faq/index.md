@@ -3,8 +3,8 @@ title: Votes FAQ
 description: Frequently asked questions about creating, voting on, and managing votes in LFX Self Serve.
 audience: [all]
 product_area: Votes
-tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel]
-last_updated: 2026-11-23
+tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -16,9 +16,15 @@ Users who can manage votes for the project, foundation, or group, typically the 
 
 The person who creates the vote picks **Eligible Participants** from the vote's group: **Voting Reps Only**, **Voting Reps and Alternates**, or **All Members of the Group**. You can vote only if you are in that set. If you think you should be, contact your project administrator.
 
+## I can't find my voting email. Who sends it?
+
+Automated vote invitations, reminders, personal ballot links and cancellation notices come from **voting@lfx.linuxfoundation.org**. Search your inbox for that address, and check your spam, junk or promotions folder. To make sure future vote emails reach you, add the address to your contacts or your email allowlist. Reminders sent through **Send reminder to mailing list** come from the vote manager's own email account instead.
+
+You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you haven't voted yet and need a personal ballot link, ask the person managing the vote to open the vote's page and select **Send ballots now** while the vote is open. If you've already voted and the vote is still active, use **Me → Votes → Review** instead. Once the vote has ended, go to **Me → Votes → Ended** and select **Results**.
+
 ## Can I change my vote after submitting?
 
-It depends on the vote. When its creator allows changes (the default), you can change your choices, comment or abstention until the vote ends: go to **Me → Votes**, select **Review**, edit your recorded ballot and select **Update Vote**, or use your personalized ballot link if you received one. When the creator turned changes off, your ballot is final once you submit it. You see a notice saying so before you submit, and the **Review** drawer says **Your vote is final and can't be changed.** and keeps your recorded ballot read-only. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+It depends on your ballot. Go to **Me → Votes** and select **Review** to open your recorded ballot. If **Update Vote** is available, edit your choices, comment or abstention, then select it to resubmit. You can also use your personalized ballot link if it allows changes. If the creator turned changes off or your ballot can't be edited, you can review it without changing it. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
 The creator's management page has no ballot-changing controls. Invited voters who also manage the vote must use **Me → Votes → Review** to change their own ballot. Management access does not allow changing anyone else's ballot. In the Me-lens **Review** drawer, and on personalized links for named votes, a comment-only change preserves your recorded ranking; include previously unranked options in a ranked multiple-selection question only by selecting **Add to ranking**. Pseudo-anonymous links do not prefill previous answers: enter your intended choices again. To replace a recorded ranked single-selection abstention, clear **Abstain from this vote**, then select **Rank all options** and reorder.
 
@@ -34,7 +40,7 @@ Links with an empty destination, malformed web links, and links to private or lo
 
 ## What does Abstain do?
 
-If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted.
+If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted. On a Majority vote, abstentions are shown as a count only and are left out of the option percentages and the winning threshold.
 
 ## What are comment questions?
 
@@ -83,7 +89,9 @@ Select **⋮ → Clone**. The questions and settings are copied into a new **Cre
 
 ## Why can't I see a vote I should be able to vote in?
 
-Make sure you have the correct project selected in the lens switcher. Votes are scoped to a project or foundation context, and the **Me** lens lists every vote you are invited to. If you believe you should be eligible to vote in a specific vote, contact your project administrator.
+Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes, or **Voted** or **Not Voted** to see the votes you have or haven't voted on. The Project and Foundation **Votes** dashboards are for managing votes.
+
+If the vote isn't listed in **Me → Votes**, you may not be in its **Eligible Participants**. Contact the person managing the vote or your project administrator.
 
 ## Who do I contact if there is an error with a vote result?
 

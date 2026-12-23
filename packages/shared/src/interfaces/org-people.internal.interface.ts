@@ -167,3 +167,50 @@ export interface OrgLensOrgScopeRow {
   RELATED_ORG_COUNT: number | null;
   HAS_INSIGHTS_ORG: boolean | null;
 }
+
+/** Whose People tables a read uses: a Salesforce account's (`ACCOUNT_ID`) or a CDP company's (`CDP_ID`, lfx-self-serve#2092). */
+export type OrgPeopleSource = 'account' | 'cdp';
+
+/** The account People tables a read can name; a CDP read swaps each for its CDP company twin. */
+export type OrgPeopleRelation =
+  | 'ORG_PEOPLE_ALL_RANGES'
+  | 'ORG_PEOPLE_CONTRIBUTORS_DAILY'
+  | 'ORG_PEOPLE_CODE_CONTRIBUTIONS'
+  | 'ORG_MAINTAINER_ROLES'
+  | 'ORG_PEOPLE_COMMITTEE_MEMBERSHIP'
+  | 'ORG_PEOPLE_EVENTS'
+  | 'ORG_EVENTS'
+  | 'ORG_EVENT_PARTICIPATION'
+  | 'ORG_EVENT_PARTICIPATION_SUMMARY'
+  | 'ORG_PEOPLE_TRAINING'
+  | 'ORG_PEOPLE_TRAINING_PAIRS'
+  | 'ORG_PEOPLE_TRAINING_COURSE_STATUS'
+  | 'ORG_TRAINING_OUTSIDE_LEARNERS';
+
+/** One project of a CDP company's code rows (CDP_PEOPLE_CONTRIBUTORS_DAILY), with what its `project#viewer` gate reads. */
+export interface CdpPeopleProjectRow {
+  PROJECT_ID: string;
+  PROJECT_SLUG: string | null;
+  /**
+   * `true` only when the CDP Projects page lists the project outside the LF: every Insights row of the slug says non-LF
+   * and no LFX project holds the slug. An unclassified project is `false`.
+   */
+  IS_OUTSIDE_LF: boolean | null;
+}
+
+/** One CDP company seat row (CDP_PEOPLE_COMMITTEE_MEMBERSHIP) the People → Board and Committee tabs read; no address column exists. */
+export interface CdpPeopleSeatRow {
+  PERSON_KEY: string;
+  MEMBER_NAME: string | null;
+  SEAT_KEY: string;
+  COMMITTEE_ID: string;
+  COMMITTEE_UID: string | null;
+  COMMITTEE_NAME: string | null;
+  COMMITTEE_TYPE: string | null;
+  IS_BOARD: boolean | null;
+  COMMITTEE_ROLE: string | null;
+  VOTING_STATUS: string | null;
+  FOUNDATION_ID: string | null;
+  FOUNDATION_NAME: string | null;
+  FOUNDATION_SLUG: string | null;
+}

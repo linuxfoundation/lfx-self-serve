@@ -169,5 +169,15 @@
       [attr.data-testid]="'optimization-campaign-targeting-close-' + campaignId()" />
   </div>
 
+  @if (showAdd()) {
+    <lfx-reddit-keyword-add
+      [projectSlug]="projectSlug()"
+      [briefId]="briefId()"
+      [campaignId]="campaignId()"
+      [campaignName]="campaignName()"
+      [targeted]="targetedKeywords()"
+      [confirmKey]="confirmKey()" />
+  }
+
   <p-confirmDialog [key]="confirmKey()" />
 </section>

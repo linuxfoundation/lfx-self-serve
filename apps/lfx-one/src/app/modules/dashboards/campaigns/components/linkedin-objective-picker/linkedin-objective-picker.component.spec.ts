@@ -3,10 +3,13 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { LINKEDIN_CONVERSIONS_FAILED_MESSAGE, LINKEDIN_CONVERSIONS_RESTRICTED_MESSAGE } from '@lfx-one/shared/constants';
 import type { LinkedInConversionsResult, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
 import { emptyLinkedInObjectiveDraft, linkedInTargetCostInputError } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -63,6 +66,30 @@ describe('LinkedInObjectivePickerComponent', () => {
     expect(draft.objective).toBeNull();
   });
 
+  it('reads the rules without conversions chosen while told to, reports the read with its account, reads nothing more on a seed, and reads again when the operator chooses conversions (#6881)', async () => {
+    const reported: string[] = [];
+    fixture.componentInstance.conversionsStateChange.subscribe((read) => reported.push(`${read.accountId} ${read.state.status}`));
+    fixture.componentRef.setInput('readRules', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(draft.objective).toBeNull();
+    expect(getLinkedInConversions).toHaveBeenCalledWith('tlf', '100000002');
+    expect(reported.at(-1)).toBe('100000002 loaded');
+
+    // The tab seeding conversions after the read reads nothing more, nor does choosing another objective.
+    fixture.componentRef.setInput('draft', { ...emptyLinkedInObjectiveDraft(), objective: 'conversions' });
+    fixture.detectChanges();
+    picker()['onObjectiveChange']('traffic');
+    fixture.detectChanges();
+    expect(getLinkedInConversions).toHaveBeenCalledTimes(1);
+    expect(reported.at(-1)).toBe('100000002 loaded');
+
+    // The operator choosing conversions anew reads afresh, so a rule added in Campaign Manager shows.
+    picker()['onObjectiveChange']('conversions');
+    fixture.detectChanges();
+    expect(getLinkedInConversions).toHaveBeenCalledTimes(2);
+  });
+
   it('offers the target cost only while told to, and a typed value reaches the draft with the shared rule saying why', () => {
     expect(query('linkedin-objective-picker-target-cost')).toBeNull();
     fixture.componentRef.setInput('targetCostOffered', true);
@@ -77,6 +104,25 @@ describe('LinkedInObjectivePickerComponent', () => {
     field.value = '';
     field.dispatchEvent(new Event('input'));
     expect(draft).toEqual(emptyLinkedInObjectiveDraft());
+  });
+
+  it('offers Engagement only on its capability for a format that takes it, and a choice reaches the draft (#836)', () => {
+    // The options are the select's content children, projected only while it is open.
+    const offered = (): boolean =>
+      (fixture.debugElement.query(By.directive(UiSelectComponent)).componentInstance as unknown as { optionComponents: () => UiOptionComponent[] })
+        .optionComponents()
+        .some((option) => option.value() === 'engagement');
+    fixture.componentRef.setInput('engagementAvailable', true);
+    fixture.detectChanges();
+    expect(offered()).toBe(false);
+    fixture.componentRef.setInput('engagementOffered', true);
+    fixture.detectChanges();
+    expect(offered()).toBe(true);
+
+    picker()['onObjectiveChange']('engagement');
+    fixture.detectChanges();
+    expect(draft.objective).toBe('engagement');
+    expect((fixture.componentInstance as unknown as { objectiveHint: () => string }).objectiveHint()).toContain('no target cost');
   });
 
   it('says the rules are for the LF marketing team on a 403, with no select', () => {

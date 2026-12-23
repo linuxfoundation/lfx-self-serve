@@ -5,8 +5,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { CommitteeMembersService } from '@modules/dashboards/org/org-people/services/committee-members.service';
+import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import type { CommitteeMemberAssignment, CommitteeMemberPerson, OrgPeopleCommitteeMembersResponse } from '@lfx-one/shared/interfaces';
+import { signal } from '@angular/core';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,7 +58,9 @@ describe('GroupSeatHoldersDrawerComponent', () => {
     vi.restoreAllMocks();
   });
 
-  async function setup(impl: ReturnType<typeof vi.fn>): Promise<void> {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  async function setup(impl: ReturnType<typeof vi.fn>, options: { cdp?: boolean } = {}): Promise<void> {
     getCommitteeMembers = impl;
     drawerOpen = vi.fn();
 
@@ -65,10 +70,24 @@ describe('GroupSeatHoldersDrawerComponent', () => {
       providers: [
         { provide: CommitteeMembersService, useValue: { getCommitteeMembers } },
         { provide: PersonDetailDrawerService, useValue: { open: drawerOpen } },
+        {
+          provide: AccountContextService,
+          useValue: { selectedAccount: signal({ accountId: 'acc-1', accountName: 'Acme', membershipTier: '', uid: 'org-1' }) },
+        },
         provideNoopAnimations(),
         provideRouter([]),
       ],
     }).compileComponents();
+
+    if (options.cdp) {
+      const context = TestBed.inject(CdpCompanyContextService);
+      context.enter(CDP_ID);
+      context.settle(CDP_ID, {
+        state: 'ok',
+        company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true },
+        sections: [],
+      });
+    }
 
     fixture = TestBed.createComponent(GroupSeatHoldersDrawerComponent);
   }
@@ -1054,6 +1073,110 @@ describe('GroupSeatHoldersDrawerComponent', () => {
       await open('org-1', 'c-1');
 
       expect(personButton('s-1')?.getAttribute('aria-label')).toBe('View details for Jane Doe');
+    });
+  });
+  describe('for a CDP company', () => {
+    const SFID = 'a09000000000001';
+    // A CDP seat carries no email, the warehouse person key, and the committee's v2 uid beside its Salesforce id.
+    const cdpSeat = (seatId: string, personKey: string, fullName: string, role: string): CommitteeMemberAssignment =>
+      assignment({
+        seatId,
+        memberUid: seatId,
+        committeeUid: 'v2-uid-1',
+        committeeSfid: SFID,
+        role,
+        person: person({ email: '', firstName: '', lastName: '', fullName, personKey }),
+      });
+    const personButton = (seatId: string): HTMLButtonElement | null =>
+      document.querySelector(`[data-testid="seat-holder-person-${seatId}"]`) as HTMLButtonElement | null;
+
+    it("lists the group's holders by the committee's Salesforce id, whatever uid the seats carry", async () => {
+      await setup(
+        vi
+          .fn()
+          .mockReturnValue(
+            of(response([cdpSeat('s-1', 'p-a', 'Ada Lovelace', 'Member'), assignment({ seatId: 's-9', committeeUid: 'other', person: person() })]))
+          ),
+        { cdp: true }
+      );
+
+      await open('org-1', SFID);
+
+      expect(rowNames()).toHaveLength(1);
+      expect(text()).toContain('Ada Lovelace');
+    });
+
+    it("groups holders by person, merging one person's roles and never merging two blank-email people", async () => {
+      await setup(
+        vi
+          .fn()
+          .mockReturnValue(
+            of(
+              response([
+                cdpSeat('s-1', 'p-a', 'Ada Lovelace', 'Chair'),
+                cdpSeat('s-2', 'p-a', 'Ada Lovelace', 'Member'),
+                cdpSeat('s-3', 'p-b', 'Grace Hopper', 'Member'),
+                cdpSeat('s-4', 'p-c', 'Mary Somerville', 'Member'),
+              ])
+            )
+          ),
+        { cdp: true }
+      );
+
+      await open('org-1', SFID);
+
+      expect(rowNames()).toHaveLength(3);
+      expect(subtitleText()).toBe('3 seat holders');
+      expect(text()).toContain('Chair, Member');
+    });
+
+    it('opens a holder by their person key, with every seat that person holds', async () => {
+      await setup(
+        vi
+          .fn()
+          .mockReturnValue(
+            of(
+              response([
+                cdpSeat('s-1', 'p-a', 'Ada Lovelace', 'Chair'),
+                cdpSeat('s-2', 'p-a', 'Ada Lovelace', 'Member'),
+                cdpSeat('s-3', 'p-b', 'Grace Hopper', 'Member'),
+              ])
+            )
+          ),
+        { cdp: true }
+      );
+
+      await open('org-1', SFID);
+      personButton('s-1')!.click();
+
+      const call = drawerOpen.mock.calls[0][0];
+      expect(call.personKey).toBe('p-a');
+      expect(call.governanceSeats).toHaveLength(2);
+    });
+
+    it('offers no group page link, says the list can be shorter than the seat count, and does not throw when nobody is listed', async () => {
+      await setup(vi.fn().mockReturnValue(of(response([]))), { cdp: true });
+
+      await open('org-1', SFID);
+
+      expect(document.querySelector('[data-testid="group-seat-holders-drawer-view-group-link"]')).toBeNull();
+      expect(document.querySelector('[data-testid="group-seat-holders-drawer-empty"]')?.textContent).toContain('No seat holders can be listed');
+    });
+
+    it('notes the shorter list when holders are listed', async () => {
+      await setup(vi.fn().mockReturnValue(of(response([cdpSeat('s-1', 'p-a', 'Ada Lovelace', 'Chair')]))), { cdp: true });
+
+      await open('org-1', SFID);
+
+      expect(document.querySelector('[data-testid="group-seat-holders-drawer-cdp-note"]')).not.toBeNull();
+    });
+
+    it('keeps the group page link for an account company', async () => {
+      await setup(vi.fn().mockReturnValue(of(response([assignment()]))));
+
+      await open('org-1', 'c-1');
+
+      expect(document.querySelector('[data-testid="group-seat-holders-drawer-view-group-link"]')).not.toBeNull();
     });
   });
 });

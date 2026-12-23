@@ -11,8 +11,12 @@ export interface UiTabItem {
   label: string;
   /** Optional count shown after the label. */
   count?: number;
+  /** Text the collapsed select's trigger shows instead of the label and count while this tab is chosen, such as `All types`. */
+  selectLabel?: string;
   /** Spoken form of the count, announced as "label, countLabel" (for example `102 meetings`). Use it when the bare number is not enough. */
   countLabel?: string;
+  /** Shows the count in an accent pill, for a count that asks for attention (such as votes awaiting the viewer's ballot). Also shown in the collapsed select. */
+  highlightCount?: boolean;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */
   icon?: string;
   /** Colour role of a 7px dot before the label, such as a group type's colour. Also shown in the collapsed select. */
@@ -100,7 +104,7 @@ export interface UiPaginationPage {
 export interface UiAvatarStatus {
   /** Font Awesome class string for the glyph, such as `fa-solid fa-check`. */
   icon: string;
-  /** Colour role of the circle. The glyph is white, or neutral-900 on `warning` for contrast. */
+  /** Colour role of the circle. The glyph is white. */
   tone: UiTone;
   /** What the status means, such as `RSVP: Yes`. It is the tooltip and is added to the avatar's accessible name. */
   label: string;
@@ -243,6 +247,10 @@ export interface UiTableColumn {
   muted?: boolean;
   /** Turns the header into a button that asks for the table to be sorted by this column. */
   sortable?: boolean;
+  /** Preferred CSS width of the column, such as `120px`, so action columns line up across tables. Cells wider than it still widen the column. */
+  width?: string;
+  /** CSS minimum width of the column, such as `150px`. */
+  minWidth?: string;
 }
 
 /** The column and direction a uikit table is sorted by. */
@@ -301,7 +309,19 @@ export type UiSwitchSize = UiControlSize;
 export type UiChoiceboxType = 'radio' | 'checkbox';
 
 /** Number of equal columns in a uikit choicebox group. */
-export type UiChoiceboxColumns = 1 | 2 | 3;
+export type UiChoiceboxColumns = 1 | 2 | 3 | 4;
+
+/** Fill of a uikit choicebox's icon chip once the tile is chosen; the chip is neutral until then. */
+export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'feature' | 'neutral';
+
+/** Shape of a uikit choicebox's icon chip: `round`, or a `square` tile with 8px corners. */
+export type UiChoiceboxIconShape = 'round' | 'square';
+
+/** `row` puts the chip beside the text; `stacked` puts it above the text, with the control in the top-right corner. */
+export type UiChoiceboxLayout = 'row' | 'stacked';
+
+/** Which side of a uikit choicebox tile holds its radio or checkbox. */
+export type UiChoiceboxControlPosition = 'start' | 'end';
 
 /** Heading level (`aria-level`) of a uikit component's title, such as the collapse triggers and the empty state title. */
 export type UiHeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
@@ -328,6 +348,8 @@ export interface UiToastConfig {
   message: string;
   /** A second, quieter line under the message. */
   description?: string;
+  /** Lets a short message keep to one line past the toast's 420px maximum width; it still wraps in a window too narrow for it. */
+  wide?: boolean;
   /** Defaults to `default`. */
   variant?: UiToastVariant;
   /** Defaults to `bottom-center` for `dark` and `bottom-right` for every other variant. */
@@ -336,6 +358,8 @@ export interface UiToastConfig {
   actions?: UiToastAction[];
   /** Milliseconds before the toast dismisses itself. Defaults to 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
   duration?: number;
+  /** Keeps the toast out of Datadog Session Replay (`data-dd-privacy="mask"`). Set it when the text names people. */
+  mask?: boolean;
 }
 
 /** A toast in the stack, as `UiToastService` holds it. */

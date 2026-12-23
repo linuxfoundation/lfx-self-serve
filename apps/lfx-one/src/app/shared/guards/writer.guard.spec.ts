@@ -13,7 +13,7 @@ import { ProjectContextService } from '@shared/services/project-context.service'
 import { ProjectService } from '@shared/services/project.service';
 import { SurveyService } from '@shared/services/survey.service';
 import { VoteService } from '@shared/services/vote.service';
-import { TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { Committee, GroupsIOMailingList, Meeting, Survey, Vote } from '@lfx-one/shared/interfaces';
 import { firstValueFrom, Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,7 +142,7 @@ describe('writerGuard', () => {
     const result = await runGuard();
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: true });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('admits the user when a transient meeting read recovers on retry', async () => {
@@ -204,7 +204,7 @@ describe('writerGuard', () => {
     expect(getCommittee).not.toHaveBeenCalled();
   });
 
-  it('redirects with an error notice when the project fetch fails transiently', async () => {
+  it('redirects with an error notice when the project fetch still fails after the shared lookup retry', async () => {
     vi.useFakeTimers();
     getMeetingDetail.mockReturnValue(of({ uid: MEETING_UID, project_uid: 'p-uid', project_slug: MEETING_SLUG } as unknown as Meeting));
     let fetchSubscriptions = 0;
@@ -215,7 +215,8 @@ describe('writerGuard', () => {
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
     const result = await resultPromise;
 
-    expect(fetchSubscriptions).toBe(2);
+    // ProjectService retries inside the shared PROJECT_ACCESS_LOOKUP entry (#6980); the guard does not resubscribe.
+    expect(fetchSubscriptions).toBe(1);
     expect(router.createUrlTree).toHaveBeenCalledWith(['/project/overview'], { queryParams: { project: MEETING_SLUG, _notice: 'error' } });
     expect(result).toEqual({ denied: '/project/overview', opts: { queryParams: { project: MEETING_SLUG, _notice: 'error' } } });
     expect(getCommittee).not.toHaveBeenCalled();
@@ -265,7 +266,7 @@ describe('writerGuard', () => {
 
     const result = await runGuard();
 
-    expect(getProjectStrict).toHaveBeenCalledWith(MEETING_SLUG, { meetingCoordinator: true });
+    expect(getProjectStrict).toHaveBeenCalledWith(MEETING_SLUG, PROJECT_ACCESS_LOOKUP);
     expect(router.createUrlTree).toHaveBeenCalledWith(['/project/overview'], { queryParams: { project: MEETING_SLUG, _notice: 'error' } });
     expect(result).toEqual({ denied: '/project/overview', opts: { queryParams: { project: MEETING_SLUG, _notice: 'error' } } });
     expect(getCommittee).not.toHaveBeenCalled();
@@ -330,7 +331,7 @@ describe('writerGuard', () => {
     const result = await runGuard();
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(MEETING_SLUG, { meetingCoordinator: true });
+    expect(getProjectStrict).toHaveBeenCalledWith(MEETING_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('resolves the uid when the payload lacks an enriched slug, never the stale context', async () => {
@@ -340,7 +341,7 @@ describe('writerGuard', () => {
     const result = await runGuard();
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('p-uid', { meetingCoordinator: true });
+    expect(getProjectStrict).toHaveBeenCalledWith('p-uid', PROJECT_ACCESS_LOOKUP);
   });
 
   it('authorizes committee edit against the committee’s own project when the read succeeds', async () => {
@@ -352,7 +353,7 @@ describe('writerGuard', () => {
     expect(result).toBe(true);
     expect(fetchCommittee).toHaveBeenCalledWith(COMMITTEE_UID);
     expect(getMeetingDetail).not.toHaveBeenCalled();
-    expect(getProjectStrict).toHaveBeenCalledWith(COMMITTEE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(COMMITTEE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('resolves the committee uid when the payload lacks an enriched slug, never the stale context', async () => {
@@ -362,7 +363,7 @@ describe('writerGuard', () => {
     const result = await runGuard(committeeRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('c-uid', { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith('c-uid', PROJECT_ACCESS_LOOKUP);
   });
 
   it('falls back to the active context only on a 404 committee read', async () => {
@@ -372,7 +373,7 @@ describe('writerGuard', () => {
     const result = await runGuard(committeeRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('redirects with an error notice on a persistent 500 committee read, without probing the stale project', async () => {
@@ -402,7 +403,7 @@ describe('writerGuard', () => {
     expect(result).toBe(true);
     expect(fetchVote).toHaveBeenCalledWith(VOTE_UID);
     expect(getMeetingDetail).not.toHaveBeenCalled();
-    expect(getProjectStrict).toHaveBeenCalledWith(VOTE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(VOTE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('falls back to the active context only on a 404 vote read', async () => {
@@ -412,7 +413,7 @@ describe('writerGuard', () => {
     const result = await runGuard(voteRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('admits a committee writer via the vote’s own committee_uid when the URL omits it', async () => {
@@ -500,7 +501,7 @@ describe('writerGuard', () => {
     expect(result).toBe(true);
     expect(getMailingList).toHaveBeenCalledWith(MAILING_LIST_UID);
     expect(getMeetingDetail).not.toHaveBeenCalled();
-    expect(getProjectStrict).toHaveBeenCalledWith(MAILING_LIST_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(MAILING_LIST_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('resolves the uid when the list payload carries the v1-sync empty-string slug, never the stale context', async () => {
@@ -510,7 +511,7 @@ describe('writerGuard', () => {
     const result = await runGuard(mailingListRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('ml-uid', { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith('ml-uid', PROJECT_ACCESS_LOOKUP);
   });
 
   it('falls back to the active context only on a 404 mailing-list read', async () => {
@@ -520,7 +521,7 @@ describe('writerGuard', () => {
     const result = await runGuard(mailingListRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('redirects with an error notice on a persistent 500 mailing-list read, without probing the stale project', async () => {
@@ -559,7 +560,7 @@ describe('writerGuard', () => {
 
     expect(result).toBe(true);
     expect(getMeetingDetail).not.toHaveBeenCalled();
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('fails closed when an entity-scoped route has no registered entity probe', async () => {
@@ -583,7 +584,7 @@ describe('writerGuard', () => {
     expect(result).toBe(true);
     expect(getSurvey).toHaveBeenCalledWith(SURVEY_UID);
     expect(getMeetingDetail).not.toHaveBeenCalled();
-    expect(getProjectStrict).toHaveBeenCalledWith(SURVEY_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(SURVEY_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('resolves the survey uid when the payload lacks an enriched slug, never the stale context', async () => {
@@ -595,7 +596,7 @@ describe('writerGuard', () => {
     const result = await runGuard(surveyRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('s-uid', { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith('s-uid', PROJECT_ACCESS_LOOKUP);
   });
 
   it('falls back to the active context only on a 404 survey read', async () => {
@@ -605,7 +606,7 @@ describe('writerGuard', () => {
     const result = await runGuard(surveyRoute());
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, { meetingCoordinator: false });
+    expect(getProjectStrict).toHaveBeenCalledWith(STALE_SLUG, PROJECT_ACCESS_LOOKUP);
   });
 
   it('redirects with an error notice on a persistent 500 survey read, without probing the stale project', async () => {

@@ -20,9 +20,11 @@ import {
   linkedInConversionsFailure,
   linkedInConversionsMessage,
   linkedInObjectiveChoice,
+  linkedInManualBidDescription,
   linkedInObjectiveCreateRefusal,
   linkedInObjectiveDraftWithConversions,
   linkedInObjectiveFieldsForCreate,
+  linkedInObjectiveManualBidRefusal,
   linkedInObjectiveShown,
 } from './campaign-linkedin-objective-form.utils';
 
@@ -56,6 +58,8 @@ describe('linkedInObjectiveChoice', () => {
   it.each([
     ['traffic', 'traffic'],
     ['conversions', 'conversions'],
+    ['engagement', 'engagement'],
+    ['Engagement', null],
     ['', null],
     ['Traffic', null],
     [null, null],
@@ -73,6 +77,25 @@ describe('linkedInObjectiveFieldsForCreate', () => {
     ['conversions with rules', draft({ objective: 'conversions', ...rules(['104012']) }), true, { objective: 'conversions', conversions: ['104012'] }],
   ])('%s', (_label, value, available, expected) => {
     expect(linkedInObjectiveFieldsForCreate(value, available)).toEqual(expected);
+  });
+
+  // Engagement (campaign-service#836) rides its own capability, not the conversions one.
+  it.each([
+    ['engagement on its own capability, with conversions off', true, { objective: 'engagement' }],
+    ['engagement with its capability off', false, {}],
+  ])('%s', (_label, engagementAvailable, expected) => {
+    expect(linkedInObjectiveFieldsForCreate(draft({ objective: 'engagement', ...rules(['1']) }), false, false, engagementAvailable)).toEqual(expected);
+  });
+});
+
+describe('linkedInObjectiveManualBidRefusal', () => {
+  it.each([
+    ['lead_generation', 'Lead generation campaigns take automatic bidding only. Choose Automatic.'],
+    ['engagement', 'Engagement campaigns take automatic bidding only. Choose Automatic.'],
+    ['traffic', null],
+    [null, null],
+  ] as const)('%s', (objective, expected) => {
+    expect(linkedInObjectiveManualBidRefusal(objective)).toBe(expected);
   });
 });
 
@@ -120,6 +143,39 @@ describe('linkedInObjectiveCreateRefusal', () => {
     ['a malformed rule id', draft({ objective: 'conversions', ...rules(['0x']) }), true, undefined, expect.stringContaining('positive whole number')],
   ])('%s', (_label, value, available, bidding, expected) => {
     expect(linkedInObjectiveCreateRefusal({ draft: value, available, owner: OWNER, bidding })).toEqual(expected);
+  });
+});
+
+describe('the Engagement objective (campaign-service#836)', () => {
+  it.each([
+    ['held while its capability is not a yes', false, undefined, undefined, expect.stringContaining('Engagement objective is not available')],
+    ['sent with automatic bidding for an image ad', true, undefined, undefined, null],
+    ['sent for a carousel', true, undefined, 'carousel', null],
+    ['held with a manual bid', true, manual, undefined, 'LinkedIn Ads: The Engagement objective takes automatic bidding only. Choose Automatic.'],
+    ['held for Text Ads', true, undefined, 'text', expect.stringContaining('image, video and carousel')],
+    ['held for a document', true, undefined, 'document', expect.stringContaining('document ad is an engagement ad')],
+  ])('%s', (_label, engagementAvailable, bidding, format, expected) => {
+    const input = { draft: draft({ objective: 'engagement' }), available: false, owner: OWNER, bidding, format, engagementAvailable };
+    expect(linkedInObjectiveCreateRefusal(input)).toEqual(expected);
+  });
+});
+
+describe('website visits with a manual bid (campaign-service#676)', () => {
+  it.each([
+    ['held while the capability is not a yes', false, expect.stringContaining('automatic bidding only')],
+    ['sent once it is', true, null],
+  ])('%s', (_label, trafficManualBidAvailable, expected) => {
+    const input = { draft: draft({ objective: 'traffic' }), available: true, owner: OWNER, bidding: manual, trafficManualBidAvailable };
+    expect(linkedInObjectiveCreateRefusal(input)).toEqual(expected);
+  });
+
+  it.each([
+    ['traffic', true, 'Creates a website-visits campaign with a manual cost-per-click bid.'],
+    ['traffic', false, null],
+    ['conversions', true, null],
+    [null, true, null],
+  ] as const)('describes Manual under %s (capability %s) as %s', (objective, available, expected) => {
+    expect(linkedInManualBidDescription(objective, available)).toBe(expected);
   });
 });
 

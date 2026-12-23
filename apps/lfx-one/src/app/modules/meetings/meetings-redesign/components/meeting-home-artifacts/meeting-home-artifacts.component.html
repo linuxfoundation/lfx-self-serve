@@ -2,30 +2,105 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-@if (recordingUrl() || hasSummary()) {
+@if (recordingUrl() || recordingDeleted() || recordingPending() || hasSummary() || summaryDeleted()) {
   <div class="flex flex-none items-center gap-[6px]" data-testid="meetings-home-row-artifacts">
+    <!-- Recording is always the last button. -->
+    @if (summaryDeleted()) {
+      <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. An AI summary cannot be restored. -->
+      <span
+        class="flex"
+        tabindex="0"
+        role="group"
+        [attr.aria-label]="summaryDeletedTooltip"
+        [lfxUiTooltip]="summaryDeletedTooltip"
+        lfxUiTooltipNoWrap
+        data-testid="meetings-home-row-summary-deleted">
+        <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-sparkles" disabled><span class="line-through">AI Summary</span></lfx-ui-button>
+      </span>
+    } @else if (hasSummary()) {
+      <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->
+      @if (organizer() && summaryUid() && !summaryPending()) {
+        <lfx-ui-split-button
+          label="AI Summary"
+          variant="secondary"
+          size="small"
+          icon="fa-light fa-sparkles"
+          menuIcon="fa-light fa-ellipsis"
+          menuLabel="More AI summary actions"
+          [menu]="summaryMenu"
+          [disabled]="loadingSummary()"
+          (triggered)="openSummary()"
+          data-testid="meetings-home-row-summary" />
+        <ng-template #summaryMenu>
+          <lfx-ui-menu ariaLabel="AI summary actions">
+            <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="deleteArtifact('summary')" data-testid="meetings-home-row-summary-delete"
+              >Delete AI summary</lfx-ui-menu-item
+            >
+          </lfx-ui-menu>
+        </ng-template>
+      } @else {
+        <lfx-ui-button
+          [variant]="summaryPending() ? 'secondary-accent' : 'secondary'"
+          size="small"
+          [icon]="summaryPending() ? '' : 'fa-light fa-sparkles'"
+          [loading]="loadingSummary()"
+          (click)="openSummary()"
+          data-testid="meetings-home-row-summary">
+          {{ summaryPending() ? 'Review summary' : 'AI Summary' }}
+        </lfx-ui-button>
+      }
+    }
     @if (recordingUrl(); as recordingUrl) {
       <lfx-ui-split-button
         label="Recording"
         variant="secondary"
         size="small"
         icon="fa-light fa-circle-play"
-        secondaryIcon="fa-light fa-link"
-        secondaryTooltip="Copy recording link"
+        menuIcon="fa-light fa-ellipsis"
+        menuLabel="More recording actions"
+        [menu]="recordingMenu"
         (triggered)="openRecording(recordingUrl)"
-        (secondaryTriggered)="copyRecordingLink(recordingUrl)"
         data-testid="meetings-home-row-recording" />
-    }
-    @if (hasSummary()) {
-      <lfx-ui-button
-        [variant]="summaryPending() ? 'secondary-accent' : 'secondary'"
-        size="small"
-        [icon]="summaryPending() ? '' : 'fa-light fa-sparkles'"
-        [loading]="loadingSummary()"
-        (click)="openSummary()"
-        data-testid="meetings-home-row-summary">
-        {{ summaryPending() ? 'Review summary' : 'AI Summary' }}
-      </lfx-ui-button>
+      <ng-template #recordingMenu>
+        <lfx-ui-menu ariaLabel="Recording actions">
+          <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyRecordingLink(recordingUrl)" data-testid="meetings-home-row-recording-copy"
+            >Copy recording link</lfx-ui-menu-item
+          >
+          @if (organizer()) {
+            <lfx-ui-menu-separator />
+            <lfx-ui-menu-item
+              variant="danger"
+              icon="fa-light fa-trash"
+              (triggered)="deleteArtifact('recording')"
+              data-testid="meetings-home-row-recording-delete"
+              >Delete recording</lfx-ui-menu-item
+            >
+          }
+        </lfx-ui-menu>
+      </ng-template>
+    } @else if (recordingDeleted()) {
+      <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. The row's options menu offers the organizer the restore. -->
+      <span
+        class="flex"
+        tabindex="0"
+        role="group"
+        [attr.aria-label]="recordingDeletedTooltip"
+        [lfxUiTooltip]="recordingDeletedTooltip"
+        lfxUiTooltipNoWrap
+        data-testid="meetings-home-row-recording-deleted">
+        <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-circle-play" disabled><span class="line-through">Recording</span></lfx-ui-button>
+      </span>
+    } @else if (recordingPending()) {
+      <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+      <span
+        class="flex"
+        tabindex="0"
+        role="group"
+        [attr.aria-label]="pendingTooltip"
+        [lfxUiTooltip]="pendingTooltip"
+        data-testid="meetings-home-row-recording-pending">
+        <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-circle-play" disabled>Recording</lfx-ui-button>
+      </span>
     }
   </div>
 }

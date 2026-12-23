@@ -21,6 +21,8 @@ describe('linkedInObjectiveRefusal', () => {
     ['conversions without an objective', cfg({ conversions: ['104012', '107620'] })],
     ['20 distinct ids and duplicates up to 40', cfg({ conversions: [...ids(20), ...ids(20)] })],
     ['the largest int64 id', cfg({ conversions: ['9223372036854775807'] })],
+    // Engagement (campaign-service#836) is `linkedInEngagementRefusal`'s, so it rides neither this flag nor these rules.
+    ['engagement, even with a manual bid', cfg({ objective: 'engagement', bidding: manual })],
   ])('accepts %s', (_label, raw) => {
     expect(linkedInObjectiveRefusal(raw, true)).toBeNull();
   });
@@ -36,6 +38,7 @@ describe('linkedInObjectiveRefusal', () => {
     // Then the flag: refused, never dropped.
     ['conversions while off', cfg({ conversions: ['104012'] }), false, C],
     ['traffic while off', cfg({ objective: 'traffic' }), false, O],
+    ['conversions beside engagement while off', cfg({ objective: 'engagement', conversions: ['104012'] }), false, C],
     // Then campaign-service's rules.
     ['an empty list', cfg({ conversions: [] }), true, C],
     ['more than 40 entries', cfg({ conversions: Array(41).fill('1') }), true, C],
@@ -52,6 +55,17 @@ describe('linkedInObjectiveRefusal', () => {
     ['conversions, explicit automatic, no rule', cfg({ objective: 'conversions', bidding: { strategy: 'automatic' } }), true, O],
   ])('refuses %s', (_label, raw, enabled, field) => {
     expect(linkedInObjectiveRefusal(raw, enabled)?.field).toBe(field);
+  });
+
+  // Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): only while its own flag is on.
+  it.each([
+    ['traffic, manual, flag on', cfg({ objective: 'traffic', bidding: manual }), true, true, null],
+    ['traffic, manual, flag off', cfg({ objective: 'traffic', bidding: manual }), true, false, O],
+    ['traffic, manual, flag on but objectives off', cfg({ objective: 'traffic', bidding: manual }), false, true, O],
+    ['traffic, automatic, flag on', cfg({ objective: 'traffic' }), true, true, null],
+    ['conversions, automatic, no rule, flag on', cfg({ objective: 'conversions' }), true, true, O],
+  ])('%s', (_label, raw, enabled, trafficManualBid, field) => {
+    expect(linkedInObjectiveRefusal(raw, enabled, trafficManualBid)?.field ?? null).toBe(field);
   });
 
   it('never echoes a caller value', () => {

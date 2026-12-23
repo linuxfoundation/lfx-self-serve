@@ -62,6 +62,30 @@ describe('CampaignBiddingControlComponent', () => {
     expect(emitted.at(-1)).toEqual({ strategy: 'manual', bidAmount: 2.5 });
   });
 
+  it("shows the view's own Manual description over the platform's (campaign-service#676)", async () => {
+    const manualDescription = 'Creates a website-visits campaign with a manual cost-per-click bid.';
+    await render({ platform: 'linkedin-ads', value: { strategy: 'automatic', bidAmount: null }, error: null, manualDescription });
+
+    expect(query('implementation-bidding-linkedin-ads')?.textContent).toContain(manualDescription);
+    expect(query('implementation-bidding-linkedin-ads')?.textContent).not.toContain('website-conversion campaign');
+  });
+
+  it("shows the view's own Manual label, amount label and limits line (Reddit CPM, #7562)", async () => {
+    await render({
+      platform: 'reddit-ads',
+      value: { strategy: 'manual', bidAmount: 5 },
+      error: null,
+      manualLabel: 'Manual CPM bid',
+      amountLabel: 'CPM bid per 1,000 impressions (ad account currency)',
+      limitText: 'Between 3.50 and 100 per 1,000 impressions, as Reddit documents.',
+    });
+
+    expect(query('implementation-bidding-reddit-ads-manual')?.textContent).toContain('Manual CPM bid');
+    const label = fixture.nativeElement.querySelector('label[for="campaign-bidding-reddit-ads-amount"]') as HTMLLabelElement;
+    expect(label.textContent).toContain('per 1,000 impressions');
+    expect(query('implementation-bidding-reddit-ads-limit')?.textContent).toContain('Between 3.50 and 100');
+  });
+
   it('restores a manual choice without echoing it back as an edit', async () => {
     await render({ platform: 'microsoft-ads', value: { strategy: 'manual', bidAmount: 1.25 }, error: null });
 

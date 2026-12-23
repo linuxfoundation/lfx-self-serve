@@ -14,6 +14,7 @@ import type {
   CampaignEventDetails,
   CampaignProgramTypeOption,
   CampaignSSEEventType,
+  CampaignUpcomingEvent,
   HubSpotUtmLookupResult,
   SSEEvent,
 } from '@lfx-one/shared/interfaces';
@@ -38,6 +39,8 @@ describe('PlanningTabComponent brief read-back', () => {
   const exampleBrief = {
     eventDetails: { slug: 'kubecon-eu-2026', name: 'KubeCon EU 2026' },
     selectedPlatforms: ['google-ads'],
+    // A saved section, so the brief covers the Google tile and is offered (#7313, rule 1).
+    structuredCopy: { google_search: {} },
   } as unknown as CampaignBriefOutput;
 
   const foundationA = {
@@ -64,6 +67,8 @@ describe('PlanningTabComponent brief read-back', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -267,6 +272,46 @@ describe('PlanningTabComponent brief read-back', () => {
     expect(savedBriefWarning()).toBeNull();
   });
 
+  // The rules are table-tested in campaign-brief-merge.utils.spec.ts (`savedBriefTileSeed`, `savedBriefCoversSelection`);
+  // these pin the wiring (#7313, rules 8 and 1).
+  describe('a saved brief and the platform tiles (#7313)', () => {
+    const savedRedditBrief = {
+      ...exampleBrief,
+      selectedPlatforms: ['reddit-ads'],
+      structuredCopy: { reddit_promoted: { variants: [] } },
+    } as unknown as CampaignBriefOutput;
+    const tiles = () => fixture.componentInstance as unknown as { selectedPlatforms(): Set<string>; togglePlatform(platform: string): void };
+    const offer = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-saved-brief"]');
+
+    beforeEach(() => {
+      campaignService.loadBrief.mockReturnValue(of({ status: 'loaded', brief: savedRedditBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
+    });
+
+    it('starts untouched tiles on the saved platforms, offers the brief, and goes back when the brief goes', async () => {
+      await typeEventUrl('https://events.example.com/kubecon-eu-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['reddit-ads']);
+      expect(offer()).not.toBeNull();
+
+      // Another event with no saved brief: the seeded tiles go back to the default rather than carry over.
+      campaignService.loadBrief.mockReturnValue(of({ status: 'none', brief: null, briefId: null, etag: null, approved: false }));
+      await typeEventUrl('https://events.example.com/osff-london-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['google-ads']);
+    });
+
+    it('keeps tiles the operator chose, and offers no brief that lacks one of them', async () => {
+      tiles().togglePlatform('linkedin-ads');
+      await typeEventUrl('https://events.example.com/kubecon-eu-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['google-ads', 'linkedin-ads']);
+      expect(offer()).toBeNull();
+    });
+  });
+
   it('still offers restore when the stored brief slug differs from the url segment', async () => {
     // The lookup runs BEFORE generation, so its only key is the url's last segment; persistence
     // keys on `eventDetails.slug`, which the scraper returns and may normalise or resolve through
@@ -312,7 +357,7 @@ describe('PlanningTabComponent brief read-back', () => {
   });
 
   describe('a brief stored under a year-suffixed slug (#5492)', () => {
-    const year = new Date().getFullYear();
+    const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
     const loaded = (slug: string): CampaignBriefLoadResult => ({
       status: 'loaded',
       brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
@@ -326,23 +371,28 @@ describe('PlanningTabComponent brief read-back', () => {
       return campaignService.loadBrief.mock.calls.map((call) => call[0] as string);
     }
 
-    it('prefers the latest edition when several years are stored', async () => {
-      // This year's edition has often already happened; offering it would file the new campaign on it.
-      const stored = new Set([`kubecon-cloudnativecon-europe-${year}`, `kubecon-cloudnativecon-europe-${year + 1}`]);
-      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.has(slug) ? loaded(slug) : none));
+    it('offers the nearest edition that has not started when several years are stored (#6885)', async () => {
+      // This year's edition has already happened (the clock is pinned to June), so it is skipped; the upcoming one is
+      // offered, not the one after it, which a reload or a link used to get.
+      const dated = (edition: number, dates: string): [string, CampaignBriefLoadResult] => {
+        const slug = `kubecon-cloudnativecon-europe-${edition}`;
+        return [slug, { ...loaded(slug), brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug, dates } } } as CampaignBriefLoadResult];
+      };
+      const stored = new Map([dated(year, `March 2-5, ${year}`), dated(year + 1, `March 15-18, ${year + 1}`), dated(year + 2, `April 24-27, ${year + 2}`)]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
 
       await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
 
       expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
     });
 
-    it('retries a miss with the next two years and this one, latest first, and offers the first one found', async () => {
+    it('retries a miss with this year and the next two, nearest first, and offers the first one found', async () => {
       const stored = `kubecon-cloudnativecon-europe-${year + 1}`;
       campaignService.loadBrief.mockImplementation((slug: string) => of(slug === stored ? loaded(stored) : none));
 
       await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
 
-      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', `kubecon-cloudnativecon-europe-${year + 2}`, stored]);
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', `kubecon-cloudnativecon-europe-${year}`, stored]);
       expect(savedBrief()?.eventDetails.slug).toBe(stored);
 
       // Restorable from the URL that names the event, though the row is filed under the year slug.
@@ -365,6 +415,134 @@ describe('PlanningTabComponent brief read-back', () => {
       campaignService.loadBrief.mockImplementation(() => of(none));
       await typeEventUrl('https://events.example.com/open-source-summit-europe-2027/');
       expect(lookedUpSlugs()).toEqual(['open-source-summit-europe-2027']);
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('skips a brief dated in an earlier year and keeps looking (#6654)', async () => {
+      const lastYears: CampaignBriefLoadResult = {
+        ...loaded('kubecon-cloudnativecon-europe'),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-cloudnativecon-europe', dates: `April 1-4, ${year - 1}` } },
+      } as CampaignBriefLoadResult;
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === 'kubecon-cloudnativecon-europe' ? lastYears : none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', ...[0, 1, 2].map((n) => `kubecon-cloudnativecon-europe-${year + n}`)]);
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('looks past a brief that names no edition and offers a dated one for this edition, else keeps it (#6803)', async () => {
+      const undated: CampaignBriefLoadResult = {
+        ...loaded('kubecon-cloudnativecon-europe'),
+        briefId: 'brief-undated',
+        brief: {
+          ...exampleBrief,
+          eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-cloudnativecon-europe', name: 'Kubecon Cloudnativecon Europe', dates: '' },
+        },
+      } as CampaignBriefLoadResult;
+      const edition = `kubecon-cloudnativecon-europe-${year + 1}`;
+      const dated: CampaignBriefLoadResult = {
+        ...loaded(edition),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: edition, dates: `March 15-18, ${year + 1}` } },
+      } as CampaignBriefLoadResult;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        ['kubecon-cloudnativecon-europe', undated],
+        [edition, dated],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe(edition);
+
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === 'kubecon-cloudnativecon-europe' ? undated : none));
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-japan/');
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-cloudnativecon-europe');
+    });
+
+    it('judges the year keys against an event picked from the list, so another edition is not offered (#6851)', async () => {
+      const dated = (edition: number): CampaignBriefLoadResult =>
+        ({
+          ...loaded(`kubecon-cloudnativecon-europe-${edition}`),
+          brief: {
+            ...exampleBrief,
+            eventDetails: { ...exampleBrief.eventDetails, slug: `kubecon-cloudnativecon-europe-${edition}`, dates: `March 15-18, ${edition}` },
+          },
+        }) as CampaignBriefLoadResult;
+      const stored = new Map([year + 1, year + 2].map((edition) => [`kubecon-cloudnativecon-europe-${edition}`, dated(edition)]));
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+
+      // Typed, the URL names no edition: the nearest year key holding a brief is offered (#6885).
+      await typeEventUrl(url);
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
+
+      // Picking the later edition of that same page leaves the slug unchanged, so the pick itself must clear the offer
+      // and look again, judging each year key against the picked edition.
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 2}-03-15`, virtual: false });
+      expect(savedBrief()).toBeNull();
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 2}`);
+
+      // Picking it again looks again, so an offer that slipped in while the pick did not apply is judged anew.
+      const calls = campaignService.loadBrief.mock.calls.length;
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 2}-03-15`, virtual: false });
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+      expect(campaignService.loadBrief.mock.calls.length).toBeGreaterThan(calls);
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 2}`);
+    });
+
+    it('looks past an unreadable row under a nearer year to the picked edition (#6885)', async () => {
+      const later = `kubecon-cloudnativecon-europe-${year + 2}`;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        [
+          `kubecon-cloudnativecon-europe-${year + 1}`,
+          { status: 'unreadable', brief: null, briefId: 'brief-x', etag: 'W/"v1"', approved: false } as CampaignBriefLoadResult,
+        ],
+        [
+          later,
+          {
+            ...loaded(later),
+            brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: later, dates: `March 15-18, ${year + 2}` } },
+          } as CampaignBriefLoadResult,
+        ],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+      await typeEventUrl(url);
+
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 2}-03-15`, virtual: false });
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.slug).toBe(later);
+    });
+
+    it('does not bring back a held answer for another edition once an event is picked mid-lookup (#6885)', async () => {
+      const thisYear = `kubecon-cloudnativecon-europe-${year}`;
+      const monthOnly = {
+        ...loaded(thisYear),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: thisYear, dates: `March ${year}` } },
+      } as CampaignBriefLoadResult;
+      const nextYear = new Subject<CampaignBriefLoadResult>();
+      const answers = new Map<string, Observable<CampaignBriefLoadResult>>([
+        [thisYear, of(monthOnly)],
+        [`kubecon-cloudnativecon-europe-${year + 1}`, nextYear.asObservable()],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => answers.get(slug) ?? of(none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+      await typeEventUrl(url);
+
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      nextYear.next(none);
+      nextYear.complete();
+      await fixture.whenStable();
+
       expect(savedBrief()).toBeNull();
     });
 
@@ -409,6 +587,228 @@ describe('PlanningTabComponent brief read-back', () => {
       fixture.detectChanges();
     }
 
+    it('keys a generated event brief with its edition year (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+    });
+
+    it('keeps the edition brief the url lookup offered after generation, not an undated one under the year-less slug (#6803)', async () => {
+      const undated = {
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', name: 'Kubecon Europe', dates: '' } },
+        briefId: 'brief-undated',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult;
+      const edition = {
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe-2027', dates: 'March 23-26, 2027' } },
+        briefId: 'brief-2027',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        ['kubecon-europe', undated],
+        ['kubecon-europe-2027', edition],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2027');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2027');
+    });
+
+    it('keeps the key of a pre-edition brief for this edition when the url lookup answers after generation (#6654)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2027' } },
+        briefId: 'brief-legacy',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe');
+    });
+
+    it('finds a pre-edition brief for this edition under the page slug when it differs from the url, and keeps its key (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2027' } },
+                briefId: 'brief-legacy',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-eu/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      await fixture.whenStable();
+
+      expect(campaignService.loadBrief.mock.calls.map(([slug]) => slug).slice(-2)).toEqual(['kubecon-europe-2027', 'kubecon-europe']);
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe');
+    });
+
+    it('does not offer another edition when the url lookup answers after generation (#6654)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 20-23, 2028' } },
+        briefId: 'brief-2028',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+    });
+
+    it('still offers the edition that just ran to a post-event send when the url lookup answers after generation (#6654)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating;
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2026' } },
+        briefId: 'brief-2026',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.dates).toBe('March 23-26, 2026');
+    });
+
+    it('does not offer another edition when the url lookup answers while the brief is being regenerated (#6666)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { generate(): void; eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      // Regenerate: the new stream has not sent its `event` yet, so the draft is off the page.
+      vi.spyOn(TestBed.inject(CampaignService), 'generateBrief').mockReturnValue(new Subject<SSEEvent<CampaignSSEEventType>>().asObservable());
+      component.generate();
+      expect(component.eventDetails()).toBeNull();
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 20-23, 2028' } },
+        briefId: 'brief-2028',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('does not offer a later edition to a post-event send (#6666)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug, dates: 'March 23-26, 2027' } },
+                briefId: 'brief-2027',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('moves the edition key, and drops the old edition offer, when the dates are corrected on the review step (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe-2026'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: 'brief-2026',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & {
+        eventDetails(): { slug: string } | null;
+        emailEditForm: { controls: Record<string, { setValue(v: string): void }> };
+        enterEmailEditMode(): void;
+        saveEmailEdit(): void;
+      };
+      // A page slug that already names the year: kept as it is, and offered under that key.
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2026', slug: 'kubecon-europe-2026' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      await fixture.whenStable();
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2026');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2026');
+
+      component.enterEmailEditMode();
+      component.emailEditForm.controls['dates'].setValue('March 23-26, 2027');
+      component.saveEmailEdit();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+      expect(campaignService.loadBrief.mock.calls.map(([slug]) => slug)).toContain('kubecon-europe-2027');
+      expect(savedBrief()).toBeNull();
+    });
+
     it('looks the generated slug up when it differs from the url and offers what it finds on the review step', async () => {
       const generated = 'kubecon-europe-2031';
       campaignService.loadBrief.mockImplementation((slug: string) =>
@@ -434,7 +834,7 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(campaignService.loadBrief).toHaveBeenLastCalledWith(generated, 'foundation-a', 'paid-marketing', '');
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
 
       // Open to edit acts on it from the review step.
       const component = fixture.componentInstance as unknown as Generating;
@@ -466,7 +866,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
     });
 
     it('does not claim an offer under another slug blocks the save', async () => {
@@ -556,11 +956,11 @@ describe('PlanningTabComponent brief read-back', () => {
 
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
     });
 
     describe('a brief the year guess found under the generated slug', () => {
-      const year = new Date().getFullYear();
+      const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
       const generated = `kubecon-europe-${year + 1}`;
 
       async function foundBeforeGenerating(result: CampaignBriefLoadResult): Promise<void> {
@@ -597,15 +997,54 @@ describe('PlanningTabComponent brief read-back', () => {
         expect(live?.textContent).toContain('A saved brief was found for');
       });
 
-      it('says the generated brief cannot be saved over it when someone else owns it', async () => {
+      it('says Proceed adds this brief to it when someone else owns it (#7313)', async () => {
         // The usual #5492 path: the year guess finds the stored edition before Generate is pressed.
         await foundBeforeGenerating(loadedUnderGenerated);
 
         const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-        expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+        expect(banner?.textContent).toContain('its platforms are added to the saved brief');
         const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
         expect(live?.textContent).toContain('A saved brief was found for');
-        expect(live?.textContent).toContain("The generated brief can't be saved over it as it is.");
+        expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
+      });
+
+      it('offers no actions when the saved brief lacks a ticked platform, and says Proceed adds to it (#7313, rule 1)', async () => {
+        (fixture.componentInstance as unknown as { togglePlatform(platform: string): void }).togglePlatform('linkedin-ads');
+        await foundBeforeGenerating(loadedUnderGenerated);
+
+        const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+        expect(banner?.textContent).toContain('It lacks a platform ticked here');
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-restore-brief"]')).toBeNull();
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
+      });
+
+      // The rule is table-tested in campaign-brief-merge.utils.spec.ts (`briefCombinedWithSaved`); this pins the wiring
+      // (#7313): the offer under the generated slug in, the combined brief out on Proceed.
+      it('hands Implement the saved platforms with the generated one on Proceed', async () => {
+        // The operator picks Google themselves, so the found brief does not move the tiles (#7313, rule 8).
+        const tiles = fixture.componentInstance as unknown as { togglePlatform(platform: string): void };
+        tiles.togglePlatform('google-ads');
+        tiles.togglePlatform('google-ads');
+        await foundBeforeGenerating({
+          ...loadedUnderGenerated,
+          brief: {
+            ...exampleBrief,
+            eventDetails: { ...exampleBrief.eventDetails, slug: generated },
+            keywords: [],
+            selectedPlatforms: ['linkedin-ads'],
+            structuredCopy: { linkedin_sponsored: { introText: 'Saved' } },
+          } as unknown as CampaignBriefOutput,
+        });
+        const proceeded: CampaignBriefOutput[] = [];
+        fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+        (fixture.componentInstance as unknown as { onProceedToImplementation(): void }).onProceedToImplementation();
+
+        expect(proceeded).toHaveLength(1);
+        expect(proceeded[0].selectedPlatforms).toEqual(['linkedin-ads', 'google-ads']);
+        // What the save sends: only the generated platform, so the saved one is not refused as already there.
+        expect(proceeded[0].mergeAdds?.platforms).toEqual(['google-ads']);
+        expect(proceeded[0].structuredCopy).toHaveProperty('linkedin_sponsored');
       });
 
       it('does not claim it blocks the save when this session owns it, as after a Proceed', async () => {
@@ -1360,7 +1799,6 @@ describe('PlanningTabComponent editing an existing brief', () => {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: 'utm-stored',
     totalBudget: 5000,
-    driveFolderUrl: '',
     campaignGoal: 'conversions',
     programType: 'events',
     deliveryType: 'paid-marketing',
@@ -1405,6 +1843,8 @@ describe('PlanningTabComponent editing an existing brief', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -1440,6 +1880,29 @@ describe('PlanningTabComponent editing an existing brief', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   };
+
+  // The stored copy holds a Search block only, so the Plan step's Google campaign types reopen as Search alone (#6828).
+  it('restores Search alone from a Search-only brief', async () => {
+    await openInEditor();
+
+    expect((fixture.componentInstance as unknown as { planDemandGen(): boolean }).planDemandGen()).toBe(false);
+  });
+
+  // Copy All copies the checked copy, not the raw stream the server's brief check has since trimmed (#6828).
+  it('copies the brief copy rather than the streamed text', async () => {
+    await openInEditor();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const internal = fixture.componentInstance as unknown as { copyBuffer: { set(v: string): void }; copyToClipboard(): void; briefCopyText(): string };
+    internal.copyBuffer.set('{"google_search":{},"google_display":{}}');
+
+    internal.copyToClipboard();
+    vi.unstubAllGlobals();
+
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(storedBrief.structuredCopy, null, 2));
+    // The raw-copy pane renders the same text, so what is shown and what is copied agree.
+    expect(internal.briefCopyText()).toBe(JSON.stringify(storedBrief.structuredCopy, null, 2));
+  });
 
   it('offers Open to edit beside Restore, and emits the offer with its provenance rather than proceeding', async () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
@@ -1811,6 +2274,59 @@ describe('PlanningTabComponent editing an existing brief', () => {
     });
   });
 
+  // #7378: the Display copy's call to action is a select that keeps and flags an off-list value, its long headlines
+  // are edited and saved with it, and the counters measure Google's width.
+  it('flags an off-list call to action, saves edited long headlines, and counts a double-width line twice', async () => {
+    const displayBrief = {
+      ...storedBrief,
+      structuredCopy: {
+        ...storedBrief.structuredCopy,
+        google_display: {
+          headlines: ['大会'],
+          long_headlines: ['Stored long headline'],
+          descriptions: ['Stored display description'],
+          call_to_action: 'Register Now',
+        },
+      },
+    } as unknown as CampaignBriefOutput;
+    const c = fixture.componentInstance as unknown as {
+      enterEditMode(): void;
+      saveEdits(): void;
+      cancelEdit(): void;
+      paidEditForm: FormGroup;
+      getDisplayCopy(): Record<string, unknown>;
+    };
+    const control = (name: string) => c.paidEditForm.get(name)!;
+    const byTest = (attr: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-test="${attr}"]`);
+    // Opening a brief with Google copy opens the editor, its call to action and long headlines on the paid edit form.
+    fixture.componentRef.setInput('editRequest', { brief: displayBrief, requestId: 21 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(byTest('planning-display-cta-select'), 'the call to action is not an lfx-select').not.toBeNull();
+    expect(control('callToAction').value, 'the saved off-list call to action was dropped').toBe('Register Now');
+    expect(el('planning-display-cta-unlisted')).not.toBeNull();
+    expect((byTest('planning-display-long-headline-input') as HTMLInputElement | null)?.value).toBe('Stored long headline');
+    expect(el('planning-display-copy-edit')?.textContent).toContain('4/30');
+
+    c.cancelEdit();
+    fixture.detectChanges();
+    expect(el('planning-display-cta-unlisted-saved'), 'the saved off-list call to action was not flagged').not.toBeNull();
+    expect(el('planning-display-long-headlines')?.textContent).toContain('Stored long headline');
+
+    c.enterEditMode();
+    fixture.detectChanges();
+    control('longHeadlines.0.text').setValue('Edited long headline');
+    control('callToAction').setValue('Book Now');
+    fixture.detectChanges();
+    expect(el('planning-display-cta-unlisted')).toBeNull();
+    c.saveEdits();
+    fixture.detectChanges();
+
+    expect(c.getDisplayCopy()['long_headlines']).toEqual(['Edited long headline']);
+    expect(c.getDisplayCopy()['call_to_action']).toBe('Book Now');
+    expect(el('planning-display-cta-unlisted-saved')).toBeNull();
+  });
+
   // Survey too: it rides the email planner's restore, which has no per-send editor to open.
   it.each(['email', 'survey'] as const)('offers no Open to edit on the %s planner', async (deliveryType) => {
     fixture.componentRef.setInput('deliveryType', deliveryType);
@@ -1890,6 +2406,8 @@ describe('PlanningTabComponent delivery-type mode', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -2033,8 +2551,11 @@ describe('PlanningTabComponent delivery-type mode', () => {
     const priv = fixture.componentInstance as unknown as {
       hsUtm: { set(v: string | null): void; (): string | null };
       step: { set(v: string): void; (): string };
+      hsUtmChosenByOperator: boolean;
+      handleSSEEvent(e: { type: string; data: unknown }): void;
     };
     priv.hsUtm.set('kubecon-eu-2026-utm');
+    priv.hsUtmChosenByOperator = true;
     priv.step.set('review');
 
     fixture.componentRef.setInput('emailStage', 'Final Countdown');
@@ -2042,6 +2563,9 @@ describe('PlanningTabComponent delivery-type mode', () => {
 
     expect(priv.step(), 'the draft should still be discarded').toBe('input');
     expect(priv.hsUtm(), 'the stage-change reset cleared the HubSpot utm').toBe('kubecon-eu-2026-utm');
+    // The operator's choice survives too (#6552): the next generation's own answer does not replace it.
+    priv.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: 'someone-elses-token' } });
+    expect(priv.hsUtm(), 'a generation replaced the token the operator chose').toBe('kubecon-eu-2026-utm');
   });
 
   it('looks a saved brief up in email mode, scoped to the email surface', async () => {
@@ -2096,6 +2620,30 @@ describe('PlanningTabComponent delivery-type mode', () => {
     (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('review');
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-refine-brief-btn"]')).not.toBeNull();
+  });
+
+  // Wiring only (#6560): the rules live in campaign-brief-targeting.utils.spec.ts and the block's rows in its own spec.
+  it('shows the Google targeting block for a brief whose Google copy has targeting, and hides it otherwise', async () => {
+    await build('paid-marketing');
+    const priv = fixture.componentInstance as unknown as { step: { set(v: string): void }; structuredCopy: { set(v: Record<string, unknown> | null): void } };
+    const block = (): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-brief-targeting"]');
+    priv.step.set('review');
+    priv.structuredCopy.set({
+      google_search: {
+        headlines: ['Register now'],
+        recommended_geos: ['ES'],
+        recommended_audience: { approach: 'prospecting', segments: ['In-market: Cloud'] },
+      },
+    });
+    fixture.detectChanges();
+
+    expect(block()?.textContent).toContain('Spain');
+    expect(block()?.textContent).toContain('In-market: Cloud');
+
+    priv.structuredCopy.set({ google_search: { headlines: ['Register now'] } });
+    fixture.detectChanges();
+
+    expect(block()).toBeNull();
   });
 
   /**
@@ -2159,14 +2707,28 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(host.querySelector('[data-testid="planning-edit-brief-btn"]')).not.toBeNull();
   });
 
-  it('hides the Budget & Assets card in email mode', async () => {
+  it('hides the Budget card in email mode', async () => {
     await build('email');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).toBeNull();
   });
 
-  it('keeps the Budget & Assets card in paid mode', async () => {
+  // The card no longer offers a Google Drive image folder: nothing read it, and ad images come from
+  // the Implement tab's Upload images library.
+  it('keeps the Budget card in paid mode, without the removed Drive folder field', async () => {
     await build('paid-marketing');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="planning-drive-url-input"]')).toBeNull();
+  });
+
+  // Goal, Target Audience and Value Prop are read only by the PAID prompt builders, every one of
+  // which is gated off for email -- so on an event email the card was three inputs that changed nothing.
+  it('hides the Campaign Details card for an event email and keeps it for paid', async () => {
+    await build('email');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-details-section"]')?.classList.contains('hidden')).toBe(true);
+
+    await build('paid-marketing');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-details-section"]')?.classList.contains('hidden')).toBe(false);
   });
 
   /**
@@ -2203,6 +2765,50 @@ describe('PlanningTabComponent delivery-type mode', () => {
 
     expect(generateBrief.mock.calls[0][0]).toBe('foundation-a');
     expect(generateBrief.mock.calls[0][1].totalBudget).toBe(5000);
+  });
+
+  // #7041: the token picked on Plan travels with the request, so generation does not look the event up again.
+  it('sends the HubSpot token the Plan tab holds with the generation request', async () => {
+    await build('paid-marketing');
+    fillRequiredFields();
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
+    plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
+    plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
+    fixture.detectChanges();
+
+    plan.generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].hsUtm).toBe('KubeCon-EU-2027');
+  });
+
+  it("does not send the previous event's HubSpot token when the URL changed before its lookup ran", async () => {
+    await build('paid-marketing');
+    fillRequiredFields();
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
+    plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
+    plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
+    plan.briefForm.controls.url.setValue('https://events.linuxfoundation.org/open-source-summit-north-america/');
+    plan.onUrlInput();
+
+    plan.generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].hsUtm).toBeUndefined();
   });
 
   it('allows generation in email mode with no ad platform selected', async () => {
@@ -2248,6 +2854,43 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief).toHaveBeenCalledTimes(1);
     expect(generateBrief.mock.calls[0][0]).toBe('foundation-a');
     expect(generateBrief.mock.calls[0][1].platforms).toEqual(['google-ads']);
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search', 'demand-gen']);
+  });
+
+  // The Plan step's Google campaign types (#6828): unticking Demand Gen plans Search alone.
+  it('sends Search alone once Demand Gen is unticked', async () => {
+    await build('paid-marketing');
+    fixture.detectChanges();
+    const demandGen = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="planning-google-type-demand-gen"] [data-testid="ui-checkbox-input"]'
+    ) as HTMLInputElement;
+    demandGen.checked = false;
+    demandGen.dispatchEvent(new Event('change'));
+    fillRequiredFields();
+    (fixture.componentInstance as unknown as { generate(): void }).generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search']);
+  });
+
+  // Demand Gen can be planned alone (#6901): unticking Search sends Demand Gen alone, and only the last ticked box locks.
+  it('sends Demand Gen alone once Search is unticked', async () => {
+    await build('paid-marketing');
+    fixture.detectChanges();
+    const box = (type: string): HTMLInputElement =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        `[data-testid="planning-google-type-${type}"] [data-testid="ui-checkbox-input"]`
+      ) as HTMLInputElement;
+    box('search').checked = false;
+    box('search').dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(box('demand-gen').disabled).toBe(true);
+    expect(box('search').disabled).toBe(false);
+    fillRequiredFields();
+    (fixture.componentInstance as unknown as { generate(): void }).generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['demand-gen']);
   });
 
   /**
@@ -2331,15 +2974,14 @@ describe('PlanningTabComponent delivery-type mode', () => {
       expect(tile().disabled).toBe(true);
     });
 
-    it('does not offer Refine for an X-only selection, which has nothing generated to refine', async () => {
+    it('offers Refine for an X-only selection, whose tweets are generated (#7017)', async () => {
       await build('paid-marketing');
       const c = fixture.componentInstance as unknown as { refineApplies(): boolean; selectedPlatforms: { set(v: Set<string>): void } };
 
-      expect(c.refineApplies()).toBe(true);
       c.selectedPlatforms.set(new Set(['twitter-ads']));
-      expect(c.refineApplies()).toBe(false);
-      c.selectedPlatforms.set(new Set(['twitter-ads', 'microsoft-ads']));
       expect(c.refineApplies()).toBe(true);
+      c.selectedPlatforms.set(new Set());
+      expect(c.refineApplies()).toBe(false);
     });
 
     it('lets a selected X be cleared after the capability is withdrawn, and not chosen again', async () => {
@@ -2530,6 +3172,8 @@ describe('PlanningTabComponent delivery-type mode', () => {
     component.submitRefine();
 
     expect(generateSubscription.closed, 'submitRefine() left the in-flight generate stream subscribed').toBe(true);
+    // The goal rides along, so a refine keeps a conversions brief to High-intent keywords (#6447).
+    expect(refineBrief.mock.calls[0]?.[1]).toMatchObject({ campaignGoal: 'conversions' });
   });
 
   /**
@@ -3018,6 +3662,40 @@ describe('PlanningTabComponent email brief editing', () => {
     // The other half of the guard: scoping the strip to paid must not remove it from paid.
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-event-strip"]')).not.toBeNull();
   });
+
+  // #6819: wiring only; the rule is `campaignBriefIsEarlierEdition`, tested in the shared package.
+  it('says when the brief is for an edition that has already started, and not for an upcoming one', async () => {
+    await buildWithScrape('paid-marketing');
+    const pastEdition = (): Element | null => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]');
+
+    internals().eventDetails.set({ ...scraped, dates: 'March 3-4, 2020' });
+    fixture.detectChanges();
+    expect(pastEdition()?.textContent).toContain('(March 3-4, 2020)');
+
+    internals().eventDetails.set({ ...scraped, dates: 'March 3-4, 2099' });
+    fixture.detectChanges();
+    expect(pastEdition()).toBeNull();
+  });
+
+  it('passes the Post-Event stage to the rule, so the edition that just ran gets no warning', async () => {
+    await buildWithScrape();
+    const ran = new Date();
+    ran.setDate(ran.getDate() - 30);
+    const dates = `${ran.toLocaleString('en-US', { month: 'long' })} ${ran.getDate()}, ${ran.getFullYear()}`;
+    internals().eventDetails.set({ ...scraped, dates });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).not.toBeNull();
+
+    // A stage change resets the planner to the input step, so the review is put back before the
+    // absence is asserted, and its presence anchors that assertion.
+    fixture.componentRef.setInput('emailStage', 'Post-Event');
+    fixture.detectChanges();
+    internals().eventDetails.set({ ...scraped, dates });
+    (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('review');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-review-step"]')).not.toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).toBeNull();
+  });
   // The scrape is best-effort: a page that does not state its dates or venue yields an `event`
   // payload with those keys MISSING, while `CampaignEventDetails` declares every field as a
   // non-optional `string`. The stream handler previously asserted that shape with a cast instead
@@ -3385,6 +4063,104 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     // selected token also hides Create, so a caption naming it would contradict the notice
     // directly above on the one screen where both appear.
     expect(picker?.textContent).not.toContain('create a new campaign');
+  });
+
+  /** The lookup has no year, so it offers every edition; the edition's year picks one once it is known (#6935). */
+  it("selects the offered campaign named for the edition's year once the generated event gives the year", () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as { hsUtm(): string | null; handleSSEEvent(event: { type: string; data: unknown }): void };
+    expect(component.hsUtm(), 'no year yet, so nothing is picked').toBeNull();
+
+    component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    component.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: null } });
+    fixture.detectChanges();
+
+    expect(component.hsUtm()).toBe('eu-2027');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-hubspot-status"]')?.textContent).toContain(
+      'Matched this edition: KubeCon-EU-2027'
+    );
+  });
+
+  it("matches again when the edition's dates are corrected to another year", () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as {
+      hsUtm(): string | null;
+      handleSSEEvent(event: { type: string; data: unknown }): void;
+      emailEditForm: { controls: Record<string, { setValue(v: string): void }> };
+      enterEmailEditMode(): void;
+      saveEmailEdit(): void;
+    };
+    component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    expect(component.hsUtm()).toBe('eu-2027');
+
+    // The generation's own answer naming the same campaign keeps it the edition's match.
+    component.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: 'eu-2027' } });
+
+    const correctDates = (dates: string): void => {
+      component.enterEmailEditMode();
+      component.emailEditForm.controls['dates'].setValue(dates);
+      component.saveEmailEdit();
+    };
+    correctDates('March 23-26, 2029');
+    expect(component.hsUtm(), 'no campaign names 2029').toBeNull();
+    correctDates('March 23-26, 2026');
+    expect(component.hsUtm()).toBe('eu-2026');
+  });
+
+  it('matches the edition picked from the event list for a page already looked up', () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as { hsUtm(): string | null; onEventPicked(event: CampaignUpcomingEvent): void };
+    const pick = (startDate: string): void =>
+      component.onEventPicked({ id: '1', name: 'KubeCon Europe', url: 'https://events.example.com/kubecon-europe', startDate, virtual: false });
+
+    pick('2027-03-15');
+    expect(component.hsUtm()).toBe('eu-2027');
+    pick('2026-03-15');
+    expect(component.hsUtm()).toBe('eu-2026');
+
+    // A generated event naming another year than the pick matches that year.
+    const generated = component as unknown as { handleSSEEvent(event: { type: string; data: unknown }): void };
+    generated.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    expect(component.hsUtm()).toBe('eu-2027');
   });
 
   /**
@@ -5017,6 +5793,52 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     expect(instance()['hsUtm']()).toBe('kubecon-na-2026');
     expect(instance()['hsNotFound']()).toBe(false);
   });
+
+  /**
+   * A lookup that misses (#6552) offers the token as typed. A refused entry shows why and sets no
+   * token; an accepted one becomes the brief's token, shown where a looked-up token is.
+   */
+  it('takes a typed token after a missed lookup, and refuses one with a space', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: true, inconclusive: true });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
+    const use = el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement;
+
+    input.value = 'kubecon eu';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="planning-hubspot-manual-error"]')?.textContent).toContain('no spaces');
+    expect(instance()['hsUtm']()).toBeNull();
+
+    input.value = ' kubecon-eu-2027 ';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
+    expect((el.querySelector('[data-testid="planning-hubspot-utm-value"]') as HTMLInputElement).value).toBe('kubecon-eu-2027');
+    expect(el.querySelector('[data-testid="planning-hubspot-manual"]')).toBeNull();
+  });
+
+  /**
+   * A token the operator typed is not replaced when the brief generation reports its own HubSpot
+   * answer (#6552): that answer comes from the lookup that missed, so Proceed would save it instead.
+   */
+  it('keeps a typed token when the generation reports a different one', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: false, inconclusive: false });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
+    input.value = 'kubecon-eu-2027';
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { handleSSEEvent(e: { type: string; data: unknown }): void }).handleSSEEvent({
+      type: 'hubspot_utm',
+      data: { hsUtm: 'someone-elses-token' },
+    });
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
+  });
 });
 
 /**
@@ -5109,6 +5931,38 @@ describe('PlanningTabComponent event URL in the page address', () => {
     expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'paid-marketing', '');
   });
 
+  /** A link or a reload knows the edition only from the saved brief offered for it, so that brief's year picks (#6970). */
+  it("selects the offered HubSpot campaign named for the saved brief's edition when opened from the address", async () => {
+    const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+    const year = new Date().getFullYear() + 1;
+    const slug = `kubecon-cloudnativecon-europe-${year}`;
+    loadBrief.mockImplementation((key: string) =>
+      of(
+        (key === slug
+          ? {
+              status: 'loaded',
+              brief: { eventDetails: { name: 'KubeCon + CloudNativeCon Europe', dates: `March 15-18, ${year}`, slug } },
+              briefId: 'brief-eu',
+              etag: null,
+              approved: true,
+            }
+          : { status: 'none', brief: null, briefId: null, etag: null, approved: false }) as unknown as CampaignBriefLoadResult
+      )
+    );
+    const matches = [year - 1, year, year + 1].map((edition) => ({ name: `KubeCon-EU-${edition}`, hs_utm: `eu-${edition}` }));
+    vi.spyOn(TestBed.inject(CampaignService), 'lookupHubSpotUtm').mockReturnValue(
+      of({ found: false, hs_utm: null, campaign_name: '', all_matches: matches, capped: false, inconclusive: true } as HubSpotUtmLookupResult)
+    );
+
+    const fixture = await mount(`/campaigns?project=foundation-a&event=${encodeURIComponent(url)}`);
+    await settle(1000);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-hubspot-status"]')?.textContent).toContain(
+      `Matched this edition: KubeCon-EU-${year}`
+    );
+  });
+
   it.each([
     ['a non-http URL', 'javascript:alert(1)'],
     ['an unparseable value', 'not a url'],
@@ -5168,5 +6022,250 @@ describe('PlanningTabComponent event URL in the page address', () => {
 
     expect(eventParam()).toBe(EVENT_URL);
     expect(new URL(location.path(), 'https://app.example').searchParams.get('project')).toBe('foundation-b');
+  });
+});
+
+describe('PlanningTabComponent newsletter mode', () => {
+  let fixture: ComponentFixture<PlanningTabComponent>;
+  let generateBrief: Mock;
+
+  const programTypeConfig: CampaignProgramTypeOption = {
+    id: 'events',
+    label: 'Events',
+    breadcrumbLabel: 'Events',
+    urlLabel: 'Event URL',
+    urlPlaceholder: 'https://events.example.com/event-name',
+    urlHelp: 'Enter the event registration URL',
+    goalLabel: 'Event conversions',
+    audiencePlaceholder: 'Enter target audience',
+    valuePropPlaceholder: 'Enter value proposition',
+  };
+
+  interface NewsletterInternals {
+    briefForm: FormGroup;
+    canGenerate(): boolean;
+    generate(): void;
+    newsletterReferences: { set(v: unknown[]): void };
+    newsletterReferencesState: { set(v: string): void };
+    newsletterBrandsState: { set(v: string): void };
+    newsletterReferencesBrand: { set(v: string): void };
+    selectedReferenceIds(): string[];
+    onToggleNewsletterReference(id: string): void;
+  }
+
+  function internals(): NewsletterInternals {
+    return fixture.componentInstance as unknown as NewsletterInternals;
+  }
+
+  function fill(brand: string, issue: string, notes: string): void {
+    const form = internals().briefForm;
+    form.controls['newsletterBrand'].setValue(brand);
+    form.controls['newsletterIssue'].setValue(issue);
+    form.controls['sourceText'].setValue(notes);
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [PlanningTabComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        ProjectContextService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    generateBrief = vi.fn().mockReturnValue(new Subject());
+    const campaignService = TestBed.inject(CampaignService);
+    vi.spyOn(campaignService, 'generateBrief').mockImplementation(generateBrief);
+    vi.spyOn(campaignService, 'getAudienceBrandNewsletters').mockReturnValue(of([]));
+    vi.spyOn(campaignService, 'getAudienceNewsletterBrands').mockReturnValue(
+      of([{ brand: 'OpenSSF', latestEmailName: '26Q2 - OpenSSF - Newsletter - October', latestSentAt: '2026-11-02T15:00:00Z', issues: 12 }])
+    );
+
+    const projectContextService = TestBed.inject(ProjectContextService);
+    projectContextService.setRouteLensKind('foundation');
+    projectContextService.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);
+
+    fixture = TestBed.createComponent(PlanningTabComponent);
+    fixture.componentRef.setInput('programTypeConfig', programTypeConfig);
+    fixture.componentRef.setInput('deliveryType', 'newsletter');
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers the brands that have sent a newsletter as a dropdown, not free text', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="planning-newsletter-brand-select"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="planning-newsletter-brand-input"]')).toBeNull();
+    expect((fixture.componentInstance as unknown as { newsletterBrandOptions(): { value: string }[] }).newsletterBrandOptions().map((o) => o.value)).toEqual([
+      'OpenSSF',
+    ]);
+  });
+
+  it('shows the newsletter card and no link field', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="planning-newsletter-section"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="planning-url-input"]')).toBeNull();
+  });
+
+  it('generates only once brand, issue and notes are all given, with no link', () => {
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', 'November 2026', '');
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', '', 'Scorecard v5 released');
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    // Not until the brand's previous issues have been read for THIS brand (the lookup settles 500 ms
+    // after the last keystroke): until then the loaded issues are another brand's.
+    expect(internals().canGenerate()).toBe(false);
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    expect(internals().canGenerate()).toBe(true);
+  });
+
+  it('can still generate after New Brief: the newsletter has no link field, so its url control stays disabled', () => {
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    expect(internals().canGenerate()).toBe(true);
+
+    (fixture.componentInstance as unknown as { reset(): void }).reset();
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    fixture.detectChanges();
+
+    expect(internals().briefForm.controls['url'].disabled).toBe(true);
+    expect(internals().canGenerate()).toBe(true);
+  });
+
+  it("never sends or generates with another brand's previous issues while the new brand is being read", () => {
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    const email = (emailId: string) => ({
+      emailId,
+      emailName: `OpenSSF Newsletter ${emailId}`,
+      sentAt: '',
+      hubspotUrl: '',
+      includedLists: [],
+      suppressionLists: [],
+    });
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    internals().newsletterReferences.set([email('30')]);
+    internals().newsletterReferencesState.set('loaded');
+    expect(internals().selectedReferenceIds()).toEqual(['30']);
+
+    fill('CNCF', 'November 2026', 'Scorecard v5 released');
+    fixture.detectChanges();
+
+    expect(internals().selectedReferenceIds()).toEqual([]);
+    expect(internals().canGenerate()).toBe(false);
+  });
+
+  /**
+   * The portal reads behind the brand list and the previous issues take tens of seconds. The panel
+   * names the read that is running (product feedback, 2026-12-03); one panel at a time.
+   */
+  it('shows which portal read is running, in place of a loading line', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const states = (panel: Element | null): string[] =>
+      Array.from(panel?.querySelectorAll('[data-testid="campaigns-newsletter-progress-step"]') ?? []).map((step) => step.getAttribute('data-state') ?? '');
+
+    internals().newsletterBrandsState.set('loading');
+    fixture.detectChanges();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-brands-loading"]'))).toEqual(['active', 'pending']);
+    expect(host.querySelector('[data-testid="planning-newsletter-references-loading"]')).toBeNull();
+
+    internals().newsletterBrandsState.set('loaded');
+    internals().newsletterReferencesState.set('loading');
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="planning-newsletter-brands-loading"]')).toBeNull();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-references-loading"]'))).toEqual(['done', 'active']);
+    // The tab keeps its own sr-only live regions; within the newsletter section, the panel is the only one.
+    expect(host.querySelector('[data-testid="planning-newsletter-section"]')?.querySelectorAll('[role="status"]').length).toBe(1);
+  });
+
+  it('sends the issue, the notes and the ticked previous issues, newest first', async () => {
+    fill('OpenSSF', 'November 2026', ' Scorecard v5 released ');
+    const email = (emailId: string) => ({
+      emailId,
+      emailName: `OpenSSF Newsletter ${emailId}`,
+      sentAt: '',
+      hubspotUrl: '',
+      includedLists: [],
+      suppressionLists: [],
+    });
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    internals().newsletterReferences.set([email('30'), email('20'), email('10')]);
+    internals().newsletterReferencesState.set('loaded');
+    internals().onToggleNewsletterReference('20');
+    fixture.detectChanges();
+
+    internals().generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1]).toMatchObject({
+      deliveryType: 'newsletter',
+      newsletterBrand: 'OpenSSF',
+      newsletterIssue: 'November 2026',
+      sourceText: 'Scorecard v5 released',
+      referenceEmailIds: ['30', '10'],
+    });
+  });
+
+  /**
+   * Issue ids belong to one foundation's HubSpot portal. With the brand still typed, a foundation
+   * switch used to leave the previous foundation's issues ticked, and their ids went into the next
+   * brief: Implement then tried to clone an email from the other portal.
+   */
+  it("drops the previous foundation's issues and reads the brand again when the foundation changes", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.mocked(TestBed.inject(CampaignService).getAudienceBrandNewsletters);
+      read.mockImplementation((project: string) =>
+        of([
+          {
+            emailId: project === 'foundation-a' ? 'a-1' : 'b-1',
+            emailName: `OpenSSF Newsletter (${project})`,
+            sentAt: '2026-10-07T15:00:00Z',
+            hubspotUrl: '',
+            includedLists: [],
+            suppressionLists: [],
+          },
+        ])
+      );
+      const selected = (): string[] => (fixture.componentInstance as unknown as { selectedReferenceIds(): string[] }).selectedReferenceIds();
+
+      fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+      await vi.advanceTimersByTimeAsync(600);
+      fixture.detectChanges();
+      expect(selected()).toEqual(['a-1']);
+
+      TestBed.inject(ProjectContextService).setFoundation({ uid: 'foundation-b-uid', slug: 'foundation-b', name: 'Foundation B' }, false);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(read).toHaveBeenLastCalledWith('foundation-b', 'OpenSSF', expect.any(Number));
+      expect(selected(), "foundation A's issue id was still ticked under foundation B").toEqual(['b-1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ticks and unticks a previous issue from its checkbox', () => {
+    internals().newsletterReferences.set([
+      { emailId: '30', emailName: 'OpenSSF Newsletter 30', sentAt: '2026-10-07T15:00:00Z', hubspotUrl: '', includedLists: [], suppressionLists: [] },
+    ]);
+    internals().newsletterReferencesState.set('loaded');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const box = el.querySelector<HTMLInputElement>('[data-testid="planning-newsletter-reference-checkbox-30"] input[type="checkbox"]');
+
+    expect(box?.checked).toBe(true);
+    expect(el.querySelector('[data-testid="planning-newsletter-reference-30"]')?.textContent).toContain('sent 2026-10-07');
+    box?.click();
+    fixture.detectChanges();
+
+    expect((fixture.componentInstance as unknown as { selectedReferenceIds(): string[] }).selectedReferenceIds()).toEqual([]);
   });
 });

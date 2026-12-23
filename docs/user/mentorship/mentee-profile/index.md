@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, profile, skills, edit, history]
 last_generated: 2026-10-26
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -43,14 +43,17 @@ The change applies to your open applications straight away. It does not change a
 
 **Application History** lists each application with its program, term, submitted date and status:
 
-| Status           | What it means                  |
-| ---------------- | ------------------------------ |
-| **In Review**    | Submitted, awaiting a decision |
-| **Accepted**     | You have a place on the term   |
-| **Not Selected** | Not taken on for this term     |
-| **Withdrawn**    | You pulled the application     |
-| **Graduated**    | You finished the term          |
-| **On Hold**      | Parked by the program          |
+| Status                 | What it means                                                          |
+| ---------------------- | ---------------------------------------------------------------------- |
+| **In Review**          | Submitted, awaiting a decision                                         |
+| **Accepted**           | You have a place on the term                                           |
+| **Not Selected**       | Not taken on for this term                                             |
+| **Withdrawn**          | You pulled the application                                             |
+| **Graduated**          | You finished the term                                                  |
+| **Dropped out**        | You left the mentorship or stopped responding, so the program ended it |
+| **Removed**            | The program asked you to stop due to poor performance                  |
+| **Withdrawn by admin** | The program ended your mentorship for a reason outside your control    |
+| **On Hold**            | Parked by the program                                                  |
 
 Each row has up to two actions:
 

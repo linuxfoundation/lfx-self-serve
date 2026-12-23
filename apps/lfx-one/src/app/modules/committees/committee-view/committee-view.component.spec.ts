@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpParams } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Injector, PLATFORM_ID, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import { VOTE_INVITATION_COUNT_REFRESH_MS } from '@lfx-one/shared/constants';
+import { VOTE_INVITATION_COUNT_REFRESH_MS, PROFILE_GROUP_LINK_STATE } from '@lfx-one/shared/constants';
 import { PollStatus } from '@lfx-one/shared/enums';
 import type { Committee, CommitteeMember, CommitteeTab, Meeting, Vote } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
@@ -38,12 +38,14 @@ import { CommitteeViewComponent } from './committee-view.component';
 describe('CommitteeViewComponent', () => {
   let composer: MeetingComposerService;
   let getMeetingsByCommittee: ReturnType<typeof vi.fn>;
+  let meetingsRefresh$: Subject<void>;
   let getCommitteeMembers: ReturnType<typeof vi.fn>;
   let currentCommittee: Committee;
   let getCommittee: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let cancellationCompleted: Subject<void>;
+  let surveyApi: { getSurveysByCommittee: ReturnType<typeof vi.fn>; getSurveysByCommitteeForMember: ReturnType<typeof vi.fn> };
 
   const committee = { uid: 'committee-1', name: 'Technical Steering', my_role: 'member' } as unknown as Committee;
   const meeting = { uid: 'meeting-1', title: 'Weekly sync' } as unknown as Meeting;
@@ -55,12 +57,14 @@ describe('CommitteeViewComponent', () => {
 
   beforeEach(() => {
     getMeetingsByCommittee = vi.fn(() => of([meeting]));
+    meetingsRefresh$ = new Subject<void>();
     getCommitteeMembers = vi.fn(() => of([]));
     currentCommittee = committee;
     getCommittee = vi.fn(() => of(currentCommittee));
     routeParams = new BehaviorSubject(convertToParamMap({ id: committee.uid }));
     queryParams = new BehaviorSubject(convertToParamMap({}));
     cancellationCompleted = new Subject<void>();
+    surveyApi = { getSurveysByCommittee: vi.fn(() => of([])), getSurveysByCommitteeForMember: vi.fn(() => of([])) };
 
     TestBed.configureTestingModule({
       providers: [
@@ -108,11 +112,11 @@ describe('CommitteeViewComponent', () => {
             hasVotesAwaitingInvitationCount: vi.fn(() => false),
           },
         },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn(() => of([])) } },
+        { provide: SurveyService, useValue: surveyApi },
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(null)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer') } },
+        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer'), meetingsRefresh$ } },
         { provide: LensService, useValue: { activeLens: signal('project'), setLens: vi.fn() } },
         { provide: ProjectContextService, useValue: { setProject: vi.fn(), setFoundation: vi.fn(), activeContext: signal(null) } },
         { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
@@ -137,6 +141,32 @@ describe('CommitteeViewComponent', () => {
     });
 
     composer = TestBed.inject(MeetingComposerService);
+  });
+
+  it('refetches the meeting list quietly on a meetings refresh once it has loaded', () => {
+    const component = createComponent();
+    flush();
+    expect(component.upcomingMeetings()).toEqual([meeting]);
+
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
+    meetingsRefresh$.next();
+    flush();
+
+    expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
+    expect(component.meetingsLoading()).toBe(false);
+    expect(component.upcomingMeetings()).toEqual([meeting]);
+  });
+
+  it('keeps the skeleton when a refresh arrives before the first load answers', () => {
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
+    const component = createComponent();
+    flush();
+
+    meetingsRefresh$.next();
+    flush();
+
+    expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
+    expect(component.meetingsLoading()).toBe(true);
   });
 
   it('refetches the meeting list when the composer reports a save', () => {
@@ -290,6 +320,33 @@ describe('CommitteeViewComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('Surveys fetch', () => {
+    it.each([
+      ['a member', {}, 'getSurveysByCommitteeForMember'],
+      ['a manager', { writer: true }, 'getSurveysByCommittee'],
+      ['an auditor', { auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
+      ['an inherited auditor', { inherited_auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
+    ])("joins the caller's own invitation only for %s", (_who, overrides, method) => {
+      currentCommittee = { ...committee, ...overrides } as unknown as Committee;
+
+      createComponent();
+      flush();
+
+      expect(surveyApi[method as keyof typeof surveyApi]).toHaveBeenCalledWith('committee-1', 'last_modified_at.desc');
+      const other = method === 'getSurveysByCommittee' ? 'getSurveysByCommitteeForMember' : 'getSurveysByCommittee';
+      expect(surveyApi[other]).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the plain survey fetch during SSR so the page does not wait on my-surveys', () => {
+    const server = Injector.create({ providers: [{ provide: PLATFORM_ID, useValue: 'server' }], parent: TestBed.inject(Injector) });
+    runInInjectionContext(server, () => new CommitteeViewComponent());
+    flush();
+
+    expect(surveyApi.getSurveysByCommittee).toHaveBeenCalledWith('committee-1', 'last_modified_at.desc');
+    expect(surveyApi.getSurveysByCommitteeForMember).not.toHaveBeenCalled();
   });
 
   describe('Members tab badge', () => {
@@ -669,6 +726,16 @@ describe('CommitteeViewComponent', () => {
       expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/surveys']);
     });
 
+    it('returns to the Profile page when opened from its Group participation section', () => {
+      const component = openedWithState(PROFILE_GROUP_LINK_STATE);
+
+      component.goBack();
+
+      expect(component.backLabel()).toBe('Profile');
+      expect(TestBed.inject(LensService).setLens).toHaveBeenCalledWith('me');
+      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/profile']);
+    });
+
     it('restores the foundation a rolled-up meetings list was scoped to', () => {
       const component = openedWithState({ backLabel: 'Meetings', backPath: '/meetings', fromMeLens: false, backProject: 'finos', backLens: 'foundation' });
 
@@ -860,6 +927,38 @@ describe('CommitteeViewComponent', () => {
       flush();
 
       expect(component.editLink()).not.toBeNull();
+    });
+  });
+
+  describe('upcomingMeetingsFiltered — no cached occurrences (#7185)', () => {
+    const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+    const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', () => {
+      getMeetingsByCommittee.mockReturnValue(
+        of([
+          {
+            id: 'meeting-legacy',
+            start_time: pastStartTime,
+            duration: 60,
+            next_occurrence_start_time: futureNextOccurrence,
+          } as unknown as Meeting,
+        ])
+      );
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered().map((m) => m.id)).toEqual(['meeting-legacy']);
+    });
+
+    it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', () => {
+      getMeetingsByCommittee.mockReturnValue(of([{ id: 'meeting-ended', start_time: pastStartTime, duration: 60 } as unknown as Meeting]));
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered()).toEqual([]);
     });
   });
 });

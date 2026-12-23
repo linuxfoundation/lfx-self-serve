@@ -39,12 +39,12 @@ describe('OrgRoiModelOverviewComponent', () => {
     expect(rates.querySelectorAll('input')).toHaveLength(0);
   });
 
-  /**
-   * The documentation is unpublished, so the constant is empty and the band must offer no link at
-   * all. A link rendered against an empty href would navigate to the current page.
-   */
-  it('omits the documentation link while no documentation URL is configured', () => {
-    expect(ORG_LENS_ROI_DOCS_URL).toBe('');
-    expect(fixture.nativeElement.querySelector('[data-testid="org-roi-model-overview-docs-link"]')).toBeNull();
+  // #6682: the Help Center's ROI section is published again, so the band links to it.
+  it('links to the ROI documentation', () => {
+    expect(ORG_LENS_ROI_DOCS_URL).toBe('/docs/roi');
+    const link = fixture.nativeElement.querySelector('[data-testid="org-roi-model-overview-docs-link"]') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute('href')).toBe('/docs/roi');
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });

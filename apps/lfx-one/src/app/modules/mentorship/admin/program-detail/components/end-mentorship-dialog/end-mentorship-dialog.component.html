@@ -1,0 +1,65 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- data-dd-privacy="mask": the mentee's name and the additional note (why the mentorship ended) stay out of Session Replay,
+     even when the dialog is cancelled. data-dd-action-name on the buttons: RUM names click actions from element text
+     regardless of the mask. -->
+<div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="mentorship-admin-end-mentorship-dialog">
+  <p class="text-sm text-gray-600">
+    End the mentorship of <span class="font-semibold text-gray-900">{{ data.personName }}</span> without graduating them.
+  </p>
+
+  <div class="flex flex-col gap-2">
+    <p class="text-sm font-medium text-gray-700" id="end-mentorship-reason-label">{{ reasonLabel }} <span class="text-red-500" aria-hidden="true">*</span></p>
+    <div class="flex flex-col gap-3" role="radiogroup" aria-labelledby="end-mentorship-reason-label" data-testid="mentorship-admin-end-mentorship-reasons">
+      @for (option of reasons; track option.status) {
+        <div class="flex flex-col gap-0.5" [attr.data-testid]="'mentorship-admin-end-mentorship-reason-' + option.status">
+          <lfx-radio-button
+            [form]="form"
+            control="status"
+            name="end-mentorship-status"
+            [inputId]="'end-mentorship-status-' + option.status"
+            [value]="option.status"
+            [label]="option.reason"></lfx-radio-button>
+          <p class="pl-7 text-xs text-gray-500">{{ option.statusLabel }} · {{ option.applyAgainLabel }} · {{ option.emailLabel }}</p>
+        </div>
+      }
+    </div>
+    @if (form.controls.status.touched && form.controls.status.invalid) {
+      <p class="text-xs text-red-600" role="alert" data-testid="mentorship-admin-end-mentorship-reason-error">{{ reasonRequiredMessage }}</p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-sm font-medium text-gray-700" for="end-mentorship-note">{{ noteLabel }}</label>
+    <p class="text-xs text-gray-500" id="end-mentorship-note-hint" data-testid="mentorship-admin-end-mentorship-note-hint">{{ noteHint }}</p>
+    <lfx-textarea
+      [form]="form"
+      control="note"
+      inputId="end-mentorship-note"
+      [rows]="5"
+      [maxlength]="noteMax"
+      ariaDescribedBy="end-mentorship-note-hint"
+      styleClass="w-full"
+      dataTest="mentorship-admin-end-mentorship-note" />
+    <span class="self-end text-xs text-gray-400" aria-hidden="true">{{ noteLength() }}/{{ noteMax }}</span>
+  </div>
+
+  <div class="flex items-center justify-end gap-2">
+    <lfx-button
+      label="Cancel"
+      severity="secondary"
+      size="small"
+      [text]="true"
+      (onClick)="onCancel()"
+      data-dd-action-name="End mentorship cancel"
+      data-testid="mentorship-admin-end-mentorship-cancel" />
+    <lfx-button
+      label="End mentorship"
+      severity="danger"
+      size="small"
+      (onClick)="onConfirm()"
+      data-dd-action-name="End mentorship confirm"
+      data-testid="mentorship-admin-end-mentorship-confirm" />
+  </div>
+</div>

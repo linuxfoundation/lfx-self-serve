@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardSelectorComponent } from '@components/card-selector/card-selector.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
-import { MAILING_LIST_MEMBER_LABEL } from '@lfx-one/shared/constants';
+import { MAILING_LIST_MEMBER_LABEL, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import { CardSelectorOption, MailingListMember } from '@lfx-one/shared/interfaces';
 import { markFormControlsAsTouched } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { catchError, EMPTY, finalize, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-manage-member-modal',
@@ -42,6 +44,10 @@ export class ManageMemberModalComponent {
   // State
   public submitting = signal<boolean>(false);
   public form: FormGroup;
+  /** The member and ETag read when the edit dialog opened; the save sends that ETag as `If-Match` and keeps the fields the form can't edit from that read. */
+  private editRead: { member: MailingListMember; etag: string | null } | null = null;
+  // True from dialog open until the edit read settles, so a save can't go out built from the stale row without an ETag.
+  protected readonly editReadPending = signal(false);
 
   // Delivery mode options
   public readonly deliveryModeOptions: CardSelectorOption<MailingListMemberDeliveryMode>[] = [
@@ -119,6 +125,21 @@ export class ManageMemberModalComponent {
         mod_status: this.member.mod_status,
       });
 
+      // The row that opened this dialog has no ETag. Read the member once for the edit; a failed read leaves the save unconditional.
+      this.editReadPending.set(true);
+      this.mailingListService
+        .getMemberForEdit(this.mailingListId, this.member.uid)
+        .pipe(
+          take(1),
+          catchError(() => EMPTY),
+          finalize(() => this.editReadPending.set(false)),
+          takeUntilDestroyed()
+        )
+        .subscribe((read) => {
+          this.editRead = read;
+          this.refreshUntouchedFields(read.member);
+        });
+
       // Name and email are immutable in edit mode
       this.form.get('first_name')?.disable();
       this.form.get('last_name')?.disable();
@@ -127,7 +148,7 @@ export class ManageMemberModalComponent {
   }
 
   public onSubmit(): void {
-    if (this.submitting()) {
+    if (this.submitting() || this.editReadPending()) {
       return;
     }
 
@@ -138,15 +159,16 @@ export class ManageMemberModalComponent {
       if (this.isEditMode()) {
         // Update existing member - PUT requires full payload
         // Only job_title and organization are editable, preserve other fields from existing member
+        const current = this.editRead?.member ?? this.member!;
         const updateData = {
-          name: this.member!.name || [this.member!.first_name, this.member!.last_name].filter(Boolean).join(' ') || undefined,
+          name: current.name || [current.first_name, current.last_name].filter(Boolean).join(' ') || undefined,
           organization: formValue.organization || null,
           job_title: formValue.job_title || null,
-          delivery_mode: this.member!.delivery_mode,
-          mod_status: this.member!.mod_status,
+          delivery_mode: current.delivery_mode,
+          mod_status: current.mod_status,
         };
 
-        this.mailingListService.updateMember(this.mailingListId, this.member!.uid, updateData).subscribe({
+        this.mailingListService.updateMember(this.mailingListId, this.member!.uid, updateData, this.editRead?.etag ?? null).subscribe({
           next: (updatedMember) => {
             this.handleSuccess(updatedMember, `${this.memberLabel.singular} updated successfully`);
           },
@@ -184,6 +206,19 @@ export class ManageMemberModalComponent {
     this.ref.close();
   }
 
+  /**
+   * The dialog opens from a table row that can be older than the record the ETag was read from. Bring the editable fields the user
+   * has not touched up to that read, so a save can't send an old value with a current ETag and overwrite someone else's change.
+   */
+  private refreshUntouchedFields(fresh: MailingListMember): void {
+    for (const field of ['job_title', 'organization'] as const) {
+      const control = this.form.get(field);
+      if (control && !control.dirty) {
+        control.setValue(fresh[field] || '', { emitEvent: false });
+      }
+    }
+  }
+
   private handleSuccess(_member: MailingListMember, message: string): void {
     this.submitting.set(false);
     this.messageService.add({
@@ -201,7 +236,9 @@ export class ManageMemberModalComponent {
     let detail = defaultMessage;
     if (error instanceof HttpErrorResponse) {
       // The already-subscribed conflict only applies when adding a new member
-      if (error.status === 409 && !this.isEditMode()) {
+      if (error.status === 412 && this.isEditMode()) {
+        detail = MAILING_LIST_STALE_WRITE_MESSAGE;
+      } else if (error.status === 409 && !this.isEditMode()) {
         const email = (this.form.getRawValue().email as string)?.trim();
         detail = `${email || 'This email'} is already subscribed to this mailing list.`;
       } else {

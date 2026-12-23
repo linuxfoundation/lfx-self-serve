@@ -3,9 +3,9 @@
 
 import { HttpClient } from '@angular/common/http';
 import { afterNextRender, computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
-import { ORG_ROLE_GRANTS_REFRESH_PARAM } from '@lfx-one/shared/constants';
+import { ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS, ORG_ROLE_GRANTS_REFRESH_PARAM } from '@lfx-one/shared/constants';
 import { CascadingRoleGrant, OrgLensEditCheckResponse, OrgLensLookupOutcome, OrgLensStaffCheck, RoleGrantsResponse } from '@lfx-one/shared/interfaces';
-import { catchError, map, Observable, of, tap } from 'rxjs';
+import { catchError, map, Observable, of, tap, timeout } from 'rxjs';
 
 import { classifySectionError } from '../utils/org-lens-empty-state.utils';
 
@@ -58,6 +58,13 @@ export class OrgRoleGrantsService {
   // access", not "no organization". False whenever the server could not establish it, which keeps the
   // copy the user sees today rather than asserting a reason that may be wrong.
   private readonly affiliatedToMemberInternal: WritableSignal<boolean> = signal<boolean>(false);
+  /**
+   * Orders concurrent {@link refresh} calls. Several callers can have one in flight at once — the
+   * shared Retry (`OrgLensEmptyStateService.retry`) and the #4314 work-history invalidation each ask
+   * on their own — and without this an older response landing last would reinstate the state the newer
+   * one just replaced: an employer edit answered, then overwritten by a Retry begun before it.
+   */
+  private refreshSequence = 0;
   // Epic #5845 — the company the caller may open in the all employee view. Null whenever the server did not prove it,
   // which keeps today's empty state. Read it through `OrgLensViewModeService`.
   private readonly employeeViewOrgUidInternal: WritableSignal<string | null> = signal<string | null>(null);
@@ -163,13 +170,19 @@ export class OrgRoleGrantsService {
       this.noteFullAccessAddressed(uid, false);
     }
     const current = this.addressedEmployeeViewUidsInternal();
-    if (current.has(uid) === employeeView) return;
-    const next = new Set(current);
     if (employeeView) {
-      next.add(uid);
-    } else {
-      next.delete(uid);
+      // The role-grants company is superseded the same way; the next role-grants answer restores it if the server still names it.
+      const granted = this.employeeViewOrgUidInternal();
+      if (granted !== null && granted !== uid) this.employeeViewOrgUidInternal.set(null);
+      // A caller has one employer, so a positive answer for a company replaces any earlier addressed employee company: otherwise both stay
+      // addressable and the earlier one renders pages whose APIs now refuse it.
+      if (current.size === 1 && current.has(uid)) return;
+      this.addressedEmployeeViewUidsInternal.set(new Set([uid]));
+      return;
     }
+    if (!current.has(uid)) return;
+    const next = new Set(current);
+    next.delete(uid);
     this.addressedEmployeeViewUidsInternal.set(next);
   }
 
@@ -181,9 +194,21 @@ export class OrgRoleGrantsService {
   public refresh(bypassCache = false): Observable<void> {
     this.loadingInternal.set(true);
     this.errorInternal.set(null);
+    const sequence = ++this.refreshSequence;
     const params = bypassCache ? { [ORG_ROLE_GRANTS_REFRESH_PARAM]: '1' } : undefined;
     return this.http.get<RoleGrantsResponse>('/api/orgs/me/role-grants', { params }).pipe(
+      // Before `catchError`, so expiry is reported as the outage it is (Copilot, PR #4319). This
+      // response gates the Org Lens bootstrap, and the cache-bypassed re-ask after a work-history
+      // edit also holds the page through `OrgLensEmployerAffiliationService.memberVerdictRefreshing`;
+      // a request that stalls rather than fails would strand the caller on a skeleton with no Retry
+      // in reach, because every control that could recover it is inside a state the skeleton covers.
+      timeout(ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS),
       tap((response) => {
+        // Latest wins. A superseded answer is dropped whole — including `loading`, which the newer
+        // request still owns — rather than applied in part.
+        if (sequence !== this.refreshSequence) {
+          return;
+        }
         this.writerSetInternal.set(new Set(response.writers));
         this.auditorSetInternal.set(new Set(response.auditors));
         this.inheritedWriterSetInternal.set(new Set((response.cascadingWriters ?? []).map((entry: CascadingRoleGrant) => entry.uid)));
@@ -208,6 +233,14 @@ export class OrgRoleGrantsService {
         this.fullAccessOrgUidInternal.set(response.fullAccessOrgUid ?? null);
         // A positive employee-only verdict supersedes an earlier addressed full-access note for that company; absence of the optional field never clears it.
         const employeeOnlyUid = response.employeeView?.orgUid;
+        // The role-grants answer names the one current employee company, so an addressed note for any other company is stale; an absent answer
+        // (an older server, a flag-off server, an unproven lookup) keeps the addressed fallback notes.
+        if (employeeOnlyUid) {
+          const addressed = this.addressedEmployeeViewUidsInternal();
+          if ([...addressed].some((held) => held !== employeeOnlyUid)) {
+            this.addressedEmployeeViewUidsInternal.set(new Set([...addressed].filter((held) => held === employeeOnlyUid)));
+          }
+        }
         if (employeeOnlyUid && employeeOnlyUid !== response.fullAccessOrgUid) {
           this.noteFullAccessAddressed(employeeOnlyUid, false);
         }
@@ -216,8 +249,13 @@ export class OrgRoleGrantsService {
         this.loadedAtMsInternal.set(Date.now());
       }),
       catchError((error: unknown) => {
+        if (sequence !== this.refreshSequence) {
+          return of(undefined);
+        }
         const message = error instanceof Error ? error.message : 'Unknown error';
         this.errorInternal.set(message);
+        // Expiry lands here with the rest: `lookupOutcome: 'failed'` below, so the page renders
+        // `could-not-load` with its Retry rather than releasing a stale verdict as if it were fresh.
         // BFF downgrades upstream failures to empty 200 per contract, so reaching this branch typically means a transport-level failure.
         // Treat as empty grants → sidebar visibility gate falls back to persona seeds.
         this.writerSetInternal.set(new Set());

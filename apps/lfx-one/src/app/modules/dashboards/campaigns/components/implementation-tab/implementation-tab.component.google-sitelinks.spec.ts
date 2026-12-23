@@ -19,10 +19,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -422,6 +423,7 @@ describe('ImplementationTabComponent google sitelinks', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['addGoogleSitelink'](sitelink('Register'));
     c['campaignForm'].patchValue({ includeSearch: false, ...channel });
+    giveDemandGenAudience(c);
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
 
@@ -443,6 +445,7 @@ describe('ImplementationTabComponent google sitelinks', () => {
       const c = seedChannel(fixture, { includeSearch: true });
       seed(c);
       c['campaignForm'].patchValue({ includeSearch: false, includeDemandGen: true });
+      giveDemandGenAudience(c);
       fixture.detectChanges();
       c['submit']();
       await fixture.whenStable();

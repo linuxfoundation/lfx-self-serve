@@ -263,7 +263,7 @@ describe('MentorshipMentorService mentor requests', () => {
       'LFX_V2_SERVICE',
       '/mentorship/v1/programs',
       'GET',
-      { status: 'published', limit: 20, offset: 0 },
+      { status: 'published', mentor_requests_open: true, limit: 20, offset: 0 },
       undefined
     );
   });
@@ -278,7 +278,7 @@ describe('MentorshipMentorService mentor requests', () => {
       'LFX_V2_SERVICE',
       '/mentorship/v1/programs',
       'GET',
-      { status: 'published', limit: 20, offset: 40, search: '50\\%\\_off' },
+      { status: 'published', mentor_requests_open: true, limit: 20, offset: 40, search: '50\\%\\_off' },
       undefined
     );
   });

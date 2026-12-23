@@ -6,7 +6,7 @@
     <lfx-org-lens-empty-state
       [state]="state"
       [testId]="'org-project-detail-no-access'"
-      [values]="{ correlationId: correlationId() }"
+      [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
   } @else if (!emptyState.settled()) {
@@ -101,19 +101,24 @@
                   type="button"
                   data-testid="project-detail-health-badge"
                   class="rounded bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  [attr.aria-label]="heroHealthAriaLabel()"
+                  [attr.aria-label]="heroHealthBadgeAriaLabel()"
                   aria-haspopup="dialog"
                   [attr.aria-expanded]="heroHealthPopup.isOpen()"
+                  [class.cursor-pointer]="h.lfxInsightsUrl"
                   (mouseenter)="heroHealthPopup.show($event)"
                   (mouseleave)="heroHealthPopup.scheduleHide()"
                   (focus)="heroHealthPopup.show($event)"
                   (blur)="heroHealthPopup.scheduleHide()"
-                  (click)="heroHealthPopup.show($event)"
-                  (keydown.enter)="heroHealthPopup.showAndFocus($event)"
-                  (keydown.space)="$event.preventDefault(); heroHealthPopup.showAndFocus($event)">
+                  (click)="openInsights(h.lfxInsightsUrl)">
                   <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold" [style.backgroundColor]="hm.bg" [style.color]="hm.text">{{
                     hm.label
                   }}</span>
+                  @if (h.lfxInsightsUrl) {
+                    <i
+                      class="fa-light fa-arrow-up-right-from-square ml-1.5 text-xs text-gray-500"
+                      aria-hidden="true"
+                      data-testid="project-detail-health-badge-icon"></i>
+                  }
                 </button>
                 <lfx-org-health-popup
                   #heroHealthPopup
@@ -122,7 +127,8 @@
                   [maxScore]="h.healthMaxScore"
                   [maintainer]="h.healthMaintainer"
                   [security]="h.healthSecurity"
-                  [development]="h.healthDevelopment" />
+                  [development]="h.healthDevelopment"
+                  [footerHint]="h.lfxInsightsUrl ? 'Click to view this project on LFX Insights (opens in a new tab)' : null" />
               </span>
             }
           </div>
@@ -539,11 +545,11 @@
                         <tr
                           class="border-b border-gray-100"
                           [class.bg-blue-50]="row.isViewingOrg"
-                          [class.cursor-pointer]="!isActivityMode()"
-                          [class.hover:bg-blue-50]="!isActivityMode()"
+                          [class.cursor-pointer]="ecosystemRowsOpenable()"
+                          [class.hover:bg-blue-50]="ecosystemRowsOpenable()"
                           [attr.data-testid]="row.isViewingOrg ? 'project-detail-leaderboard-ecosystem-viewing-row' : null"
-                          [attr.tabindex]="isActivityMode() ? null : 0"
-                          [attr.aria-label]="isActivityMode() ? null : 'Open ' + row.orgName + ' score breakdown'"
+                          [attr.tabindex]="ecosystemRowsOpenable() ? 0 : null"
+                          [attr.aria-label]="ecosystemRowsOpenable() ? 'Open ' + row.orgName + ' score breakdown' : null"
                           (click)="openLeaderboardDetail('ecosystem', row)"
                           (keydown.enter)="openLeaderboardDetail('ecosystem', row)"
                           (keydown.space)="openLeaderboardDetail('ecosystem', row); $event.preventDefault()">
@@ -633,9 +639,12 @@
 <ng-template #influenceCard let-card>
   <button
     type="button"
-    class="flex w-80 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+    class="flex w-80 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+    [class.hover:shadow-md]="card.openable"
+    [class.cursor-default]="!card.openable"
+    [disabled]="!card.openable"
     [attr.data-testid]="card.testId"
-    [attr.aria-label]="'View details for ' + card.title"
+    [attr.aria-label]="card.openable ? 'View details for ' + card.title : card.title"
     (click)="openCardDetail(card)">
     @if (card.scopeLabel) {
       <div class="border-b border-gray-100 bg-gray-50 px-4 py-1.5 text-xs font-medium text-gray-400">{{ card.scopeLabel }}</div>

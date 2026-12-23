@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (host.multiple) {
-  <lfx-ui-checkbox [ariaLabel]="label()" [checked]="isSelected()" [disabled]="disabled()" (checkedChange)="pick()" />
+  <lfx-ui-checkbox [ariaLabel]="label()" [checked]="isSelected()" [disabled]="disabled() || isLocked()" (checkedChange)="pick()" />
 }
 @if (icon()) {
   <span class="inline-flex shrink-0 items-center text-[14px] text-ui-neutral-600 group-aria-disabled:text-ui-neutral-500" data-testid="ui-option-icon"

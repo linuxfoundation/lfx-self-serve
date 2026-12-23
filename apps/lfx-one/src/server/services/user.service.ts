@@ -8,6 +8,8 @@ import {
   PAST_MEETING_ARTIFACT_LOOKUP_CONCURRENCY,
   PENDING_ACTION_BUTTON_ICON,
   PENDING_ACTION_SEVERITY,
+  PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   PROFILE_VISIBILITY_DEFAULTS,
   PROFILE_VISIBILITY_KEYS,
@@ -27,7 +29,6 @@ import {
   Meeting,
   MeetingRegistrant,
   MeetingRsvp,
-  MyFormationItemRow,
   PastMeeting,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -49,24 +50,29 @@ import {
   UserServiceEmailSyncRequest,
   UserServicePreference,
   UserServicePreferenceList,
+  ViewerRsvpLookup,
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
-  buildFormationItemActions,
   buildInvitationActions,
   codePointLength,
+  filterStaleRsvps,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
   getSurveyDisplayStatus,
-  hasMeetingEnded,
+  getUpcomingMeetingStartTime,
   isMeetingInviteResponsesEnabled,
+  isMeetingStillUpcoming,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
   parseToInt,
+  resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
+  selectPreviousRsvp,
   selectPrimaryPastMeetingSummary,
   votePermalinkPath,
 } from '@lfx-one/shared/utils';
@@ -85,7 +91,6 @@ import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-
 import { getEffectiveEmail, getUsernameFromAuth, isImpersonating, stripAuthPrefix } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
-import { formationService } from './formation.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -226,6 +231,15 @@ export class UserService {
    * @returns true if valid, throws error if invalid
    */
   public validateUserMetadata(metadata: UserMetadata): boolean {
+    // Requests arrive from a typed cast, so reject arrays and other non-string values before
+    // format coercion or length checks can let them bypass the editors' text-field constraints.
+    for (const field of Object.keys(PERSONAL_INFORMATION_FIELD_LIMITS) as (keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS)[]) {
+      const value = metadata?.[field];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        throw new Error('Profile text fields must be strings');
+      }
+    }
+
     // Validate t-shirt size if provided
     if (metadata?.t_shirt_size && !VALID_TSHIRT_SIZES.has(metadata.t_shirt_size)) {
       throw new Error(`Invalid t-shirt size. Must be one of: ${VALID_TSHIRT_SIZES_LABEL}`);
@@ -233,18 +247,14 @@ export class UserService {
 
     // Validate phone number format if provided
     if (metadata?.phone_number) {
-      // Basic phone number validation (can be enhanced based on requirements)
-      const phoneRegex = /^[+]?[\d\s-().]+$/;
-      if (!phoneRegex.test(metadata.phone_number)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number.test(metadata.phone_number)) {
         throw new Error('Invalid phone number format');
       }
     }
 
     // Validate postal code if provided
     if (metadata?.postal_code) {
-      // Basic postal code validation (alphanumeric with spaces and hyphens)
-      const postalRegex = /^[A-Za-z0-9\s-]+$/;
-      if (!postalRegex.test(metadata.postal_code)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code.test(metadata.postal_code)) {
         throw new Error('Invalid postal code format');
       }
     }
@@ -258,33 +268,47 @@ export class UserService {
       }
     }
 
-    // Validate country if provided (basic length check)
-    if (metadata?.country && metadata.country.length > 100) {
+    // Length caps mirror the limits both profile editors enforce (the Edit Profile drawer and Account &
+    // Settings › Personal information), so a client that skips those validators can't save more than they allow.
+    const limits = PERSONAL_INFORMATION_FIELD_LIMITS;
+
+    if (metadata?.given_name && metadata.given_name.length > limits.given_name) {
+      throw new Error('First name is too long');
+    }
+
+    if (metadata?.family_name && metadata.family_name.length > limits.family_name) {
+      throw new Error('Last name is too long');
+    }
+
+    if (metadata?.country && metadata.country.length > limits.country) {
       throw new Error('Country name is too long');
     }
 
-    // Validate state/province if provided (basic length check)
-    if (metadata?.state_province && metadata.state_province.length > 100) {
+    if (metadata?.state_province && metadata.state_province.length > limits.state_province) {
       throw new Error('State/Province name is too long');
     }
 
-    // Validate city if provided (basic length check)
-    if (metadata?.city && metadata.city.length > 100) {
+    if (metadata?.city && metadata.city.length > limits.city) {
       throw new Error('City name is too long');
     }
 
-    // Validate address if provided (basic length check)
-    if (metadata?.address && metadata.address.length > 500) {
+    if (metadata?.address && metadata.address.length > limits.address) {
       throw new Error('Address is too long');
     }
 
-    // Validate organization if provided (basic length check)
-    if (metadata?.organization && metadata.organization.length > 200) {
+    if (metadata?.postal_code && metadata.postal_code.length > limits.postal_code) {
+      throw new Error('Postal code is too long');
+    }
+
+    if (metadata?.phone_number && metadata.phone_number.length > limits.phone_number) {
+      throw new Error('Phone number is too long');
+    }
+
+    if (metadata?.organization && metadata.organization.length > limits.organization) {
       throw new Error('Company name is too long');
     }
 
-    // Validate job title if provided (basic length check)
-    if (metadata?.job_title && metadata.job_title.length > 200) {
+    if (metadata?.job_title && metadata.job_title.length > limits.job_title) {
       throw new Error('Job title is too long');
     }
 
@@ -567,12 +591,7 @@ export class UserService {
           const durationMinutes = parseToInt(meeting.duration) ?? 0;
           return now < startMs + durationMinutes * 60 * 1000;
         })
-      : normalizedMeetings.filter((meeting) => {
-          if (meeting.occurrences && meeting.occurrences.length > 0) {
-            return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
-          }
-          return !hasMeetingEnded(meeting);
-        });
+      : normalizedMeetings.filter((meeting) => isMeetingStillUpcoming(meeting));
 
     // Sort by the next active occurrence so recurring meetings — whose meeting.start_time is the
     // series start (often in the past) — are ordered by when the user will actually attend next.
@@ -580,8 +599,12 @@ export class UserService {
     const sortedMeetings = [...upcomingMeetings].sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);
       const occurrenceB = getCurrentOrNextOccurrence(b);
-      const timeA = occurrenceA ? new Date(occurrenceA.start_time).getTime() : new Date(a.start_time).getTime();
-      const timeB = occurrenceB ? new Date(occurrenceB.start_time).getTime() : new Date(b.start_time).getTime();
+      // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series' own
+      // start_time, which can be months in the past for a long-running recurring meeting — sorting on the
+      // raw start_time here would sink such a series to the top instead of its true place (#7209 review:
+      // cursor/Bugbot, greptile-apps, copilot-pull-request-reviewer).
+      const timeA = new Date(getUpcomingMeetingStartTime(a, occurrenceA) ?? a.start_time).getTime();
+      const timeB = new Date(getUpcomingMeetingStartTime(b, occurrenceB) ?? b.start_time).getTime();
       return timeA - timeB;
     });
 
@@ -744,28 +767,45 @@ export class UserService {
     // v1_meeting index so the organizer chip resolves on Me-lens past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
 
-    const accessed = await this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
     const withAccess = options?.includeAttendance ? await attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
     if (options?.includeArtifacts) this.applyPastMeetingArtifacts(withAccess, recordingUrls, primarySummaries);
     return withAccess;
   }
 
   /**
+   * The viewer's RSVPs and active registrations for {@link attachViewerRsvps}, which a caller can start before its meetings load.
+   * @returns null without a viewer identity or when the lookup fails; never rejects
+   */
+  public async loadViewerRsvps(req: Request, operation: string): Promise<ViewerRsvpLookup | null> {
+    const rawUsername = await getUsernameFromAuth(req);
+    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
+    const email = getEffectiveEmail(req) ?? '';
+    if (!email && !username) return null;
+    try {
+      return await this.fetchUserRsvpsAndRegistrants(req, email, username);
+    } catch (error) {
+      logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });
+      return null;
+    }
+  }
+
+  /**
    * Sets `my_rsvp`, `my_rsvps` and `my_registrant_ids` on each meeting from the viewer's active registrations.
+   * @param lookup - The viewer's RSVPs from {@link loadViewerRsvps}, when the caller started it early; else it loads here
    * @description Each meeting's response is resolved against its current/next occurrence with the meeting page's
    * scope rules, falling back to the newest series response. A successful empty lookup confirms null/[]; a failed
    * lookup, or no viewer identity, leaves the fields undefined so the client treats the response as unknown.
    * @returns The ids of meetings the viewer is registered to through a committee; empty when the lookup fails
    */
-  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string): Promise<Set<string>> {
+  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string, lookup?: Promise<ViewerRsvpLookup | null>): Promise<Set<string>> {
     const committeeMeetingIds = new Set<string>();
-    const rawUsername = await getUsernameFromAuth(req);
-    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
-    const email = getEffectiveEmail(req) ?? '';
-    if ((!email && !username) || meetings.length === 0) return committeeMeetingIds;
+    if (meetings.length === 0) return committeeMeetingIds;
+    const found = await (lookup ?? this.loadViewerRsvps(req, operation));
+    if (!found) return committeeMeetingIds;
 
     try {
-      const { userRsvps, activeRegistrants } = await this.fetchUserRsvpsAndRegistrants(req, email, username);
+      const { userRsvps, activeRegistrants } = found;
       activeRegistrants.committeeMeetingIds.forEach((id) => committeeMeetingIds.add(id));
 
       // RSVPs of removed registrations would otherwise mark meetings as answered.
@@ -787,8 +827,16 @@ export class UserService {
           continue;
         }
         const occurrenceId = resolveRsvpOccurrenceId(meeting);
-        const candidates = meeting.recurrence && !occurrenceId ? meetingRsvps.filter((rsvp) => rsvp.scope === 'all') : meetingRsvps;
-        meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, meetingRsvps);
+        // Answers a schedule change has since made stale for this date are ignored, including by the series fallback.
+        // A one-off meeting has no occurrence id but one date, which is judged too.
+        const judgedAt = resolveRsvpFreshnessOccurrenceId(meeting);
+        const currentRsvps = filterStaleRsvps(meetingRsvps, judgedAt, meeting.response_resets);
+        const candidates = meeting.recurrence && !occurrenceId ? currentRsvps.filter((rsvp) => rsvp.scope === 'all') : currentRsvps;
+        const applicable = selectApplicableRsvp(occurrenceId, candidates);
+        const previous = applicable ? null : selectPreviousRsvp(judgedAt, meetingRsvps, meeting.response_resets);
+        // With a stale answer for this date, an answer for some other date must not stand in for it.
+        meeting.my_rsvp = applicable ?? (previous ? null : selectApplicableRsvp(undefined, currentRsvps));
+        meeting.my_previous_rsvp = previous;
       }
     } catch (error) {
       logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });
@@ -838,15 +886,21 @@ export class UserService {
    * `sort_name` with the RFC3339 UTC `start_time`, so the top rows are the most recent. We
    * request more than 5 so that when the first rows are ongoing (scheduled end still in the
    * future), we can drop them and still return up to 5 truly-past meetings in one request.
-   * Skips the participant/attendance scan since the card does not surface `user_attended`.
+   * Skips the participant/attendance scan unless `includeAttendance` comes with an email.
    *
    * Cross-service dependency: the `sort_name = start_time` contract is owned by the
    * `lfx-v2-meeting-service` indexer. If that field is ever repurposed (e.g. to alphabetical
    * meeting name), this endpoint would silently return lexicographically-ordered results
    * instead of the most-recent-first. Pin the contract via the indexer doc in that repo:
    * https://github.com/linuxfoundation/lfx-v2-meeting-service/blob/main/docs/indexer-contract.md
+   * @param options - As on {@link getUserPastMeetings}; `includeAttendance` with an `email` also sets `user_attended`
    */
-  public async getUserLatestPastMeetings(req: Request, projectUid?: string, foundationUid?: string): Promise<PastMeeting[]> {
+  public async getUserLatestPastMeetings(
+    req: Request,
+    projectUid?: string,
+    foundationUid?: string,
+    options?: { includeArtifacts?: boolean; includeAttendance?: boolean; email?: string }
+  ): Promise<PastMeeting[]> {
     logger.debug(req, 'get_user_latest_past_meetings', 'Fetching user latest past meetings via filter_grants=direct + sort=name_desc', {
       has_project_filter: !!projectUid,
       has_foundation_filter: !!foundationUid,
@@ -928,7 +982,13 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    // Both enrichments write onto the rows in place, so they finish before the summaries copy them.
+    await Promise.all([
+      options?.includeArtifacts ? this.attachPastMeetingArtifacts(req, accessed, 'get_user_latest_past_meetings') : undefined,
+      options?.includeAttendance && options.email ? this.applyLatestPastUserAttendance(req, options.email, accessed) : undefined,
+    ]);
+    return options?.includeAttendance ? attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
   }
 
   /**
@@ -1173,8 +1233,44 @@ export class UserService {
     };
 
     // Read-first upsert: only the preference's Value changes; AppName/Name/Type/System are preserved.
+    // The dedup lives here (not in fetchVisibilityPreference) so it only runs on the write path —
+    // the read-only GET stays safe during impersonation (lfx-self-serve-ops#2459 review feedback).
     const applySections = async (): Promise<string | null> => {
-      const existing = await this.fetchVisibilityPreference(req, sfid, 'update_profile_visibility');
+      const matches = await this.fetchVisibilityPreferences(req, sfid, 'update_profile_visibility');
+
+      if (matches.length > 1) {
+        // Sort by ID for a deterministic survivor across concurrent requests.
+        matches.sort((a, b) => a.ID.localeCompare(b.ID));
+
+        logger.warning(req, 'update_profile_visibility', 'Duplicate visibility preferences detected; removing extras', {
+          sfid,
+          kept_id: matches[0].ID,
+          duplicate_ids: matches.slice(1).map((p) => p.ID),
+        });
+
+        const deleteBaseUrl = getUserServiceBaseUrl('delete_duplicate_visibility_preference', 'user_service');
+        const results = await Promise.allSettled(
+          matches.slice(1).map((dup) =>
+            gatewayFetch<unknown>(req, `${deleteBaseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(dup.ID)}`, {
+              operation: 'delete_duplicate_visibility_preference',
+              service: 'user_service',
+              errorMessage: 'Duplicate visibility preference deletion failed',
+              errorCode: 'VISIBILITY_PREFERENCE_DELETE_FAILED',
+              method: 'DELETE',
+            })
+          )
+        );
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') {
+            logger.warning(req, 'delete_duplicate_visibility_preference', 'Failed to delete duplicate visibility preference', {
+              sfid,
+              duplicate_id: matches[i + 1].ID,
+            });
+          }
+        });
+      }
+
+      const existing = matches[0] ?? null;
       return this.upsertVisibilityPreference(req, sfid, existing, value);
     };
 
@@ -1240,7 +1336,8 @@ export class UserService {
   private async fetchUserParticipantRecords(
     req: Request,
     email: string,
-    operation: string
+    operation: string,
+    occurrenceIds?: string[]
   ): Promise<{ participants: PastMeetingParticipant[]; loaded: boolean }> {
     const normalizedEmail = email.toLowerCase();
     const username = await getUsernameFromAuth(req);
@@ -1259,6 +1356,7 @@ export class UserService {
         this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'v1_past_meeting_participant',
           filters_or: filtersOr,
+          ...(occurrenceIds && { tags: occurrenceIds.map((id) => `meeting_and_occurrence_id:${id}`) }),
           page_size: 500,
           ...(pageToken && { page_token: pageToken }),
         }),
@@ -1274,15 +1372,19 @@ export class UserService {
       });
   }
 
-  /** Looks up the recording share URL and primary AI summary of each past meeting occurrence; no ids issues no requests. */
+  /** Looks up the recording and primary AI summary of each past meeting occurrence; no ids issues no requests. */
   private fetchPastMeetingArtifactMaps(
     req: Request,
     operation: string,
     pastMeetingIds: string[]
-  ): Promise<[Map<string, string | null>, Map<string, PastMeetingSummary | null>]> {
+  ): Promise<[Map<string, PastMeetingRecording | null>, Map<string, PastMeetingSummary | null>]> {
     return Promise.all([
-      this.fetchPastMeetingArtifacts<PastMeetingRecording, string | null>(req, operation, 'v1_past_meeting_recording', pastMeetingIds, ([recording]) =>
-        getLargestSessionShareUrl(recording ?? null)
+      this.fetchPastMeetingArtifacts<PastMeetingRecording, PastMeetingRecording | null>(
+        req,
+        operation,
+        'v1_past_meeting_recording',
+        pastMeetingIds,
+        ([recording]) => recording ?? null
       ),
       // selectPrimaryPastMeetingSummary reads only `data` from each item.
       this.fetchPastMeetingArtifacts<PastMeetingSummary, PastMeetingSummary | null>(req, operation, 'v1_past_meeting_summary', pastMeetingIds, (summaries) =>
@@ -1294,16 +1396,24 @@ export class UserService {
   /** Writes looked-up artifacts onto past meetings by `meeting_and_occurrence_id`; ids missing from a map stay undefined. */
   private applyPastMeetingArtifacts(
     meetings: PastMeeting[],
-    recordingUrls: Map<string, string | null>,
+    recordings: Map<string, PastMeetingRecording | null>,
     primarySummaries: Map<string, PastMeetingSummary | null>
   ): void {
     for (const meeting of meetings) {
       const key = meeting.meeting_and_occurrence_id ?? meeting.id;
-      const recordingUrl = recordingUrls.get(key);
-      meeting.has_recording = recordingUrl === undefined ? undefined : recordingUrl !== null;
+      const recording = recordings.get(key);
+      // An organizer's deletion leaves a tombstone record, so the home list can say so instead of dropping the button.
+      const recordingDeleted = isPastMeetingArtifactDeleted(recording);
+      if (recordingDeleted) meeting.recording_deleted = true;
+      const recordingUrl = recording === undefined || recordingDeleted ? undefined : getLargestSessionShareUrl(recording);
+      meeting.has_recording = recording === undefined ? undefined : !!recordingUrl;
       // Sent with the feed so the home page copies it within the click (Safari drops clipboard access after an await).
       if (recordingUrl) meeting.recording_share_url = recordingUrl;
-      meeting.has_ai_summary = primarySummaries.has(key) ? getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null : undefined;
+      const summaryDeleted = isPastMeetingArtifactDeleted(primarySummaries.get(key));
+      if (summaryDeleted) meeting.ai_summary_deleted = true;
+      meeting.has_ai_summary = primarySummaries.has(key)
+        ? !summaryDeleted && getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null
+        : undefined;
       // Only an organizer gets a summary that awaits approval, so the flag never reaches an invitee.
       const summary = meeting.has_ai_summary ? primarySummaries.get(key) : null;
       if (summary) {
@@ -1381,6 +1491,13 @@ export class UserService {
     );
   }
 
+  /** Sets `user_attended` on a few past meetings, reading only the viewer's participant records for those occurrences. */
+  private async applyLatestPastUserAttendance(req: Request, email: string, meetings: PastMeeting[]): Promise<void> {
+    const ids = meetings.map((meeting) => meeting.meeting_and_occurrence_id ?? meeting.id);
+    const { participants, loaded } = await this.fetchUserParticipantRecords(req, email, 'get_user_latest_past_meetings', ids);
+    if (loaded) this.applyUserAttendance(meetings, participants);
+  }
+
   /**
    * Folds attendance from participant records onto meetings. OR-combines across records — a user with
    * multiple participant rows for the same occurrence (re-joins, duplicate legacy data) is attended if
@@ -1430,7 +1547,9 @@ export class UserService {
     }
   }
 
-  /** PATCH an existing `visibility` preference's `Value`, preserving AppName/Name/Type/System. */
+  /** PATCH an existing `visibility` preference's `Value`. Only mutable fields are sent — omitting
+   *  `Name`/`AppName` avoids the upstream duplicate-name validation that 409s when stale duplicate
+   *  preference rows exist for the same user (lfx-self-serve-ops#2459). */
   private async patchVisibilityPreference(req: Request, sfid: string, existing: UserServicePreference, value: string): Promise<string> {
     const baseUrl = getUserServiceBaseUrl('update_profile_visibility', 'user_service');
     await gatewayFetch<unknown>(req, `${baseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(existing.ID)}`, {
@@ -1439,7 +1558,7 @@ export class UserService {
       errorMessage: 'Visibility preference update failed',
       errorCode: 'VISIBILITY_PREFERENCE_UPDATE_FAILED',
       method: 'PATCH',
-      body: { AppName: existing.AppName, Name: existing.Name, Type: existing.Type, System: existing.System, Value: value },
+      body: { Type: existing.Type, System: existing.System, Value: value },
     });
     return existing.ID;
   }
@@ -1452,9 +1571,15 @@ export class UserService {
    * target's token while impersonating.
    */
   private async fetchVisibilityPreference(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference | null> {
+    const matches = await this.fetchVisibilityPreferences(req, sfid, operation, bearerToken);
+    return matches[0] ?? null;
+  }
+
+  /** Returns all matching `visibility`/`myprofile` preference rows (usually 0 or 1; >1 means duplicates). */
+  private async fetchVisibilityPreferences(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference[]> {
     const baseUrl = getUserServiceBaseUrl(operation, 'user_service');
     // Upstream $filter values are unquoted (`Name eq visibility`) — quoting matches nothing. A failed
-    // filter returns everything, so the find below (by AppName+Name, the uniqueness key) is the real guard.
+    // filter returns everything, so the filter below (by AppName+Name, the uniqueness key) is the real guard.
     const filter = encodeURIComponent(`Name eq ${VISIBILITY_PREFERENCE_NAME}`);
     const url = `${baseUrl}/users/${encodeURIComponent(sfid)}/preferences?$filter=${filter}`;
 
@@ -1468,7 +1593,7 @@ export class UserService {
       bearerToken,
     });
 
-    return list?.Data?.find((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? null;
+    return list?.Data?.filter((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? [];
   }
 
   /**
@@ -1570,7 +1695,7 @@ export class UserService {
     // Phase 1: surveys, meetings, pending votes, and Me-only review/assigned sources are independent —
     // issue them in parallel. Each source has its own `.catch` returning [] so one flaky source
     // can't wipe the whole list.
-    const [surveyRows, meetings, pendingVotes, pendingInvitations, formationItems, pendingApplications] = await Promise.all([
+    const [surveyRows, meetings, pendingVotes, pendingInvitations, pendingApplications] = await Promise.all([
       this.fetchPendingSurveyResponses(req, projectUid).catch((error) => {
         logger.warning(req, 'get_user_pending_actions', 'Failed to fetch surveys for pending actions', { err: error });
         return [] as SurveyResponseRecord[];
@@ -1593,23 +1718,6 @@ export class UserService {
           })
         : Promise.resolve([] as PendingInvitation[]),
 
-      // Formation checklist work assigned to the caller only belongs on the unscoped Me-lens path
-      // (GH-1956) — same rationale as pending invitations above. `username` may be null when the
-      // auth context can't resolve one; formation work has nothing to key off of in that case.
-      // `includeFormations: false` (PR #2444 review): this call only ever reads `.items` below —
-      // the My Formations page (#2753) issues its own separate request for `.formations` — so skip the
-      // formation-aggregate query and its join loop entirely rather than doing that work twice on
-      // every Me-lens page load.
-      isMeLens && username
-        ? formationService
-            .getMyFormationWork(req, username, { includeFormations: false })
-            .then((result) => result.items)
-            .catch((error) => {
-              logger.warning(req, 'get_user_pending_actions', 'Failed to fetch formation work for pending actions', { err: error });
-              return [] as MyFormationItemRow[];
-            })
-        : Promise.resolve([] as MyFormationItemRow[]),
-
       // Review authority comes from being on the group's own writer roster (not inherited writer access), not the caller's email identity.
       isMeLens
         ? this.committeeService.getManagedPendingApplications(req).catch((error) => {
@@ -1623,7 +1731,6 @@ export class UserService {
     const voteActions = this.transformVotesToActions(pendingVotes);
     const surveyActions = this.transformSurveysToActions(req, surveyRows);
     const invitationActions = this.transformInvitationsToActions(pendingInvitations);
-    const formationItemActions = this.transformFormationItemsToActions(formationItems);
     const applicationActions = this.transformApplicationsToActions(pendingApplications);
 
     // Phase 2: RSVP + registrant lookups only pay off when at least one in-window meeting
@@ -1644,10 +1751,9 @@ export class UserService {
     }
 
     // Order by actionability: pending invitations are the most actionable (someone is waiting on
-    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist
-    // items come next — assigned work with a due date is more actionable than an RSVP (GH-1956).
-    // Join applications follow assigned work. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
-    return [...invitationActions, ...formationItemActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
+    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist items are no longer a source (#7028).
+    // Join applications follow. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
+    return [...invitationActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
   }
 
   /**
@@ -1761,14 +1867,7 @@ export class UserService {
    * response. The identity and registrant lookups still run in parallel; the extra query only
    * covers registrants with no RSVP found yet.
    */
-  private async fetchUserRsvpsAndRegistrants(
-    req: Request,
-    email: string | null,
-    username: string | null
-  ): Promise<{
-    userRsvps: MeetingRsvp[];
-    activeRegistrants: { uids: Set<string>; meetingIds: Set<string>; committeeMeetingIds: Set<string>; uidsByMeeting: Map<string, string[]> };
-  }> {
+  private async fetchUserRsvpsAndRegistrants(req: Request, email: string | null, username: string | null): Promise<ViewerRsvpLookup> {
     const [identityRsvps, activeRegistrants] = await Promise.all([
       this.fetchAllUserRsvps(req, email, username),
       this.fetchUserActiveRegistrantIdentities(req, email, username),
@@ -2000,18 +2099,6 @@ export class UserService {
       applicationMessage: application.message,
       applicationSubmittedAt: application.created_at,
     }));
-  }
-
-  /**
-   * Transform formation checklist items assigned to the caller into pending action rows (GH-1956,
-   * Me lens only). `formationService.getMyFormationWork` already filters to open items
-   * (`isAssignedItemOpen` — never `done`/`skipped`) and to the calling username, so this is a
-   * straight structural mapping; the row shape itself lives in the shared package
-   * (`buildFormationItemActions`) so it's unit-testable without standing up Express, mirroring
-   * `transformInvitationsToActions` above.
-   */
-  private transformFormationItemsToActions(items: MyFormationItemRow[]): PendingActionItem[] {
-    return buildFormationItemActions(items);
   }
 
   /**

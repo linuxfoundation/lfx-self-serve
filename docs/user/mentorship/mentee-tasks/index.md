@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, tasks, status, file-upload, prerequisites]
 last_generated: 2026-10-26
-last_updated: 2026-11-10
+last_updated: 2026-12-21
 intercom_collection: Mentorship
 ---
 
@@ -67,6 +67,8 @@ Afterwards:
 Because the upload submits the task, **Remove** disappears straight after it. To take a submission back, move the task to **In Progress** first, then remove or replace the file.
 
 ## Tasks that are past due
+
+A due date lasts until the end of that day wherever you are. A task becomes past due once the date has ended in the last timezone on Earth (UTC−12), at 12:00 UTC the next day. If it is still the due date on your clock, you can still submit.
 
 After the due date you can still start a task and work on it, but **Submitted** is disabled:
 

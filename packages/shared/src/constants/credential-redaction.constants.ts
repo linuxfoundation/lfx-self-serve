@@ -21,3 +21,11 @@ export const MEETING_PASSWORD_QUERY_PARAMS = ['password', 'passcode'] as const;
  * change anything?" must also look for the marker itself.
  */
 export const CREDENTIAL_REDACTION_MARKER = 'redacted';
+
+/**
+ * How many levels of URL-valued query params (`returnTo` inside `returnTo`) the URL redactors
+ * follow. Real redirects nest two deep (the auth-error redirect's `returnTo` holding the login
+ * redirect's). A nested URL past this depth loses its query string instead of being followed, so
+ * the work and the output stay a small multiple of the input and no credential survives.
+ */
+export const CREDENTIAL_REDACTION_MAX_URL_DEPTH = 4;

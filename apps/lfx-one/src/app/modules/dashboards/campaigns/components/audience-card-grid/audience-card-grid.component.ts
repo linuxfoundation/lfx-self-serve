@@ -3,6 +3,7 @@
 
 import { Component, computed, input, output } from '@angular/core';
 
+import { AUDIENCE_SIGNAL_GROUPS } from '@lfx-one/shared/constants';
 import type { AudienceCardBucket, AudienceDiscoveredList, AudienceListRef } from '@lfx-one/shared/interfaces';
 
 /**
@@ -37,14 +38,13 @@ export class AudienceCardGridComponent {
 
   // === Computed Signals ===
   /**
-   * Buckets with at least one list.
+   * Buckets with at least one list, with their rows pre-decorated.
    *
    * An empty bucket is dropped rather than rendered as a heading over nothing: the signal
-   * genuinely found nothing, and the "Qualifying lists not found" section below the grid is where
-   * that fact is reported — with the per-signal guidance an empty card could not carry.
-   */
-  /**
-   * Buckets with their rows pre-decorated, so the template reads properties instead of calling
+   * genuinely found nothing, and the "Fill the gaps" step is where that fact is reported, with
+   * the per-signal guidance an empty card could not carry.
+   *
+   * Rows are pre-decorated, so the template reads properties instead of calling
    * isSelected()/sizeLabel() on every change-detection pass
    * (`docs/reviews/frontend-checklist.md` §4). Both depend only on signals read here, so this
    * re-runs when `buckets` or `selectedIds` changes — not per pass.
@@ -65,13 +65,23 @@ export class AudienceCardGridComponent {
       }));
   });
 
+  /**
+   * The populated buckets under their section headings, in section order. A section with no
+   * populated bucket is dropped, like an empty bucket is.
+   */
+  protected readonly groups = computed(() => {
+    const populated = this.populated();
+    return AUDIENCE_SIGNAL_GROUPS.map((group) => ({
+      id: group.id,
+      label: group.label,
+      description: group.description,
+      buckets: group.signals.flatMap((signal) => populated.filter((bucket) => bucket.signal === signal)),
+    })).filter((group) => group.buckets.length > 0);
+  });
+
   protected readonly totalLists = computed(() => this.populated().reduce((sum, bucket) => sum + bucket.lists.length, 0));
 
   // === Protected Methods ===
-  protected isSelected(listId: string): boolean {
-    return this.selectedIds().has(listId);
-  }
-
   protected onToggle(listId: string): void {
     if (!this.disabled()) {
       this.toggleList.emit(listId);

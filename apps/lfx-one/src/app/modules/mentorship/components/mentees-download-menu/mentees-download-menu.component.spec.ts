@@ -41,13 +41,34 @@ describe('MenteesDownloadMenuComponent', () => {
   it('offers All, then every Current Mentees status, in the filter order', () => {
     create('current');
 
-    expect(menuItems().map((item) => item.label)).toEqual(['All', 'Applied', 'Tasks Completed', 'Accepted', 'Declined', 'Withdrawn', 'Graduated']);
+    expect(menuItems().map((item) => item.label)).toEqual([
+      'All',
+      'Applied',
+      'Tasks Completed',
+      'Accepted',
+      'Declined',
+      'Withdrawn',
+      'Graduated',
+      'Dropped out',
+      'Removed',
+      'Withdrawn by admin',
+    ]);
   });
 
   it('offers All, then every Past Mentees wire status, in the filter order', () => {
     create('past');
 
-    expect(menuItems().map((item) => item.label)).toEqual(['All', 'Pending', 'Accepted', 'Declined', 'Withdrawn', 'Graduated']);
+    expect(menuItems().map((item) => item.label)).toEqual([
+      'All',
+      'Pending',
+      'Accepted',
+      'Declined',
+      'Withdrawn',
+      'Graduated',
+      'Dropped out',
+      'Removed',
+      'Withdrawn by admin',
+    ]);
   });
 
   it('downloads the chosen status of its tab, or every status for All', () => {

@@ -302,6 +302,17 @@ describe('PendingRsvpsComponent', () => {
     expect(document.activeElement?.textContent?.trim()).toBe('Synthetic c9');
   });
 
+  it('moves focus to the next date of a series answered for one date only', async () => {
+    const series = buildRow('s', { recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } });
+    await render([series, buildRow('b')]);
+    await open();
+
+    (all('meetings-home-pending-rsvps-row')[0].querySelector('[data-testid="meetings-home-rsvp-accepted"] button') as HTMLButtonElement).focus();
+    await setRows([{ ...series, key: 's:next', title: 'Series next' }, buildRow('b')]);
+
+    expect(document.activeElement?.textContent?.trim()).toBe('Series next');
+  });
+
   it('closes and hides once the last date is answered, handing focus to the fallback', async () => {
     await render([buildRow('a')]);
     await open();

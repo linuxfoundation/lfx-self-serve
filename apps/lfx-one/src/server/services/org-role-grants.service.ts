@@ -12,7 +12,6 @@ import {
   ORG_CASCADING_CHILDREN_FETCH_CONCURRENCY,
   ORG_CASCADING_CHILDREN_PER_PARENT_HARD_CAP,
   ORG_CONNECTED_COMPONENT_CANDIDATE_HARD_CAP,
-  ORG_LENS_ROLLUP_ENABLED_FLAG,
   ORG_ROLE_GRANTS_HARD_CAP,
   ORG_STAFF_FAMILY_CLIMB_HARD_CAP,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
@@ -41,7 +40,6 @@ import { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 
 import { AccessCheckService } from './access-check.service';
-import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { cacheKeyNamespace, valkeyService } from './valkey.service';
@@ -49,9 +47,11 @@ import { cacheKeyNamespace, valkeyService } from './valkey.service';
 /**
  * #3077 — every team that can read every organization, whatever grant gives it that read: plain
  * `auditor` (`LF_TEAM_IDS`) or the `global_org_admin` relation (`ORG_ADMIN_TEAM_IDS`). Org Lens search
- * and the switcher follow this list (`RoleGrantsResponse.isStaff`); it is never a read gate. Built here,
- * not in the shared package, so neither team name reaches the browser bundle: a top-level spread in a
- * shared module survives tree-shaking. A new team joins one of the two source lists, never this one.
+ * and the switcher follow this list (`RoleGrantsResponse.isStaff`); it is never a read gate (the one
+ * company-wide read gate built from team membership is the CDP audience below, which does not use this
+ * list). Built here, not in the shared package, so neither team name reaches the browser bundle: a
+ * top-level spread in a shared module survives tree-shaking. A new team joins one of the two source
+ * lists, never this one.
  */
 const ORG_WIDE_READ_TEAM_IDS = [...LF_TEAM_IDS, ...ORG_ADMIN_TEAM_IDS] as const;
 
@@ -165,9 +165,6 @@ export class OrgRoleGrantsService {
     }
     if (!roster.isStaff) {
       return roster.staffCheck === 'failed' ? { ...rollUpSet, degraded: true, lookupOutcome: 'partial' } : rollUpSet;
-    }
-    if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, ORG_LENS_ROLLUP_ENABLED_FLAG, false))) {
-      return rollUpSet;
     }
 
     let staffFamily: OrgStaffRollUpFamily | null;
@@ -625,7 +622,7 @@ export class OrgRoleGrantsService {
     const loadedAt = new Date().toISOString();
     // Spec 053: one id per computation, echoed into every warning below and returned on the wire only
     // when the staff check failed. Not `req.id` — pino's request id is a per-process counter, so a
-    // caller quoting it back could not be found in the logs (see `ensureGwRequestId`).
+    // caller quoting it back could not be found in the logs.
     const correlationId = randomUUID();
     const empty: AccessAwareOrgsResult = {
       resolved: new Map(),
@@ -792,6 +789,8 @@ export class OrgRoleGrantsService {
    * `b2b_org:<uid>#auditor` directly. It is a separate list from
    * `PersonaDetectionService.checkLFStaff` (`LF_STAFF_TEAM_ID`), with separate
    * consumers: that one gates non-Org-Lens surfaces, so widening either must not widen the other.
+   * The CDP company read gate is the one team-membership read gate, and it uses neither:
+   * `resolveCdpAudience` runs its own strict check of `team:lf-staff#member`.
    *
    * No permission semantics live here: the relation is defined in the FGA model and this only reads the
    * authorizer's answer, which is why it does not conflict with the gateway-enforced-authorization

@@ -6,13 +6,24 @@
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .meetings-search.is-opening {
-    animation: meetings-search-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+.meetings-search.is-opening {
+  animation: meetings-search-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
 
+.meetings-search.is-closing {
+  animation: meetings-search-out 0.18s ease both;
+}
+
+// Held at its start until the field is painted, so the page's work on open does not use up the grow.
+.meetings-search.is-held {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meetings-search.is-opening,
   .meetings-search.is-closing {
-    animation: meetings-search-out 0.18s ease both;
+    animation: none;
   }
 }
 

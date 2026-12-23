@@ -1,0 +1,52 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="planning-brief-targeting">
+  <h3 class="mb-4 text-sm font-semibold text-gray-900">
+    <i class="fa-light fa-bullseye-arrow mr-1.5 text-gray-400" aria-hidden="true"></i>
+    Google targeting
+  </h3>
+
+  <div class="flex flex-col gap-4">
+    @if (targeting().locations.length > 0) {
+      <div data-testid="planning-brief-targeting-locations">
+        <h4 class="mb-2 text-xs font-medium text-gray-500">Locations</h4>
+        <div class="flex flex-wrap gap-1.5">
+          @for (location of targeting().locations; track location.code) {
+            <span class="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs text-gray-800">{{ location.name }}</span>
+          }
+        </div>
+      </div>
+    }
+
+    @if (targeting().audience; as audience) {
+      <div data-testid="planning-brief-targeting-audience">
+        <h4 class="mb-2 text-xs font-medium text-gray-500">Audience</h4>
+        <div class="flex flex-col gap-2">
+          @if (approachLabel()) {
+            <span class="w-fit rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700" data-testid="planning-brief-targeting-approach">
+              {{ approachLabel() }}
+            </span>
+          }
+          @if (audience.segments.length > 0) {
+            <ul class="flex list-disc flex-col gap-1 pl-5 text-xs text-gray-800">
+              @for (segment of audience.segments; track $index) {
+                <li>{{ segment }}</li>
+              }
+            </ul>
+          }
+          @if (audience.rationale) {
+            <p class="text-xs text-gray-600">{{ audience.rationale }}</p>
+          }
+        </div>
+      </div>
+    }
+
+    @if (targeting().assetsNote) {
+      <div data-testid="planning-brief-targeting-assets">
+        <h4 class="mb-1 text-xs font-medium text-gray-500">Assets</h4>
+        <p class="text-xs text-gray-800">{{ targeting().assetsNote }}</p>
+      </div>
+    }
+  </div>
+</div>

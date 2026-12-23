@@ -132,13 +132,23 @@ export class PermissionsService {
           );
         }
 
-        return this.collapseDuplicateUsers(users).sort((a, b) => {
-          const aKey = (a.username || a.email || '').toLowerCase();
-          const bKey = (b.username || b.email || '').toLowerCase();
-          return aKey.localeCompare(bKey);
-        });
+        return this.collapseDuplicateUsers(users)
+          .map((user) => (this.isPendingInvite(user) ? { ...user, pendingInvite: true } : user))
+          .sort((a, b) => {
+            const aKey = (a.username || a.email || '').toLowerCase();
+            const bKey = (b.username || b.email || '').toLowerCase();
+            return aKey.localeCompare(bKey);
+          });
       })
     );
+  }
+
+  // A row is pending when it is identified by email alone. The mapping above fills `username`
+  // with the email when the backend has none, so a username equal to the email means no real
+  // username (the same rule mergeGroup applies). Runs after the collapse so a person listed under
+  // two roles, one of them with a username, is not marked pending.
+  private isPendingInvite(user: ProjectPermissionUser): boolean {
+    return !!user.email && (!user.username || user.username === user.email);
   }
 
   // A user can legitimately appear under more than one of the auditor (view), writer (manage) and

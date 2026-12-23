@@ -17,6 +17,8 @@
  * Privacy (spec 050 DR-002 / 053 DR-001): the `no-access` and `wrong-organization` entries stay on
  * "this company" — they never interpolate an addressed company's name, because the caller
  * does not hold it. `{orgName}` is accepted only by states rendered to a caller who holds the org.
+ * `{employerName}` (#4314) is a different value and not covered by that rule: it is the caller's own
+ * affiliated employer, read from their own profile, never an organization they addressed.
  */
 
 import { OrgLensEmptyStateCopy, OrgLensEmptyStateName, OrgLensSectionErrorOutcome } from '../interfaces/org-lens-empty-state.interface';
@@ -34,6 +36,24 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
     icon: 'fa-light fa-building',
     primary: { label: 'Add an affiliation', route: ORG_LENS_PROFILE_ATTRIBUTIONS_ROUTE },
     secondary: { label: 'How affiliations and access work', href: LINKS_CONFIG.DOCS.COMPANY_LENS_ACCESS },
+  },
+  // #4314 — the caller is affiliated with a company that holds no active LF membership, so there is
+  // no Org Lens behind the affiliation CTA and no administrator to ask. Names the caller's own employer
+  // (`{employerName}`, from their profile), which the FR-017 withholding rule does not cover: it is not
+  // an addressed organization they failed to hold. CLA state is irrelevant here — a CLA manager or
+  // signatory at a non-member company reaches the EasyCLA view before this state is ever considered.
+  //
+  // The copy reports the lookup, not the company: employer matching is by name, so a member account
+  // whose own name reduces to a different match key never enters the result set and the caller's
+  // short name can land on an unrelated non-member account instead. That residual cannot be closed
+  // without identity (#4225's org id or a modeled alias table), so the wording must stay inside what
+  // the lookup establishes — "we could not find" — and must never state that the company holds none.
+  'affiliated-non-member': {
+    headline: 'We could not find a Linux Foundation membership for your employer',
+    reason:
+      'The "Company" section of LFX Self-Serve shows how a company is involved with LF projects. You are affiliated with {employerName}, but we could not find an active membership for that company in any of the foundations hosted by the LF. If you are affiliated with a different company that does have an LF membership, update that below.',
+    icon: 'fa-light fa-building',
+    primary: { label: 'Update employer affiliation', route: ORG_LENS_PROFILE_ATTRIBUTIONS_ROUTE },
   },
   'no-access': {
     headline: 'You do not have access to this company',
@@ -122,6 +142,38 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
     icon: 'fa-light fa-layer-group',
     // The legacy form names no company; the page passes the roll-up's own address as `primaryRoute`.
     primary: { label: 'Go to Memberships', route: ['/company', ORG_LENS_ROLL_UP_HOME_PAGE] },
+  },
+  // A Company Lens section a CDP company cannot offer (greyed in the navigation).
+  'off-by-design': {
+    headline: 'Not available for non-member companies',
+    reason: 'This section covers companies with a company account. Non-member companies are seen only in open source activity, so it does not apply to them.',
+    icon: 'fa-light fa-ban',
+  },
+  // A Company Lens page a CDP company opens whose data exists only for a company account (EasyCLA, ROI Metrics).
+  // It never reads as "none": the company may hold some under an account it is not linked to.
+  'no-company-account': {
+    headline: 'Not available: no linked company account',
+    reason: '{noun} come from a company account, and this company has no linked company account, so this page cannot show any for it.',
+    icon: 'fa-light fa-link-slash',
+  },
+  // An addressable CDP company below the search rule. No counts, by design.
+  'low-activity-none': {
+    headline: 'No activity in the last 2 years — last active {lastActive}',
+    reason: 'This company has no counted open source activity in the last 2 years, so there is nothing to show.',
+    icon: 'fa-light fa-chart-line-down',
+  },
+  'low-activity-not-enough': {
+    headline: 'Not enough activity to show — last active {lastActive}',
+    reason: 'This company has too little open source activity in the last 2 years to show its figures.',
+    icon: 'fa-light fa-chart-line-down',
+  },
+  // Never names the requested id or any company: it reads the same for an unknown, a
+  // malformed and a hidden address.
+  'no-company': {
+    headline: 'No company at this address',
+    reason: 'This link does not open a company. Search for a company in the switcher above.',
+    icon: 'fa-light fa-building-circle-xmark',
+    primary: { label: 'Go to Company Lens', route: ['/company', 'overview'] },
   },
 };
 

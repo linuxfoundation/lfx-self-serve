@@ -5,6 +5,7 @@ import { FormationActionType, FormationOwnerTeam, FormationTemplateSectionKey } 
 import type { Observable } from 'rxjs';
 
 import type { TagSeverity } from './components.interface';
+import { UpdateFormationSourcesRequest } from './formation-sources.interface';
 import { Project, UpdateFormationRecordRequest } from './project.interface';
 
 /**
@@ -440,8 +441,7 @@ export interface FormationTemplateSection {
    * `FormationTemplateSectionKey` covers every section the seeded static template defines, but a
    * live checklist's `sections[]` (`UpstreamFormationChecklist.sections[].key`) comes from the
    * upstream template revision, not this enum — an upstream section this BFF doesn't recognize yet
-   * is a display gap (falls into `FORMATION_ORPHAN_SECTION`, see `groupFormationItemsBySection`),
-   * not a type error, so this stays the wider `string` rather than forcing an unsound
+   * is a display gap, not a type error, so this stays the wider `string` rather than forcing an unsound
    * `as unknown as` cast at either call site.
    */
   key: FormationTemplateSectionKey | string;
@@ -485,6 +485,19 @@ export interface FormationCardView {
   subStageLabel: string | null;
   /** Output of `formatAnnouncementDateLabel` — already a display string, `'Not set'` when absent. */
   announcementLabel: string;
+}
+
+/**
+ * What the formation card renders when a host hands it a record instead of the project context: the project's identity,
+ * raw stage and expected launch. The foundation formation page builds it from the project record and its summary read.
+ */
+export interface FormationCardRecord {
+  parent_project_uid: string;
+  parent_project_slug: string;
+  /** The project's raw `ProjectStage` string. */
+  sub_stage_raw: string;
+  /** Expected launch (`project_settings.announcement_date`); `null` or absent when unset or not readable by the caller. */
+  announcement_date?: string | null;
 }
 
 /** Response body for `GET /api/projects/:slug/formation`. */
@@ -707,8 +720,8 @@ export interface UpstreamFormationChecklist {
    * 4th upstream enum value would violate this type without a runtime guard. Read by
    * `mapUpstreamFormationChecklist` via `normalizeFormationLifecycle` (GH-2328), which is
    * deliberately the OPPOSITE of `sections[].key`'s tolerance: that field is typed
-   * `FormationTemplateSectionKey | string` so an unrecognized section falls into
-   * `FORMATION_ORPHAN_SECTION` and is still admitted, but an unrecognized `lifecycle` must never be
+   * `FormationTemplateSectionKey | string` so an unrecognized section is still
+   * admitted, but an unrecognized `lifecycle` must never be
    * treated as `'live'` — `normalizeFormationLifecycle` maps anything it doesn't recognize to
    * `null`, and `null` renders read-only exactly like `'completed'`/`'frozen'`. Fail open here would
    * mean a future 4th upstream value silently re-opens a checklist that should stay locked.
@@ -926,32 +939,20 @@ export interface MyFormationWorkResponse {
   state: MyFormationWorkState;
 }
 
-/**
- * `MyFormationSummary` decorated with pre-derived display fields for the My Formations page
- * (`my-formations.component.ts`, built by `decorateMyFormation` in `formation-me.utils.ts`) —
- * mirrors `DecoratedPendingAction` in `components.interface.ts`. Templates may only read
- * signals/computed values, never call a method, so `subtitle`/`progressPercent`/`announcementLabel`
- * must be computed once per row up front rather than via template-called functions.
- */
-export interface DecoratedMyFormation extends MyFormationSummary {
-  subtitle: string;
-  progressPercent: number;
-  announcementLabel: string | null;
-  /** `getFormationQueueStageDisplay(sub_stage, sub_stage_raw)`'s label — mirrors `FormationTableRow.stageLabel` (GH-1956, same #2370/#2373 gap fixed here). */
-  stageLabel: string;
-  stageSeverity: TagSeverity;
-}
-
 /** Data handed to the formation record edit drawer through `UiDrawerService` (#5134). */
 export interface FormationRecordEditDrawerData {
   /** The project whose stage and legal entity are edited. */
   projectUid: string;
-  /** Gating ("required for Active") items still open on the checklist — named in the confirmation step. */
-  openRequiredCount: number;
   /**
    * Sends the changes. The card owns the write — the request, cache eviction, toasts and host refreshes all run
    * to completion even if the drawer is dismissed or destroyed mid-PUT — and the returned stream only reports
    * the outcome (a replayed next/complete, or the HTTP error) to whoever is still listening.
    */
   save: (changes: UpdateFormationRecordRequest) => Observable<void>;
+  /**
+   * Sends changes to the formation committee and mailing list markers (#7190). Owned by the card like `save`, so it also runs to
+   * completion if the drawer is dismissed. The two writes target different upstream resources and are sent together, never one after the
+   * other, so dismissing the drawer between them cannot drop the second.
+   */
+  saveSources: (changes: UpdateFormationSourcesRequest) => Observable<void>;
 }

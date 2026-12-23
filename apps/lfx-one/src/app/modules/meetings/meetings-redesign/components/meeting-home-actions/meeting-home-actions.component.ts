@@ -5,8 +5,16 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
-import { MeetingDashboardView, MeetingHomeRow } from '@lfx-one/shared/interfaces';
-import { getMeetingOwnResendQuestion, getMeetingSelfRemovalNotes, getMeetingSelfRemovalQuestion, getPastMeetingResourceId } from '@lfx-one/shared/utils';
+import { MeetingDashboardView, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import {
+  getMeetingOwnResendQuestion,
+  getMeetingSelfRemovalNotes,
+  getMeetingSelfRemovalQuestion,
+  getPastMeetingResourceId,
+  resolveMeetingHomeRowOccurrence,
+} from '@lfx-one/shared/utils';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
+import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { environment } from '@environments/environment';
 import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-resend.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
@@ -22,14 +30,16 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, take } from 'rxjs';
 
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
- * The ⋯ menu of a meetings home row: Copy Link, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself, and Delete Meeting.
- * @description Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
+ * The ⋯ menu of a meetings home row: Copy Meeting Link, Duplicate Meeting and Delete Meeting for organizers, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself and Cancel Occurrence.
+ * @description On a list row, organizers also get Restore recording once the recording is deleted. Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
  */
 @Component({
   selector: 'lfx-meeting-home-actions',
@@ -50,23 +60,41 @@ export class MeetingHomeActionsComponent {
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
   private readonly removeDialog = viewChild.required<TemplateRef<unknown>>('removeDialog');
   private readonly resendDialog = viewChild.required<TemplateRef<unknown>>('resendDialog');
   private dialogRef: DialogRef | null = null;
 
   public readonly row = input.required<MeetingHomeRow>();
   public readonly view = input.required<MeetingDashboardView>();
+  /** The past row whose deleted recording Restore recording brings back; null hides the item. */
+  public readonly restorableRecordingRow = input<MeetingHomeRow | null>(null);
 
   protected readonly removing = signal(false);
   protected readonly resending: Signal<boolean> = computed(() => this.inviteResend.isResendingOwn(this.row().meeting.id));
   protected readonly checkingEdit: Signal<boolean> = computed(() => this.editService.isChecking(this.row().meeting.id));
   protected readonly addingSelf: Signal<boolean> = computed(() => this.selfInvite.isPending(this.row().meeting.id));
+  protected readonly restoringRecording: Signal<boolean> = computed(() => {
+    const row = this.restorableRecordingRow();
+    return !!row && this.artifactRestore.isRestoring('recording', row.key);
+  });
   /** `organizer` is the meeting's FGA organizer relation; the edit route needs the project slug (legacy edit button). */
   protected readonly canEdit: Signal<boolean> = computed(
     () => this.view() === 'upcoming' && this.row().meeting.organizer === true && !!this.row().meeting.project_slug
   );
-  /** Upcoming only: a past row would delete its whole parent meeting, possibly a live series. */
-  protected readonly canDelete: Signal<boolean> = computed(() => this.view() === 'upcoming' && this.row().meeting.organizer === true);
+  /** Organizers on upcoming and past rows alike, as the legacy card. */
+  protected readonly canDuplicate: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
+  /** Organizers on upcoming and past rows alike, as the legacy card; a past row deletes its parent meeting. */
+  protected readonly canDelete: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
+  /** The row's date of a recurring upcoming meeting, also when the list left out its occurrence; null hides Cancel Occurrence. */
+  protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
+    this.canDelete() && this.view() === 'upcoming' ? resolveMeetingHomeRowOccurrence(this.row()) : null
+  );
+  /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.row().meeting, this.row().occurrence, this.view() === 'upcoming')
+  );
   /** Registered to this upcoming meeting; an organizer only with a registration of their own (legacy `isRegisteredAttendee`). */
   protected readonly canRemove: Signal<boolean> = this.initCanRemove();
   /** A resend goes to the viewer's own registrant row, so one must exist (legacy `canResendInvite`). */
@@ -120,8 +148,36 @@ export class MeetingHomeActionsComponent {
     this.editService.edit(this.row());
   }
 
+  /** A past row copies its past record, since the series it came from may be gone. */
+  protected duplicateMeeting(): void {
+    const meeting = this.row().meeting;
+    const source = this.view() === 'past' ? { sourcePastMeetingUid: getPastMeetingResourceId(meeting) } : { meetingUid: meeting.id };
+    this.editService.duplicate(source, meeting.project_uid);
+  }
+
+  protected restoreRecording(): void {
+    const row = this.restorableRecordingRow();
+    if (row?.meeting.organizer !== true) return;
+    // The store outlives this menu, so the restore lands even if the row is gone when it finishes.
+    const store = this.store;
+    this.artifactRestore.restore(row.key, 'recording', () => store?.applyArtifactRestored(row.key, 'recording'));
+  }
+
   protected deleteMeeting(): void {
     this.deleteService.delete(this.row());
+  }
+
+  protected cancelOccurrence(): void {
+    const occurrence = this.cancellableOccurrence();
+    if (occurrence) this.deleteService.cancelOccurrence(this.row(), occurrence);
+  }
+
+  protected messageGuests(): void {
+    this.messageDialogs.openMessage(this.messageDialogData());
+  }
+
+  protected resendInvites(): void {
+    this.messageDialogs.openResend(this.messageDialogData());
   }
 
   protected refreshInvitation(): void {
@@ -264,5 +320,10 @@ export class MeetingHomeActionsComponent {
 
   private showError(message: string, description: string): void {
     this.toast.show({ variant: 'error', position: 'bottom-center', message, description });
+  }
+
+  private messageDialogData(): MeetingMessageDialogData {
+    const row = this.row();
+    return { meeting: row.meeting, occurrence: row.occurrence, row, origin: 'page', selectedRegistrantUids: [] };
   }
 }

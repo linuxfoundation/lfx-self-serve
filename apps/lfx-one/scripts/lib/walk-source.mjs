@@ -7,6 +7,28 @@ import { join, posix, relative, sep } from 'node:path';
 import matter from 'gray-matter';
 
 /**
+ * gray-matter picks the front-matter engine from the opening delimiter
+ * (`---js`, `---javascript`), and its default `javascript` engine evaluates
+ * the block. Docs front matter is data only, so those engines throw and the
+ * file falls through to the FR-028 malformed-front-matter warning path.
+ * Lookup tries the literal name, then a lowercased alias, so overriding
+ * `javascript` also covers spellings such as `---JS`.
+ */
+const rejectCodeFrontMatter = () => {
+  throw new Error('front-matter language is not supported; use YAML or JSON');
+};
+
+/** `index.<flag>.md`: the article's text for viewers with that feature flag on. */
+const VARIANT_FILE = /^index\.([a-z0-9-]+)\.md$/;
+
+const MATTER_OPTIONS = {
+  engines: {
+    js: rejectCodeFrontMatter,
+    javascript: rejectCodeFrontMatter,
+  },
+};
+
+/**
  * @typedef {Object} SourceRecord
  * @property {string} sourcePath  Path relative to repo root, e.g. 'docs/user/meetings/schedule-meeting/index.md'.
  * @property {string} slug        Article slug, e.g. 'meetings/schedule-meeting' (empty string for the root landing).
@@ -15,6 +37,7 @@ import matter from 'gray-matter';
  * @property {string} mtimeIso    File mtime as ISO-8601 yyyy-mm-dd; used as fallback for `last_updated`.
  * @property {number} mtimeMs     File mtime as epoch milliseconds; used to derive a deterministic manifest `generatedAt`.
  * @property {string[]} warnings  Per-file warnings (e.g. malformed front-matter).
+ * @property {string} [variantFlag] Feature flag of an `index.<flag>.md` variant of the article at the same slug.
  */
 
 /**
@@ -23,7 +46,8 @@ import matter from 'gray-matter';
  * `docs/user/index.md` (research R8) — the build pipeline produces a
  * synthesized root landing instead, so the user-authored stub is ignored.
  *
- * Front-matter is parsed with `gray-matter`; per FR-028, malformed YAML MUST
+ * Front-matter is parsed with `gray-matter` as YAML (or JSON) data only;
+ * code-evaluating engines are rejected. Per FR-028, malformed YAML MUST
  * NOT abort the build. Each record carries a `warnings` array that the
  * orchestrator merges into the build log.
  *
@@ -37,7 +61,8 @@ export function walkDocsSource({ sourceRoot, repoRoot }) {
   const records = [];
   walk(sourceRoot, sourceRoot, repoRoot, records);
   // Sort by slug for byte-identical output across runs.
-  records.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  const key = (r) => `${r.slug}\0${r.sourcePath}`;
+  records.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   return records;
 }
 
@@ -56,17 +81,19 @@ function walk(dir, sourceRoot, repoRoot, records) {
       walk(absPath, sourceRoot, repoRoot, records);
       continue;
     }
-    if (!entry.isFile() || entry.name !== 'index.md') {
+    const variant = VARIANT_FILE.exec(entry.name);
+    if (!entry.isFile() || (entry.name !== 'index.md' && !variant)) {
       continue;
     }
 
     const repoRelative = toPosix(relative(repoRoot, absPath));
-    // Skip the VitePress-only root index — research R8.
-    if (repoRelative === toPosix(relative(repoRoot, join(sourceRoot, 'index.md')))) {
+    // Skip the VitePress-only root index — research R8 — and any variant of it.
+    if (dir === sourceRoot || repoRelative === toPosix(relative(repoRoot, join(sourceRoot, 'index.md')))) {
       continue;
     }
 
     const record = parseRecord({ absPath, sourceRoot, repoRoot });
+    if (variant) record.variantFlag = variant[1];
     records.push(record);
   }
 }
@@ -85,14 +112,14 @@ function parseRecord({ absPath, sourceRoot, repoRoot }) {
 
   // Slug: take the path under sourceRoot, drop trailing /index.md.
   const slugRel = toPosix(relative(sourceRoot, absPath));
-  const slug = slugRel === 'index.md' ? '' : slugRel.replace(/\/index\.md$/, '').replace(/\.md$/, '');
+  const slug = slugRel === 'index.md' ? '' : slugRel.replace(/\/index(?:\.[a-z0-9-]+)?\.md$/, '').replace(/\.md$/, '');
 
   let frontMatter = /** @type {Record<string, unknown>} */ ({});
   let body = '';
 
   const raw = readFileSync(absPath, 'utf8');
   try {
-    const parsed = matter(raw);
+    const parsed = matter(raw, MATTER_OPTIONS);
     frontMatter = /** @type {Record<string, unknown>} */ (parsed.data ?? {});
     body = parsed.content ?? '';
   } catch (err) {

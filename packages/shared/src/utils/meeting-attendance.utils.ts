@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  Meeting,
   MeetingHomeAttendance,
   MeetingHomeAttendanceCount,
   MeetingHomeRow,
   MeetingRsvpSummary,
+  MeetingRsvpSummaryPatch,
   PastMeeting,
   PastMeetingAttendanceSummary,
 } from '../interfaces';
@@ -43,30 +45,37 @@ export function getMeetingRsvpAttendance(summary: MeetingRsvpSummary | null | un
   };
 }
 
+/** A copy of the meeting with its guest response counts set on the meeting and on each counted occurrence. */
+export function applyMeetingRsvpSummaryPatch(meeting: Meeting, patch: MeetingRsvpSummaryPatch): Meeting {
+  return {
+    ...meeting,
+    ...(patch.rsvp_summary && { rsvp_summary: patch.rsvp_summary }),
+    occurrences: (meeting.occurrences ?? []).map((occurrence) =>
+      patch.occurrences[occurrence.occurrence_id] ? { ...occurrence, rsvp_summary: patch.occurrences[occurrence.occurrence_id] } : occurrence
+    ),
+  };
+}
+
 /**
- * "X of Y attended" for a past meeting, where Y counts every participant record, as the meeting page does; null without any.
- * @description `withAbsent` also lists the attended and absent counts under the bar.
+ * Whether an ended meeting carries the server's participant and attended counts, so its views need not load the list (#6978).
  */
-export function getPastMeetingAttendance(
-  summary: PastMeetingAttendanceSummary | null | undefined,
-  options: { withAbsent?: boolean } = {}
-): MeetingHomeAttendance | null {
+export function hasPastMeetingCounts<T extends Pick<Meeting, 'participant_count' | 'attended_count'>>(
+  meeting: T
+): meeting is T & { participant_count: number; attended_count: number } {
+  return meeting.participant_count !== undefined && meeting.attended_count !== undefined;
+}
+
+/** "X of Y attended" for a past meeting, where Y counts every participant record, as the meeting page does; null without any. */
+export function getPastMeetingAttendance(summary: PastMeetingAttendanceSummary | null | undefined): MeetingHomeAttendance | null {
   if (!summary || summary.invited <= 0) return null;
   const percent = Math.round((summary.attended / summary.invited) * 100);
   const label = `${summary.attended} of ${summary.invited} attended · ${percent}%`;
-  const absent = Math.max(0, summary.invited - summary.attended);
   const poor = percent < 50;
-  const attendedKind = poor ? 'attendedPoor' : 'attended';
   return {
     label,
-    ariaLabel: options.withAbsent ? `${label}, ${absent} absent` : label,
-    segments: summary.attended > 0 ? [{ kind: attendedKind, percent: (summary.attended / summary.invited) * 100 }] : [],
-    answers: options.withAbsent
-      ? [
-          { kind: attendedKind, label: 'Attended', count: summary.attended },
-          { kind: 'absent', label: 'Absent', count: absent },
-        ]
-      : [],
+    ariaLabel: label,
+    segments: summary.attended > 0 ? [{ kind: poor ? 'attendedPoor' : 'attended', percent: (summary.attended / summary.invited) * 100 }] : [],
+    answers: [],
     noResponse: null,
     poor,
   };

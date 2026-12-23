@@ -16,6 +16,7 @@ import {
   stripDiacritics,
   stripMarkdown,
   truncateToUtf16Units,
+  utf8ByteLength,
 } from './string.utils';
 
 describe('stripDiacritics', () => {
@@ -130,6 +131,16 @@ describe('nameSearchKeys', () => {
 
   it('collapses duplicate keys', () => {
     expect(nameSearchKeys('Lee Lee', 'Lee', 'Lee')).toEqual(['leelee']);
+  });
+});
+
+describe('utf8ByteLength', () => {
+  it('counts ASCII as one byte, an accented letter as two, CJK as three and an emoji as four', () => {
+    expect(utf8ByteLength('hello')).toBe(5);
+    expect(utf8ByteLength('')).toBe(0);
+    expect(utf8ByteLength('é')).toBe(2);
+    expect(utf8ByteLength('日')).toBe(3);
+    expect(utf8ByteLength('😀')).toBe(4);
   });
 });
 

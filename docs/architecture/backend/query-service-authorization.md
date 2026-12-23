@@ -133,7 +133,15 @@ rows, invited or attended, matched by email or username. Everyone else gets `[]`
 `show_meeting_attendees`, which defaults off and would otherwise blank the attendance of meetings
 already held. Counts stay intact: `GET /api/past-meetings/:uid` computes them before the gate, and
 the public past-meeting response adds `participant_count`, `attended_count`, and
-`individual_registrants_count` for full-access viewers who are not organizers.
+`individual_registrants_count` for every signed-in full-access viewer, organizers included. With
+`include=hosts` it returns only `roster_hosts`, to organizers and to the viewers
+`MeetingService.isCallerPastMeetingParticipant` finds on the rows, the same lookup a page read uses (#6979).
+
+`GET /api/past-meetings/:uid/transcript/export/:format` and `GET /api/past-meetings/:uid/summary/export/:format`
+read the transcript and summary with the viewer's token, so the query service applies the artifact visibility. The
+summary export adds a server-side gate the plain `GET /:uid/summary` leaves to the UI: a summary awaiting approval
+goes only to its reviewers, organizers and hosts (`v1_past_meeting#summary_approver` on the occurrence key), and a
+failed check counts as not a reviewer. Missing, hidden and unapproved content all answer 404, so the response does not reveal which.
 
 ---
 

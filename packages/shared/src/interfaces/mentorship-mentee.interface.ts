@@ -203,7 +203,7 @@ export interface MentorshipMenteeTaskView {
   /** ISO 8601 UTC date string, or `null`. Rendered via `DatePipe` with `'UTC'`. */
   dueDate: string | null;
   /**
-   * True once the due date's UTC day has ended, when the task was built. A past-due task can no longer be
+   * True once the due date has ended in UTC−12 (`mentorshipDeadlineCutoffMs`), when the task was built. A past-due task can no longer be
    * submitted, and its file can no longer be uploaded, replaced or removed; `false` when there is no due date.
    */
   pastDue: boolean;
@@ -494,8 +494,10 @@ export interface MentorshipMenteeApplicationsResponse {
  * Outcome for a past application row.
  * - `'not-selected'` is a display-friendly alias for `applications.status = 'declined'`.
  * - `'on-hold'` is `applications.status = 'hold'`.
+ * - `'dropped-out'`, `'removed'` and `'admin-withdrawn'` are a mentorship a Program Admin ended without graduating the
+ *   mentee (`dropped_out`, `removed`, `admin_withdrawn`).
  */
-export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold';
+export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold' | 'dropped-out' | 'removed' | 'admin-withdrawn';
 
 /** One row in the Past Applications table. */
 export interface MentorshipMenteePastApplication {
@@ -547,9 +549,19 @@ export interface MentorshipUpstreamListResponse<T> {
 
 /**
  * `applications.status` as the mentorship service stores it. Never send `rejected` (program-only)
- * or `active` (directory filter only — persisted value is `accepted`).
+ * or `active` (directory filter only — persisted value is `accepted`). `dropped_out`, `removed` and `admin_withdrawn`
+ * end an accepted mentee's mentorship without graduating them; only a Program Admin sets them.
  */
-export type MentorshipUpstreamApplicationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'graduated' | 'hold';
+export type MentorshipUpstreamApplicationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'graduated'
+  | 'dropped_out'
+  | 'removed'
+  | 'admin_withdrawn'
+  | 'hold';
 
 /** `program_terms.status` as the mentorship service stores it. */
 export type MentorshipUpstreamProgramTermStatus = 'open' | 'closed' | 'deleted';
@@ -639,6 +651,12 @@ export interface MentorshipUpstreamTask {
   created_by?: string;
   created_on: string;
   updated_on: string;
+}
+
+/** Every task on some terms of a program, and whether a term's read stopped at the page cap with tasks left out. */
+export interface MentorshipTermTasksRead {
+  tasks: MentorshipUpstreamTask[];
+  truncated: boolean;
 }
 
 /** `skill_set` column written by the mentee register: mirrors what `mapMentorshipMenteeProfile` reads. */
@@ -771,4 +789,57 @@ export interface MentorshipUpstreamMenteeProfileUpdate {
   demographics?: MentorshipUpstreamMenteeDemographics;
   socioeconomics?: MentorshipUpstreamMenteeSocioeconomics;
   address?: MentorshipUpstreamMenteeAddress;
+}
+
+/** An approved mentor the mentee may message, as upstream `GET /applications/{id}/contacts` lists it. No email address. */
+export interface MentorshipUpstreamApplicationContactMentor {
+  member_id: string;
+  name: string;
+}
+
+/**
+ * Upstream `GET /applications/{id}/contacts`: who an accepted or graduated mentee may message — the program's
+ * approved mentors, and whether it has an approved Program Admin. The admin is never named.
+ */
+export interface MentorshipUpstreamApplicationContacts {
+  mentors: MentorshipUpstreamApplicationContactMentor[] | null;
+  has_program_admin: boolean;
+}
+
+/** Upstream `POST /applications/{id}/contacts/message` body. */
+export interface MentorshipUpstreamApplicationContactMessage {
+  mentor_member_ids: string[];
+  program_admin: boolean;
+  message: string;
+}
+
+/** An approved mentor the mentee may message: the `program_members` row ID and a display name. */
+export interface MentorshipMenteeContactMentor {
+  memberId: string;
+  name: string;
+}
+
+/** BFF `GET /api/mentorship/mentee/applications/:applicationId/contacts` response. */
+export interface MentorshipMenteeContacts {
+  mentors: MentorshipMenteeContactMentor[];
+  hasProgramAdmin: boolean;
+}
+
+/** BFF `POST /api/mentorship/mentee/applications/:applicationId/contacts/message` body. */
+export interface MentorshipMenteeContactMessageRequest {
+  mentorMemberIds: string[];
+  programAdmin: boolean;
+  message: string;
+}
+
+/** One recipient option in the contact dialog's dropdown: a mentor's member ID, or the Program Admin value. */
+export interface MentorshipMenteeContactOption {
+  label: string;
+  value: string;
+}
+
+/** Data the mentee Overview passes to the contact dialog. */
+export interface MentorshipMenteeContactDialogData {
+  applicationId: string;
+  programName: string;
 }

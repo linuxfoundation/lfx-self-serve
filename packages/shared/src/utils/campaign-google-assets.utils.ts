@@ -24,6 +24,7 @@ import {
   isGoogleAdsServableUrl,
 } from '../constants/campaign.constants';
 import type { CampaignCallExtension, CampaignPriceExtension, CampaignPromotion } from '../interfaces/campaign.interface';
+import { utf8ByteLength } from './string.utils';
 
 /**
  * Google call, promotion and price extensions: the client-side mirror of the checks
@@ -274,7 +275,24 @@ function googleAdsAssetUrlRefusal(subject: string, finalUrl: string): string | n
   if (!isGoogleAdsServableUrl(finalUrl)) {
     return `${subject}'s destination must be a full http:// or https:// URL with a hostname, no embedded credentials, no semicolons in the query and no stray % signs.`;
   }
-  const bytes = new TextEncoder().encode(finalUrl).length;
+  const bytes = utf8ByteLength(finalUrl);
   if (bytes > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return `${subject}'s destination URL is ${bytes} bytes — Google's limit is ${GOOGLE_ADS_MAX_FINAL_URL_BYTES}.`;
   return null;
+}
+
+/**
+ * Whether the Implement tab opens its collapsed "Call, promotion and price extensions" block (#6539). Event campaigns
+ * have no phone number and rarely run promotions or prices, so the block starts collapsed. It is open while the
+ * operator has it open (`expanded`) or while one of the three lists holds an entry (a restored draft), so nothing the
+ * create would send is hidden, and removing the last entry does not shut the block on the operator.
+ */
+export function googleRarelyUsedExtensionsOpen(
+  lists: {
+    calls: readonly CampaignCallExtension[];
+    promotions: readonly CampaignPromotion[];
+    prices: readonly CampaignPriceExtension[];
+  },
+  expanded: boolean
+): boolean {
+  return expanded || lists.calls.length > 0 || lists.promotions.length > 0 || lists.prices.length > 0;
 }

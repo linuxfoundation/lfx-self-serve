@@ -10,8 +10,8 @@ import { ImpersonationDialogComponent } from '@components/impersonation-dialog/i
 import { IMPERSONATION_BANNER_HEIGHT_PX, IMPERSONATION_TRANSITION_MESSAGES } from '@lfx-one/shared/constants';
 import { ImpersonationService } from '@services/impersonation.service';
 import { UserService } from '@services/user.service';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { updateTruncatedKeys } from '@shared/utils/truncation.util';
-import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { take } from 'rxjs';
 
@@ -22,7 +22,7 @@ import { take } from 'rxjs';
 })
 export class ImpersonationBannerComponent {
   private readonly impersonationService = inject(ImpersonationService);
-  private readonly dialogService = inject(DialogService);
+  private readonly modal = inject(UiModalService);
   private readonly cdkDialog = inject(Dialog);
   protected readonly userService = inject(UserService);
   protected readonly truncatedLabels = signal<ReadonlySet<string>>(new Set());
@@ -44,14 +44,7 @@ export class ImpersonationBannerComponent {
   protected openSwitchDialog(): void {
     // The picker opens under CDK overlays such as drawers, and switching reloads the page anyway.
     this.cdkDialog.closeAll();
-    this.dialogService.open(ImpersonationDialogComponent, {
-      header: 'Switch Impersonated User',
-      width: '400px',
-      modal: true,
-      draggable: false,
-      resizable: false,
-      data: { switching: true },
-    });
+    ImpersonationDialogComponent.open(this.modal, true);
   }
 
   /** Records whether a banner label is cut off, so its tooltip only shows when it adds something. */

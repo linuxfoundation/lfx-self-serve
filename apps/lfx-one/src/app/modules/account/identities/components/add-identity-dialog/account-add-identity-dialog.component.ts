@@ -7,7 +7,7 @@ import { Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angul
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { environment } from '@environments/environment';
-import { ACCOUNT_IDENTITIES_COPY, ACCOUNT_IDENTITIES_PATH, IDENTITY_PROVIDER_OPTIONS } from '@lfx-one/shared/constants';
+import { ACCOUNT_IDENTITIES_COPY, ACCOUNT_IDENTITIES_PATH, IDENTITY_PROVIDER_LOGOS, IDENTITY_PROVIDER_OPTIONS } from '@lfx-one/shared/constants';
 import { IdentityProviderOption } from '@lfx-one/shared/interfaces';
 import { EmailCodeVerificationService } from '@services/email-code-verification.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -41,6 +41,7 @@ export class AccountAddIdentityDialogComponent {
   protected readonly sentTo = signal('');
 
   protected readonly copy = ACCOUNT_IDENTITIES_COPY;
+  protected readonly providerLogos = IDENTITY_PROVIDER_LOGOS;
   // Staging and production keep GitLab as Coming soon while dev validates the linking rollout (#4151).
   protected readonly gitlabLinkingDisabled = environment.production;
   protected readonly providers: IdentityProviderOption[] = IDENTITY_PROVIDER_OPTIONS.filter((provider) => provider.id !== 'lfid').map((provider) =>

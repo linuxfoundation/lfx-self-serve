@@ -158,6 +158,10 @@ export class OrgLensClaService {
     return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}`, request);
   }
 
+  public addInitialManager(orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Observable<OrgClaManager> {
+    return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}/initial`, request);
+  }
+
   public removeManager(orgUid: string, signatureId: string, lfUsername: string): Observable<void> {
     return this.http.delete<void>(`${this.managersUrl(orgUid, signatureId)}/${encodeURIComponent(lfUsername)}`);
   }

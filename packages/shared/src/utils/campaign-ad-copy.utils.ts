@@ -52,6 +52,16 @@ export function fitAdCopyToWidth(text: string, maxWidth: number, charWidth: (cha
     if (space > 0) cut = cut.slice(0, space);
   }
 
+  return trimDanglingTail(cut);
+}
+
+/**
+ * Drop a trailing joiner, separator or connective word ("&", ",", "-", "and", "with") until none is left, so a line that
+ * was shortened never ends on a word that promises more. {@link fitAdCopyToWidth} applies it to every cut; a caller that
+ * shortens a fitted line some other way (the Google date check, #6794) applies it again. Trimmed.
+ */
+export function trimDanglingTail(text: string): string {
+  let cut = text.trimEnd();
   let previous: string;
   do {
     previous = cut;

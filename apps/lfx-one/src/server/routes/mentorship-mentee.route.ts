@@ -9,9 +9,9 @@ import { MicroserviceError } from '../errors';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it reaches the global error handler,
- * which keeps the real statusCode only for BaseApiError instances and would otherwise flatten it into a 500. Mirrors
- * `mentorship-admin.route.ts`'s `handleMentorshipLogoParseError`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this route's limit; the
+ * global error handler would answer it with a generic 413. Mirrors `mentorship-admin.route.ts`'s
+ * `handleMentorshipLogoParseError`.
  */
 function handleTaskFileParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -36,6 +36,15 @@ router.post('/profile', blockDuringImpersonation, (req, res, next) => menteeCont
 router.get('/applications', (req, res, next) => menteeController.getMenteeApplications(req, res, next));
 // Refused while impersonating: upstream would withdraw the impersonated mentee's application.
 router.post('/applications/:applicationId/withdraw', blockDuringImpersonation, (req, res, next) => menteeController.withdrawMenteeApplication(req, res, next));
+// Refused while impersonating: upstream would email the impersonated mentee's completion letter.
+router.post('/applications/:applicationId/completion-letter', blockDuringImpersonation, (req, res, next) =>
+  menteeController.sendMenteeCompletionLetter(req, res, next)
+);
+router.get('/applications/:applicationId/contacts', (req, res, next) => menteeController.getMenteeApplicationContacts(req, res, next));
+// Refused while impersonating: upstream would email the impersonated mentee's message to their mentors and Program Admin.
+router.post('/applications/:applicationId/contacts/message', blockDuringImpersonation, (req, res, next) =>
+  menteeController.sendMenteeContactMessage(req, res, next)
+);
 // Refused while impersonating: upstream would change the impersonated mentee's task.
 router.patch('/tasks/:taskId', blockDuringImpersonation, (req, res, next) => menteeController.updateMenteeTaskStatus(req, res, next));
 // Refused while impersonating: upstream would change the impersonated mentee's submission file. The bytes are buffered

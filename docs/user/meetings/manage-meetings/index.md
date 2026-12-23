@@ -4,7 +4,7 @@ description: How to edit, cancel, and delete project meetings in LFX Self Serve.
 audience: [all]
 product_area: Meetings
 tags: [meetings, manage, edit, cancel, delete, recurring, occurrence]
-last_updated: 2026-11-05
+last_updated: 2026-12-22
 intercom_collection: Meetings
 ---
 
@@ -14,7 +14,7 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Select **Meetings** from the left navigation, in your **Project** or **Foundation** lens. Your personal **Meetings** view also shows meetings across your projects, and the edit and delete buttons still appear there for meetings you organize.
-3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit** and **Delete** icon buttons on its card. You can also open a meeting's page and manage it from there.
+3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit**, **Delete**, and **Duplicate meeting** icon buttons on its card, next to **Copy meeting link**, and also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there. The **Past** tab shows **Delete** and **Duplicate meeting** too, but not **Edit** — a meeting that already ran can't be changed, only removed or copied into a new one.
 
 ## Edit a meeting
 
@@ -22,6 +22,7 @@ Select the edit (pencil) icon on a meeting you organize. The **Edit meeting** dr
 
 - **Save changes** stays disabled until you change something.
 - You can only edit upcoming meetings. A meeting that has already run is a past meeting. See [Past Meetings](../past-meetings/).
+- Zoom deletes meetings that are not started for 12 months, so a date change can be refused if it is too far past the meeting's last start (or its creation, if it never started). The message includes the date the limit counts from. Choose an earlier date and save again.
 - If you see "You don't have permission to edit this meeting," ask an organizer to grant you access. The meeting is still there, but your access to change it isn't.
 
 ### Edit a recurring meeting
@@ -41,6 +42,8 @@ Both open the **Edit meeting** drawer. A note under its title says which one you
 
 **When you edit the entire series**, the drawer says "You're editing the entire series. Changes apply to every upcoming occurrence."
 
+If any occurrence in the series was individually moved to a different date (a single-occurrence edit), editing the whole series shows a warning listing which ones and their original and current dates. Review it before you save: saving the series may reset any of these back to their default time if that date no longer fits the updated schedule.
+
 ### Edit or cancel one occurrence from the join page
 
 On the join page of a recurring meeting you organize, the header shows **Edit this occurrence** and **Cancel this occurrence** buttons next to **Copy meeting link**. They act on the occurrence the page is currently showing, so use the occurrence navigation to pick a different one first. After an edit, the page moves to the occurrence at its new time. After a cancel, it moves to the next upcoming occurrence. These buttons don't appear for past occurrences.
@@ -57,6 +60,16 @@ Select the delete (trash) icon on a meeting you organize.
 ### Cancel one occurrence
 
 Before an occurrence is cancelled, you see its **Occurrence Details** (title, date, time, and series). You can add an optional **Reason**, which is included in the cancellation email sent to guests. Cancelling permanently cancels that occurrence, notifies guests, and can't be undone.
+
+## Duplicate a meeting
+
+Select **Duplicate meeting** on a meeting's card (Upcoming or Past) or on a past meeting's details page. This opens the meeting composer prefilled with the original's title, type, description, agenda, duration, timezone, platform features, visibility and join restriction, recurrence, and invited guests and groups.
+
+Nothing is created yet. Review the prefilled sections, set a new date and time, and select **Duplicate meeting** to create the new meeting. Recordings, summaries, and attendance from the original meeting are never copied — only its settings and guest list.
+
+If the original meeting's guest list can't be loaded, the composer still opens so you can duplicate it, with an inline notice and an empty guest list — add guests before saving.
+
+When you duplicate a past meeting, its recurrence, AI summary and YouTube upload settings are read from the original meeting. If they can't be read, the composer opens with those settings off and shows a notice — check them before saving so a recurring meeting doesn't become a one-off.
 
 ## Share the meeting join link
 

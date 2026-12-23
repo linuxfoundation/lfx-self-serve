@@ -3,8 +3,10 @@
 
 import {
   COMPOSER_ATTENDEE_LOCK,
+  HTTP_HEADERS,
   IMPORT_REGISTRANTS_MAX,
   MEETING_ROLLUP_QUERY_MAX_PROJECTS,
+  NO_RESPONSE_RESETS,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   QUERY_SERVICE_MAX_PAGES,
@@ -12,6 +14,12 @@ import {
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import { QueryServiceMeetingType } from '@lfx-one/shared/enums';
+// Deep import, not the '@lfx-one/shared/validators' barrel: that barrel re-exports Angular
+// ValidatorFns (e.g. meeting.validators.ts) that import '@angular/forms' at the top level. This
+// server bundle's own build doesn't choke on that (unlike a standalone Node/tsx runtime — see
+// development-rules.md's utils-barrel-avoidance rule), but there's no reason to pull Angular form
+// machinery into the BFF for one pure function, so this file only takes the deep path.
+import { recurrenceMatchesStartDate } from '@lfx-one/shared/validators/recurrence.validators';
 import {
   ApiRequestOptions,
   ApiResponse,
@@ -28,6 +36,7 @@ import {
   ITXUpdatePastMeetingParticipantRequest,
   Meeting,
   MeetingAttachment,
+  MeetingHostCandidate,
   MeetingJoinURL,
   MeetingRecurrence,
   MeetingRegistrant,
@@ -36,6 +45,7 @@ import {
   MeetingRollupFilterOptions,
   MeetingRollupFilters,
   MeetingRollupGroupOption,
+  MeetingResponseResets,
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
@@ -66,8 +76,11 @@ import {
   mapITXResponseToMeetingRsvp,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
+  filterStaleRsvps,
+  resolveRsvpFreshnessOccurrenceId,
   selectApplicableRsvp,
   selectPrimaryPastMeetingSummary,
+  toPastMeetingHosts,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
@@ -210,6 +223,24 @@ export class MeetingService {
   }
 
   /**
+   * The listed `v1_meeting` records the viewer can read, with the `organizer` access field and no other enrichment.
+   * @description Ids missing from the index, or hidden from the viewer, are left out.
+   */
+  public async getMeetingsByIds(req: Request, ids: string[]): Promise<Meeting[]> {
+    const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_meeting',
+      tags: ids.map((id) => `meeting_id:${id}`),
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+    });
+    const meetings = resources.map((resource) =>
+      normalizeIndexedMeetingInviteResponses(
+        normalizeIndexedMeetingAiSummary({ ...resource.data, id: resource.data.id || resource.id?.split(':').pop() || resource.id })
+      )
+    );
+    return this.accessCheckService.addAccessToResources(req, meetings, 'v1_meeting', 'organizer');
+  }
+
+  /**
    * Fetches the count of meetings based on query parameters
    */
   public async getMeetingsCount(req: Request, query: Record<string, any> = {}, meetingType: string = 'v1_meeting'): Promise<number> {
@@ -266,18 +297,29 @@ export class MeetingService {
     req: Request,
     meetingUid: string,
     meetingType: QueryServiceMeetingType = 'v1_meeting',
-    options: { access?: boolean; includeProject?: boolean } = {}
+    options: { access?: boolean; includeProject?: boolean; onEtag?: (etag: string) => void } = {}
   ): Promise<Meeting> {
-    const { access = true, includeProject = false } = options;
+    const { access = true, includeProject = false, onEtag } = options;
     logger.debug(req, 'get_meeting_by_id', 'Fetching meeting by ID', {
       meeting_id: meetingUid,
       type: meetingType,
     });
 
-    // All meetings are now ITX-managed, use the ITX endpoint
-    const meeting = normalizeIndexedMeetingInviteResponses(
-      await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'GET')
-    );
+    // All meetings are now ITX-managed, use the ITX endpoint. The response headers are only read
+    // when the caller asked for the ETag (`onEtag`), so every other read keeps the data-only call.
+    const meetingPath = `/itx/meetings/${encodePathSegment(meetingUid)}`;
+    let upstreamMeeting: Meeting;
+    if (onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<Meeting>(req, 'LFX_V2_SERVICE', meetingPath, 'GET');
+      upstreamMeeting = upstream.data;
+      const etag = this.readEtag(upstream.headers);
+      if (etag !== undefined) {
+        onEtag(etag);
+      }
+    } else {
+      upstreamMeeting = await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', meetingPath, 'GET');
+    }
+    const meeting = normalizeIndexedMeetingInviteResponses(upstreamMeeting);
 
     // Set the meeting ID from the URL param
     meeting.id = meetingUid;
@@ -614,6 +656,10 @@ export class MeetingService {
    * Creates a new meeting with automatic organizer assignment
    */
   public async createMeeting(req: Request, meetingData: CreateMeetingRequest): Promise<Meeting> {
+    if (meetingData.recurrence?.type) {
+      this.validateRecurrenceMatchesStartDate(req, 'create_meeting', meetingData.start_time, meetingData.timezone, meetingData.recurrence);
+    }
+
     // Get the logged-in user's username to set as organizer
     const username = await getUsernameFromAuth(req);
 
@@ -677,9 +723,17 @@ export class MeetingService {
   /**
    * Updates a meeting directly via microservice proxy
    */
-  public async updateMeeting(req: Request, meetingUid: string, meetingData: UpdateMeetingRequest): Promise<ApiResponse<void>> {
-    // Fetch existing meeting to merge organizers
-    const existingMeeting = await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'GET');
+  public async updateMeeting(req: Request, meetingUid: string, meetingData: UpdateMeetingRequest, ifMatch?: string): Promise<ApiResponse<void>> {
+    // Fetch existing meeting to merge organizers. Its ETag guards the write below unless the caller
+    // supplied the one its form was built from, which is the stronger of the two.
+    const existingResponse = await this.microserviceProxy.proxyRequestWithResponse<Meeting>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'GET'
+    );
+    const existingMeeting = existingResponse.data;
+    const writeEtag = this.callerEtag(ifMatch) || this.readEtag(existingResponse.headers);
 
     // Get the logged-in user's username to maintain organizer if not provided
     const username = await getUsernameFromAuth(req);
@@ -691,6 +745,23 @@ export class MeetingService {
     // Add current user as organizer if username exists and not already included
     if (username) {
       organizersSet.add(username);
+    }
+
+    // `recurrence` omitted from the body (as opposed to explicitly nulled, which means "clear it")
+    // leaves the stored recurrence in place upstream — the request body is unvalidated, so a direct
+    // API caller changing only start_time this way must still be checked against what will actually
+    // end up stored, not just whatever this one request happened to resend.
+    const effectiveRecurrence = meetingData.recurrence === undefined ? existingMeeting.recurrence : meetingData.recurrence;
+    const effectiveStartTime = meetingData.start_time ?? existingMeeting.start_time;
+    const effectiveTimezone = meetingData.timezone ?? existingMeeting.timezone;
+    // The composer resends the series' own stored start_time whenever the organizer hasn't touched
+    // the date (see meeting-composer-form.service.ts), including on a meeting whose stored start_time
+    // already predates this check (e.g. linuxfoundation/lfx-self-serve-ops#2143's own incident
+    // meetings) — this save isn't making that inconsistency any worse, so only a save that actually
+    // changes the date, the timezone, or the pattern needs to pass the check, not one that merely
+    // resends what's already live.
+    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveTimezone, effectiveRecurrence)) {
+      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, effectiveTimezone, effectiveRecurrence);
     }
 
     // Include organizers in the update payload
@@ -731,19 +802,30 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}`,
       'PUT',
       undefined,
-      updatePayload
+      updatePayload,
+      writeEtag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: writeEtag }
     );
   }
 
   /**
    * Deletes a meeting directly via microservice proxy
+   * @description An optional note is sent as the DELETE body and forwarded upstream with the cancellation.
+   * Without one no body is sent, so the request is unchanged from before.
    */
-  public async deleteMeeting(req: Request, meetingUid: string): Promise<void> {
+  public async deleteMeeting(req: Request, meetingUid: string, note?: string): Promise<void> {
     logger.debug(req, 'delete_meeting', 'Deleting meeting', {
       meeting_id: meetingUid,
+      has_note: !!note,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'DELETE');
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'DELETE',
+      undefined,
+      note ? { note } : undefined
+    );
 
     // After deleting, poll the query service until the meeting no longer appears.
     // The upstream service uses eventual consistency, so the resource may still be indexed briefly.
@@ -789,7 +871,13 @@ export class MeetingService {
    * schedule, title and agenda. The occurrence id is its start time, so a new `start_time` also gives it
    * a new id. LFX `title`/`description` map to upstream `topic`/`agenda`.
    */
-  public async updateOccurrence(req: Request, meetingUid: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Promise<void> {
+  public async updateOccurrence(
+    req: Request,
+    meetingUid: string,
+    occurrenceId: string,
+    payload: UpdateMeetingOccurrenceRequest,
+    ifMatch?: string
+  ): Promise<void> {
     logger.debug(req, 'update_occurrence', 'Rescheduling meeting occurrence', {
       meeting_id: meetingUid,
       occurrence_id: occurrenceId,
@@ -810,7 +898,9 @@ export class MeetingService {
         duration: payload.duration,
         ...(payload.title !== undefined && { topic: payload.title }),
         ...(payload.description !== undefined && { agenda: payload.description }),
-      }
+      },
+      // An occurrence has no revision of its own: it is guarded by the meeting's.
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}`, ifMatch)
     );
   }
 
@@ -831,6 +921,8 @@ export class MeetingService {
    *   (e.g. enforcing a size cap) rather than the true total. The returned array's length is a
    *   lower bound, not an exact count, once it exceeds `maxResults`.
    * @param allDatesOnly - Without a resolved occurrence, select only series-wide (`all`) RSVPs before choosing the newest
+   * @param strictResets - If true, throw when the meeting's response resets cannot be read, instead of treating every
+   *   answer as current. For callers that act on the answers (recipient selection), not ones that display them.
    */
   public async getMeetingRegistrants(
     req: Request,
@@ -840,7 +932,8 @@ export class MeetingService {
     failOnPartial: boolean = false,
     maxResults?: number,
     options?: ApiRequestOptions,
-    allDatesOnly: boolean = false
+    allDatesOnly: boolean = false,
+    strictResets: boolean = false
   ): Promise<MeetingRegistrant[]> {
     // Registrant records carry `parent_refs: ['meeting:<uid>']` but no indexed tags — use `parent`
     // to query parent_refs, matching the working pattern in getMeetingRsvps.
@@ -883,7 +976,7 @@ export class MeetingService {
     // `getMeetingRsvps`'s independent fetch: the two walks could otherwise diverge on
     // partial-page failures, attaching RSVPs for registrants that aren't even in the roster being
     // returned (LFXV2-2078).
-    const [registrants, rsvps] = await Promise.all([
+    const [registrants, rsvps, responseResets] = await Promise.all([
       registrantsPromise,
       this.getRawMeetingRsvps(req, meetingUid, options, failOnPartial).catch((error) => {
         // A strict caller asked for a complete result and cannot tell "registrants have no RSVPs"
@@ -898,6 +991,8 @@ export class MeetingService {
         });
         return null;
       }),
+      // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, strictResets) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
@@ -905,7 +1000,7 @@ export class MeetingService {
     }
 
     const activeRsvps = filterRsvpsToActiveRegistrants(rsvps, registrants);
-    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly);
+    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly, responseResets.resets, responseResets.oneOffOccurrenceId);
   }
 
   /**
@@ -1053,6 +1148,40 @@ export class MeetingService {
       { bearerToken: m2mToken }
     );
     return count;
+  }
+
+  /**
+   * Fetches only a meeting's host-flagged registrants, projected to the fields the organizer chip reads, so the
+   * join page can attribute the meeting without loading the whole guest list (#6978). Runs under the M2M token:
+   * callers must first apply the `/my-meeting-registrants` guest-list gate: organizer, or email/username
+   * invitee (including primary-email fallback) when the list is shared; not verified-alias-only admission.
+   */
+  public async getMeetingHostCandidates(req: Request, meetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
+    const rows = await fetchAllQueryResources<MeetingRegistrant>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<MeetingRegistrant>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          { type: 'v1_meeting_registrant', parent: '', filters: [`meeting_id:${meetingUid}`, 'host:true'], ...(pageToken && { page_token: pageToken }) },
+          undefined,
+          undefined,
+          { bearerToken: m2mToken }
+        ),
+      { failOnPartial: true }
+    );
+    return rows
+      .filter((row) => row.host)
+      .map((row) => ({
+        first_name: row.first_name,
+        last_name: row.last_name,
+        username: row.username,
+        email: row.email,
+        avatar_url: row.avatar_url,
+        host: true,
+      }));
   }
 
   /**
@@ -1274,7 +1403,8 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}/registrants/${encodePathSegment(registrantUid)}`,
       'PUT',
       undefined,
-      this.toUpstreamRegistrantBody(updateData, 'update')
+      this.toUpstreamRegistrantBody(updateData, 'update'),
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/registrants/${encodePathSegment(registrantUid)}`)
     );
 
     // Where upstream answered, its body is the whole answer — merging the submitted payload underneath
@@ -1495,9 +1625,11 @@ export class MeetingService {
       past_meeting_id: pastMeetingUid,
     });
 
+    // 1000 per page, so a meeting of up to 1,000 records takes one request instead of one per 50 (#6979).
     const params = {
       type: 'v1_past_meeting_participant',
       tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
     };
 
     const raw = await fetchAllQueryResources<PastMeetingParticipant>(
@@ -1511,6 +1643,66 @@ export class MeetingService {
     );
 
     return this.dedupePastMeetingParticipants(raw);
+  }
+
+  /**
+   * The first `pageSize` participant records of a past meeting, merged per person within that page, for an avatar row (#6978).
+   * @description One upstream page, never the whole list. A person whose records span pages can appear once per page.
+   */
+  public async getPastMeetingParticipantsPage(req: Request, pastMeetingUid: string, pageSize: number): Promise<PastMeetingParticipant[]> {
+    logger.debug(req, 'get_past_meeting_participants', 'Fetching one page of past meeting participants', {
+      past_meeting_id: pastMeetingUid,
+      page_size: pageSize,
+    });
+
+    const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      {
+        type: 'v1_past_meeting_participant',
+        tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+        page_size: pageSize,
+      }
+    );
+
+    return this.dedupePastMeetingParticipants(resources.map((resource) => resource.data));
+  }
+
+  /**
+   * The host participants of one past meeting, merged per person, without reading the rest of the list (#6979).
+   * @description Strict like the count walk, so a partial read throws rather than dropping hosts. Runs under the M2M token:
+   * callers must first apply the past participants gate (organizer, or on the participant rows).
+   */
+  public async getPastMeetingHosts(req: Request, pastMeetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
+    logger.debug(req, 'get_past_meeting_hosts', 'Fetching past meeting host participants', {
+      past_meeting_id: pastMeetingUid,
+    });
+
+    const raw = await fetchAllQueryResources<PastMeetingParticipant>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          {
+            type: 'v1_past_meeting_participant',
+            tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+            filters: ['host:true'],
+            page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+            ...(pageToken && { page_token: pageToken }),
+          },
+          undefined,
+          undefined,
+          { bearerToken: m2mToken }
+        ),
+      { failOnPartial: true }
+    );
+
+    return toPastMeetingHosts(this.dedupePastMeetingParticipants(raw));
   }
 
   /** Merges one past meeting's participant records into one row per person (see {@link getPastMeetingParticipants}). */
@@ -1567,12 +1759,30 @@ export class MeetingService {
    * attendance of every meeting already held. The organizer probe is strict, so an unresolvable
    * access check throws rather than reading as a denial; callers decide how to fail.
    */
-  public async canViewPastMeetingParticipants(req: Request, pastMeetingUid: string, participants: PastMeetingParticipant[]): Promise<boolean> {
+  public async canViewPastMeetingParticipants(req: Request, pastMeetingUid: string, participants?: PastMeetingParticipant[]): Promise<boolean> {
     const isOrganizer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'v1_past_meeting', id: pastMeetingUid, access: 'organizer' });
     if (isOrganizer) {
       return true;
     }
+    // One page may not hold the caller, so a page read asks for them directly (#6978).
+    if (!participants) {
+      return this.isCallerPastMeetingParticipant(req, pastMeetingUid);
+    }
+    return this.isPastMeetingParticipantViewer(req, participants);
+  }
 
+  /**
+   * Whether the caller is on a past meeting's participant rows, by one email-or-username lookup rather than reading the list (#6978, #6979).
+   * @description Looks up with `m2mToken` when given, otherwise with the request's own token.
+   */
+  public async isCallerPastMeetingParticipant(req: Request, pastMeetingUid: string, m2mToken?: string): Promise<boolean> {
+    const email = getEffectiveEmail(req);
+    const username = (await getUsernameFromAuth(req)) ?? undefined;
+    return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username, m2mToken) : false;
+  }
+
+  /** Whether the caller is on these participant rows, by email or username: the non-organizer half of {@link canViewPastMeetingParticipants}. */
+  public async isPastMeetingParticipantViewer(req: Request, participants: PastMeetingParticipant[]): Promise<boolean> {
     const email = getEffectiveEmail(req)?.toLowerCase();
     const rawUsername = await getUsernameFromAuth(req);
     const username = rawUsername ? stripAuthPrefix(rawUsername).toLowerCase() : null;
@@ -1591,7 +1801,7 @@ export class MeetingService {
    * match in a single query. `tags_all` can't be used here because `username` is not synthesized
    * into the participant record's indexed tags — username-only matches silently failed before.
    */
-  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string): Promise<boolean> {
+  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string, m2mToken?: string): Promise<boolean> {
     logger.debug(req, 'is_user_past_meeting_participant', 'Checking if user was a past meeting participant', {
       past_meeting_id: pastMeetingUid,
       email,
@@ -1615,7 +1825,10 @@ export class MeetingService {
         type: 'v1_past_meeting_participant',
         filters: [`meeting_and_occurrence_id:${pastMeetingUid}`],
         filters_or: filtersOr,
-      }
+      },
+      undefined,
+      undefined,
+      m2mToken ? { bearerToken: m2mToken } : undefined
     );
 
     const matched = resources.length > 0;
@@ -1855,13 +2068,35 @@ export class MeetingService {
   }
 
   /**
+   * Reads one past meeting summary from ITX together with its ETag (the summary's revision).
+   * @description Only called when someone starts editing a summary, so the edit can be sent with the
+   * ETag of the text it was started from. The ETag is `undefined` until upstream's ITX revision change
+   * is deployed, and the edit is then unconditional.
+   */
+  public async getPastMeetingSummaryWithEtag(
+    req: Request,
+    pastMeetingUid: string,
+    summaryUid: string
+  ): Promise<{ summary: PastMeetingSummary; etag?: string }> {
+    const response = await this.microserviceProxy.proxyRequestWithResponse<PastMeetingSummary>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
+      'GET'
+    );
+
+    return { summary: response.data, etag: this.readEtag(response.headers) };
+  }
+
+  /**
    * Updates past meeting summary edited content directly via microservice proxy
    */
   public async updatePastMeetingSummary(
     req: Request,
     pastMeetingUid: string,
     summaryUid: string,
-    updateData: UpdatePastMeetingSummaryRequest
+    updateData: UpdatePastMeetingSummaryRequest,
+    ifMatch?: string
   ): Promise<PastMeetingSummary> {
     logger.debug(req, 'update_past_meeting_summary', 'Updating past meeting summary', {
       past_meeting_id: pastMeetingUid,
@@ -1877,7 +2112,8 @@ export class MeetingService {
       `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
       'PUT',
       undefined,
-      updateData
+      updateData,
+      await this.ifMatchFor(req, `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`, ifMatch)
     );
 
     return updatedSummary;
@@ -1937,8 +2173,13 @@ export class MeetingService {
       req,
       operation: 'create_meeting_rsvp_poll',
       pollFn: async () => {
-        const allRsvps = await this.getMeetingRsvps(req, meetingUid);
-        return allRsvps.some((r) => r.id === rsvp.id && r.response_type === rsvp.response_type);
+        // Only this registrant's RSVPs, not the whole RSVP list and guest list (#6978). A failed read
+        // counts as "not yet propagated", as the old swallowing `getMeetingRsvps` call did.
+        const ownRsvps = await this.getMeetingRsvpsForRegistrants(req, meetingUid, [registrantId]).catch((error) => {
+          logger.warning(req, 'create_meeting_rsvp_poll', 'Failed to read viewer RSVPs, continuing polling', { meeting_id: meetingUid, err: error });
+          return [] as MeetingRsvp[];
+        });
+        return ownRsvps.some((r) => r.id === rsvp.id && r.response_type === rsvp.response_type);
       },
       maxRetries: 5,
       retryDelayMs: 1000,
@@ -1985,11 +2226,18 @@ export class MeetingService {
       // A user can have multiple registrant rows for the same meeting (occurrence-specific
       // invites or re-registrations). Match RSVPs against any of them so all the user's
       // responses are visible.
-      const registrantIds = new Set(registrants.map((r) => r.uid));
-
-      const allRsvps = await this.getMeetingRsvps(req, meetingUid);
+      // Reads only the RSVPs of these registrant rows (#6978) — they are the caller's active
+      // registrations, so no full-roster filter is needed to drop stale answers.
+      const [ownRsvps, responseResets] = await Promise.all([
+        this.getMeetingRsvpsForRegistrants(
+          req,
+          meetingUid,
+          registrants.map((r) => r.uid)
+        ),
+        occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
+      ]);
       const requireAllDates = allDatesOnly && !occurrenceId;
-      const userRsvps = allRsvps.filter((rsvp) => registrantIds.has(rsvp.registrant_id) && (!requireAllDates || rsvp.scope === 'all'));
+      const userRsvps = ownRsvps.filter((rsvp) => !requireAllDates || rsvp.scope === 'all');
 
       // Delegate to the shared scope resolver so this endpoint and
       // `calculateRsvpCounts` stay in lockstep. It normalises seconds ↔ ms on
@@ -1998,7 +2246,7 @@ export class MeetingService {
       // resolver docs) — replacing the previous strict-equality match which
       // never fired for occurrence-scoped rows and the arbitrary
       // `userRsvps[0]` fallback which surfaced order-dependent wrong answers.
-      return selectApplicableRsvp(occurrenceId, userRsvps);
+      return selectApplicableRsvp(occurrenceId, filterStaleRsvps(userRsvps, occurrenceId ?? responseResets.oneOffOccurrenceId, responseResets.resets));
     } catch (error) {
       logger.warning(req, 'get_meeting_rsvp_for_current_user', 'Failed to fetch user RSVP, returning null', {
         meeting_id: meetingUid,
@@ -2044,6 +2292,61 @@ export class MeetingService {
         ),
       { failOnPartial }
     );
+  }
+
+  /**
+   * Fetches the RSVPs given by specific registrant rows of a meeting, without reading the RSVP list
+   * or the guest list (#6978). Pass the caller's own active registrant UIDs: an RSVP for an active
+   * registrant is itself active, so no roster filter is needed. No UIDs means no query.
+   * @param failOnPartial - If true, throw instead of returning a truncated result when a later page fails.
+   */
+  public async getMeetingRsvpsForRegistrants(
+    req: Request,
+    meetingUid: string,
+    registrantUids: string[],
+    options?: ApiRequestOptions,
+    failOnPartial = false
+  ): Promise<MeetingRsvp[]> {
+    const uids = [...new Set(registrantUids.filter(Boolean))];
+    if (uids.length === 0) {
+      return [];
+    }
+
+    logger.debug(req, 'get_meeting_rsvps_for_registrants', 'Fetching RSVPs for registrants', {
+      meeting_id: meetingUid,
+      registrant_count: uids.length,
+    });
+
+    const batches: string[][] = [];
+    for (let i = 0; i < uids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(uids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
+    }
+
+    const results = await Promise.all(
+      batches.map((batch) =>
+        fetchAllQueryResources<MeetingRsvp>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<MeetingRsvp>>(
+              req,
+              'LFX_V2_SERVICE',
+              '/query/resources',
+              'GET',
+              {
+                type: 'v1_meeting_rsvp',
+                tags: `meeting_id:${meetingUid}`,
+                filters_or: batch.map((uid) => `registrant_id:${uid}`),
+                ...(pageToken && { page_token: pageToken }),
+              },
+              undefined,
+              undefined,
+              options
+            ),
+          { failOnPartial }
+        )
+      )
+    );
+    return results.flat();
   }
 
   /**
@@ -2151,7 +2454,13 @@ export class MeetingService {
    * Updates an existing meeting attachment via ITX proxy
    * Returns 204 No Content on success
    */
-  public async updateMeetingAttachment(req: Request, meetingUid: string, attachmentUid: string, updateData: UpdateMeetingAttachmentRequest): Promise<void> {
+  public async updateMeetingAttachment(
+    req: Request,
+    meetingUid: string,
+    attachmentUid: string,
+    updateData: UpdateMeetingAttachmentRequest,
+    ifMatch?: string
+  ): Promise<void> {
     logger.debug(req, 'update_meeting_attachment', 'Updating meeting attachment', { meeting_id: meetingUid, attachment_uid: attachmentUid });
 
     await this.microserviceProxy.proxyRequest<void>(
@@ -2160,7 +2469,8 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`,
       'PUT',
       undefined,
-      updateData
+      updateData,
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`, ifMatch)
     );
   }
 
@@ -2181,15 +2491,25 @@ export class MeetingService {
   /**
    * Gets metadata for a single meeting attachment via ITX proxy
    */
-  public async getMeetingAttachmentInfo(req: Request, meetingUid: string, attachmentUid: string): Promise<MeetingAttachment> {
+  public async getMeetingAttachmentInfo(
+    req: Request,
+    meetingUid: string,
+    attachmentUid: string,
+    options: { onEtag?: (etag: string) => void } = {}
+  ): Promise<MeetingAttachment> {
     logger.debug(req, 'get_meeting_attachment_info', 'Fetching meeting attachment info', { meeting_id: meetingUid, attachment_uid: attachmentUid });
 
-    return this.microserviceProxy.proxyRequest<MeetingAttachment>(
-      req,
-      'LFX_V2_SERVICE',
-      `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`,
-      'GET'
-    );
+    const attachmentPath = `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`;
+    // The response headers are read only when the caller asked for the ETag, so any other read keeps the data-only call.
+    if (!options.onEtag) {
+      return this.microserviceProxy.proxyRequest<MeetingAttachment>(req, 'LFX_V2_SERVICE', attachmentPath, 'GET');
+    }
+    const upstream = await this.microserviceProxy.proxyRequestWithResponse<MeetingAttachment>(req, 'LFX_V2_SERVICE', attachmentPath, 'GET');
+    const etag = this.readEtag(upstream.headers);
+    if (etag !== undefined) {
+      options.onEtag(etag);
+    }
+    return upstream.data;
   }
 
   /**
@@ -2231,7 +2551,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),
@@ -2377,7 +2698,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),
@@ -2397,6 +2719,63 @@ export class MeetingService {
     });
 
     return presignResponse;
+  }
+
+  /**
+   * Deletes a past meeting's recording via ITX proxy. Upstream removes the asset and keeps a
+   * tombstone (`deleted_at` / `deleted_by`) on the indexed record.
+   */
+  public async deletePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_recording', 'Deleting past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording`, 'DELETE');
+  }
+
+  /**
+   * Deletes a past meeting's transcript via ITX proxy
+   */
+  public async deletePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_transcript', 'Deleting past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript`, 'DELETE');
+  }
+
+  /**
+   * Restores a past meeting's deleted recording via ITX proxy. Upstream recovers the files from Zoom's
+   * trash and clears the recording's tombstone; it never touches the transcript.
+   */
+  public async restorePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_recording', 'Restoring past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording/restore`, 'POST');
+  }
+
+  /**
+   * Restores a past meeting's deleted transcript via ITX proxy; never touches the recording
+   */
+  public async restorePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_transcript', 'Restoring past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript/restore`,
+      'POST'
+    );
+  }
+
+  /**
+   * Deletes a past meeting's AI summary via ITX proxy
+   */
+  public async deletePastMeetingSummary(req: Request, pastMeetingUid: string, summaryUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_summary', 'Deleting past meeting summary', { past_meeting_id: pastMeetingUid, summary_uid: summaryUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
+      'DELETE'
+    );
   }
 
   /**
@@ -2453,7 +2832,8 @@ export class MeetingService {
       `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/participants/${encodePathSegment(participantId)}`,
       'PUT',
       undefined,
-      participantData
+      participantData,
+      await this.ifMatchFor(req, `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/participants/${encodePathSegment(participantId)}`)
     );
   }
 
@@ -2821,6 +3201,54 @@ export class MeetingService {
     const candidates = [scopedToViewed, seriesWide, registrants].find((group) => group.length > 0) ?? registrants;
 
     return candidates.find((row) => row.type === 'direct') ?? candidates[0];
+  }
+
+  /**
+   * Whether `startTime`/`timezone`/`recurrence`'s pattern-relevant fields are identical to what's
+   * already stored on `existingMeeting` — i.e. this save isn't changing the date/pattern
+   * relationship at all, just resending it (see the `updateMeeting` call site for why that
+   * matters). `timezone` is included because {@link recurrenceMatchesStartDate} zones `startTime`
+   * into it to decide the effective local date -- an unchanged UTC instant under a changed
+   * timezone can still be a different wall-clock day, so skipping the check on `startTime` and
+   * pattern fields alone would let a timezone-only change bypass it. Compares only the fields
+   * {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
+   * end-condition change, say, doesn't affect whether the date is consistent).
+   */
+  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, timezone: string, recurrence: MeetingRecurrence): boolean {
+    const existing = existingMeeting.recurrence;
+    if (!existing || startTime !== existingMeeting.start_time || timezone !== existingMeeting.timezone) {
+      return false;
+    }
+    return (
+      recurrence.type === existing.type &&
+      recurrence.weekly_days === existing.weekly_days &&
+      recurrence.monthly_day === existing.monthly_day &&
+      recurrence.monthly_week === existing.monthly_week &&
+      recurrence.monthly_week_day === existing.monthly_week_day
+    );
+  }
+
+  /**
+   * Rejects a `start_time` inconsistent with the recurrence pattern (e.g. a `monthly_week`/
+   * `monthly_week_day` pattern that doesn't land on this date) — the BFF-side half of the shared
+   * validator also enforced client-side in the meeting composer (linuxfoundation/lfx-self-serve-ops#2143).
+   * A direct API caller (not just the composer form) must not be able to save this inconsistent state,
+   * which previously caused a meeting to resolve to two different dates across surfaces.
+   * @throws ServiceValidationError when `start_time` doesn't match `recurrence`.
+   */
+  private validateRecurrenceMatchesStartDate(req: Request, operation: string, startTime: string, timezone: string, recurrence: MeetingRecurrence): void {
+    if (recurrenceMatchesStartDate(new Date(startTime), timezone, recurrence)) {
+      return;
+    }
+
+    // No logger.warning() here: apiErrorHandler already logs every ServiceValidationError at WARN
+    // via getSeverity() (see .claude/rules/logging-patterns.md), so an explicit call here would log
+    // the same rejection twice.
+    throw ServiceValidationError.forField(
+      'recurrence',
+      "This meeting's start date doesn't match its recurrence pattern (e.g. a different week of the month).",
+      { operation, service: 'meeting_service' }
+    );
   }
 
   /**
@@ -3202,6 +3630,61 @@ export class MeetingService {
       updated_at: '',
       type: registrantData.committee_uid ? 'committee' : 'direct',
       ...(registrantData.committee_uid === undefined ? {} : { committee_uid: registrantData.committee_uid }),
+      ...(registrantData.attendance === undefined ? {} : { attendance: registrantData.attendance }),
     };
+  }
+
+  /** A caller-supplied `If-Match`, trimmed; a weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private callerEtag(value: string | undefined): string | undefined {
+    const etag = value?.trim();
+    return etag && !etag.startsWith('W/') ? etag : undefined;
+  }
+
+  /**
+   * Reads the ETag off an upstream response's headers.
+   * @description The value is the record's revision, passed on exactly as upstream sent it: `0` is a
+   * real revision (a record nobody has written since revisions began), and a participant's is
+   * opaque (`i7.a3`), so it is only ever compared against `undefined` and never parsed. Upstream
+   * sends none until its ITX revision change is deployed, which is how callers know to leave the
+   * write unconditional.
+   */
+  private readEtag(headers: Record<string, string> | undefined): string | undefined {
+    const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
+    return etag === undefined || etag === '' ? undefined : etag;
+  }
+
+  /**
+   * Builds the `If-Match` header for an update of an ITX-proxied record.
+   * @description A caller-held ETag (what the user's edit form was built from) is forwarded as-is,
+   * which is the only value that detects a change made after the user opened the form. Without one,
+   * the record is read just before the write and that ETag is used, so the write still cannot
+   * clobber a change made between this read and the PUT. If upstream returns no ETag the write goes
+   * out unconditional, exactly as before. A stale value comes back as `412`, which is never retried
+   * here: the next read has to see what changed.
+   */
+  private async ifMatchFor(req: Request, recordPath: string, callerEtag?: string): Promise<Record<string, string> | undefined> {
+    const etag =
+      this.callerEtag(callerEtag) ||
+      this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
+    return etag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: etag };
+  }
+
+  /**
+   * Reads the meeting's `response_resets` (schedule changes that invalidate earlier RSVPs). A failed
+   * lookup yields none, so answers stay visible rather than disappearing on a transient error. A `strict` caller
+   * (one that must not act on a stale roster, such as recipient selection) gets the error instead.
+   */
+  private async getMeetingResponseResets(req: Request, meetingUid: string, strict: boolean = false): Promise<MeetingResponseResets> {
+    try {
+      const meeting = await this.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
+      return { resets: meeting.response_resets ?? [], oneOffOccurrenceId: meeting.recurrence ? undefined : resolveRsvpFreshnessOccurrenceId(meeting) };
+    } catch (error) {
+      if (strict) throw error;
+      logger.warning(req, 'get_meeting_response_resets', 'Failed to read response resets, treating RSVPs as current', {
+        meeting_id: meetingUid,
+        err: error,
+      });
+      return NO_RESPONSE_RESETS;
+    }
   }
 }

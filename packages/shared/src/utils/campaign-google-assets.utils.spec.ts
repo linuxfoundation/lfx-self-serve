@@ -12,8 +12,14 @@ import {
   GOOGLE_ADS_MAX_PROMOTION_TARGET_RUNES,
   GOOGLE_ADS_MIN_PRICE_OFFERINGS,
 } from '../constants/campaign.constants';
-import type { CampaignPriceExtension, CampaignPriceOffering, CampaignPromotion } from '../interfaces/campaign.interface';
-import { googleAdsToUpperCode, googleCallExtensionRefusal, googlePriceExtensionRefusal, googlePromotionRefusal } from './campaign-google-assets.utils';
+import type { CampaignCallExtension, CampaignPriceExtension, CampaignPriceOffering, CampaignPromotion } from '../interfaces/campaign.interface';
+import {
+  googleAdsToUpperCode,
+  googleCallExtensionRefusal,
+  googlePriceExtensionRefusal,
+  googlePromotionRefusal,
+  googleRarelyUsedExtensionsOpen,
+} from './campaign-google-assets.utils';
 
 /**
  * One test per branch of upstream's three validators (`internal/platform/googleads/
@@ -168,5 +174,23 @@ describe('googlePriceExtensionRefusal', () => {
     ['a row with no destination', price({ offerings: [row('A'), row('B', { finalUrl: '' }), row('C')] }), 'Row 2 has no destination URL'],
   ])('refuses %s', (_label, entry, expected) => {
     expect(googlePriceExtensionRefusal(entry)).toContain(expected);
+  });
+});
+
+describe('googleRarelyUsedExtensionsOpen', () => {
+  const none = { calls: [] as CampaignCallExtension[], promotions: [] as CampaignPromotion[], prices: [] as CampaignPriceExtension[] };
+
+  it('stays collapsed while all three lists are empty and the operator has not opened it', () => {
+    expect(googleRarelyUsedExtensionsOpen(none, false)).toBe(false);
+  });
+
+  it('opens when any one list holds an entry', () => {
+    expect(googleRarelyUsedExtensionsOpen({ ...none, calls: [{ countryCode: 'US', phoneNumber: '+1 415 555 0100' }] }, false)).toBe(true);
+    expect(googleRarelyUsedExtensionsOpen({ ...none, promotions: [promo()] }, false)).toBe(true);
+    expect(googleRarelyUsedExtensionsOpen({ ...none, prices: [price()] }, false)).toBe(true);
+  });
+
+  it('stays open while the operator has it open, even with every list emptied', () => {
+    expect(googleRarelyUsedExtensionsOpen(none, true)).toBe(true);
   });
 });

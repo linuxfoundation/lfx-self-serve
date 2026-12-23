@@ -33,6 +33,8 @@ import {
   keywordActionKey,
   normalizeSponsors,
   parseNegativeKeywordInput,
+  deriveNewsletterSlug,
+  newsletterBriefName,
 } from './campaign.utils';
 
 /**
@@ -372,12 +374,20 @@ describe('describeCampaignDispatchFailure', () => {
 });
 
 describe('briefSlugYearCandidates (#5492)', () => {
-  it('gives the slug with this year and each of the next two, latest first', () => {
-    // Latest first: this year's edition has often already happened, and the first hit is offered.
-    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2026)).toEqual([
-      'kubecon-cloudnativecon-europe-2028',
+  it('looks back, this year then last, never ahead, for a Post-Event send (#6654)', () => {
+    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2027, true)).toEqual([
       'kubecon-cloudnativecon-europe-2027',
       'kubecon-cloudnativecon-europe-2026',
+    ]);
+    expect(briefSlugYearCandidates('open-source-summit-europe-2027', 2027, true)).toEqual([]);
+  });
+
+  it('gives the slug with this year and each of the next two, nearest first (#6885)', () => {
+    // Nearest first: the lookup skips an edition that has started, so the first hit is the upcoming edition, not a later one.
+    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2026)).toEqual([
+      'kubecon-cloudnativecon-europe-2026',
+      'kubecon-cloudnativecon-europe-2027',
+      'kubecon-cloudnativecon-europe-2028',
     ]);
   });
 
@@ -387,7 +397,7 @@ describe('briefSlugYearCandidates (#5492)', () => {
   });
 
   it('still guesses when a number in the slug is not a trailing four-digit year', () => {
-    expect(briefSlugYearCandidates('kubeday-26', 2026)).toEqual(['kubeday-26-2028', 'kubeday-26-2027', 'kubeday-26-2026']);
+    expect(briefSlugYearCandidates('kubeday-26', 2026)).toEqual(['kubeday-26-2026', 'kubeday-26-2027', 'kubeday-26-2028']);
   });
 });
 
@@ -718,5 +728,22 @@ describe('googleSeededFlight (#4847, #1614)', () => {
   it('seeds no budget without a usable total', () => {
     expect(googleSeededFlight(null, today, '2027-03-15', true)).toEqual({ endDate: '2027-03-15', dailyBudget: null });
     expect(googleSeededFlight(0, today, '2027-03-15', true)).toEqual({ endDate: '2027-03-15', dailyBudget: null });
+  });
+});
+
+describe('deriveNewsletterSlug', () => {
+  it('keys an issue on its brand and its issue', () => {
+    expect(deriveNewsletterSlug('OpenSSF', 'November 2026')).toBe('openssf-newsletter-november-2026');
+  });
+
+  it('is empty when either half is blank, so no brief holds every issue', () => {
+    expect(deriveNewsletterSlug('OpenSSF', '  ')).toBe('');
+    expect(deriveNewsletterSlug('', 'November 2026')).toBe('');
+  });
+});
+
+describe('newsletterBriefName', () => {
+  it('names the brief by brand and issue', () => {
+    expect(newsletterBriefName(' OpenSSF ', 'November 2026 ')).toBe('OpenSSF Newsletter - November 2026');
   });
 });

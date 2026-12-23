@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PollStatus, VoteResponseStatus } from '../enums/poll.enum';
+import { PollStatus, PollType, VoteResponseStatus } from '../enums/poll.enum';
 import type { PollCommentResponse, UserVote, Vote, VoteStatusCounts } from '../interfaces/poll.interface';
 
 /**
@@ -56,6 +56,54 @@ export function isVoteEndedEarly(vote: Pick<Vote, 'early_end_time'>): boolean {
 export function normalizePollStatus(status: string | null | undefined): PollStatus | undefined {
   const normalized = (status ?? '').toLowerCase();
   return (Object.values(PollStatus) as string[]).includes(normalized) ? (normalized as PollStatus) : undefined;
+}
+
+/**
+ * Normalize a stored voting method for filtering (#6361).
+ * @description Missing, null or blank `poll_type` reads as {@link PollType.GENERIC} (Plurality), the
+ * same default the Vote details card displays. Recognized values compare after trim and lowercase.
+ * Unknown non-empty values return `undefined`, so they match no specific Voting Type and stay
+ * visible only under All Voting Types. The stored value is never rewritten.
+ */
+export function normalizeVotePollType(pollType: string | null | undefined): PollType | undefined {
+  const normalized = (pollType ?? '').trim().toLowerCase();
+  if (!normalized) return PollType.GENERIC;
+  return (Object.values(PollType) as string[]).includes(normalized) ? (normalized as PollType) : undefined;
+}
+
+/** True when the vote passes the Voting Type filter; a null or absent filter keeps every vote. */
+export function matchesVotePollTypeFilter(vote: { poll_type?: string | null }, pollType: PollType | null | undefined): boolean {
+  return !pollType || normalizeVotePollType(vote.poll_type) === pollType;
+}
+
+/**
+ * Normalize the votes Group filter's committee names (#6971).
+ * @description Accepts one name, a list, or nothing (no filter). Names are trimmed, blanks are
+ * dropped and duplicates removed, keeping first-seen order. Callers that must reject blanks or
+ * enforce `VOTE_GROUP_FILTER_MAX` validate the raw input before normalizing.
+ */
+export function normalizeVoteGroupNames(value: string | readonly string[] | null | undefined): string[] {
+  const values = typeof value === 'string' ? [value] : (value ?? []);
+  return [...new Set(values.map((name) => name.trim()).filter(Boolean))];
+}
+
+/**
+ * Upstream query-service clauses for the votes Group filter (#6971).
+ * @description No group returns no clause. One group returns the single `filters` clause the BFF
+ * has always sent, so a one-group request stays byte-identical upstream. Two or more return
+ * `filtersOr` clauses, which the query service ORs together and ANDs with every other filter.
+ * Names are passed through unescaped, exactly as the single-group clause always was.
+ */
+export function buildVoteGroupFilterClauses(groups: readonly string[]): { filters?: string[]; filtersOr?: string[] } {
+  const clauses = normalizeVoteGroupNames(groups).map((group) => `committee_name:${group}`);
+  if (clauses.length === 0) return {};
+  return clauses.length === 1 ? { filters: clauses } : { filtersOr: clauses };
+}
+
+/** True when the vote belongs to one of the selected groups; no selection keeps every vote (#6971). */
+export function matchesVoteGroupFilter(vote: { committee_name?: string | null }, groups: string | readonly string[] | null | undefined): boolean {
+  const names = normalizeVoteGroupNames(groups);
+  return names.length === 0 || (!!vote.committee_name && names.includes(vote.committee_name));
 }
 
 /**

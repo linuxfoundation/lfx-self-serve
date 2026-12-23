@@ -62,7 +62,7 @@ export class MeetingDetailsScheduleComponent {
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly drawer = inject(UiDrawerContext, { optional: true });
+  protected readonly drawer = inject(UiDrawerContext, { optional: true });
   protected readonly context = inject(MeetingDetailsContext);
 
   /** Registrant id of a registration made here, until the list shows it. */
@@ -110,6 +110,8 @@ export class MeetingDetailsScheduleComponent {
       stopClosingOnDestroy();
       if (!registrant) return;
       this.registrantId.set(registrant.uid ?? '');
+      // Flips the list's rows of the series to RSVP until the feed lists the registration.
+      this.source.markSelfInvited?.(meeting.id, registrant.uid ? [registrant.uid] : []);
       this.context.markRegistered();
     });
   }
@@ -165,14 +167,7 @@ export class MeetingDetailsScheduleComponent {
             description: 'Your browser blocked the meeting window. Please click the "Join Meeting" button to open it manually.',
             duration: 5000,
           });
-          return;
         }
-        this.toast.show({
-          variant: 'success',
-          message: 'Meeting Opened',
-          description: "The meeting has been opened in a new tab. If you don't see it, check if popups are blocked.",
-          duration: 3000,
-        });
       });
   }
 }

@@ -76,6 +76,12 @@ export const actionRowEmail = (id: string): string => ACTION_ROWS.find((row) => 
 /** What the program page stubs read and record. `status` is read on every page read, so a write can change it. */
 export interface ActionState {
   status: MentorshipProgramStatus;
+  /** The "Accept mentor requests" setting the page reads; a saved setting changes it. */
+  acceptMentorRequests: boolean;
+  /** Whether upstream reports mentor requests open; a saved setting sets it to `acceptMentorRequests` unless `termsEnded`. */
+  mentorRequestsOpen: boolean;
+  /** Stands in for a program with no term left: requests stay closed whatever the setting. */
+  termsEnded: boolean;
   /** How many times the page was read. */
   pageReads: number;
   /** Every write the page sent, as `METHOD /path` and its JSON body. */
@@ -84,7 +90,15 @@ export interface ActionState {
   exports: URLSearchParams[];
 }
 
-export const newActionState = (status: MentorshipProgramStatus): ActionState => ({ status, pageReads: 0, writes: [], exports: [] });
+export const newActionState = (status: MentorshipProgramStatus): ActionState => ({
+  status,
+  acceptMentorRequests: false,
+  mentorRequestsOpen: false,
+  termsEnded: false,
+  pageReads: 0,
+  writes: [],
+  exports: [],
+});
 
 function recordWrite(state: ActionState, route: Route): void {
   const request = route.request();
@@ -98,7 +112,12 @@ export async function stubActionProgram(page: Page, state: ActionState): Promise
     state.pageReads++;
     const body: MentorshipAdminProgramPage = {
       ...ADMIN_PROGRAM_PAGE,
-      program: { ...ADMIN_PROGRAM_PAGE.program, status: state.status },
+      program: {
+        ...ADMIN_PROGRAM_PAGE.program,
+        status: state.status,
+        acceptMentorRequests: state.acceptMentorRequests,
+        mentorRequestsOpen: state.mentorRequestsOpen,
+      },
       tabCounts: { currentMentees: ACTION_ROWS.length, pastMentees: ADMIN_PAST_APPLICATIONS.length, mentors: 0, terms: 2 },
     };
     return fulfillAdminJson(route, body);
@@ -123,6 +142,21 @@ export async function stubVisibilityWrites(page: Page, state: ActionState, statu
       return route.fulfill({ status });
     });
   }
+}
+
+/**
+ * Answers the "Accept mentor requests" setting with `status` (204 by default). A saved setting changes `state` the way
+ * upstream would, so the page's next read shows it, open unless `state.termsEnded`.
+ */
+export async function stubMentorRequestsWrite(page: Page, state: ActionState, status = 204): Promise<void> {
+  await page.route(`**/api/mentorship/admin/programs/${ADMIN_PROGRAM_ID}/mentor-requests`, (route) => {
+    recordWrite(state, route);
+    if (status !== 204) return fulfillAdminJson(route, { error: 'stubbed' }, status);
+    const { accept } = route.request().postDataJSON() as { accept: boolean };
+    state.acceptMentorRequests = accept;
+    state.mentorRequestsOpen = accept && !state.termsEnded;
+    return route.fulfill({ status });
+  });
 }
 
 /** Answers every application status change with `status` (204 by default). */

@@ -1,13 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PollType, VoteVoterStatus } from '../enums/poll.enum';
+import { PollType, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import type {
   VoteCommentAnonymityReason,
+  VoteMajorityRuleOption,
   VoteMethodOption,
   VoteDetailTab,
   VoteDetailTabOption,
+  VoteListGroupKey,
+  VoteListOutcomeResultTag,
   VoteParticipationStatusFilter,
+  VotePendingChanges,
+  VotePollTypeFilterOption,
+  VoteSortOption,
   VoteSummaryOutcomeDisplay,
   VoteSummaryRecipientOutcome,
   VoteVoterStatusFilter,
@@ -19,6 +25,226 @@ export const VOTES_STATS_WINDOW_DAYS = 7;
 
 /** Compatibility alias for the My Votes summary. */
 export const MY_VOTES_STATS_WINDOW_DAYS = VOTES_STATS_WINDOW_DAYS;
+
+/** Deadline groups of the redesigned votes list (#6220), soonest first: before the viewer's next local midnight, within the rolling stats window, or later. */
+export const VOTE_DEADLINE_GROUP = {
+  CLOSES_TODAY: 'closes-today',
+  THIS_WEEK: 'this-week',
+  LATER: 'later',
+} as const;
+
+/** Status groups of the redesigned votes list's All tab (#6220). Voters see Needs your vote, Open and Closed; managers see Open, Drafts and Closed. */
+export const VOTE_STATUS_GROUP = {
+  NEEDS_VOTE: 'needs-vote',
+  OPEN: 'open',
+  DRAFTS: 'drafts',
+  CLOSED: 'closed',
+} as const;
+
+/** Every group key of the redesigned votes list (#6220). */
+export const VOTE_LIST_GROUP = { ...VOTE_DEADLINE_GROUP, ...VOTE_STATUS_GROUP } as const;
+
+/** Section header copy for each votes-list group (#6220). */
+export const VOTE_LIST_GROUP_LABELS: Readonly<Record<VoteListGroupKey, string>> = {
+  [VOTE_LIST_GROUP.CLOSES_TODAY]: 'Closes today',
+  [VOTE_LIST_GROUP.THIS_WEEK]: 'This week',
+  [VOTE_LIST_GROUP.LATER]: 'Later',
+  [VOTE_LIST_GROUP.NEEDS_VOTE]: 'Needs your vote',
+  [VOTE_LIST_GROUP.OPEN]: 'Open',
+  [VOTE_LIST_GROUP.DRAFTS]: 'Drafts',
+  [VOTE_LIST_GROUP.CLOSED]: 'Closed',
+};
+
+/** Me-lens All tab Open header when every vote in it already has the viewer's ballot (#6220); an unknown response keeps the plain "Open". */
+export const VOTE_LIST_OPEN_VOTED_LABEL = 'Open · voted';
+
+/** Colour tone of a votes-list deadline label (#6220): red under a day, amber under three days, neutral otherwise, muted once closed. */
+export const VOTE_DEADLINE_TONE = {
+  URGENT: 'urgent',
+  SOON: 'soon',
+  DEFAULT: 'default',
+  PAST: 'past',
+} as const;
+
+/** An open vote's deadline label turns urgent (red) and counts hours below this many hours left (#6220). */
+export const VOTE_DEADLINE_URGENT_HOURS = 24;
+
+/** An open vote's deadline label turns amber below this many days left (#6220). */
+export const VOTE_DEADLINE_SOON_DAYS = 3;
+
+/**
+ * States of the votes list's next-step banner (#6223). The manager states are ordered: closing soon, drafts, results ready (#7445),
+ * then all quiet. The Me lens uses the two ME_ states only.
+ */
+export const VOTE_NEXT_STEP_KIND = {
+  ME_PENDING: 'me-pending',
+  ME_CAUGHT_UP: 'me-caught-up',
+  CLOSING_SOON: 'closing-soon',
+  DRAFTS: 'drafts',
+  RESULTS_READY: 'results-ready',
+  ALL_QUIET: 'all-quiet',
+  SUMMARY_ERROR: 'summary-error',
+} as const;
+
+/** Fixed copy of the votes list's next-step banner (#6223); counts, names and deadlines are filled in by the banner. */
+export const VOTE_NEXT_STEP_COPY = {
+  START_VOTING: 'Start voting',
+  NEXT_UP_PREFIX: 'Next up:',
+  CAUGHT_UP_HEADING: "You're all caught up",
+  CAUGHT_UP_DETAIL: 'Nothing open is waiting for your ballot.',
+  CLOSING_SOON_MISSING_VOTERS: 'are still missing voters',
+  NOT_VOTED: "haven't voted",
+  REMIND_VOTERS: 'Remind voters',
+  EXTEND: 'Extend',
+  DRAFTS_HEADING_ONE: "1 draft hasn't been sent to voters",
+  DRAFTS_HEADING_MANY_SUFFIX: "drafts haven't been sent to voters",
+  DRAFTS_OLDEST_PREFIX: 'Oldest:',
+  REVIEW_DRAFTS: 'Review drafts',
+  RESULTS_READY_HEADING_PREFIX: 'Results are ready for',
+  RESULTS_CLOSED_HEADING_SUFFIX: 'closed recently',
+  RESULTS_HELD_NOTE: '(results pending)',
+  SEE_RESULTS: 'See results',
+  ALL_QUIET_HEADING: 'No open vote needs attention',
+  SUMMARY_ERROR_HEADING: "We couldn't load what needs your attention",
+  SUMMARY_ERROR_DETAIL: 'The list below still works.',
+  RETRY: 'Retry',
+} as const;
+
+/** A closed vote's results stay on a manager's next-step banner for this many days after it closed (#7445), as a rolling window. */
+export const VOTE_RESULTS_READY_DAYS = 7;
+
+/**
+ * How many recently closed votes the next-step banner names, and asks outcomes for (#7445). The banner's sentence is written
+ * for two names, so changing this also means changing `resultsDetailParts` in the banner component.
+ */
+export const VOTE_NEXT_STEP_NAMED_RESULTS = 2;
+
+/** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
+export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
+
+/** Deadline label of an open vote whose deadline has already passed but which has not closed yet (#6220). */
+export const VOTE_DEADLINE_CLOSING_NOW_LABEL = 'Closing now';
+
+/** Deadline label of a vote that closed earlier on the viewer's current local day (#6220). */
+export const VOTE_DEADLINE_CLOSED_TODAY_LABEL = 'Closed today';
+
+/**
+ * What the middle column of a redesigned votes-list row shows (#7101): the voter's own state (waiting or voted), turnout,
+ * a draft that has not been sent, or the participation fallback when counts can't be shown.
+ */
+export const VOTE_LIST_ROW_MIDDLE_KIND = {
+  WAITING: 'waiting',
+  VOTED: 'voted',
+  TURNOUT: 'turnout',
+  DRAFT: 'draft',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Review,
+ * View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
+ */
+export const VOTE_LIST_ROW_ACTION = {
+  VOTE: 'vote',
+  REVIEW: 'review',
+  VIEW: 'view',
+  EDIT: 'edit',
+  RESULTS: 'results',
+  NONE: 'none',
+} as const;
+
+/**
+ * Elements inside a redesigned votes-list row that act on their own (#7201): a click that starts on one does only its own action,
+ * never opens the row as well.
+ */
+export const VOTE_LIST_ROW_INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [role="menuitem"]';
+
+/** Tone of a votes-list row's quorum label and turnout bar (#6781): amber below quorum within `VOTE_DEADLINE_SOON_DAYS`, green once met. */
+export const VOTE_LIST_QUORUM_TONE = {
+  DEFAULT: 'default',
+  LOW: 'low',
+  MET: 'met',
+} as const;
+
+/** Quorum label of a votes-list row whose turnout has reached the quorum (#6781). */
+export const VOTE_LIST_QUORUM_MET_LABEL = 'Quorum met';
+
+/** Votes-list row middle column for an open vote that still awaits the viewer's ballot (#7101). */
+export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
+
+/** Votes-list row middle column for an open vote the viewer has already voted on (#7101). */
+export const VOTE_LIST_YOU_VOTED_LABEL = 'You voted';
+
+/** Where to check edit eligibility when the vote-wide setting allows changes; capitalised when it stands alone. */
+export const VOTE_LIST_CHECK_BALLOT_EDIT_LABEL = 'review your ballot to check if you can edit it';
+
+/** Votes-list row middle column for a draft (#7101). */
+export const VOTE_LIST_NOT_SENT_LABEL = 'Not sent yet';
+
+/** date-fns format of a votes-list row's deadline date line in the viewer's time zone (#7101), e.g. "Mon, Dec 7 · 5:12 PM". */
+export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
+
+/** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
+export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
+
+/**
+ * State of one closed vote's outcome for the redesigned votes list (#6221): `final` (tag and tally set), `held` (a
+ * pseudo-anonymous vote's results are still held) or `unavailable` (not ended, no access, or the read failed).
+ */
+export const VOTE_LIST_OUTCOME_STATE = {
+  FINAL: 'final',
+  HELD: 'held',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * Server verdict classification of a closed vote's list outcome (#6221): Passed or Did not pass for a single-question Majority
+ * Yes/No vote; for a single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise;
+ * Decided for every other method and for multi-question votes. `GET /api/votes/outcomes` sends the first three on `final`
+ * entries. The next-step banner words the tag after a closed vote's name (#7445, `VOTE_NEXT_STEP_OUTCOME_TEXT`); the votes-list
+ * rows don't render it (#7338): they show only the tally, and derive Results pending from a `held` entry. `PENDING` is never
+ * sent; it names that held state for the type.
+ */
+export const VOTE_LIST_OUTCOME_TAG = {
+  PASSED: 'passed',
+  DID_NOT_PASS: 'did_not_pass',
+  DECIDED: 'decided',
+  PENDING: 'pending',
+} as const;
+
+/** How the next-step banner words a closed vote's outcome after its name (#7445). */
+export const VOTE_NEXT_STEP_OUTCOME_TEXT: Readonly<Record<VoteListOutcomeResultTag, string>> = {
+  [VOTE_LIST_OUTCOME_TAG.PASSED]: 'passed',
+  [VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS]: 'did not pass',
+  [VOTE_LIST_OUTCOME_TAG.DECIDED]: 'decided',
+};
+
+/** Pill label of a closed votes-list row whose results are still held (#6221). Final results show no verdict pill (#7338). */
+export const VOTE_LIST_RESULTS_PENDING_LABEL = 'Results pending';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer voted (#6221). */
+export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer did not vote (#6221). */
+export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
+
+/** Rows-per-page options of the votes list. The largest one also sets {@link VOTE_LIST_OUTCOMES_MAX}, so a full page always fits one outcomes request (#7344). */
+export const VOTE_LIST_ROWS_PER_PAGE_OPTIONS: number[] = [10, 25, 50];
+
+/** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
+export const VOTE_LIST_OUTCOMES_MAX = Math.max(...VOTE_LIST_ROWS_PER_PAGE_OPTIONS);
+
+/** Time budget of one whole `GET /api/votes/outcomes` request (#7344): about twice the estimated time to read a healthy full page. */
+export const VOTE_LIST_OUTCOMES_BUDGET_MS = 10_000;
+
+/** Time budget of one vote's reads inside an outcomes request (#7344): above the p99 of the vote read alone. A voter's reads run one after another (the vote, one or two invitation lookups, the results), so a slow but healthy vote can also run out of time. */
+export const VOTE_LIST_OUTCOME_READ_BUDGET_MS = 5_000;
+
+/** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */
+export const VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY = 2;
+
+/** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
+export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
 
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
@@ -72,6 +298,14 @@ export const VOTE_RANKED_OUTCOME_EXPLANATIONS = {
   noWinner: 'No winner could be determined.',
 } as const;
 
+/** Shared lifecycle copy for ranked and Condorcet result surfaces (#6305). */
+export const VOTE_RANKED_STATUS_COPY = {
+  draft: { heading: 'Not open yet', message: 'Voting has not opened yet. Results will be available once voting begins.' },
+  finalizing: { heading: 'Finalizing results', message: 'Voting has ended. The final outcome will appear once the final totals are confirmed.' },
+  active: { heading: 'Voting in progress', message: 'The vote is currently in progress. Final results will be available once voting has ended.' },
+  finalEmpty: { heading: 'Final results', message: 'Voting has ended. No rankings were recorded for this question.' },
+} as const;
+
 /**
  * Response header carrying the BFF-stamped create-completion time (epoch ms) on POST /api/votes (GH-2826);
  * the client echoes it verbatim as `create_completed_at` — the enable route's FGA tuple-propagation grace hint.
@@ -109,6 +343,30 @@ export const RECENTLY_OPENED_VOTE_TTL_MS = 30 * 1000;
  * Polling stops once the index reports the count or the RECENTLY_OPENED_VOTE_TTL_MS carrier expires.
  */
 export const VOTE_INVITATION_COUNT_REFRESH_MS = 10 * 1000;
+
+/**
+ * Silent re-fetch interval of the votes summary behind a vote manager's next-step banner (#6223).
+ * @description The summary lists only votes already inside the closing-soon window when fetched, so a page left open re-reads it to
+ * pick up votes that have entered the window since.
+ */
+export const VOTE_NEXT_STEP_SUMMARY_REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * How long a vote manager's next-step banner leaves its next close time out after an extend on the page (#6223), before it silently
+ * re-reads the votes summary.
+ * @description The index can still report the extended vote's old deadline as the summary's next close, and the summary does not say
+ * which vote that next close belongs to, so the banner shows none until a summary read this long after the extend lands.
+ */
+export const VOTE_NEXT_STEP_EXTEND_SETTLE_MS = 10 * 1000;
+
+/** No extend or close made on the page yet, and no votes summary read (#7445). */
+export const VOTE_PENDING_CHANGES_EMPTY: VotePendingChanges = {
+  extendedEndTimes: new Map(),
+  extendSettlesAtMs: 0,
+  closedVotes: new Map(),
+  closedDeadlinesSinceSummary: [],
+  lastSummary: null,
+};
 
 /** Reminder reads/sends reject an inactive poll with this state-conflict code. */
 export const VOTE_REMINDER_INACTIVE = 'VOTE_REMINDER_INACTIVE';
@@ -248,7 +506,55 @@ export const VOTE_METHOD_LABELS: Record<PollType, string> = {
   [PollType.MEEK_STV]: 'Meek STV',
 };
 
-/** Voting methods offered when creating a vote (#2921) — read by the Create Vote dropdown and the form's Voting Method select. */
+/**
+ * Voting Type filter choices on the votes table (#6361): All Voting Types plus every recognized
+ * method, independent of which methods {@link VOTE_METHOD_OPTIONS} offers for new votes.
+ */
+export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
+  { label: 'All Voting Types', value: null },
+  ...Object.values(PollType).map((value) => ({
+    label: VOTE_METHOD_LABELS[value],
+    value,
+  })),
+];
+
+/** The votes table's Sort menu options, in menu order (#6568; Recently closed added by #6939). */
+export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
+  { value: VoteSort.CLOSING_SOONEST, label: 'Closing soonest' },
+  { value: VoteSort.CLOSING_LATEST, label: 'Closing latest' },
+  { value: VoteSort.RECENTLY_CLOSED, label: 'Recently closed' },
+  { value: VoteSort.CREATED_NEWEST, label: 'Newest created' },
+  { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
+];
+
+/** The redesigned votes list's Sort menu for vote managers (#6781): the standard options with Lowest turnout second. */
+export const VOTE_MANAGER_SORT_OPTIONS: VoteSortOption[] = [
+  VOTE_SORT_OPTIONS[0],
+  { value: VoteSort.LOWEST_TURNOUT, label: 'Lowest turnout' },
+  ...VOTE_SORT_OPTIONS.slice(1),
+];
+
+/**
+ * Me-lens My Votes personal-response tab ids (#6940), shown after Ended. They filter by the viewer's own response, not the
+ * vote's lifecycle status; each id matches its optional `VoteStatusCounts` field so the tab's count lookup needs no mapping.
+ */
+export const MY_VOTES_RESPONSE_TAB = {
+  VOTED: 'voted',
+  NOT_VOTED: 'not_voted',
+} as const;
+
+/** Default sort per votes-table status tab (#6568; Ended defaults to Recently closed since #6939); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
+export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
+  all: VoteSort.CLOSING_SOONEST,
+  active: VoteSort.CLOSING_SOONEST,
+  ended: VoteSort.RECENTLY_CLOSED,
+  disabled: VoteSort.CREATED_NEWEST,
+  // Personal-response tabs mix active and ended votes, so they sort like All (#6940).
+  [MY_VOTES_RESPONSE_TAB.VOTED]: VoteSort.CLOSING_SOONEST,
+  [MY_VOTES_RESPONSE_TAB.NOT_VOTED]: VoteSort.CLOSING_SOONEST,
+};
+
+/** Voting methods offered when creating a vote (#2921, #2936, #6303, #6630) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
   {
     label: 'Plurality',
@@ -257,15 +563,79 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     description: 'Voters pick from the options; the option with the most votes wins.',
   },
   {
+    label: 'Majority',
+    value: PollType.MAJORITY,
+    icon: 'fa-light fa-percent',
+    description: 'Voters pick one option. The leading option must reach the winning threshold to win, and you can require a minimum turnout (quorum).',
+  },
+  {
+    label: 'Instant Runoff',
+    value: PollType.INSTANT_RUNOFF_VOTE,
+    icon: 'fa-light fa-arrow-down-wide-short',
+    description:
+      "Voters rank the options. The option with the fewest first choices is eliminated and its ballots move to each voter's next choice, until one option has a majority.",
+  },
+  {
     label: 'Condorcet IRV',
     value: PollType.CONDORCET_IRV,
     icon: 'fa-light fa-list-ol',
     description: 'Voters rank the options. The winner beats every other option head-to-head; if none does, instant-runoff elimination decides.',
   },
+  {
+    label: 'Meek STV',
+    value: PollType.MEEK_STV,
+    icon: 'fa-light fa-users-rectangle',
+    description:
+      'Voters rank the options to fill several seats. Each elected option keeps only the votes it needs, and the surplus moves to the voters’ next choices until every seat is filled.',
+  },
 ];
+
+/** Majority Quorum label for no quorum (#6488) — shared by the Quorum select and every rules line, so they read the same. */
+export const VOTE_MAJORITY_NO_QUORUM_LABEL = 'No quorum';
+
+/** Majority Winning Threshold label for no threshold (#6488) — shared by the Winning Threshold select and every rules line. */
+export const VOTE_MAJORITY_NO_THRESHOLD_LABEL = 'No threshold (most votes wins)';
+
+/** Majority Quorum presets (#6303) — values mirror PCC's `QUORUM_OPTIONS`; labels intentionally differ (#6488). `null` is no quorum and `'custom'` reveals a number input. */
+export const VOTE_QUORUM_OPTIONS: VoteMajorityRuleOption[] = [
+  { label: VOTE_MAJORITY_NO_QUORUM_LABEL, value: null },
+  { label: '25%', value: 25 },
+  { label: '50%', value: 50 },
+  { label: '75%', value: 75 },
+  { label: 'Custom', value: 'custom' },
+];
+
+/** Majority Winning Threshold presets (#6303) — values mirror PCC's `WINNING_THRESHOLD_OPTIONS`; labels intentionally differ (#6488). `null` means the leader wins. */
+export const VOTE_WINNING_THRESHOLD_OPTIONS: VoteMajorityRuleOption[] = [
+  { label: VOTE_MAJORITY_NO_THRESHOLD_LABEL, value: null },
+  { label: '50% or more', value: 50 },
+  { label: '75% or more', value: 75 },
+  { label: 'Custom', value: 'custom' },
+];
+
+/** A new Majority vote starts with no quorum, like PCC (#6303). */
+export const VOTE_MAJORITY_DEFAULT_QUORUM = null;
+
+/** A new Majority vote starts with a 50% winning threshold, like PCC (#6303). */
+export const VOTE_MAJORITY_DEFAULT_THRESHOLD = 50;
+
+/** Smallest custom quorum or winning threshold ITX accepts (#6303). */
+export const VOTE_MAJORITY_PERCENT_MIN = 1;
+
+/** Largest custom quorum or winning threshold ITX accepts (#6303). */
+export const VOTE_MAJORITY_PERCENT_MAX = 100;
 
 /** Fewest eligible voters a Condorcet IRV vote can be opened with — matches PCC's `minMembersValidator`. */
 export const VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS = 3;
+
+/** A new Meek STV vote fills two seats, matching the voting service's create default (#6630). */
+export const VOTE_MEEK_STV_DEFAULT_SEATS = 2;
+
+/** Fewest seats a Meek STV vote can fill — the voting service rejects fewer (#6630). */
+export const VOTE_MEEK_STV_MIN_SEATS = 2;
+
+/** Most seats a Meek STV vote can fill — the voting service's `num_winners` cap (#6630, #7049). */
+export const VOTE_MEEK_STV_MAX_SEATS = 50;
 
 /** Admin Mode ballot policy (#4331): only active impersonation is restricted, never an admin acting as themselves. */
 export const VOTE_IMPERSONATION_READ_ONLY_NOTICE = 'Ballots are read-only while impersonating another user. You cannot cast or change their vote.';
@@ -345,6 +715,13 @@ export const VOTE_VOTER_REMOVED_ERROR_CODE = 'VOTE_VOTER_REMOVED';
 
 /** Shown when a ballot update is rejected because the vote has ended (#5964). */
 export const VOTE_BALLOT_ENDED_STATE = "This vote has ended, so your ballot can't be changed.";
+
+/** Shown when an edit of a vote is refused because it was saved by someone else after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_STALE_WRITE_MESSAGE =
+  'This vote was changed by someone else after you opened it, so nothing was saved. Reload the page to see the latest and try again.';
+
+/** Shown when a ballot change is refused because the ballot changed after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_BALLOT_STALE_STATE = 'Your ballot changed after you opened it, so nothing was saved. Reopen the vote to see the latest and try again.';
 
 /** Shown when a ballot update is rejected because the caller was removed from the vote (#5964). */
 export const VOTE_BALLOT_REMOVED_STATE = "You're no longer a voter on this vote, so your ballot can't be changed.";

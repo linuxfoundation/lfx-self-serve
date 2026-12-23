@@ -12,7 +12,7 @@
   }
 </span>
 @if (visibleActions().length) {
-  <div class="flex shrink-0 gap-[8px]" data-testid="ui-toast-actions">
+  <div [class]="actionsClasses()" data-testid="ui-toast-actions">
     @for (item of visibleActions(); track item.action) {
       <button type="button" [class]="item.classes" (click)="run(item.action)" data-testid="ui-toast-action">
         <span>{{ item.action.label }}</span>

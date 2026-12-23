@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CdkMenuItem } from '@angular/cdk/menu';
+import { CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, computed, DoCheck, inject, input, Signal } from '@angular/core';
 
 import { UiKeyboardInputComponent } from '../keyboard-input/keyboard-input.component';
@@ -16,6 +16,9 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * instead of the projected label) and the `triggered` output. From `UiTooltipDirective`, `disabledReason` is its `lfxUiTooltip` text;
  * it applies only while the item is disabled. It is the item's only tooltip: `lfxUiTooltip` on the item does not attach a second one.
  * The tooltip opens beside the row first, and only above or below when neither side fits.
+ *
+ * A submenu: put `[cdkMenuTriggerFor]` on the item, pointing at an `<ng-template>` holding another `lfx-ui-menu`. The row gets a chevron, and
+ * hover, click or ArrowRight opens the submenu beside it; ArrowLeft or Escape returns to the row.
  */
 @Component({
   selector: 'lfx-ui-menu-item',
@@ -46,6 +49,8 @@ export class UiMenuItemComponent implements DoCheck {
   public readonly shortcut = input<string>('');
 
   protected readonly menuItem = inject(CdkMenuItem);
+  /** Whether `cdkMenuTriggerFor` sits on this item, so it opens a submenu. */
+  protected readonly hasSubmenu = !!inject(CdkMenuTrigger, { self: true, optional: true });
   private readonly tooltip = inject(UiTooltipDirective, { self: true });
   protected readonly hostClasses: Signal<string> = this.initHostClasses();
   protected readonly shortcutKeys: Signal<string[]> = this.initShortcutKeys();
@@ -64,7 +69,7 @@ export class UiMenuItemComponent implements DoCheck {
     return computed(() => {
       // Exact px, not rem; 14px root. 10px radius is the menu radius minus its 6px padding; no rounded-ui-* step.
       const base =
-        'group flex h-ui-menu-item shrink-0 w-full cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 hover:bg-ui-neutral-alpha-50 focus:bg-ui-neutral-alpha-50 focus:outline-none focus-visible:shadow-focus aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 aria-disabled:hover:bg-transparent';
+        'group flex h-ui-menu-item shrink-0 w-full cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 hover:bg-ui-neutral-alpha-50 focus-visible:bg-ui-neutral-alpha-50 focus:outline-none focus-visible:shadow-focus aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 aria-disabled:hover:bg-transparent';
       return `${base} ${this.variant() === 'danger' ? 'text-ui-danger-700' : 'text-ui-neutral-900'}`;
     });
   }

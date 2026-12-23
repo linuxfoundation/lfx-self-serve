@@ -9,16 +9,19 @@ import type {
   OrgAllEmployeeCompanyEmailFilter,
   OrgAllEmployeeCompanyEmailOption,
   OrgAllEmployeeEmploymentFilter,
+  OrgAllEmployeeEmploymentOption,
   OrgAllEmployeeKeyContactFilter,
   OrgAllEmployeeKeyContactOption,
-  OrgAllEmployeeEmploymentOption,
-  OrgAllEmployeesResponse,
   OrgAllEmployeeStats,
-  OrgContributorsResponse,
+  OrgAllEmployeesResponse,
   OrgContributorStatsBaseline,
+  OrgContributorsResponse,
   OrgEmploymentFilter,
   OrgEmploymentOption,
   OrgEventAttendeesResponse,
+  OrgMaintainersFilter,
+  OrgMaintainersOption,
+  OrgPeopleRelation,
   OrgScopeFilter,
   OrgScopeOption,
   OrgTeamMembersFilter,
@@ -45,11 +48,42 @@ export const PEOPLE_TABS: readonly PeopleTabConfig[] = [
 /** Default tab — URL drops `?tab=` when active to keep deep links clean. */
 export const DEFAULT_PEOPLE_TAB_ID: PeopleTabId = 'all';
 
+/** Page-header description of the People page, an account's and a CDP company's. */
+export const ORG_PEOPLE_PAGE_DESCRIPTION =
+  'All employee involvement with the Linux Foundation — board, committees, maintainership, code, training, and events.';
+
+/**
+ * People tabs built on a company's Salesforce account (its key contacts and who may open Company Lens for it): a CDP
+ * company has none, so these tabs show the unavailable state, never an empty list.
+ */
+export const PEOPLE_ACCOUNT_ONLY_TAB_IDS: ReadonlySet<PeopleTabId> = new Set<PeopleTabId>(['contacts', 'access']);
+
+/** Why an account-only People tab is unavailable on a CDP company's page (under the shared "Not available for CDP companies"). */
+export const PEOPLE_CDP_UNAVAILABLE_SUBTITLE = 'This company has no company account, so there are no key contacts or Company Lens Access to show.';
+
+/**
+ * The view a CDP company's training request comes from: the People → Trainees tab (`people`) or the Training &
+ * Certification page (`training`). Either reads the people-list view of its training, not its Overview tile.
+ */
+export const ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM = 'view';
+export const ORG_TRAINING_PEOPLE_VIEW = 'people';
+export const ORG_TRAINING_PAGE_VIEW = 'training';
+
 /** Derived from PEOPLE_TABS; used to validate `?tab=` query-param input. */
 export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TABS.map((t) => t.id));
 
 /** Initial visible-row cap on the All Employees table before "Show All" is clicked. */
 export const ORG_ALL_EMPLOYEES_INITIAL_LIMIT = 30;
+
+export const ORG_PEOPLE_COMPANY_QUERY_PARAM = 'company';
+
+export const ORG_PEOPLE_FAMILY_READ_CONCURRENCY = 4;
+
+export const ORG_PEOPLE_ROLL_UP_COUNT_NOTE = 'A person at more than one company is counted once.';
+
+export const ORG_ALL_EMPLOYEES_EMPTY = 'No employees found for this company.';
+
+export const ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY = 'No employees found for these companies.';
 
 /** Display name of a roster row whose stored name is blank or a bracketed placeholder and that carries no address. */
 export const ORG_PEOPLE_UNKNOWN_MEMBER_NAME = 'Unknown member';
@@ -167,6 +201,25 @@ export const ORG_TEAM_MEMBERS_OPTIONS: readonly OrgTeamMembersOption[] = [
   { label: 'Include team members', value: 'include' },
 ] as const;
 
+/**
+ * Maintainers filter on People → Contributors (lfx-self-serve#7359): `only` narrows the list to people holding at least
+ * one maintainer role (ORG_MAINTAINER_ROLES, the same roles, window and team-member rule as the tab's Maintainer roles
+ * stat). The Overview's Maintainer roles card links to it as `?tab=contributors&maintainers=only`.
+ */
+export const ORG_MAINTAINERS_OPTIONS: readonly OrgMaintainersOption[] = [
+  { label: 'All contributors', value: 'all' },
+  { label: 'Maintainers only', value: 'only' },
+] as const;
+
+/** Default maintainers filter — everyone; the URL drops `?maintainers=` when it is active. */
+export const DEFAULT_ORG_MAINTAINERS: OrgMaintainersFilter = 'all';
+
+/** URL query parameter of the maintainers filter. */
+export const ORG_MAINTAINERS_QUERY_PARAM = 'maintainers';
+
+/** Accessible label of the maintainers filter. */
+export const ORG_MAINTAINERS_LABEL = 'Maintainers';
+
 /** Default team members filter — the URL drops `?teamMembers=` when it is active. */
 export const DEFAULT_ORG_TEAM_MEMBERS: OrgTeamMembersFilter = 'exclude';
 
@@ -178,7 +231,7 @@ export const ORG_TEAM_MEMBERS_LABEL = 'Team members';
 
 /** Tooltip on the team members filter. */
 export const ORG_TEAM_MEMBERS_TOOLTIP =
-  'People marked as team members in the Community Data Platform. LFX Insights leaves them out of code contributions and maintainer roles; Company Lens does too by default. Seats, events and training are not affected.';
+  'People marked as team members in the engagement data. LFX Insights leaves them out of code contributions and maintainer roles; Company Lens does too by default. Seats, events and training are not affected.';
 
 /** Tooltip on the Projects page's team members filter, where only the Contributors column follows the pick (lfx-self-serve-ops#1246). */
 export const ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP = `${ORG_TEAM_MEMBERS_TOOLTIP} On this page it applies to the Contributors column only.`;
@@ -187,7 +240,7 @@ export const ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP = `${ORG_TEAM_MEMBERS_TOOLTIP} On
 export const ORG_TEAM_MEMBERS_UNAVAILABLE_NOTE = 'Team-member data is unavailable; counts include team members.';
 
 /** Hint on the Contributors empty state at the default view, where team members are excluded and may be the only coders (lfx-self-serve#4685). */
-export const ORG_TEAM_MEMBERS_EMPTY_HINT = 'CDP team members are excluded. Choose Include team members to see them.';
+export const ORG_TEAM_MEMBERS_EMPTY_HINT = 'Team members are excluded. Choose Include team members to see them.';
 
 /** The person-level CDP team-member flag lf-dbt adds to the Org Lens People, code and maintainer-roles models (lfx-self-serve#4685). */
 export const ORG_CDP_TEAM_MEMBER_COLUMN = 'IS_CDP_TEAM_MEMBER';
@@ -240,6 +293,24 @@ export const ORG_SCOPE_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> 
   all: 'Every company related to this one, in every repository.',
 };
 
+export const ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP =
+  "Counts only each company's LFX Insights page, and only repositories LFX Insights counts. Maintainer roles are not affected.";
+
+export const ORG_SCOPE_ROLL_UP_ALL_TOOLTIP =
+  'Counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.';
+
+export const ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE =
+  'None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.';
+
+export const ORG_SCOPE_ROLL_UP_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> = {
+  insights: "Only each company's LFX Insights page, in repositories LFX Insights counts.",
+  all: 'Every company related to each of these companies, in every repository.',
+};
+
+export const ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT = 3;
+
+export const ORG_SCOPE_ROLL_UP_FALLBACK_NOTE = 'Companies with no LFX Insights page count all their related companies.';
+
 // Trainees tab (LFXV2-1876) — bulk-load + client-side filter pattern.
 
 /** Rows-per-page options of the Trainees table and of its learners-not-on-the-people-list section. */
@@ -260,6 +331,7 @@ export const EMPTY_ORG_TRAINEES_RESPONSE: OrgTraineesResponse = {
   accountId: '',
   timeRange: ORG_LENS_DEFAULT_TIME_RANGE,
   trainees: [],
+  pairs: [],
   details: [],
   outsideLearners: [],
   formerOnPeopleList: { people: 0, pairs: 0 },
@@ -347,4 +419,34 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
   users: [],
   summary: { totalUsers: 0, administrators: 0, viewers: 0 },
   canManage: false,
+};
+
+/**
+ * lfx-dbt's code-free former-employees table (lfx-self-serve#7061): the account's former employees with an LF
+ * identity. The People directory and the Org Lens Access tab tag a live seat or access row from this set, so a
+ * former employee who still holds governance or access is not listed as current. Missing until lf-dbt first
+ * deploys it; the read names it as an expected missing object and falls back to the code-gated ranges table.
+ * The bare table name, so `isMissingObjectError` can match the object Snowflake blames whether it prints the
+ * name alone or qualified; the query qualifies it with `DEFAULT_LFX_ONE_PLATINUM_SCHEMA`.
+ */
+export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';
+
+/**
+ * The People tables of a CDP company (lfx-self-serve#2092): the account tables' twins, keyed by the CDP id in `CDP_ID`
+ * instead of the account in `ACCOUNT_ID`, with the columns the People reads select.
+ */
+export const CDP_PEOPLE_RELATIONS: Readonly<Record<OrgPeopleRelation, string>> = {
+  ORG_PEOPLE_ALL_RANGES: 'CDP_PEOPLE_ALL_RANGES',
+  ORG_PEOPLE_CONTRIBUTORS_DAILY: 'CDP_PEOPLE_CONTRIBUTORS_DAILY',
+  ORG_PEOPLE_CODE_CONTRIBUTIONS: 'CDP_PEOPLE_CODE_CONTRIBUTIONS',
+  ORG_MAINTAINER_ROLES: 'CDP_MAINTAINER_ROLES',
+  ORG_PEOPLE_COMMITTEE_MEMBERSHIP: 'CDP_PEOPLE_COMMITTEE_MEMBERSHIP',
+  ORG_PEOPLE_EVENTS: 'CDP_PEOPLE_EVENTS',
+  ORG_EVENTS: 'CDP_EVENTS',
+  ORG_EVENT_PARTICIPATION: 'CDP_EVENT_PARTICIPATION',
+  ORG_EVENT_PARTICIPATION_SUMMARY: 'CDP_EVENT_PARTICIPATION_SUMMARY',
+  ORG_PEOPLE_TRAINING: 'CDP_PEOPLE_TRAINING',
+  ORG_PEOPLE_TRAINING_PAIRS: 'CDP_PEOPLE_TRAINING_PAIRS',
+  ORG_PEOPLE_TRAINING_COURSE_STATUS: 'CDP_PEOPLE_TRAINING_COURSE_STATUS',
+  ORG_TRAINING_OUTSIDE_LEARNERS: 'CDP_TRAINING_OUTSIDE_LEARNERS',
 };

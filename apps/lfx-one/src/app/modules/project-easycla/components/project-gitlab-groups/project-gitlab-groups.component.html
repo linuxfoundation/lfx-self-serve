@@ -1,0 +1,263 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-4" aria-labelledby="project-gitlab-groups-heading" data-testid="project-gitlab-groups">
+  <div class="flex flex-col gap-1">
+    <h2 id="project-gitlab-groups-heading" class="flex items-center gap-2 text-base font-semibold text-gray-900">
+      <i class="fa-brands fa-gitlab" aria-hidden="true"></i>
+      {{ copy.heading }}
+    </h2>
+    <p class="text-sm text-gray-500">{{ copy.hint }}</p>
+  </div>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-gitlab-groups-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loading }}</span>
+      </div>
+    }
+    @case ('no-access') {
+      <p class="text-sm text-gray-500" data-testid="project-gitlab-groups-no-access">{{ copy.noViewAccess }}</p>
+    }
+    @case ('unavailable') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="project-gitlab-groups-unavailable">
+        <p class="text-sm text-gray-700">{{ copy.loadFailed }}</p>
+        <lfx-button
+          [label]="copy.retry"
+          icon="fa-light fa-arrow-rotate-right"
+          size="small"
+          [outlined]="true"
+          (onClick)="retry()"
+          data-testid="project-gitlab-groups-retry" />
+      </div>
+    }
+    @case ('ready') {
+      @if (canAdd()) {
+        <form
+          class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4"
+          aria-labelledby="project-gitlab-groups-add-title"
+          (submit)="onSubmit($event)"
+          data-testid="project-gitlab-groups-add">
+          <h3 id="project-gitlab-groups-add-title" class="text-sm font-semibold text-gray-900">{{ copy.addTitle }}</h3>
+          <div class="flex flex-wrap items-start gap-3">
+            <div class="flex w-96 max-w-full flex-col gap-1">
+              <label for="project-gitlab-groups-url" class="sr-only">{{ copy.urlLabel }}</label>
+              <lfx-input-text
+                [form]="addForm"
+                control="groupUrl"
+                inputId="project-gitlab-groups-url"
+                size="small"
+                autocomplete="off"
+                [placeholder]="copy.urlPlaceholder"
+                [invalid]="!!addError()"
+                [describedBy]="addError() ? 'project-gitlab-groups-url-error' : null"
+                data-testid="project-gitlab-groups-url" />
+              @if (addError()) {
+                <p id="project-gitlab-groups-url-error" class="text-xs text-red-600" role="alert" data-testid="project-gitlab-groups-add-error">
+                  {{ addError() }}
+                </p>
+                @if (connectingPath()) {
+                  <lfx-button
+                    [label]="copy.checkAgain"
+                    icon="fa-light fa-arrow-rotate-right"
+                    size="small"
+                    [text]="true"
+                    [loading]="adding()"
+                    [disabled]="adding()"
+                    (onClick)="checkAgain()"
+                    data-testid="project-gitlab-groups-check-again" />
+                }
+              }
+            </div>
+            <lfx-button
+              type="submit"
+              [label]="copy.connect"
+              size="small"
+              [loading]="adding()"
+              [disabled]="adding()"
+              data-testid="project-gitlab-groups-connect" />
+          </div>
+        </form>
+      }
+
+      @if (rows().length > 0) {
+        <ul
+          class="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white"
+          [attr.aria-label]="copy.listTitle"
+          data-testid="project-gitlab-groups-list">
+          @let gitlabRows = rows();
+          @for (row of gitlabRows; track row.fullPath) {
+            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" [attr.data-testid]="'project-gitlab-group-row-' + row.fullPath">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'project-gitlab-group-name-' + row.fullPath"
+                  >gitlab.com/{{ row.fullPath }}</span
+                >
+                @switch (row.rowState) {
+                  @case ('installed') {
+                    <span class="text-xs text-gray-500" [attr.data-testid]="'project-gitlab-group-projects-' + row.fullPath">{{ row.repositoryLabel }}</span>
+                  }
+                  @case ('unreadable') {
+                    <lfx-tag
+                      [value]="copy.unreadable"
+                      severity="warn"
+                      [rounded]="true"
+                      [tooltip]="copy.unreadableDetail"
+                      [attr.data-testid]="'project-gitlab-group-unreadable-' + row.fullPath" />
+                  }
+                  @default {
+                    <lfx-tag
+                      [value]="copy.notConnected"
+                      severity="warn"
+                      [rounded]="true"
+                      [attr.data-testid]="'project-gitlab-group-not-connected-' + row.fullPath" />
+                  }
+                }
+              </div>
+              @if (!row.ownedByProject) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'project-gitlab-group-other-project-' + row.fullPath">{{ copy.otherProject }}</span>
+              } @else if (row.rowState !== 'installed' && canAdd()) {
+                <lfx-button
+                  [label]="copy.install"
+                  icon="fa-brands fa-gitlab"
+                  size="small"
+                  [outlined]="true"
+                  [ariaLabel]="row.installLabel"
+                  (onClick)="openInstall(row)"
+                  [attr.data-testid]="'project-gitlab-group-install-' + row.fullPath" />
+              }
+              @if (row.ownedByProject && row.rowState !== 'not-installed') {
+                <div class="flex w-full flex-col gap-2" [attr.data-testid]="'project-gitlab-group-repos-' + row.fullPath">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <lfx-tag
+                        [value]="row.autoEnableLabel"
+                        [severity]="row.autoEnabled ? 'success' : 'secondary'"
+                        [rounded]="true"
+                        [attr.data-testid]="'project-gitlab-group-auto-enable-' + row.fullPath" />
+                      <lfx-tag
+                        [value]="row.branchProtectionLabel"
+                        [severity]="row.branchProtectionEnabled ? 'success' : 'secondary'"
+                        [rounded]="true"
+                        [attr.data-testid]="'project-gitlab-group-branch-protection-' + row.fullPath" />
+                    </div>
+                    @if (canConfigure()) {
+                      <lfx-button
+                        [label]="copy.additionalSettings"
+                        icon="fa-light fa-gear"
+                        size="small"
+                        severity="secondary"
+                        [outlined]="true"
+                        [disabled]="locked()"
+                        (onClick)="openSettings(row)"
+                        [attr.data-testid]="'project-gitlab-group-settings-' + row.fullPath" />
+                    }
+                  </div>
+                  <p class="text-sm text-gray-500">{{ copy.enforceHint }}</p>
+                  @if (row.repositoryRows.length > 0) {
+                    <lfx-table
+                      [value]="row.repositoryRows"
+                      [paginator]="row.repositoryRows.length > pageSize"
+                      [rows]="pageSize"
+                      [ariaLabel]="copy.repositoriesTitle + ' gitlab.com/' + row.fullPath"
+                      [attr.data-testid]="'project-gitlab-group-repos-table-' + row.fullPath">
+                      <ng-template #header>
+                        <tr>
+                          <th scope="col">{{ copy.repositoryColumn }}</th>
+                          <th scope="col">{{ copy.statusColumn }}</th>
+                          <th scope="col">{{ copy.enforceColumn }}</th>
+                        </tr>
+                      </ng-template>
+                      <ng-template #body let-repo>
+                        <tr [attr.data-testid]="'project-gitlab-repo-row-' + repo.name">
+                          <td>
+                            @if (repo.url) {
+                              <a
+                                [href]="repo.url"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"
+                                [attr.data-testid]="'project-gitlab-repo-link-' + repo.name">
+                                {{ repo.name }}
+                                <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
+                                <span class="sr-only">{{ copy.opensInNewTab }}</span>
+                              </a>
+                            } @else {
+                              <span class="text-sm text-gray-900">{{ repo.name }}</span>
+                            }
+                          </td>
+                          <td>
+                            @if (repo.reachable) {
+                              <lfx-tag
+                                [value]="copy.connected"
+                                severity="success"
+                                [rounded]="true"
+                                [attr.data-testid]="'project-gitlab-repo-connected-' + repo.name" />
+                            } @else {
+                              <lfx-tag
+                                [value]="copy.unreachable"
+                                severity="warn"
+                                [rounded]="true"
+                                [tooltip]="copy.unreachableDetail"
+                                [attr.data-testid]="'project-gitlab-repo-unreachable-' + repo.name" />
+                            }
+                          </td>
+                          <td>
+                            <div class="flex items-center gap-2">
+                              @for (version of [switchVersion()]; track version) {
+                                <lfx-toggle
+                                  [checked]="repo.enforced"
+                                  [disabled]="
+                                    !canEnforce() ||
+                                    locked() ||
+                                    repo.rowState === 'locked' ||
+                                    !repo.gitlabId ||
+                                    (repo.rowState === 'unreachable' && !repo.enforced)
+                                  "
+                                  [ariaLabel]="repo.switchLabel"
+                                  (checkedChange)="onToggleRepository(repo, $event)"
+                                  [dataTest]="'project-gitlab-repo-enforce-' + repo.name" />
+                              }
+                              @if (repo.lockReason) {
+                                <lfx-tag
+                                  [value]="copy.locked"
+                                  icon="fa-light fa-lock"
+                                  severity="secondary"
+                                  [rounded]="true"
+                                  [tooltip]="repo.lockReason"
+                                  [attr.data-testid]="'project-gitlab-repo-locked-' + repo.name" />
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      </ng-template>
+                    </lfx-table>
+                  } @else {
+                    <p class="text-sm text-gray-500" [attr.data-testid]="'project-gitlab-group-repos-empty-' + row.fullPath">{{ copy.noRepositories }}</p>
+                  }
+                </div>
+              }
+              @if (row.ownedByProject && canDisassociate()) {
+                <div class="w-full">
+                  <lfx-button
+                    [label]="copy.disassociate"
+                    icon="fa-light fa-link-slash"
+                    size="small"
+                    severity="danger"
+                    [text]="true"
+                    [disabled]="locked()"
+                    (onClick)="disassociate(row)"
+                    [attr.data-testid]="'project-gitlab-group-disassociate-' + row.fullPath" />
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="text-sm text-gray-500" data-testid="project-gitlab-groups-empty">{{ copy.empty }}</p>
+      }
+    }
+  }
+</section>
+
+<p-confirmDialog />

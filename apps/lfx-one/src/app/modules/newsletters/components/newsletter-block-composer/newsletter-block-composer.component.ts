@@ -36,7 +36,7 @@ import {
   NEWSLETTER_SPACING_MARGIN_KEY,
   NEWSLETTER_SPACING_PADDING_KEY,
 } from '@lfx-one/shared/constants';
-import { humanizeFieldKey, isValidUrl } from '@lfx-one/shared/utils';
+import { humanizeFieldKey, isValidUrl, utf8ByteLength } from '@lfx-one/shared/utils';
 import {
   NewsletterBlock,
   NewsletterBlockManifestEntry,
@@ -227,7 +227,7 @@ export class NewsletterBlockComposerComponent implements OnInit {
   // limit, which sits just under Gmail's ~102 KB clipping point.
   protected readonly emailBytes: Signal<number> = computed(() => {
     const html = this.sourceHtml();
-    return html ? new TextEncoder().encode(html).length : 0;
+    return html ? utf8ByteLength(html) : 0;
   });
   // Decimal KB, the same unit as the 100 KB (100,000-byte) limit in the message.
   protected readonly emailSizeLabel: Signal<string> = computed(() => `${(this.emailBytes() / 1000).toFixed(1)} KB`);

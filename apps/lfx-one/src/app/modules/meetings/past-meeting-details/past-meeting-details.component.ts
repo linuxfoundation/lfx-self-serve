@@ -1,16 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Location, NgClass } from '@angular/common';
-import { Component, computed, DestroyRef, inject, Signal, signal } from '@angular/core';
+import { isPlatformBrowser, Location, NgClass } from '@angular/common';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AttendanceReconciliationDrawerComponent } from '@app/modules/meetings/components/attendance-reconciliation-drawer/attendance-reconciliation-drawer.component';
+import { MailingListMaterialsComponent } from '@app/modules/meetings/components/mailing-list-materials/mailing-list-materials.component';
 import { MeetingMaterialsDrawerComponent } from '@app/modules/meetings/components/meeting-materials-drawer/meeting-materials-drawer.component';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { AvatarComponent } from '@components/avatar/avatar.component';
 import { ButtonComponent } from '@components/button/button.component';
+import { MenuComponent } from '@components/menu/menu.component';
 import { CardComponent } from '@components/card/card.component';
 import { ExpandableTextComponent } from '@components/expandable-text/expandable-text.component';
 import { TableComponent } from '@components/table/table.component';
@@ -21,10 +24,15 @@ import {
   compareMeetingPeopleByHostThenName,
   EntityWithProject,
   getPastMeetingResourceId,
+  getPastMeetingArtifactDeletedTooltip,
   getPastMeetingTranscriptUrl,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   MEETING_TYPE_CONFIGS,
+  PAST_MEETING_ARTIFACT_COPY,
   PastMeeting,
+  PastMeetingArtifactDeletedResult,
+  PastMeetingArtifactKind,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -32,16 +40,20 @@ import {
   PastMeetingTranscript,
   TagSeverity,
 } from '@lfx-one/shared';
+import { RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
 import { MeetingTimePipe } from '@pipes/meeting-time.pipe';
 import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { syncEntityProjectContext, syncEntityProjectContextFallback } from '@shared/utils/entity-project-context.util';
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
@@ -63,15 +75,21 @@ import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, filte
     TableComponent,
     AvatarComponent,
     TooltipModule,
+    MailingListMaterialsComponent,
     MeetingMaterialsDrawerComponent,
     MeetingOrganizerComponent,
     AttendanceReconciliationDrawerComponent,
+    MenuComponent,
+    ConfirmDialogModule,
   ],
+  providers: [ConfirmationService],
   templateUrl: './past-meeting-details.component.html',
 })
 export class PastMeetingDetailsComponent {
   // Private injections
   private readonly activatedRoute = inject(ActivatedRoute);
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly artifactMenu = viewChild<MenuComponent>('artifactMenu');
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly meetingService = inject(MeetingService);
@@ -81,6 +99,12 @@ export class PastMeetingDetailsComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectService = inject(ProjectService);
+  private readonly confirmationService = inject(ConfirmationService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
+  // Fires after a restore, so the recording is fetched again with its links back.
+  private readonly recordingRefresh$ = new BehaviorSubject<void>(undefined);
+  private readonly composer = inject(MeetingComposerService);
 
   // Simple writable signals
   public loading = signal(true);
@@ -90,6 +114,13 @@ export class PastMeetingDetailsComponent {
   public votingOnly = signal(false);
   public materialsDrawerVisible = signal(false);
   public reconciliationDrawerVisible = signal(false);
+  public artifactMenuItems: WritableSignal<MenuItem[]> = signal([]);
+  /** The ellipsis that opened the artifact menu, so the menu can line up with it. */
+  private artifactMenuTrigger: HTMLElement | null = null;
+  // Artifacts the organizer deleted on this page, keyed `kind:pastMeetingResourceId` so another meeting never inherits one.
+  private readonly deletedArtifactKeys = signal<ReadonlySet<string>>(new Set());
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
 
   // Must be declared before initAttachments()/initParticipants() are called so combineLatest receives the subject, not undefined.
   private readonly attachmentRefresh$ = new BehaviorSubject<void>(undefined);
@@ -150,7 +181,26 @@ export class PastMeetingDetailsComponent {
   public meetingTypeBadge = this.initMeetingTypeBadge();
   public attendancePercentage = this.initAttendancePercentage();
   public attendanceBarColor = this.initAttendanceBarColor();
+  // Deleted artifacts keep a disabled tile: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
+  public recordingDeleted: Signal<boolean> = computed(
+    () =>
+      !this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) &&
+      (this.isArtifactDeletedHere('recording') || isPastMeetingArtifactDeleted(this.recording()) || !!this.meeting()?.recording_deleted)
+  );
+  /** An organizer's restore of the recording is in flight. */
+  public recordingRestoring: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.pastMeetingResourceId()));
+  public summaryDeleted: Signal<boolean> = computed(
+    () => this.isArtifactDeletedHere('summary') || isPastMeetingArtifactDeleted(this.summary()) || !!this.meeting()?.ai_summary_deleted
+  );
   public hasRecording = this.initHasRecording();
+  /** A restored recording whose link the search index has not returned yet keeps a disabled tile instead of vanishing. */
+  public recordingPending: Signal<boolean> = computed(
+    () =>
+      this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) &&
+      !this.hasRecording() &&
+      this.meetingService.isRestoredRecordingLinkPending(this.pastMeetingResourceId())
+  );
+  protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   public hasTranscript = this.initHasTranscript();
   public recordingShareUrl = this.initRecordingShareUrl();
   public hasSummary = this.initHasSummary();
@@ -191,6 +241,20 @@ export class PastMeetingDetailsComponent {
     this.reconciliationDrawerVisible.set(true);
   }
 
+  /**
+   * Opens the composer to duplicate this past meeting (#6847). There is no live meeting record
+   * to edit here, so the form seeds via `sourcePastMeetingUid` — guests are still fetched from the
+   * source's live `meeting_id`, not from past-meeting attendance.
+   */
+  public onDuplicateMeeting(): void {
+    const meeting = this.meeting();
+    if (!meeting) {
+      return;
+    }
+
+    this.composer.open({ mode: 'duplicate', sourcePastMeetingUid: this.pastMeetingResourceId(), projectUid: meeting.project_uid });
+  }
+
   public onReconciliationChanged(): void {
     this.participantsRefresh$.next();
     timer(1000)
@@ -202,14 +266,75 @@ export class PastMeetingDetailsComponent {
     const summary = this.summary();
     if (!summary) return;
 
-    this.dialogService.open(MeetingSummaryModalComponent, {
-      header: summary.summary_data?.title || 'AI Summary',
-      width: '700px',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { summary },
+    const pastMeetingUid = this.pastMeetingResourceId();
+    this.dialogService
+      .open(MeetingSummaryModalComponent, {
+        header: summary.summary_data?.title || 'AI Summary',
+        width: '700px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: { summary, pastMeetingUid, canDelete: !!this.meeting()?.organizer },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
+  }
+
+  /** Opens the organizer's menu on the recording or AI summary tile without opening the tile itself. */
+  public toggleArtifactMenu(event: MouseEvent, kind: PastMeetingArtifactKind, menu: MenuComponent): void {
+    event.stopPropagation();
+    const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+    // Only a deleted recording's tile keeps its ellipsis here: an AI summary cannot be restored.
+    const restorable = kind === 'recording' && this.recordingDeleted();
+    this.artifactMenuItems.set([
+      restorable
+        ? { label: `Restore ${noun}`, icon: 'fa-light fa-rotate-left', command: () => this.restoreRecording() }
+        : {
+            label: `Delete ${noun}`,
+            icon: 'fa-light fa-trash-can',
+            styleClass: 'text-red-500',
+            disabled: this.artifactDelete.isDeleting(kind, this.pastMeetingResourceId()),
+            command: () => this.confirmDeleteArtifact(kind),
+          },
+    ]);
+    this.artifactMenuTrigger = (event.target as HTMLElement | null)?.closest('button') ?? null;
+    menu.toggle(event);
+  }
+
+  /**
+   * Lines the artifact menu's right edge up with its ellipsis, at the tile's right edge.
+   * @description PrimeNG only left-aligns a popup. Runs next frame so it doesn't race PrimeNG's own
+   * `left` write (see `VoteCreateMenuComponent.onShow`).
+   */
+  public alignArtifactMenu(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const trigger = this.artifactMenuTrigger;
+    requestAnimationFrame(() => {
+      const panel = this.artifactMenu()?.overlayElement() ?? null;
+      if (!trigger || !panel) return;
+      // 8px: the smallest gap left between the panel and either viewport edge.
+      const furthestLeft = document.documentElement.clientWidth - panel.offsetWidth - 8;
+      const left = Math.max(Math.min(trigger.getBoundingClientRect().right - panel.offsetWidth, furthestLeft), 8);
+      panel.style.left = `${window.scrollX + left}px`;
     });
+  }
+
+  /** Confirms with the organizer, then deletes the artifact; its tile stays, disabled, with a "deleted" tooltip. */
+  public confirmDeleteArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.pastMeetingResourceId();
+    if (!this.meeting()?.organizer || !pastMeetingUid) return;
+    const summaryUid = this.summary()?.uid;
+    if (kind === 'summary' && !summaryUid) return;
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
+      this.markArtifactDeleted(deleted, pastMeetingUid)
+    );
+  }
+
+  /** Restores the organizer's deleted recording from Zoom's trash, then fetches it again so its tile works. */
+  public restoreRecording(): void {
+    const pastMeetingUid = this.pastMeetingResourceId();
+    if (!this.meeting()?.organizer || !pastMeetingUid) return;
+    this.artifactRestore.restore({ kind: 'recording', pastMeetingUid }, () => this.recordingRefresh$.next());
   }
 
   public downloadAttachment(attachment: PastMeetingAttachment): void {
@@ -272,10 +397,14 @@ export class PastMeetingDetailsComponent {
     return toSignal(
       toObservable(this.meeting).pipe(
         filter((m): m is PastMeeting => !!m?.id),
-        map((m) => m.id),
+        map((m) => getPastMeetingResourceId(m)),
         distinctUntilChanged(),
         take(1),
-        switchMap((id) => this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null))))
+        switchMap((id) =>
+          this.recordingRefresh$.pipe(
+            switchMap(() => this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null))))
+          )
+        )
       ),
       { initialValue: null }
     );
@@ -405,7 +534,7 @@ export class PastMeetingDetailsComponent {
   }
 
   private initHasRecording(): Signal<boolean> {
-    return computed(() => this.recordingShareUrl() !== null);
+    return computed(() => this.recordingShareUrl() !== null && !this.recordingDeleted());
   }
 
   private initHasTranscript(): Signal<boolean> {
@@ -433,6 +562,15 @@ export class PastMeetingDetailsComponent {
   private initHasSummary(): Signal<boolean> {
     // Require real content: a summary record can exist with empty content (the AI
     // result was never populated), which must not surface an "AI Summary" affordance.
-    return computed(() => !!this.summaryContent());
+    return computed(() => !!this.summaryContent() && !this.summaryDeleted());
+  }
+
+  private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
+    return this.deletedArtifactKeys().has(`${kind}:${this.pastMeetingResourceId()}`) || this.artifactDelete.isDeleted(kind, this.pastMeetingResourceId());
+  }
+
+  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
+    if (!kind) return;
+    this.deletedArtifactKeys.update((keys) => new Set(keys).add(`${kind}:${pastMeetingUid}`));
   }
 }

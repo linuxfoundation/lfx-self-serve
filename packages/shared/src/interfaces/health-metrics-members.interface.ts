@@ -566,8 +566,12 @@ export interface HealthMetricsMembersChurnYear {
   isPartialYear: boolean;
   lostCount: number | null;
   openingCount: number | null;
+  /** Dues of the memberships that did not renew; the revenue churn rate's numerator. */
   duesLostUsd: number | null;
-  duesLostPriorUsd: number | null;
+  /** Lost memberships and downgrades at the amount paid, the figure the Overview's churn card shows. */
+  valueLostUsd: number | null;
+  /** `valueLostUsd` for the year before. */
+  valueLostPriorUsd: number | null;
   /** Share of the opening dues that did not renew (`dues_lost_usd / opening_arr_usd`), not the view's net rate. */
   revenueNotRenewedRate: number | null;
   logoChurnRate: number | null;

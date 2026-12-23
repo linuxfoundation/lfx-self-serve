@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, DOCUMENT, Location, ViewportScroller } from '@angular/common';
-import { Component, computed, DestroyRef, ElementRef, HostListener, inject } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, HostListener, inject, SecurityContext } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { DomSanitizer, Meta, SafeHtml, Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -13,17 +13,22 @@ import { map } from 'rxjs/operators';
 
 import { DocsSearchComponent } from '../../components/docs-search/docs-search.component';
 import { DocsManifestService } from '../../services/docs-manifest.service';
+import { isAllowlistedDocsBodyHtml } from '../../utils/docs-body-html.util';
 import { DocsNotFoundComponent } from '../docs-not-found/docs-not-found.component';
 
 /**
  * Renders one documentation article.
  *
  * Receives the resolved `DocsArticle` from `docsArticleResolver` via
- * `route.data['article']` (T027). The article body — sanitized and
- * link-rewritten at build time — is bound via `[innerHTML]` as trusted HTML
- * (`trustedBodyHtml`): the build-time allowlist in `scripts/lib/sanitize.mjs`
- * is the single sanitization boundary, so allowlisted attributes like heading
- * ids reach the DOM and `#fragment` deep-links work (research R12).
+ * `route.data['article']` (T027). The article body is sanitized and
+ * link-rewritten at build time (`scripts/lib/sanitize.mjs`), then re-checked
+ * here at render time against the same allowlist (`DOCS_HTML_*` in
+ * `@lfx-one/shared`, via `isAllowlistedDocsBodyHtml`) before it is bound via
+ * `[innerHTML]` (`trustedBodyHtml`). A body that passes is trusted as-is, so
+ * allowlisted attributes like heading ids reach the DOM and `#fragment`
+ * deep-links work (research R12). A body that fails goes through Angular's
+ * built-in sanitizer instead: the content still renders, minus heading ids.
+ * The manifest is never trusted only because the build ran.
  *
  * SEO wiring (T028): `Title`, `Meta` (description, OG, Twitter card), and a
  * `<link rel="canonical">` pointing at the configured production origin
@@ -38,7 +43,7 @@ import { DocsNotFoundComponent } from '../docs-not-found/docs-not-found.componen
  * per-environment override would land as a runtime config value.
  *
  * Click interceptor (T028 / research R16): a host-level click listener
- * catches anchor activations inside the sanitized `[innerHTML]` body
+ * catches anchor activations inside the `[innerHTML]` body
  * (`data-testid="docs-article-body"`) whose `href` begins with `/docs/`
  * and routes them via `Router.navigateByUrl()` so cross-links rewritten
  * by `marked-config.mjs` navigate inside the SPA without a full reload.
@@ -83,7 +88,7 @@ export class DocsArticleComponent {
   /** Article resolved by `docsArticleResolver`: the `DocsArticle` on a hit, or `null` on a miss (renders the inline not-found view). */
   protected readonly article = this.initArticle();
 
-  /** Article body as trusted HTML — build-time-sanitized at the manifest boundary (rationale in the class JSDoc). */
+  /** Article body for `[innerHTML]`: trusted when it passes the render-time allowlist check, Angular-sanitized otherwise (class JSDoc). */
   protected readonly trustedBodyHtml = this.initTrustedBodyHtml();
 
   /** Sibling articles in the same topic, denormalized for cheap renders. Consumed only by `topicArticles`. */
@@ -284,11 +289,18 @@ export class DocsArticleComponent {
   }
 
   private initTrustedBodyHtml() {
-    // Trusts the build-time-sanitized body so allowlisted heading ids reach the
-    // DOM — full rationale in the class JSDoc and scripts/lib/sanitize.mjs.
-    return computed<SafeHtml | ''>(() => {
+    // Re-checks the build-time-sanitized body before trusting it, so heading
+    // ids reach the DOM only for markup the docs build could have emitted.
+    // Anything else gets Angular's sanitizer, which drops ids along with
+    // anything script-bearing. Full rationale in the class JSDoc and
+    // scripts/lib/sanitize.mjs.
+    return computed<SafeHtml | string>(() => {
       const a = this.article();
-      return a ? this.sanitizer.bypassSecurityTrustHtml(a.bodyHtml) : '';
+      if (!a) return '';
+      if (isAllowlistedDocsBodyHtml(a.bodyHtml, this.document)) {
+        return this.sanitizer.bypassSecurityTrustHtml(a.bodyHtml);
+      }
+      return this.sanitizer.sanitize(SecurityContext.HTML, a.bodyHtml) ?? '';
     });
   }
 

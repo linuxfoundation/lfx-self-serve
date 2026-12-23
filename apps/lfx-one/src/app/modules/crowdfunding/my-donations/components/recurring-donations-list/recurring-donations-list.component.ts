@@ -6,6 +6,7 @@ import { Component, computed, input, output, Signal, viewChildren } from '@angul
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
 import { TagComponent } from '@components/tag/tag.component';
+import { CANCELABLE_RECURRING_DONATION_STATUSES, RECURRING_DONATION_STATUS_BADGE_CLASSES, RECURRING_DONATION_STATUS_LABELS } from '@lfx-one/shared/constants';
 import { RecurringDonation } from '@lfx-one/shared/interfaces';
 import { MenuItem } from 'primeng/api';
 
@@ -24,6 +25,9 @@ export class RecurringDonationsListComponent {
   public readonly toggleAnonymity = output<RecurringDonation>();
 
   private readonly menus = viewChildren<MenuComponent>(MenuComponent);
+
+  protected readonly statusLabels = RECURRING_DONATION_STATUS_LABELS;
+  protected readonly statusBadgeClasses = RECURRING_DONATION_STATUS_BADGE_CLASSES;
 
   protected readonly donationsWithMenuItems = this.initDonationsWithMenuItems();
 
@@ -53,7 +57,7 @@ export class RecurringDonationsListComponent {
   }
 
   private buildMenuItems(donation: RecurringDonation): MenuItem[] {
-    // Past charges of a canceled subscription stay listed, so their name visibility can still change.
+    // Past charges of a canceled or inactive subscription stay listed, so their name visibility can still change.
     const items: MenuItem[] = [
       {
         label: donation.anonymous ? 'Show my name' : 'Hide my name',
@@ -61,7 +65,7 @@ export class RecurringDonationsListComponent {
         command: () => this.toggleAnonymity.emit(donation),
       },
     ];
-    if (donation.status !== 'canceled') {
+    if (CANCELABLE_RECURRING_DONATION_STATUSES.includes(donation.status)) {
       items.push({ label: 'Cancel', icon: 'fa-solid fa-xmark', styleClass: 'text-red-600', command: () => this.cancelDonation.emit(donation) });
     }
     return items;

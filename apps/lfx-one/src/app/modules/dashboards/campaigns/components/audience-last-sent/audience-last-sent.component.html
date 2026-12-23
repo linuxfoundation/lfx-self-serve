@@ -8,11 +8,10 @@
     <i class="fa-light fa-circle-info mt-0.5 text-blue-600" aria-hidden="true"></i>
     <div class="flex flex-col gap-1">
       <span>
-        <span class="font-medium">Use for this email</span> attaches existing lists to this email as-is, together with the exclusions ticked under Standard
-        suppressions.
+        <span class="font-medium">Use for this email</span> attaches existing lists to this email as-is, together with the lists ticked under Exclusions.
         <span data-testid="audience-last-sent-attach-note">{{ attachNote() }}</span>
       </span>
-      <span><span class="font-medium">Copy selection</span> ticks the same lists in steps 2–3 so you can adjust them first.</span>
+      <span><span class="font-medium">Copy selection</span> ticks the same lists under Include lists and Exclusions so you can adjust them first.</span>
       <span><span class="font-medium">Exclude</span> keeps a list's contacts off this send instead of including them.</span>
       @if (attachUnavailableMessage()) {
         <span class="text-amber-800" data-testid="audience-last-sent-attach-unavailable">{{ attachUnavailableMessage() }}</span>
@@ -116,7 +115,9 @@
   </div>
 
   <div class="flex flex-col gap-2" data-testid="audience-last-sent-emails">
-    <h5 class="text-sm font-semibold text-gray-900">Recent sends for this event ({{ emails().length }})</h5>
+    <h5 class="text-sm font-semibold text-gray-900">
+      {{ newsletterMode() ? 'Previous issues of this newsletter' : 'Recent sends for this event' }} ({{ emails().length }})
+    </h5>
     @if (loading()) {
       <div class="flex items-center gap-2 text-sm text-gray-500">
         <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
@@ -128,7 +129,7 @@
       </p>
     } @else if (emails().length === 0) {
       <p class="rounded-md border border-dashed border-gray-300 bg-gray-50 p-3 text-xs text-gray-500">
-        No past marketing email for this event was found in HubSpot.
+        {{ newsletterMode() ? 'No sent newsletter was found in HubSpot for this brand.' : 'No past marketing email for this event was found in HubSpot.' }}
       </p>
     } @else {
       @for (email of emailRows(); track email.emailId) {

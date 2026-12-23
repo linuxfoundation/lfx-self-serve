@@ -41,8 +41,6 @@
         <button type="button" class="text-sm font-medium text-blue-600 hover:underline" (click)="onRetry()" data-testid="formations-queue-retry">Retry</button>
       </div>
     } @else {
-      <lfx-stat-card-grid [cards]="statCards()" [loading]="loading()" [columns]="4" />
-
       <lfx-formations-table [rows]="rows()" [tiles]="queueTiles()" [loading]="loading()" (filtersChange)="onFiltersChange($event)" />
     }
   </div>

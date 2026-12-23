@@ -1570,6 +1570,8 @@ describe('HealthMetricsEventsService.getSponsorship', () => {
       TIER_PACKAGE_COUNT_LAST_COMPLETED_YEAR: 9,
       ADD_ON_COUNT_LAST_COMPLETED_YEAR: 0,
       SPONSORSHIP_REVENUE_GOAL_PREV_COMPLETED_YEAR: null,
+      SPONSORSHIP_REVENUE_CHANGE_PCT_YTD: '0.25',
+      SPONSORSHIP_REVENUE_CHANGE_PCT_LAST_COMPLETED_YEAR: null,
       ...overrides,
     };
   }
@@ -1581,29 +1583,34 @@ describe('HealthMetricsEventsService.getSponsorship', () => {
       TIER_PACKAGE_COUNT_YTD: ytd,
       SORT_RANK_YTD: ytdRank,
       TIER_PACKAGE_COUNT_LAST_COMPLETED_YEAR: lastYear,
+      SPONSORSHIP_REVENUE_CHANGE_PCT_YTD: '0.9',
     };
   }
 
-  function mockReads(summary: Record<string, unknown>[], changes: Record<string, unknown>[]) {
-    execute.mockImplementation(async (sql: string) => ({ rows: sql.includes('SPONSORSHIP_SUMMARY') ? summary : changes }));
+  function mockSummary(summary: Record<string, unknown>[]) {
+    execute.mockResolvedValue({ rows: summary });
   }
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockReads(
-      [summaryRow(), tierRow('Gold', 5, 2), tierRow('Platinum', 2, 3, 9), tierRow('Silver', 5, 1), tierRow('Bronze', 0, 4), tierRow('Startup', null, 5)],
-      [{ FOUNDATION_SPONSORSHIP_REVENUE_CHANGE_PCT_YTD: '0.25', FOUNDATION_SPONSORSHIP_REVENUE_CHANGE_PCT_LAST_COMPLETED_YEAR: null }]
-    );
+    mockSummary([
+      summaryRow(),
+      tierRow('Gold', 5, 2),
+      tierRow('Platinum', 2, 3, 9),
+      tierRow('Silver', 5, 1),
+      tierRow('Bronze', 0, 4),
+      tierRow('Startup', null, 5),
+    ]);
   });
 
-  it('binds only the foundation in both reads and reads every period', async () => {
+  it('reads every period, and the change, from the summary view alone, binding only the foundation', async () => {
     await new HealthMetricsEventsService().getSponsorship(req, { foundationSlug: 'acme' });
 
-    expect(execute).toHaveBeenCalledTimes(2);
-    const [summarySql, summaryBinds] = execute.mock.calls.find(([sql]) => sql.includes('SPONSORSHIP_SUMMARY')) ?? [];
-    const [changeSql, changeBinds] = execute.mock.calls.find(([sql]) => sql.includes('MARKETING_EVENT_REVENUE')) ?? [];
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [summarySql, summaryBinds] = execute.mock.calls[0];
+    expect(summarySql).toContain('MARKETING_EVENT_SPONSORSHIP_SUMMARY');
+    expect(summarySql).not.toContain('MARKETING_EVENT_REVENUE');
     expect(summaryBinds).toEqual(['acme']);
-    expect(changeBinds).toEqual(['acme']);
     expect(summarySql).toContain('is_all_projects = TRUE');
     for (const suffix of ['ytd', 'last_completed_year', 'prev_completed_year', '3rd_last_completed_year']) {
       expect(summarySql).toContain(`sponsorship_revenue_goal_${suffix}`);
@@ -1613,9 +1620,11 @@ describe('HealthMetricsEventsService.getSponsorship', () => {
     expect(summarySql).toContain('progress_to_goal_pct_ytd');
     expect(summarySql).toContain('progress_to_goal_pct_last_completed_year');
     expect(summarySql).not.toContain('progress_to_goal_pct_prev_completed_year');
-    expect(changeSql).toContain('foundation_sponsorship_revenue_change_pct_prev_completed_year');
-    expect(changeSql).not.toContain('change_pct_3rd_last_completed_year');
-    expect(changeSql).toMatch(/ORDER BY event_id ASC\s+LIMIT 1/);
+    for (const suffix of ['ytd', 'last_completed_year', 'prev_completed_year']) {
+      expect(summarySql).toContain(`sponsorship_revenue_change_pct_${suffix}`);
+    }
+    expect(summarySql).not.toContain('change_pct_3rd_last_completed_year');
+    expect(summarySql).not.toContain('foundation_sponsorship_revenue_change_pct');
   });
 
   it("maps each period in the view's tier order, treating a zero or missing goal as not set", async () => {
@@ -1648,8 +1657,16 @@ describe('HealthMetricsEventsService.getSponsorship', () => {
     expect(byRange('COMPLETED_YEAR_3')?.changes).toBeNull();
   });
 
-  it('reads a missing revenue row as no change', async () => {
-    mockReads([summaryRow()], []);
+  it("takes the change from the all-tiers row, never a tier's", async () => {
+    mockSummary([tierRow('Gold', 5, 1), summaryRow({ SPONSORSHIP_REVENUE_CHANGE_PCT_YTD: '-0.1' })]);
+
+    const { periods } = await new HealthMetricsEventsService().getSponsorship(req, { foundationSlug: 'acme' });
+
+    expect(periods.find((period) => period.range === 'YTD')?.changes).toEqual({ revenue: -0.1 });
+  });
+
+  it('reads a missing change as no change', async () => {
+    mockSummary([summaryRow({ SPONSORSHIP_REVENUE_CHANGE_PCT_YTD: undefined })]);
 
     const { periods } = await new HealthMetricsEventsService().getSponsorship(req, { foundationSlug: 'acme' });
 
@@ -1657,7 +1674,7 @@ describe('HealthMetricsEventsService.getSponsorship', () => {
   });
 
   it('returns no periods without a scope row', async () => {
-    mockReads([tierRow('Gold', 5, 1)], []);
+    mockSummary([tierRow('Gold', 5, 1)]);
 
     await expect(new HealthMetricsEventsService().getSponsorship(req, { foundationSlug: 'acme' })).resolves.toEqual({ periods: [] });
   });
@@ -1800,5 +1817,103 @@ describe('HealthMetricsEventsService.getGeography', () => {
 
     await expect(new HealthMetricsEventsService().getGeography(req, { foundationSlug: 'acme' })).resolves.toEqual({ periods: [] });
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('HealthMetricsEventsService.getEventSponsorship', () => {
+  const tierRow = (overrides: Record<string, unknown> = {}) => ({
+    SPONSORSHIP_TIER: 'Gold',
+    SOLD: 16,
+    SOLD_7D: 0,
+    SOLD_30D: 0,
+    SOLD_90D: 3,
+    REVENUE_USD: 702000,
+    REVENUE_7D_USD: 0,
+    REVENUE_30D_USD: 0,
+    REVENUE_90D_USD: 0,
+    TODAY: '2026-12-05',
+    ...overrides,
+  });
+  const read = () => new HealthMetricsEventsService().getEventSponsorship(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads only the USD tier view, scoped to the foundation through the week view, the way Snapshot does', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await read();
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1', 'acme']);
+    expect(sql).toContain('MARKETING_EVENT_SPONSORSHIPS_BY_TIER');
+    expect(sql).toContain("t.currency_code = 'USD'");
+    expect(sql).toContain('EVENT_REGISTRATIONS_WEEK_OVER_WEEK');
+  });
+
+  it('sums revenue (fee lines included) and sold counts (fee lines add none) over the tiers', async () => {
+    execute.mockResolvedValue({
+      rows: [
+        tierRow(),
+        tierRow({ SPONSORSHIP_TIER: 'Diamond', SOLD: 10, REVENUE_USD: 879150 }),
+        tierRow({ SPONSORSHIP_TIER: 'Sales Tax', SOLD: 0, REVENUE_USD: 13289 }),
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({ revenueUsd: 702000 + 879150 + 13289, count: 26 });
+  });
+
+  it('returns null for an event with no tier rows, or another foundation’s', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it('agrees with Snapshot on the same rows', async () => {
+    const rows = [
+      tierRow(),
+      tierRow({ SPONSORSHIP_TIER: 'Gold ', SOLD: 1, REVENUE_USD: 80000 }),
+      tierRow({ SPONSORSHIP_TIER: null, SOLD: 2, REVENUE_USD: 2000 }),
+    ];
+    execute
+      .mockResolvedValueOnce({ rows })
+      .mockResolvedValueOnce({ rows: [{ WEEK_START_DATE: '2026-10-19', WEEK_END_DATE: '2026-10-25', TODAY: '2026-12-05' }] });
+    const sponsorship = await read();
+
+    execute.mockReset();
+    execute
+      .mockResolvedValueOnce({ rows: [{ WEEK_START_DATE: '2026-10-19', WEEK_END_DATE: '2026-10-25', TODAY: '2026-12-05' }] })
+      .mockResolvedValueOnce({ rows });
+    const snapshot = await new HealthMetricsEventsService().getSnapshot(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+    expect(sponsorship?.revenueUsd).toBe(snapshot.sponsorshipRevenueUsd);
+    expect(sponsorship?.count).toBe(snapshot.packages.reduce((total, p) => total + p.sold, 0));
+  });
+});
+
+describe('HealthMetricsEventsService.getEventEndDate', () => {
+  const read = () => new HealthMetricsEventsService().getEventEndDate(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads the end date of the one event from the events table the list reads', async () => {
+    execute.mockResolvedValue({ rows: [{ EVENT_END_DATE: '2027-04-29' }] });
+
+    await expect(read()).resolves.toBe('2027-04-29');
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1']);
+    expect(sql).toContain('SILVER_DIM.EVENTS');
+  });
+
+  it('is null when the event has no end date or no row', async () => {
+    execute.mockResolvedValue({ rows: [{ EVENT_END_DATE: null }] });
+    await expect(read()).resolves.toBeNull();
+
+    execute.mockResolvedValue({ rows: [] });
+    await expect(read()).resolves.toBeNull();
   });
 });

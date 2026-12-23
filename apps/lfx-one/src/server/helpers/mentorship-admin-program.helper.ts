@@ -15,9 +15,10 @@ import {
   MentorshipUpstreamProgramManagementSummary,
   MentorshipUpstreamTermManagementRow,
 } from '@lfx-one/shared/interfaces';
-import { isUuid } from '@lfx-one/shared/utils';
+import { isUuid, mentorshipDeadlineCutoffMs } from '@lfx-one/shared/utils';
 
 import { MENTORSHIP_ADMIN_MENTOR_STATUS_MAP, MENTORSHIP_ADMIN_PROGRAM_STATUS_BY_UPSTREAM, MENTORSHIP_ADMIN_UNPUBLISHED_PROGRAM_STATUS } from '../constants';
+import { ServiceValidationError } from '../errors';
 
 import { toIsoDate } from './date-format.helper';
 
@@ -65,7 +66,8 @@ const toTime = (value: string | undefined): number | undefined => {
  * A published program's status from its terms, by the rule upstream's `admin_status` uses (lfx-mentorship
  * `sqlPublishedProgramTermStatus`). Deleted terms are ignored and the first match wins:
  * - `completed`: a closed term and no open one
- * - `accepting`: an open term whose application window holds today, by UTC calendar day with both days included
+ * - `accepting`: an open term whose application window holds now: from its start date's UTC day until its end date has
+ *   ended in UTC−12 (`mentorshipDeadlineCutoffMs`)
  * - `in-progress`: an open term whose start and end hold now
  * - `upcoming`: an open term with an application end whose application start is after today, or no open term at all
  * - `in-progress`: any other open term
@@ -80,8 +82,8 @@ export const mentorshipPublishedProgramStatus = (terms: readonly MentorshipProgr
   const nowMs = now.getTime();
   const accepting = open.some((term) => {
     const start = toUtcDay(term.application_start_date);
-    const end = toUtcDay(term.application_end_date);
-    return start !== undefined && end !== undefined && start <= today && today <= end;
+    const cutoff = mentorshipDeadlineCutoffMs(term.application_end_date);
+    return start !== undefined && cutoff !== null && start <= today && nowMs < cutoff;
   });
   if (accepting) return 'accepting';
 
@@ -107,6 +109,15 @@ const publishedStatusFromSummary = (
     return summary.has_closed_term ? 'completed' : 'upcoming';
   }
   return 'in-progress';
+};
+
+/** Validates the body of `PUT /api/mentorship/admin/programs/:programId/mentor-requests` and returns the setting to save. */
+export const parseMentorshipMentorRequestsSetting = (body: unknown, operation: string): boolean => {
+  const accept = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['accept'] : undefined;
+  if (typeof accept !== 'boolean') {
+    throw ServiceValidationError.forField('accept', 'accept must be true or false.', { operation });
+  }
+  return accept;
 };
 
 /**
@@ -139,6 +150,8 @@ export const mapMentorshipAdminHeaderProgram = (
       status: status ?? 'pending-review',
       stats: header.stats,
       ...(item.logo_url ? { logoUrl: item.logo_url } : {}),
+      acceptMentorRequests: item.accept_mentor_requests === true,
+      mentorRequestsOpen: item.mentor_requests_open === true,
       createdOn: item.created_on,
       updatedOn: item.updated_on,
     },
@@ -168,6 +181,8 @@ export const mapMentorshipAdminMentorRow = (row: MentorshipUpstreamMemberManagem
       profileCreated: row.profile_created,
       // An invitation sent by email to someone with no LF account yet: no user, so the name is the email.
       ...(row.pending_account ? { accountPending: true } : {}),
+      // Invite again sends the LFID: a user id is never forwarded, and an account's email is self-editable.
+      ...(!row.pending_account && row.username?.trim() ? { lfid: row.username.trim() } : {}),
     },
     unknownStatus: status === undefined,
   };

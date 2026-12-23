@@ -33,107 +33,115 @@
         Errors give Google's bid modifier, where -20% is 0.8.
       </p>
 
-      @for (row of scheduleRows(); track $index; let i = $index) {
-        <div class="flex flex-wrap items-end gap-2" [attr.data-testid]="'implementation-google-ad-schedule-row-' + i">
-          <lfx-ui-select
-            class="w-32"
-            label="Day"
-            size="small"
-            [value]="row.dayOfWeek"
-            (valueChange)="onScheduleDay(i, $event)"
-            [attr.data-testid]="'implementation-google-ad-schedule-day-' + i">
-            @for (day of dayOptions; track day.value) {
-              <lfx-ui-option [value]="day.value" [label]="day.label" />
-            }
-          </lfx-ui-select>
-          <lfx-ui-select
-            class="w-24"
-            label="From"
-            size="small"
-            [value]="row.start.toString()"
-            (valueChange)="onScheduleTime(i, 'start', $event)"
-            [attr.data-testid]="'implementation-google-ad-schedule-start-' + i">
-            @for (time of startTimeOptions; track time.value) {
-              <lfx-ui-option [value]="time.value" [label]="time.label" />
-            }
-          </lfx-ui-select>
-          <lfx-ui-select
-            class="w-24"
-            label="To"
-            size="small"
-            [value]="row.end.toString()"
-            (valueChange)="onScheduleTime(i, 'end', $event)"
-            [attr.data-testid]="'implementation-google-ad-schedule-end-' + i">
-            @for (time of endTimeOptions; track time.value) {
-              <lfx-ui-option [value]="time.value" [label]="time.label" />
-            }
-          </lfx-ui-select>
-          <!--
-            Raw <input type="number"> by exception to docs/reviews/frontend-checklist.md §14.1, for this box
-            and the device one below. lfx-ui-input has no number type (UiInputType is text, email, url, tel,
-            password or search), and its numeric/decimal inputmode keypads have no minus key on iOS, which
-            a mostly negative bid adjustment needs. It also emits valueChange on every keystroke and has no
-            change or blur output, so the typed percentage could not be rounded and written back once, on
-            commit, without rewriting the box under the cursor. lfx-input-text binds a FormGroup, which this
-            list-driven panel deliberately does not hold (see the class JSDoc).
-          -->
-          @if (scheduleAdjustBlockedReason() === null || row.held) {
-            <!-- A held adjustment stays readable (read-only, still focusable and announced) until it is cleared. -->
-            <div class="flex flex-col gap-1">
-              <label class="text-xs text-gray-700" [for]="'google-ad-schedule-adjustment-' + i">Bid adjustment (%)</label>
-              <input
-                type="number"
-                step="1"
-                [min]="minAdjustment"
-                [max]="maxAdjustment"
-                [id]="'google-ad-schedule-adjustment-' + i"
-                [value]="row.adjustment ?? ''"
-                [readOnly]="row.held"
-                [attr.aria-readonly]="row.held || null"
-                (change)="onScheduleAdjustment(i, $event)"
-                placeholder="None"
-                class="w-28 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900 read-only:bg-gray-50 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                [attr.data-testid]="'implementation-google-ad-schedule-adjustment-' + i" />
-            </div>
-            @if (row.held) {
+      <!-- Collapsed by default (#6545, Google Ads review I5): most event campaigns serve all day and leave this blank. -->
+      <details [open]="scheduleOpen()" (toggle)="onScheduleToggle($event)" data-testid="implementation-google-ad-schedule-options">
+        <summary class="cursor-pointer text-xs font-medium text-gray-700 hover:text-gray-900">
+          Set times (optional; most campaigns leave this blank and serve all day)
+        </summary>
+        <div class="mt-3 flex flex-col gap-2">
+          @for (row of scheduleRows(); track $index; let i = $index) {
+            <div class="flex flex-wrap items-end gap-2" [attr.data-testid]="'implementation-google-ad-schedule-row-' + i">
+              <lfx-ui-select
+                class="w-32"
+                label="Day"
+                size="small"
+                [value]="row.dayOfWeek"
+                (valueChange)="onScheduleDay(i, $event)"
+                [attr.data-testid]="'implementation-google-ad-schedule-day-' + i">
+                @for (day of dayOptions; track day.value) {
+                  <lfx-ui-option [value]="day.value" [label]="day.label" />
+                }
+              </lfx-ui-select>
+              <lfx-ui-select
+                class="w-24"
+                label="From"
+                size="small"
+                [value]="row.start.toString()"
+                (valueChange)="onScheduleTime(i, 'start', $event)"
+                [attr.data-testid]="'implementation-google-ad-schedule-start-' + i">
+                @for (time of startTimeOptions; track time.value) {
+                  <lfx-ui-option [value]="time.value" [label]="time.label" />
+                }
+              </lfx-ui-select>
+              <lfx-ui-select
+                class="w-24"
+                label="To"
+                size="small"
+                [value]="row.end.toString()"
+                (valueChange)="onScheduleTime(i, 'end', $event)"
+                [attr.data-testid]="'implementation-google-ad-schedule-end-' + i">
+                @for (time of endTimeOptions; track time.value) {
+                  <lfx-ui-option [value]="time.value" [label]="time.label" />
+                }
+              </lfx-ui-select>
+              <!--
+                Raw <input type="number"> by exception to docs/reviews/frontend-checklist.md §14.1, for this box
+                and the device one below. lfx-ui-input has no number type (UiInputType is text, email, url, tel,
+                password or search), and its numeric/decimal inputmode keypads have no minus key on iOS, which
+                a mostly negative bid adjustment needs. It also emits valueChange on every keystroke and has no
+                change or blur output, so the typed percentage could not be rounded and written back once, on
+                commit, without rewriting the box under the cursor. lfx-input-text binds a FormGroup, which this
+                list-driven panel deliberately does not hold (see the class JSDoc).
+              -->
+              @if (scheduleAdjustBlockedReason() === null || row.held) {
+                <!-- A held adjustment stays readable (read-only, still focusable and announced) until it is cleared. -->
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs text-gray-700" [for]="'google-ad-schedule-adjustment-' + i">Bid adjustment (%)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    [min]="minAdjustment"
+                    [max]="maxAdjustment"
+                    [id]="'google-ad-schedule-adjustment-' + i"
+                    [value]="row.adjustment ?? ''"
+                    [readOnly]="row.held"
+                    [attr.aria-readonly]="row.held || null"
+                    (change)="onScheduleAdjustment(i, $event)"
+                    placeholder="None"
+                    class="w-28 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900 read-only:bg-gray-50 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    [attr.data-testid]="'implementation-google-ad-schedule-adjustment-' + i" />
+                </div>
+                @if (row.held) {
+                  <lfx-button
+                    label="Clear adjustment"
+                    size="small"
+                    severity="secondary"
+                    [text]="true"
+                    [ariaLabel]="'Clear adjustment on ad schedule window ' + (i + 1)"
+                    (onClick)="clearScheduleAdjustment(i)"
+                    [attr.data-testid]="'implementation-google-ad-schedule-clear-' + i" />
+                }
+              }
               <lfx-button
-                label="Clear adjustment"
+                icon="fa-light fa-trash"
                 size="small"
                 severity="secondary"
                 [text]="true"
-                [ariaLabel]="'Clear adjustment on ad schedule window ' + (i + 1)"
-                (onClick)="clearScheduleAdjustment(i)"
-                [attr.data-testid]="'implementation-google-ad-schedule-clear-' + i" />
-            }
+                [ariaLabel]="'Remove ad schedule window ' + (i + 1)"
+                (onClick)="removeAdSchedule(i)"
+                [attr.data-testid]="'implementation-google-ad-schedule-remove-' + i" />
+            </div>
           }
-          <lfx-button
-            icon="fa-light fa-trash"
-            size="small"
-            severity="secondary"
-            [text]="true"
-            [ariaLabel]="'Remove ad schedule window ' + (i + 1)"
-            (onClick)="removeAdSchedule(i)"
-            [attr.data-testid]="'implementation-google-ad-schedule-remove-' + i" />
-        </div>
-      }
 
-      <div class="flex flex-col gap-1">
-        <div>
-          <lfx-button
-            label="Add window"
-            icon="fa-light fa-plus"
-            size="small"
-            severity="secondary"
-            [outlined]="true"
-            [disabled]="addBlockedReason() !== null"
-            [ariaDescribedBy]="addBlockedReason() === null ? undefined : 'google-ad-schedule-add-reason'"
-            (onClick)="addAdSchedule()"
-            data-testid="implementation-google-ad-schedule-add" />
+          <div class="flex flex-col gap-1">
+            <div>
+              <lfx-button
+                label="Add window"
+                icon="fa-light fa-plus"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="addBlockedReason() !== null"
+                [ariaDescribedBy]="addBlockedReason() === null ? undefined : 'google-ad-schedule-add-reason'"
+                (onClick)="addAdSchedule()"
+                data-testid="implementation-google-ad-schedule-add" />
+            </div>
+            @if (addBlockedReason(); as reason) {
+              <p id="google-ad-schedule-add-reason" class="text-xs text-gray-500" data-testid="implementation-google-ad-schedule-add-reason">{{ reason }}</p>
+            }
+          </div>
         </div>
-        @if (addBlockedReason(); as reason) {
-          <p id="google-ad-schedule-add-reason" class="text-xs text-gray-500" data-testid="implementation-google-ad-schedule-add-reason">{{ reason }}</p>
-        }
-      </div>
+      </details>
       @if (adSchedulesError(); as message) {
         <p id="google-ad-schedule-error" class="text-xs text-red-600" data-testid="implementation-google-ad-schedule-error">{{ message }}</p>
       }

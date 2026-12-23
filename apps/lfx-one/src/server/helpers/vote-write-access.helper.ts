@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { AccessCheckRequest, ApiRequestOptions } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -27,17 +28,47 @@ export async function hasVoteWrite(req: Request, voteUid: string, operation: str
   try {
     return await accessCheckService.checkSingleAccessStrict(req, { resource: 'vote', id: voteUid, access: 'writer' });
   } catch (error) {
-    logger.warning(req, operation, 'Access-check lookup failed; cannot verify vote write access', {
-      vote_uid: voteUid,
-      err: error,
-    });
-    throw new MicroserviceError("Couldn't verify your access to this vote right now. Please try again.", 503, 'ACCESS_CHECK_UNAVAILABLE', {
-      operation,
-      service: 'LFX_V2_SERVICE',
-      path: '/access-check',
-      originalError: error instanceof Error ? error : undefined,
-    });
+    throw accessCheckUnavailable(req, operation, error, { vote_uid: voteUid }, "Couldn't verify your access to this vote right now. Please try again.");
   }
+}
+
+/**
+ * Batch sibling of {@link hasVoteWrite} (#6221): one strict `vote#writer` lookup covers every uid, and the result is keyed
+ * by uid. A uid with no tuple reads as `false`; a thrown lookup, including one that runs past a `requestOptions.deadlineAt`
+ * (#7344), is the same 503 `ACCESS_CHECK_UNAVAILABLE`.
+ */
+export async function getVoteWriteAccess(
+  req: Request,
+  voteUids: readonly string[],
+  operation: string,
+  requestOptions?: ApiRequestOptions
+): Promise<Map<string, boolean>> {
+  try {
+    const checks = voteUids.map((id): AccessCheckRequest => ({ resource: 'vote', id, access: 'writer' }));
+    const access = await (requestOptions
+      ? accessCheckService.checkAccessStrict(req, checks, requestOptions)
+      : accessCheckService.checkAccessStrict(req, checks));
+    return new Map(voteUids.map((uid) => [uid, access.get(`${uid}#writer`) === true]));
+  } catch (error) {
+    throw accessCheckUnavailable(
+      req,
+      operation,
+      error,
+      { vote_count: voteUids.length },
+      "Couldn't verify your access to these votes right now. Please try again."
+    );
+  }
+}
+
+/** Logs a failed vote writer lookup and builds its 503 `ACCESS_CHECK_UNAVAILABLE` error. */
+function accessCheckUnavailable(req: Request, operation: string, error: unknown, metadata: Record<string, unknown>, message: string): MicroserviceError {
+  logger.warning(req, operation, 'Access-check lookup failed; cannot verify vote write access', { ...metadata, err: error });
+  return new MicroserviceError(message, 503, 'ACCESS_CHECK_UNAVAILABLE', {
+    operation,
+    service: 'LFX_V2_SERVICE',
+    path: '/access-check',
+    originalError: error instanceof Error ? error : undefined,
+  });
 }
 
 /**

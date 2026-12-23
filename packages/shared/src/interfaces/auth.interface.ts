@@ -6,6 +6,11 @@ import type { Impersonator } from './impersonation.interface';
 import type { EnrichedPersonaProject, PersonaProject } from './persona-detection.interface';
 import type { PersonaType } from './persona.interface';
 
+export interface DirectoryLookupOptions {
+  /** Suppresses the per-address logs of a directory lookup; a bulk caller logs counts instead. */
+  quiet?: boolean;
+}
+
 /**
  * OIDC name claims used as a per-part fallback when stored profile metadata lacks a first or last name
  */
@@ -203,8 +208,7 @@ export interface TokenRequestParams {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-  /** Omitted from the request body when absent (an OIDC-only refresh that returns an ID token). */
-  audience?: string;
+  audience: string;
   scope?: string;
 }
 
@@ -226,26 +230,6 @@ export interface RefreshTokenExchangeOptions {
    */
   sessionKey?: string;
 }
-
-/** The refresh grant returned an ID token. */
-export interface IdTokenExchangeOk {
-  outcome: 'ok';
-  /** Never cached, logged or stored: it is handed straight to the next call. */
-  idToken: string;
-}
-
-/**
- * The refresh grant did not return an ID token.
- * - `ended`: the IdP refused the refresh token with `invalid_grant`, so the LFX session is over.
- * - `unavailable`: anything else. The answer is unknown (network error, timeout, 5xx, a 200 with no `id_token`) or the
- *   fault is configuration (missing `PCC_AUTH0_*`, or any other 4xx such as `invalid_client`), which signing out would not fix.
- */
-export interface IdTokenExchangeFailure {
-  outcome: 'ended' | 'unavailable';
-}
-
-/** Result of `exchangeRefreshTokenForIdToken`. */
-export type IdTokenExchangeResult = IdTokenExchangeOk | IdTokenExchangeFailure;
 
 /**
  * Error response from email to username NATS lookup

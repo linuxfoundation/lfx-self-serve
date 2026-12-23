@@ -387,8 +387,15 @@
               id="drawer-edit-zipcode"
               placeholder="Enter your postal or zip code"
               styleClass="w-full"
+              [invalid]="postalFormatError()"
+              [describedBy]="postalFormatError() ? 'drawer-postal-format-error' : null"
               data-testid="profile-edit-drawer-zipcode">
             </lfx-input-text>
+            @if (postalFormatError()) {
+              <p id="drawer-postal-format-error" class="text-sm text-red-600 mt-1" role="alert" data-testid="profile-edit-drawer-postal-format-error">
+                Use letters, numbers, spaces and hyphens only.
+              </p>
+            }
           </div>
 
           <!-- Phone Number -->
@@ -401,8 +408,15 @@
               id="drawer-edit-phone"
               placeholder="Enter your phone number"
               styleClass="w-full"
+              [invalid]="phoneFormatError()"
+              [describedBy]="phoneFormatError() ? 'drawer-phone-format-error' : null"
               data-testid="profile-edit-drawer-phone">
             </lfx-input-text>
+            @if (phoneFormatError()) {
+              <p id="drawer-phone-format-error" class="text-sm text-red-600 mt-1" role="alert" data-testid="profile-edit-drawer-phone-format-error">
+                Use numbers, spaces, hyphens, parentheses and periods, with an optional leading +. Extensions aren't supported.
+              </p>
+            }
             <p class="text-sm text-gray-500 mt-1">Optional - Only used for urgent event notifications and swag delivery</p>
           </div>
         </div>

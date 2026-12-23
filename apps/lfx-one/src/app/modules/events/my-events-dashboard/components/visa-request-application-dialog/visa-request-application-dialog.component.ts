@@ -1,10 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
-import { UserService } from '@app/shared/services/user.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { MyEvent, VisaRequestApplicantInfo, VisaRequestApplication, VisaRequestStep } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
@@ -15,7 +15,12 @@ import { EventSelectionComponent } from '../event-selection/event-selection.comp
 import { StepIndicatorComponent } from '../step-indicator/step-indicator.component';
 import { VisaRequestApplyFormComponent } from '../visa-request-apply-form/visa-request-apply-form.component';
 import { VisaRequestTermsComponent } from '../visa-request-terms/visa-request-terms.component';
-import { VIS_REQUEST_STEP_ORDER } from '@lfx-one/shared/constants/events.constants';
+import {
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+  SALESFORCE_ID_NOT_FOUND_ERROR,
+  VIS_REQUEST_STEP_ORDER,
+} from '@lfx-one/shared/constants';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({
@@ -36,7 +41,6 @@ export class VisaRequestApplicationDialogComponent {
   private readonly ref = inject(DynamicDialogRef);
   private readonly config = inject(DynamicDialogConfig);
   private readonly eventsService = inject(EventsService);
-  private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -95,9 +99,8 @@ export class VisaRequestApplicationDialogComponent {
   public onSubmitApplication(): void {
     const event = this.selectedEvent();
     const applicantInfo = this.applicantData();
-    const userId = this.userService.apiGatewayUserId();
 
-    if (!event || !applicantInfo || !userId) return;
+    if (!event || !applicantInfo) return;
 
     this.submitting.set(true);
 
@@ -105,7 +108,6 @@ export class VisaRequestApplicationDialogComponent {
       eventId: event.id,
       eventName: event.name,
       termsAccepted: this.termsAccepted(),
-      userId,
       applicantInfo,
     };
 
@@ -126,13 +128,17 @@ export class VisaRequestApplicationDialogComponent {
             this.submitting.set(false);
           }
         },
-        error: () => {
+        error: (error: unknown) => {
+          this.submitting.set(false);
+          if (error instanceof HttpErrorResponse && error.error?.code === SALESFORCE_ID_NOT_FOUND_ERROR) {
+            this.onSalesforceIdMissing();
+            return;
+          }
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
             detail: 'An unexpected error occurred. Please try again.',
           });
-          this.submitting.set(false);
         },
       });
   }
@@ -141,7 +147,10 @@ export class VisaRequestApplicationDialogComponent {
     this.ref.close(null);
   }
 
-  /** Preselects the event from a deep link (`?tab=visa-letters&event=<id>`), skipping to the Terms step on a match. */
+  /**
+   * Preselects the event from a deep link (`?tab=visa-letters&event=<salesforce_event_id>`), skipping to the Terms step
+   * on a match. A platform event id still resolves, but a Salesforce id match wins.
+   */
   private resolveDeepLinkedEvent(): void {
     const eventId = (this.config.data?.initialEventId as string | null | undefined) || undefined;
     if (!eventId) return;
@@ -181,5 +190,20 @@ export class VisaRequestApplicationDialogComponent {
           detail: "We couldn't find that event among your eligible registered events — please choose it below.",
         });
       });
+  }
+
+  /** The server couldn't resolve the applicant's Salesforce ID from their token: point them at support (#6983). */
+  private onSalesforceIdMissing(): void {
+    this.messageService.add({
+      key: MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+      severity: 'error',
+      summary: 'Error',
+      detail: MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+      data: { showSupport: true },
+      closable: true,
+      // Sticky: the Contact Support CTA is the only remediation path — a 3s auto-dismiss
+      // (PrimeNG default life) would remove it before most users finish reading.
+      sticky: true,
+    });
   }
 }

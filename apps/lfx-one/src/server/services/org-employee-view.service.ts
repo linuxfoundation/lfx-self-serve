@@ -36,6 +36,7 @@ import { EmailVerificationService } from './email-verification.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
+import { SnowflakeService } from './snowflake.service';
 import { claOnlyEntryApplies } from './org-cla-only-orgs.service';
 
 const OPERATION = 'resolve_org_lens_employee_view';
@@ -132,6 +133,9 @@ export class OrgEmployeeViewService {
   /** Shared by every instance: the read gate, identity controller, navigation service and slug resolver each construct their own service, and one page's calls must share a single lookup. */
   private static readonly cache = new Map<string, { expiresAt: number; outcome: Promise<EmployeeViewOutcome> }>();
 
+  /** Per process: a company's public logo by uid, so the selector row does not read the company record on every list call. Only a confirmed answer is kept, never a failure or a missing document. */
+  private static readonly logoCache = new Map<string, { expiresAt: number; logoUrl: string | null }>();
+
   /** Per process: the active member companies by domain, being loaded or loaded. Shared by every instance, like {@link cache}. */
   private static memberIndex: { expiresAt: number; settled: boolean; startedAt: number; value: Promise<Map<string, OrgLensEmployeeViewGrant[]>> } | null = null;
 
@@ -153,6 +157,8 @@ export class OrgEmployeeViewService {
   private readonly proxy: MicroserviceProxyService;
   private readonly accessCheck: AccessCheckService;
   private readonly roleGrants: OrgRoleGrantsService;
+  /** Resolved on first use, so building this service never opens a warehouse connection. */
+  private readonly snowflake: Pick<SnowflakeService, 'execute'> | null;
 
   public constructor(
     deps: {
@@ -161,6 +167,7 @@ export class OrgEmployeeViewService {
       proxy?: MicroserviceProxyService;
       accessCheck?: AccessCheckService;
       roleGrants?: OrgRoleGrantsService;
+      snowflake?: Pick<SnowflakeService, 'execute'>;
     } = {}
   ) {
     this.workHistory = deps.workHistory ?? new CdpService();
@@ -168,11 +175,47 @@ export class OrgEmployeeViewService {
     this.proxy = deps.proxy ?? new MicroserviceProxyService();
     this.accessCheck = deps.accessCheck ?? new AccessCheckService();
     this.roleGrants = deps.roleGrants ?? new OrgRoleGrantsService();
+    this.snowflake = deps.snowflake ?? null;
+  }
+
+  /**
+   * The company's logo URL for the selector row, or null. The membership lookup carries no logo, the company record read is blocked in the
+   * employee view, and the machine client cannot read `b2b_org`, so this reads ONLY `LOGO_URL` (public company branding, no personal data)
+   * from the account's `ORG_LENS_ACCOUNT_CONTEXT` row in Snowflake, the same table the Company Lens already reads, after the caller was
+   * already resolved to this company. It never throws: a missing logo only means the row shows the placeholder, so a failed read, or an
+   * account with no row, is logged and not kept, and the next list call tries again.
+   */
+  public async getCompanyLogoUrl(req: Request, orgUid: string): Promise<string | null> {
+    const cached = OrgEmployeeViewService.logoCache.get(orgUid);
+    if (cached && cached.expiresAt > Date.now()) return cached.logoUrl;
+    try {
+      const result = await (this.snowflake ?? SnowflakeService.getInstance()).execute<{ LOGO_URL: string | null }>(
+        `SELECT LOGO_URL
+         FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_LENS_ACCOUNT_CONTEXT
+         WHERE ACCOUNT_ID = ?
+         LIMIT 1`,
+        [orgUid]
+      );
+      const row = result.rows[0];
+      if (!row) {
+        // No row is not "no logo": the account may be missing from the table, so say so and do not keep it; the next call tries again.
+        logger.warning(req, OPERATION, 'The company logo read found no account row; the row shows the placeholder', { org_uid: orgUid });
+        return null;
+      }
+      const logoUrl = row.LOGO_URL?.trim() || null;
+      if (OrgEmployeeViewService.logoCache.size >= ORG_LENS_EMPLOYEE_VIEW_CACHE_MAX_ENTRIES) OrgEmployeeViewService.logoCache.clear();
+      OrgEmployeeViewService.logoCache.set(orgUid, { expiresAt: Date.now() + ORG_LENS_EMPLOYEE_VIEW_CACHE_TTL_MS, logoUrl });
+      return logoUrl;
+    } catch (error) {
+      logger.warning(req, OPERATION, 'Could not read the company logo; the row shows the placeholder', { err: error });
+      return null;
+    }
   }
 
   /** Drops every held outcome (tests). */
   public static clearCache(): void {
     OrgEmployeeViewService.cache.clear();
+    OrgEmployeeViewService.logoCache.clear();
     OrgEmployeeViewService.memberIndex = null;
     OrgEmployeeViewService.lastGoodIndex = null;
     OrgEmployeeViewService.memberIndexRetryAfter = 0;

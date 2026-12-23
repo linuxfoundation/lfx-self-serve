@@ -5,6 +5,8 @@ import type { ValidationError } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { addInvitedStatusToMeeting, enrichMeetingsWithCreatedBy } from '../helpers/meeting.helper';
+
 // Mirrors of the real `@lfx-one/shared/constants` values — the barrel is stubbed below, so these
 // are what the controller under test actually reads.
 const MEETING_AGENDA_MAX_LENGTH = 2000;
@@ -24,14 +26,17 @@ const {
   committeeSvc,
   userSvc,
   attachRsvpSummariesMock,
+  loadRsvpSummaryPatchesMock,
   resolveCommitteeV2UidsToV1IdsMock,
   resolveCommitteeV2UidMappingsMock,
   generateM2MTokenMock,
 } = vi.hoisted(() => ({
-  userSvc: { getUserMeetingRegistrations: vi.fn(), attachViewerRsvps: vi.fn() },
+  userSvc: { getUserMeetingRegistrations: vi.fn(), attachViewerRsvps: vi.fn(), loadViewerRsvps: vi.fn() },
   attachRsvpSummariesMock: vi.fn(),
+  loadRsvpSummaryPatchesMock: vi.fn(),
   meetingSvc: {
     getMeetings: vi.fn(),
+    getMeetingsByIds: vi.fn(),
     getMeetingById: vi.fn(),
     getMeetingRegistrants: vi.fn(),
     assertCommitteeAttributionAllowed: vi.fn(),
@@ -46,7 +51,10 @@ const {
     createMeetingRsvp: vi.fn(),
     updateOccurrence: vi.fn(),
     cancelOccurrence: vi.fn(),
+    deleteMeeting: vi.fn(),
     uploadMeetingAttachment: vi.fn(),
+    getMeetingAttachmentInfo: vi.fn(),
+    updateMeetingAttachment: vi.fn(),
   },
   aiSvc: { generateMeetingAgenda: vi.fn() },
   committeeSvc: { getCommitteeBase: vi.fn(), getCommitteeMembers: vi.fn() },
@@ -82,6 +90,7 @@ vi.mock('@lfx-one/shared/enums', async (importOriginal) => ({
 // module-level bindings. Kept in sync with `MEETING_AGENDA_*`, `MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH`,
 // `MEETING_REGISTRANT_BATCH_*`, `MEETING_REMOVAL_SOURCE*` and `*_CUSTOM_DURATION` in the shared constants barrel.
 vi.mock('@lfx-one/shared/constants', () => ({
+  HTTP_HEADERS: { ETAG: 'ETag', IF_MATCH: 'If-Match', CACHE_CONTROL: 'Cache-Control' },
   MEETING_AGENDA_MAX_LENGTH: 2000,
   MEETING_AGENDA_PROMPT_MAX_LENGTH: 1000,
   MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH: 4000,
@@ -92,6 +101,8 @@ vi.mock('@lfx-one/shared/constants', () => ({
   MIN_CUSTOM_DURATION: 5,
   MAX_MEETING_DURATION: 600,
   MEETINGS_INCLUDE_VIEWER_RSVP: 'viewer_rsvp',
+  MEETING_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
+  MEETING_RSVP_SUMMARIES_MAX_IDS: 50,
   USER_MEETINGS_INCLUDE_ATTENDANCE: 'attendance',
 }));
 // `truncateToUtf16Units` is the real implementation: the truncation assertions below are about what
@@ -99,6 +110,7 @@ vi.mock('@lfx-one/shared/constants', () => ({
 // its own, so pulling it in directly doesn't drag the aliased barrel's graph along.
 vi.mock('@lfx-one/shared/utils', async () => ({
   resolveMeetingOrganizer: vi.fn(() => null),
+  isWithinHostKeyWindow: vi.fn(() => false),
   truncateToUtf16Units: (await import('../../../../../packages/shared/src/utils/string.utils')).truncateToUtf16Units,
   codePointLength: (await import('../../../../../packages/shared/src/utils/string.utils')).codePointLength,
   isMeetingAttendeeListShared: (await import('../../../../../packages/shared/src/utils/meeting-attendee-lock.utils')).isMeetingAttendeeListShared,
@@ -113,6 +125,7 @@ vi.mock('../helpers/validation.helper', () => ({
 vi.mock('../helpers/meeting.helper', () => ({
   addInvitedStatusToMeeting: vi.fn(),
   applyHostKeyVisibility: vi.fn(),
+  applyOrganizerAndHostKeyResult: vi.fn(),
   enrichMeetingsWithCreatedBy: vi.fn(),
   stripHostKey: vi.fn(),
 }));
@@ -151,7 +164,10 @@ vi.mock('../services/user.service', () => ({
     return userSvc;
   }),
 }));
-vi.mock('../helpers/meeting-attendance.helper', () => ({ attachMeetingRsvpSummaries: attachRsvpSummariesMock }));
+vi.mock('../helpers/meeting-attendance.helper', () => ({
+  attachMeetingRsvpSummaries: attachRsvpSummariesMock,
+  loadMeetingRsvpSummaryPatches: loadRsvpSummaryPatchesMock,
+}));
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: vi.fn(function () {
     return {};
@@ -230,7 +246,13 @@ const { logger } = await import('../services/logger.service');
 const { getEffectiveEmail, getUsernameFromAuth } = await import('../utils/auth-helper');
 
 function buildRes(): Response {
-  const res = { status: vi.fn(() => res), json: vi.fn(() => res), send: vi.fn(() => res), setHeader: vi.fn(() => res) } as unknown as Response;
+  const res = {
+    status: vi.fn(() => res),
+    json: vi.fn(() => res),
+    send: vi.fn(() => res),
+    setHeader: vi.fn(() => res),
+    set: vi.fn(() => res),
+  } as unknown as Response;
   return res;
 }
 
@@ -465,6 +487,131 @@ describe('MeetingController', () => {
 
       const [, forwarded] = meetingSvc.addMeetingRegistrant.mock.calls[0];
       expect(forwarded).not.toHaveProperty('committee_uid');
+    });
+
+    // PCC-1745: the strip above used to be silent — the organizer saw "added" and had no way to know
+    // the guest was not linked to the group they picked. The response now names those guests.
+    describe('guests added without their group (PCC-1745)', () => {
+      beforeEach(() => {
+        meetingSvc.getMeetingById.mockResolvedValue({ project_uid: 'proj-1', committees: [{ uid: V2_COMMITTEE_UID, name: 'Security WG' }] });
+      });
+
+      it('reports guests whose group has no v1 counterpart and logs the occurrence', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID]) });
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'c@example.com' },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(201);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            without_group: [
+              { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' },
+              { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' },
+            ],
+          })
+        );
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({
+            project_uid: 'proj-1',
+            guest_count: 2,
+            no_v1_mapping_count: 2,
+            not_in_meeting_count: 0,
+            group_uids: [V2_COMMITTEE_UID],
+          })
+        );
+      });
+
+      it('reports a guest picked from a group that is not on the meeting, without logging the client UID', async () => {
+        const res = buildRes();
+        const req = buildReq({ body: [{ email: 'a@example.com', committee_uid: 'cmte-v2-someone-elses' }] });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ without_group: [{ email: 'a@example.com', committee_uid: 'cmte-v2-someone-elses' }] }));
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({ not_in_meeting_count: 1, no_v1_mapping_count: 0, group_uids: [] })
+        );
+      });
+
+      it('does not report a guest whose add failed, since that row is already in failures', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID]) });
+        meetingSvc.addMeetingRegistrant.mockImplementation((_req: Request, registrant: { email: string }) =>
+          registrant.email === 'a@example.com' ? Promise.reject(new Error('duplicate')) : Promise.resolve(registrant)
+        );
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ without_group: [{ email: 'b@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' }] })
+        );
+      });
+
+      it('builds the log from the guests that were added, not the ones whose add failed', async () => {
+        meetingSvc.getMeetingById.mockResolvedValue({
+          project_uid: 'proj-1',
+          committees: [
+            { uid: V2_COMMITTEE_UID, name: 'Security WG' },
+            { uid: 'cmte-v2-other', name: 'Other WG' },
+          ],
+        });
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID, 'cmte-v2-other']) });
+        meetingSvc.addMeetingRegistrant.mockImplementation((_req: Request, registrant: { email: string }) =>
+          registrant.email === 'a@example.com' ? Promise.reject(new Error('duplicate')) : Promise.resolve(registrant)
+        );
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: 'cmte-v2-other' },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'c@example.com', committee_uid: 'cmte-v2-not-on-meeting' },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, buildRes(), next);
+
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({ guest_count: 2, no_v1_mapping_count: 1, not_in_meeting_count: 1, group_uids: [V2_COMMITTEE_UID] })
+        );
+      });
+
+      it('leaves without_group off when every group guest kept their group, and for a null committee_uid', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map([[V2_COMMITTEE_UID, V1_COMMITTEE_SFID]]), confirmedUnresolved: new Set() });
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: null },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(expect.not.objectContaining({ without_group: expect.anything() }));
+        expect(logger.warning).not.toHaveBeenCalledWith(req, 'add_meeting_registrants', 'Guests added without their group', expect.anything());
+      });
     });
 
     it('skips the mapping lookup entirely for directly-added guests', async () => {
@@ -829,6 +976,39 @@ describe('MeetingController', () => {
           summary: { total: 12, successful: 11, failed: 1 },
         })
       );
+    });
+  });
+
+  describe('getMeetingById', () => {
+    const meeting = { id: MEETING_ID, uid: MEETING_ID, title: 'Weekly sync', project_uid: 'p-1' };
+
+    beforeEach(() => {
+      vi.mocked(addInvitedStatusToMeeting).mockResolvedValue(meeting as never);
+      vi.mocked(enrichMeetingsWithCreatedBy).mockResolvedValue([meeting] as never);
+    });
+
+    it('returns the meeting revision as the ETag and refuses browser caching of the body', async () => {
+      meetingSvc.getMeetingById.mockImplementationOnce(async (_req, _uid, _type, options) => {
+        options.onEtag('4');
+        return meeting;
+      });
+      const res = buildRes();
+
+      await controller.getMeetingById(buildReq(), res, next);
+
+      expect(res.set).toHaveBeenCalledWith('ETag', '4');
+      expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(res.json).toHaveBeenCalledWith(meeting);
+    });
+
+    it('sets neither header when upstream sent no ETag', async () => {
+      meetingSvc.getMeetingById.mockResolvedValueOnce(meeting);
+      const res = buildRes();
+
+      await controller.getMeetingById(buildReq(), res, next);
+
+      expect(res.set).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith(meeting);
     });
   });
 
@@ -1228,6 +1408,46 @@ describe('MeetingController', () => {
     });
   });
 
+  describe('deleteMeeting', () => {
+    const buildDeleteReq = (body: unknown): Request => buildReq({ params: { uid: MEETING_ID }, body } as Partial<Request>);
+    const fieldsIn = (error: unknown): string[] => ((error as FakeValidationError).validationErrors ?? []).map((e) => e.field);
+
+    beforeEach(() => {
+      meetingSvc.deleteMeeting.mockResolvedValue(undefined);
+    });
+
+    it('forwards a trimmed note and answers 204', async () => {
+      const res = buildRes();
+
+      await controller.deleteMeeting(buildDeleteReq({ note: '  Series ended ' }), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.deleteMeeting).toHaveBeenCalledWith(expect.anything(), MEETING_ID, 'Series ended');
+      expect(res.status).toHaveBeenCalledWith(204);
+    });
+
+    it.each([[undefined], [{}], [{ note: null }], [{ note: '   ' }]])('deletes without a note for body %o', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.deleteMeeting).toHaveBeenCalledWith(expect.anything(), MEETING_ID, undefined);
+    });
+
+    it.each([[{ note: 42 }], [{ note: 'x'.repeat(4001) }]])('rejects %o without calling upstream', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(meetingSvc.deleteMeeting).not.toHaveBeenCalled();
+      expect(fieldsIn(vi.mocked(next).mock.calls[0][0])).toEqual(['note']);
+    });
+
+    it.each([[['note']], ['reason'], [42]])('rejects the non-object body %o without calling upstream', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(meetingSvc.deleteMeeting).not.toHaveBeenCalled();
+      expect(fieldsIn(vi.mocked(next).mock.calls[0][0])).toEqual(['body']);
+    });
+  });
+
   describe('updateOccurrence', () => {
     const OCCURRENCE_ID = '1893456000';
     const futureStart = (): string => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -1248,8 +1468,22 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: start, duration: 45, recurrence: { type: 2 } }), res, next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 }, undefined);
       expect(res.status).toHaveBeenCalledWith(204);
+    });
+
+    it('forwards the If-Match the client sent, which is the meeting ETag its form was built from', async () => {
+      const start = futureStart();
+
+      await controller.updateOccurrence(
+        buildReq({ params: { uid: MEETING_ID, occurrenceId: OCCURRENCE_ID }, body: { start_time: start, duration: 45 } } as Partial<Request>, {
+          'if-match': '3',
+        }),
+        buildRes(),
+        next
+      );
+
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 }, '3');
     });
 
     it('forwards a trimmed title and agenda when they are sent', async () => {
@@ -1262,12 +1496,18 @@ describe('MeetingController', () => {
       );
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, {
-        start_time: start,
-        duration: 45,
-        title: 'Special session',
-        description: 'Demo day',
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        {
+          start_time: start,
+          duration: 45,
+          title: 'Special session',
+          description: 'Demo day',
+        },
+        undefined
+      );
     });
 
     // Upstream drops an empty agenda, so accepting one would answer 204 for a change that never happens.
@@ -1290,11 +1530,17 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: ownStart, duration: 30, title: 'Live demo' }, liveOccurrenceId), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, liveOccurrenceId, {
-        start_time: ownStart,
-        duration: 30,
-        title: 'Live demo',
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        liveOccurrenceId,
+        {
+          start_time: ownStart,
+          duration: 30,
+          title: 'Live demo',
+        },
+        undefined
+      );
     });
 
     it('rejects a start time in the past without calling upstream', async () => {
@@ -1342,17 +1588,29 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: start, duration: 30 }), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, {
-        start_time: new Date(start).toISOString(),
-        duration: 30,
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        {
+          start_time: new Date(start).toISOString(),
+          duration: 30,
+        },
+        undefined
+      );
     });
 
     it('accepts a 10-hour occurrence, the v2 composer maximum', async () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: futureStart(), duration: 600 }), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, expect.objectContaining({ duration: 600 }));
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        expect.objectContaining({ duration: 600 }),
+        undefined
+      );
     });
 
     it.each([[0], [4], [601], [30.5], ['30'], [undefined]])('rejects duration %s', async (duration) => {
@@ -1633,19 +1891,38 @@ describe('MeetingController', () => {
       meetingSvc.getMeetings.mockResolvedValue({ data: listed, page_token: 'next' });
       userSvc.getUserMeetingRegistrations.mockResolvedValue(new Map([['meeting-a', false]]));
       userSvc.attachViewerRsvps.mockResolvedValue(new Set());
+      userSvc.loadViewerRsvps.mockResolvedValue(null);
       attachRsvpSummariesMock.mockResolvedValue(summarized);
     });
 
     it('adds the viewer RSVP and organizer summaries when included, without forwarding include upstream', async () => {
+      const lookup = { userRsvps: [], activeRegistrants: {} };
+      userSvc.loadViewerRsvps.mockResolvedValue(lookup);
       const res = buildRes();
 
       await controller.getMeetings(buildReq({ query: { include: 'viewer_rsvp, attendance', project_uid: 'p1' } }), res, next);
 
       expect(meetingSvc.getMeetings).toHaveBeenCalledWith(expect.anything(), { project_uid: 'p1' }, 'v1_meeting', true);
       const rows = [{ id: 'meeting-a', organizer: true, invited: true, invited_via_committee: false }];
-      expect(userSvc.attachViewerRsvps).toHaveBeenCalledWith(expect.anything(), rows, 'get_meetings');
+      expect(userSvc.attachViewerRsvps).toHaveBeenCalledWith(expect.anything(), rows, 'get_meetings', expect.any(Promise));
+      await expect(userSvc.attachViewerRsvps.mock.calls[0][3]).resolves.toBe(lookup);
       expect(attachRsvpSummariesMock).toHaveBeenCalledWith(expect.anything(), rows);
       expect(res.json).toHaveBeenCalledWith({ data: summarized, page_token: 'next' });
+    });
+
+    it('starts the viewer RSVP walk before the meeting list answers', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      meetingSvc.getMeetings.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const res = buildRes();
+
+      const done = controller.getMeetings(buildReq({ query: { include: 'viewer_rsvp' } }), res, next);
+      await Promise.resolve();
+
+      expect(userSvc.loadViewerRsvps).toHaveBeenCalledTimes(1);
+      answer({ data: listed, page_token: undefined });
+      await done;
+      expect(userSvc.loadViewerRsvps).toHaveBeenCalledTimes(1);
+      expect(attachRsvpSummariesMock).not.toHaveBeenCalled();
     });
 
     it('runs neither lookup without include', async () => {
@@ -1654,8 +1931,96 @@ describe('MeetingController', () => {
       await controller.getMeetings(buildReq({ query: {} }), res, next);
 
       expect(userSvc.attachViewerRsvps).not.toHaveBeenCalled();
+      expect(userSvc.loadViewerRsvps).not.toHaveBeenCalled();
       expect(attachRsvpSummariesMock).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith({ data: [{ id: 'meeting-a', organizer: true, invited: true, invited_via_committee: false }], page_token: 'next' });
     });
+  });
+
+  describe('getMeetingRsvpSummaries', () => {
+    const patch = { rsvp_summary: { invited: 2, yes: 1, maybe: 0, no: 0, no_response: 1 }, occurrences: {} };
+
+    beforeEach(() => {
+      meetingSvc.getMeetingsByIds.mockReset().mockResolvedValue([{ id: 'm-1', organizer: true }]);
+      loadRsvpSummaryPatchesMock.mockReset().mockResolvedValue(new Map([['m-1', patch]]));
+    });
+
+    it('re-reads the listed meetings and returns their counts by meeting id', async () => {
+      const res = buildRes();
+
+      await controller.getMeetingRsvpSummaries(buildReq({ query: { meeting_ids: 'm-1, m-2,m-1' } }), res, next);
+
+      expect(meetingSvc.getMeetingsByIds).toHaveBeenCalledWith(expect.anything(), ['m-1', 'm-2']);
+      expect(loadRsvpSummaryPatchesMock).toHaveBeenCalledWith(expect.anything(), [{ id: 'm-1', organizer: true }]);
+      expect(res.json).toHaveBeenCalledWith({ data: { 'm-1': patch } });
+    });
+
+    it.each([
+      ['no ids', ''],
+      ['an id that is not a meeting id', 'm-1,project_uid:p1'],
+      ['more ids than one request takes', Array.from({ length: 51 }, (_, i) => `m-${i}`).join(',')],
+    ])('rejects %s without reading upstream', async (_case, meetingIds) => {
+      await controller.getMeetingRsvpSummaries(buildReq({ query: { meeting_ids: meetingIds } }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation failed for meeting_ids' }));
+      expect(meetingSvc.getMeetingsByIds).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('MeetingController attachment ETag and If-Match', () => {
+  let controller: InstanceType<typeof MeetingController>;
+  const next = vi.fn();
+  const attachmentReq = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) =>
+    buildReq({ params: { uid: MEETING_ID, attachmentId: 'att-1' } as never, body }, headers);
+
+  beforeEach(() => {
+    controller = new MeetingController();
+    next.mockReset();
+    meetingSvc.getMeetingAttachmentInfo.mockReset();
+    meetingSvc.updateMeetingAttachment.mockReset();
+  });
+
+  it('returns the attachment ETag with no-store when upstream sent one, 0 included', async () => {
+    meetingSvc.getMeetingAttachmentInfo.mockImplementation(async (_req: unknown, _uid: string, _att: string, options: { onEtag: (v: string) => void }) => {
+      options.onEtag('0');
+      return { uid: 'att-1' };
+    });
+    const res = buildRes();
+
+    await controller.getMeetingAttachment(attachmentReq(), res, next);
+
+    expect(res.set).toHaveBeenCalledWith('ETag', '0');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: 'att-1' });
+  });
+
+  it('sets no ETag headers when upstream sent none', async () => {
+    meetingSvc.getMeetingAttachmentInfo.mockResolvedValue({ uid: 'att-1' });
+    const res = buildRes();
+
+    await controller.getMeetingAttachment(attachmentReq(), res, next);
+
+    expect(res.set).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ uid: 'att-1' });
+  });
+
+  it('forwards the caller If-Match on the update', async () => {
+    meetingSvc.updateMeetingAttachment.mockResolvedValue(undefined);
+    const body = { type: 'link', category: 'Other', name: 'Agenda' };
+    const res = buildRes();
+
+    await controller.updateMeetingAttachment(attachmentReq({ 'if-match': '7' }, body), res, next);
+
+    expect(meetingSvc.updateMeetingAttachment).toHaveBeenCalledWith(expect.anything(), MEETING_ID, 'att-1', body, '7');
+    expect(res.status).toHaveBeenCalledWith(204);
+  });
+
+  it('passes no If-Match when the caller sent none', async () => {
+    meetingSvc.updateMeetingAttachment.mockResolvedValue(undefined);
+
+    await controller.updateMeetingAttachment(attachmentReq({}, { type: 'link', category: 'Other', name: 'Agenda' }), buildRes(), next);
+
+    expect(meetingSvc.updateMeetingAttachment.mock.calls[0][4]).toBeUndefined();
   });
 });

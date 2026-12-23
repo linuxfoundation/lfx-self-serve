@@ -15,6 +15,10 @@ export class ProfileSavedFieldsService {
   private readonly saved = signal<Partial<UserMetadata>>({});
 
   public readonly fields: Signal<Partial<UserMetadata>> = this.saved.asReadonly();
+  /** A photo upload or removal in flight, from any page: the Profile page and Personal information each hold their own profile
+   * service, so the photo writes are tracked here, where both see them and neither can start one over the other. */
+  public readonly avatarUploading = signal(false);
+  public readonly avatarRemoving = signal(false);
 
   /** Records a save. Keys left undefined were not sent, so the stored value stands; a cleared field is '' and is kept. */
   public record(metadata: Partial<UserMetadata>): void {

@@ -2,10 +2,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <div class="flex flex-col gap-5 px-1" data-testid="add-member-dialog">
-  @if (isDirectAdd()) {
+  @if (handsOffToImport()) {
+    <p class="text-sm text-gray-500">As a group admin you're adding members directly, with no acceptance step.</p>
+  } @else if (isDirectAdd()) {
     <p class="text-sm text-gray-500">
-      As a group admin you're adding members directly — they're in immediately, no acceptance needed. No notification email is sent by default; check the option
-      below to send one.
+      As a group admin you're adding members directly — they're in immediately, no acceptance needed. A notification email is sent by default; clear the option
+      below to add them quietly.
     </p>
   } @else {
     <p class="text-sm text-gray-500">
@@ -49,14 +51,24 @@
 
   <!-- ── Find existing people (typeahead autofill, optional) ──────────────────── -->
   <div class="flex flex-col gap-2">
-    <label class="block text-sm font-medium text-gray-700">Find existing people <span class="text-gray-400 font-normal">(optional)</span></label>
+    <div class="flex flex-col gap-1">
+      <label class="block text-sm font-medium text-gray-700">Find people <span class="text-gray-400 font-normal">(optional)</span></label>
+      <p id="add-member-search-help" class="text-xs text-gray-500" data-testid="add-member-search-help">
+        {{ groupsHelp }}
+        @if (canLookupAccounts()) {
+          {{ lookupHelp }}
+        }
+      </p>
+    </div>
     <lfx-input-text
       [form]="searchForm"
       control="query"
-      placeholder="Search by name or email…"
+      [placeholder]="searchPlaceholder()"
+      describedBy="add-member-search-help"
       icon="fa-light fa-search"
       styleClass="w-full"
       size="small"
+      data-dd-privacy="mask"
       dataTest="add-member-search-input"></lfx-input-text>
 
     @if (searchLoading()) {
@@ -74,10 +86,18 @@
     }
 
     @if (!searchLoading() && searchResults().length > 0) {
-      <ul class="flex flex-col gap-1 max-h-60 overflow-y-auto" role="listbox" aria-label="Search results" data-testid="add-member-results">
-        @for (result of searchResults(); track result.email) {
+      <!-- data-dd-privacy="mask": directory matches show member names and emails; keep them out of Session Replay (and data-dd-action-name on each row
+             keeps them out of click-action names). Row test ids are positional, never the email. -->
+      <ul
+        class="flex flex-col gap-1 max-h-60 overflow-y-auto"
+        role="listbox"
+        aria-label="Search results"
+        data-dd-privacy="mask"
+        data-testid="add-member-results">
+        @for (result of searchResults(); track result.email; let index = $index) {
           <li
             role="option"
+            data-dd-action-name="Select member search result"
             [attr.aria-disabled]="result.alreadyMember || result.alreadyInvited || result.added"
             [attr.aria-selected]="result.added"
             (click)="addEmail(result)"
@@ -90,7 +110,7 @@
                 ? 'border-gray-100 bg-gray-50 opacity-60 cursor-not-allowed'
                 : 'border-gray-200 bg-white hover:bg-blue-50 hover:border-blue-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400'
             "
-            [attr.data-testid]="'add-member-result-' + result.email">
+            [attr.data-testid]="'add-member-result-' + index">
             <div
               class="flex-none w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold select-none"
               [ngClass]="result | userAvatarColor"
@@ -102,12 +122,13 @@
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-sm font-medium text-gray-900 truncate">{{ result.first_name }} {{ result.last_name }}</span>
                 @if (result.lfAccount) {
-                  <span class="inline-flex items-center gap-1 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded px-1.5 py-0.5">
-                    <i class="fa-light fa-shield-check text-[10px]" aria-hidden="true"></i> LF Account
-                  </span>
+                  <lfx-lf-account-badge [attr.data-testid]="'add-member-result-lf-account-' + index" />
                 }
               </div>
               <span class="text-sm text-gray-500 truncate">{{ result.email }}</span>
+              @if (!result.lfAccount) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'add-member-result-unlinked-' + index">{{ unlinkedNote() }}</span>
+              }
             </div>
 
             @if (result.added) {
@@ -125,8 +146,9 @@
     }
 
     @if (!searchLoading() && searchResults().length === 0 && queryValue().length >= 2) {
-      <p class="text-xs text-gray-400">
-        No matches for "{{ queryValue() }}". You can still {{ isDirectAdd() ? 'add them' : 'invite them' }} by typing their email below.
+      <!-- data-dd-privacy="mask": the message echoes the typed query, which can be a person's full email; keep it out of Session Replay. -->
+      <p class="text-xs text-gray-400" data-dd-privacy="mask" data-testid="add-member-search-empty">
+        {{ emptyTitle() }}. {{ emptyNoAccountNote }} {{ emptyByEmail() }}
       </p>
     }
   </div>
@@ -141,9 +163,11 @@
         [rows]="5"
         placeholder="name@example.com, another@example.com — or one address per line"
         styleClass="w-full"
+        data-dd-privacy="mask"
         dataTest="add-member-emails"></lfx-textarea>
 
-      <div class="flex flex-col gap-1 text-xs" data-testid="add-member-preview">
+      <!-- data-dd-privacy="mask": the preview echoes entered addresses (invalid ones are listed verbatim); keep them out of Session Replay. -->
+      <div class="flex flex-col gap-1 text-xs" data-dd-privacy="mask" data-testid="add-member-preview">
         @if (categorized().toInvite.length > 0) {
           <span class="text-emerald-600 font-medium">
             <i class="fa-light fa-{{ isDirectAdd() ? 'user-plus' : 'paper-plane' }}" aria-hidden="true"></i>
@@ -167,13 +191,24 @@
       </div>
     </div>
 
-    @if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
+    @if (handsOffToImport()) {
+      <p class="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800" role="status" data-testid="add-member-import-handoff">
+        For this many people, review them in Import members: we fill in the names we can find, and you type the rest. Notification emails are off there unless
+        you tick the box.
+      </p>
+      @if (importReportBlocks()) {
+        <p class="text-sm text-amber-700" role="alert" data-testid="add-member-import-report-blocks">
+          This group has an import report. Dismiss it on the Members tab first.
+        </p>
+      }
+    } @else if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
       <div class="flex flex-col gap-3" data-testid="add-member-names">
         <p class="text-xs text-gray-500">
           Review each person's first and last name before adding them. Names from search or a meeting are filled in when available.
         </p>
         @for (nameForm of memberNamesForm.controls; track nameForm; let index = $index) {
-          <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-testid="add-member-name-row">
+          <!-- data-dd-privacy="mask": the legend email and the prefilled first/last names are member identity; keep them out of Session Replay. -->
+          <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-dd-privacy="mask" data-testid="add-member-name-row">
             <legend class="break-all px-1 text-sm font-medium text-gray-700">{{ nameForm.controls.email.value }}</legend>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="flex flex-col gap-1">
@@ -296,14 +331,19 @@
       </div>
     }
 
-    @if (isDirectAdd()) {
+    @if (isDirectAdd() && !handsOffToImport()) {
       <lfx-checkbox [form]="form" control="send_notification" label="Send notification email" data-testid="add-member-send-notification"></lfx-checkbox>
     }
   </div>
 
   <!-- ── Footer ───────────────────────────────────────────────────────────────── -->
   <div class="flex flex-col gap-3 pt-6 mt-1 border-t border-gray-100">
-    @if (isDirectAdd()) {
+    @if (handsOffToImport()) {
+      <p class="text-xs text-gray-500 flex items-center gap-1.5" data-testid="add-member-footer-hint">
+        <i class="fa-light fa-list-check flex-none" aria-hidden="true"></i>
+        <span>Nothing is added until you confirm in the next step.</span>
+      </p>
+    } @else if (isDirectAdd()) {
       <p class="text-xs text-gray-500 flex items-center gap-1.5" data-testid="add-member-footer-hint">
         <i class="fa-light fa-user-plus flex-none" aria-hidden="true"></i>
         <span

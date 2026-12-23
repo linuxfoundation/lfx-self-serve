@@ -28,6 +28,7 @@ import {
   type OrgClaDesigneeRequest,
   type OrgClaInvalidateAcknowledgmentRequest,
   type OrgClaInvalidationReason,
+  type OrgClaManager,
   type OrgClaManagerAddRequest,
   type OrgClaPermissionCheckRequest,
   type OrgClaSignRequest,
@@ -46,7 +47,8 @@ import {
 } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { resolveOrgLensEdit } from '../helpers/org-lens-edit-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
@@ -922,29 +924,26 @@ export class OrgClasController {
 
     try {
       const { orgUid, signatureId } = await this.requireAgreementContext(req, 'add_org_cla_manager');
+      const request = this.managerAddRequest(req, 'add_org_cla_manager');
 
-      const body = (req.body ?? {}) as Partial<OrgClaManagerAddRequest>;
-      const validation = validateOrgClaManagerAdd(body);
-      if (hasOrgClaManagerAddErrors(validation)) {
-        throw ServiceValidationError.fromFieldErrors(validation as Record<string, string>, 'Validation failed', { operation: 'add_org_cla_manager' });
-      }
+      const manager = await this.orgClaService.addManager(req, orgUid, signatureId, request);
+      this.sendAddedManager(req, res, 'add_org_cla_manager', startTime, orgUid, signatureId, manager);
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      const manager = await this.orgClaService.addManager(req, orgUid, signatureId, {
-        firstName: body.firstName!.trim(),
-        lastName: body.lastName!.trim(),
-        email: body.email!.trim(),
-      });
+  // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers/initial
+  public async addInitialManager(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'add_org_cla_initial_manager');
 
-      res.setHeader('Cache-Control', 'no-store');
+    try {
+      const { orgUid, signatureId } = await this.requireAgreementContext(req, 'add_org_cla_initial_manager');
+      await this.assertOrgLensEditor(req, orgUid, 'add_org_cla_initial_manager');
+      const request = this.managerAddRequest(req, 'add_org_cla_initial_manager');
 
-      if (!manager) {
-        logger.success(req, 'add_org_cla_manager', startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
-        res.status(404).json({ message: 'Agreement not found' });
-        return;
-      }
-
-      logger.success(req, 'add_org_cla_manager', startTime, { org_uid: orgUid, signature_id: signatureId });
-      res.status(201).json(manager);
+      const manager = await this.orgClaService.addInitialManager(req, orgUid, signatureId, request);
+      this.sendAddedManager(req, res, 'add_org_cla_initial_manager', startTime, orgUid, signatureId, manager);
     } catch (error) {
       next(error);
     }
@@ -1062,5 +1061,55 @@ export class OrgClasController {
     }
 
     return { orgUid, signatureId };
+  }
+
+  private managerAddRequest(req: Request, operation: string): OrgClaManagerAddRequest {
+    const body = (req.body ?? {}) as Partial<OrgClaManagerAddRequest>;
+    const validation = validateOrgClaManagerAdd(body);
+    if (hasOrgClaManagerAddErrors(validation)) {
+      throw ServiceValidationError.fromFieldErrors(validation as Record<string, string>, 'Validation failed', { operation });
+    }
+
+    return { firstName: body.firstName!.trim(), lastName: body.lastName!.trim(), email: body.email!.trim() };
+  }
+
+  private sendAddedManager(
+    req: Request,
+    res: Response,
+    operation: string,
+    startTime: number,
+    orgUid: string,
+    signatureId: string,
+    manager: OrgClaManager | null
+  ): void {
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (!manager) {
+      logger.success(req, operation, startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
+      res.status(404).json({ message: 'Agreement not found' });
+      return;
+    }
+
+    logger.success(req, operation, startTime, { org_uid: orgUid, signature_id: signatureId });
+    res.status(201).json(manager);
+  }
+
+  private async assertOrgLensEditor(req: Request, orgUid: string, operation: string): Promise<void> {
+    const decision = await resolveOrgLensEdit(req, orgUid, operation);
+    if (decision.kind === 'allowed') {
+      return;
+    }
+    if (decision.kind === 'unverifiable') {
+      throw new MicroserviceError("Couldn't verify your permissions right now. Please try again.", 503, 'ROLE_GRANTS_UNAVAILABLE', {
+        operation,
+        service: 'LFX_V2_SERVICE',
+        ...(decision.path ? { path: decision.path } : {}),
+        originalError: decision.error instanceof Error ? decision.error : undefined,
+      });
+    }
+    throw new MicroserviceError('You do not have permission to manage this company.', 403, 'FORBIDDEN', {
+      operation,
+      service: 'LFX_V2_MEMBER_SERVICE',
+    });
   }
 }

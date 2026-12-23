@@ -54,7 +54,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 
 /**
- * `#churn` — the selected year's revenue churn, logo churn and dues lost, over one of the members lost, the loss by tier
+ * `#churn` — the selected year's revenue churn, logo churn and value lost, over one of the members lost, the loss by tier
  * or the trend. Every year is read once and re-projected per period; Members lost pages and sorts server-side.
  */
 @Component({

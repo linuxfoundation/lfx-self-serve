@@ -4,7 +4,9 @@
 import type { OrgCommitFilters, OrgCountUnit, OrgProjectScope } from './org-commit-filters.interface';
 import type { OrgAccessBadgeState } from './org-lens-access.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
+import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactRole, OrgKeyContactRolePillVm } from './org-people-key-contacts.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 /** Tab identifier for the Org People page tab strip. */
 export type PeopleTabId = 'all' | 'board' | 'committee' | 'contacts' | 'contributors' | 'events' | 'training' | 'access';
@@ -38,6 +40,15 @@ export type OrgEmploymentFilter = OrgAllEmployeeEmploymentFilter;
 /** Whether a People tab or the Code Contributions page keeps people marked as CDP team members (lfx-self-serve#4685). */
 export type OrgTeamMembersFilter = 'include' | 'exclude';
 
+/** Whether People → Contributors lists everyone with code (`all`) or only people holding at least one maintainer role (`only`; lfx-self-serve#7359). */
+export type OrgMaintainersFilter = 'all' | 'only';
+
+/** Dropdown option for the maintainers filter. */
+export interface OrgMaintainersOption {
+  label: string;
+  value: OrgMaintainersFilter;
+}
+
 /** Dropdown option for the team members filter. */
 export interface OrgTeamMembersOption {
   label: string;
@@ -66,6 +77,10 @@ export interface OrgLensOrgScope {
   insightsOrgName: string | null;
   /** Distinct organizations with code activity on the account in two years. */
   relatedOrgCount: number;
+  /** Roll-up only: the companies with no Insights organization, which count all their related organizations under `insights`. */
+  organizationsWithoutInsightsOrg?: OrgLensRowOrganization[];
+  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 /** The account's CDP team members, as the server reads them for a Team members pick (lfx-self-serve#4685). */
@@ -83,7 +98,7 @@ export type OrgAllEmployeeVotingStatus = 'Voting' | 'Non-voting' | 'Observer';
 export type OrgAllEmployeeTrainingStatus = 'Certified' | 'Enrolled';
 
 /** Sortable column on the All Employees table. */
-export type OrgAllEmployeeSortColumn = 'name' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
+export type OrgAllEmployeeSortColumn = 'name' | 'company' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
 
 /** Sort direction — `1` ascending, `-1` descending. */
 export type OrgAllEmployeeSortDirection = 1 | -1;
@@ -179,6 +194,7 @@ export interface OrgAllEmployeeRow {
    * listed only under the filter's `all`.
    */
   companyEmailStatus?: OrgAllEmployeeCompanyEmailStatus;
+  organization?: OrgLensRowOrganization;
 }
 
 /** A row's company-email status (see {@link OrgAllEmployeeRow.companyEmailStatus}). */
@@ -202,11 +218,19 @@ export interface OrgAllEmployeeKeyContactOption {
   value: OrgAllEmployeeKeyContactFilter;
 }
 
+export interface OrgAllEmployeeRosterView {
+  showCurrent: boolean;
+  showFormer: boolean;
+  showUnclassified: boolean;
+}
+
 /** Pre-decorated All Employees row — wire shape plus per-row derivatives baked once so the template stays method-free. */
 export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
+  rowKey: string;
+  detailKey: string;
   initials: string;
   avatarColorClass: string;
-  /** Composite `personKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
+  /** Composite `rowKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
   avatarKey: string;
   /** Org Lens access for the current org, or `null` when the employee has no access record. Drives the access cell badge. */
   access: OrgAccessBadgeState | null;
@@ -216,6 +240,7 @@ export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
   keyContactRolePills: OrgKeyContactRolePillVm[];
   /** Tooltip text listing every key-contact role, shown on the multi-role count chip. Empty when fewer than two roles. */
   keyContactRolesTooltip: string;
+  nameTooltip: string;
   /** Precomputed `<tr>` class list — keeps the template free of conditional class bindings on every cell. */
   rowClass: string;
   /**
@@ -257,6 +282,38 @@ export interface OrgAllEmployeesResponse {
    * Absent when there are none.
    */
   unclassifiedUsernames?: string[];
+  unclassifiedUsernamesByAccount?: Record<string, string[]>;
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange | null;
+  readonly filters: OrgCommitFilters;
+  readonly teamMembers: OrgTeamMembersFilter;
+  readonly orgScope: OrgScopeFilter;
+}
+
+export interface OrgPeopleFamilyFormerQuery extends OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange;
+}
+
+export interface OrgPeopleLiveDirectoryRead {
+  response: OrgAllEmployeesResponse;
+  complete: boolean;
+}
+
+export interface OrgPeopleCompanyEmailResolution {
+  response: OrgAllEmployeesResponse;
+  uncoveredUsernames: number;
+  uncoveredKeyContacts: number;
 }
 
 // Detail (chevron expand) ----------------------------------------------------
@@ -359,9 +416,10 @@ export type OrgCompanyEmailsStatus = 'resolved' | 'unavailable' | 'failed';
  * the warehouse, or a key contact whose records name no LF username — not a claim that the person has no LF account.
  * `unconfirmed`: a username the warehouse does not know (or that names more than one LF account), a client-supplied
  * username not proven to be in the org, or a key-contact lookup without an agreed username, finished without a
- * qualifying address.
+ * qualifying address. `no_company_account`: a CDP company (lfx-self-serve#2092), which has no Salesforce account and no
+ * company addresses to show (set client-side; no request is made).
  */
-export type OrgCompanyEmailsUnavailableReason = 'no_identity' | 'unlinked_identity' | 'unconfirmed';
+export type OrgCompanyEmailsUnavailableReason = 'no_identity' | 'unlinked_identity' | 'unconfirmed' | 'no_company_account';
 
 /**
  * Response for the company-emails lookups, keyed on a person key, an LF username or key-contact record ids, and never

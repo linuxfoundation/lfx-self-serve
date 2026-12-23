@@ -632,6 +632,8 @@ export interface MktgPendingDocumentRun {
   agentId: string;
   projectUid: string;
   documentId: string;
+  /** Public opaque selector of the tracked run, when the server recorded one; never a capability. */
+  runId?: string;
   sessionId: string;
   ownerToken: string;
   savedAt: string;
@@ -641,6 +643,9 @@ export interface MktgPendingDocumentRun {
    */
   waitStartedAt?: string;
 }
+
+/** Reads this browser's capability for a run's document (the pending-document store); null where it holds none. */
+export type MktgRunCapabilityLookup = (project: string, documentId: string) => Pick<MktgPendingDocumentRun, 'agentId'> | null;
 
 /** Response of an agent's `generate` endpoint — the session to poll. */
 export interface MktgRunSessionResponse {

@@ -5,7 +5,7 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import {
   EMPTY_ORG_EVENTS_RESPONSE,
   ORG_EVENTS_PARTICIPATION_UPCOMING_NOTE,
@@ -109,12 +109,16 @@ async function render(
       { provide: EventsService, useValue: eventsService },
       MessageService,
       { provide: IntercomService, useValue: { show: vi.fn() } },
-      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+      {
+        provide: OrgRoleGrantsService,
+        useValue: { correlationId: signal(null), loaded: signal(false), loadedAtMs: signal(null), editorSet: signal(new Set<string>()) },
+      },
       {
         provide: OrgLensEmptyStateService,
         useValue: {
           pageState,
           hasPageState: computed(() => pageState() !== null),
+          employerName: signal(null),
           pageReady: signal(true),
           settled: signal(settled),
           retrying: signal(false),
@@ -146,6 +150,15 @@ describe('OrgEventsDashboardComponent', () => {
       range: '730d',
       company: '',
     });
+  });
+
+  it('asks for company codes for one company only, never a roll-up (#7721)', async () => {
+    const single = await render(null);
+    expect(single.el.querySelector('lfx-org-company-codes')).not.toBeNull();
+
+    TestBed.resetTestingModule();
+    const rollUp = await render(null, { rollUp: true });
+    expect(rollUp.el.querySelector('lfx-org-company-codes')).toBeNull();
   });
 
   it('replaces the page with the contractor-no-grant state and neither names the organization nor reads its events', async () => {
@@ -196,6 +209,40 @@ describe('OrgEventsDashboardComponent', () => {
       range: '90d',
       company: '',
     });
+  });
+
+  it('restores the status from the URL, selects it in the filter and sends it on the Past tab', async () => {
+    const { eventsService, component } = await render(null, { query: { tab: 'past', status: 'speaker-accepted' } });
+
+    expect(component.selectedStatus()).toBe('speaker-accepted');
+    const [, params] = eventsService.getOrgEvents.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    expect(params).toMatchObject({ isPast: true, status: 'speaker-accepted' });
+  });
+
+  it('ignores a status the filter does not offer', async () => {
+    const { eventsService, component } = await render(null, { query: { tab: 'past', status: 'bogus' } });
+
+    expect(component.selectedStatus()).toBeNull();
+    const [, params] = eventsService.getOrgEvents.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    expect(params['status'] ?? null).toBeNull();
+  });
+
+  it('writes a picked status to the URL', async () => {
+    const { component } = await render(null, { query: { tab: 'past' } });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    component.selectedStatus.set('registered');
+    TestBed.tick();
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { status: 'registered' }, queryParamsHandling: 'merge' }));
+  });
+
+  it('drops ?status= from the URL when the status goes back to the default', async () => {
+    const { component } = await render(null, { query: { tab: 'past', status: 'registered' } });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    component.selectedStatus.set(null);
+    TestBed.tick();
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { status: null } }));
   });
 
   it('defaults Count to All, and sends a Count of All on the Past tab', async () => {

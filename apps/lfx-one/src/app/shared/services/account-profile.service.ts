@@ -30,7 +30,9 @@ export class AccountProfileService {
 
   public readonly loading = signal(false);
   public readonly failed = signal(false);
-  public readonly avatarUploading = signal(false);
+  // Shared app-wide, so a photo write started on one page holds the photo buttons on the other.
+  public readonly avatarUploading = this.savedFieldsStore.avatarUploading;
+  public readonly avatarRemoving = this.savedFieldsStore.avatarRemoving;
   /** Every field saved this session, newest value each, shared app-wide so the Profile page shows saves made here (#6082). */
   public readonly savedFields: Signal<Partial<UserMetadata>> = this.savedFieldsStore.fields;
   /** The fetched profile with every save made since laid over it; `null` until the first fetch lands. */
@@ -100,7 +102,28 @@ export class AccountProfileService {
           this.applySaved({ picture: response.public_url });
           this.toast.show({ variant: 'dark', message: AVATAR_UPLOAD_COPY.updated });
         },
-        error: (error: HttpErrorResponse) => this.onAvatarUploadError(error, authorize),
+        error: (error: HttpErrorResponse) => this.onAvatarError(error, authorize, AVATAR_UPLOAD_COPY.failed),
+      });
+  }
+
+  /**
+   * Removes the profile photo at once, so LFX shows the user's initials, and says so in a toast. Nothing happens while
+   * impersonating. When the change needs Flow C authorization, `authorize` gets the URL to leave for instead.
+   */
+  public removeAvatar(authorize: (authorizeUrl: string) => void): void {
+    if (this.userService.impersonating()) return;
+
+    this.avatarRemoving.set(true);
+    // Not tied to a page, like an upload: leaving must not drop the removal the user asked for.
+    this.userService
+      .deleteProfilePicture()
+      .pipe(finalize(() => this.avatarRemoving.set(false)))
+      .subscribe({
+        next: () => {
+          this.applySaved({ picture: '' });
+          this.toast.show({ variant: 'dark', message: AVATAR_UPLOAD_COPY.removed });
+        },
+        error: (error: HttpErrorResponse) => this.onAvatarError(error, authorize, AVATAR_UPLOAD_COPY.removeFailed),
       });
   }
 
@@ -115,13 +138,13 @@ export class AccountProfileService {
     };
   }
 
-  private onAvatarUploadError(error: HttpErrorResponse, authorize: (authorizeUrl: string) => void): void {
+  private onAvatarError(error: HttpErrorResponse, authorize: (authorizeUrl: string) => void, failed: string): void {
     const authorizeUrl = error.error?.authorize_url;
     if (error.status === 403 && error.error?.error === 'management_token_required' && typeof authorizeUrl === 'string' && authorizeUrl) {
       authorize(authorizeUrl);
       return;
     }
     const impersonating = error.status === 403 && error.error?.code === 'IMPERSONATION_READ_ONLY';
-    this.toast.show({ variant: 'error', message: impersonating ? AVATAR_UPLOAD_COPY.impersonating : AVATAR_UPLOAD_COPY.failed });
+    this.toast.show({ variant: 'error', message: impersonating ? AVATAR_UPLOAD_COPY.impersonating : failed });
   }
 }

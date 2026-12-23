@@ -100,9 +100,11 @@
         [attr.data-testid]="'mentorship-program-detail-tab-' + tab.value">
         <span class="inline-flex items-center gap-2">
           {{ tab.label }}
-          <span class="inline-flex min-w-5 items-center justify-center rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600">
-            {{ tab.count }}
-          </span>
+          @if (tab.count !== null) {
+            <span class="inline-flex min-w-5 items-center justify-center rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600">
+              {{ tab.count }}
+            </span>
+          }
         </span>
         @if (activeTab() === tab.value) {
           <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 rounded-full"></div>

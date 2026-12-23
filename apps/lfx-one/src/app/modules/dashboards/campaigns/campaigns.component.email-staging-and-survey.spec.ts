@@ -58,7 +58,7 @@ describe('CampaignsComponent — email delivery channel', () => {
     selectedEmailTab: WritableSignal<Exclude<CampaignTab, 'optimization'>>;
     briefOutput: WritableSignal<CampaignBriefOutput | null>;
     emailBriefOutput: WritableSignal<CampaignBriefOutput | null>;
-    emailTabs: readonly CampaignTabOption[];
+    emailTabs: () => readonly CampaignTabOption[];
     tabs: readonly CampaignTabOption[];
     isEmail: Signal<boolean>;
     selectTab(tab: CampaignTab, owner: CampaignDeliveryType): void;
@@ -70,6 +70,7 @@ describe('CampaignsComponent — email delivery channel', () => {
     emailCopy: WritableSignal<EmailBriefCopy | null>;
     emailCtaDestination: Signal<string>;
     generatedDestinations: Signal<string[]>;
+    emailExtractedLinks: Signal<string[]>;
     emailBodyHtmlPreview: Signal<string>;
     emailCtaUnlinkedLabel: Signal<string>;
     emailHeroImageHost: Signal<string>;
@@ -1206,6 +1207,29 @@ describe('CampaignsComponent — email delivery channel', () => {
       await internals().onStageEmailSend();
 
       expect(internals().emailStaging()).toBe('done');
+      expect(internals().emailStagingMessage()).toBe('Draft created in HubSpot. Review and send it from there.');
+    });
+
+    it('says a reused draft was staged before, not created now', async () => {
+      selectEmail();
+      internals().emailBriefOutput.set(emailBrief);
+      internals().selectedEmailTemplateId.set('hs-123');
+      internals().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      internals().emailBriefId.set('brief-77');
+      vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1', result: undefined, error: undefined }) as never);
+      vi.spyOn(TestBed.inject(CampaignService), 'getCreateResult').mockReturnValue(
+        of({ campaigns: [], errors: [], platformResults: [{ platform: 'hubspot', ok: true, campaignId: '9001', reused: true }] }) as never
+      );
+
+      await internals().onStageEmailSend();
+
+      // campaign-service returned this send's EARLIER draft (idempotent create); it may since have
+      // been deleted in HubSpot, so "created" would send the operator after a draft that is not new.
+      expect(internals().emailStaging()).toBe('done');
+      expect(internals().emailStagingMessage()).toContain('already staged as HubSpot draft 9001, so nothing new was created');
+      // campaign-service re-clones a draft deleted in HubSpot, so staging again is the remedy.
+      expect(internals().emailStagingMessage()).toContain('if it has been deleted in HubSpot, staging again creates a new one');
+      expect(internals().emailStagingMessage()).not.toContain('Draft created');
     });
 
     it('clears variant B when the A/B toggle is switched off', STATE_ONLY, async () => {
@@ -1279,6 +1303,25 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       const cfg = create.mock.calls[0][0].hubspotConfig;
       expect(cfg?.secondaryLinkUrls).toEqual(['https://kubecon.example/eu/cfp', 'https://training.linuxfoundation.org/venue']);
+    });
+
+    /**
+     * A survey email ends with campaign-service's standing disclosure block, whose Privacy Policy address
+     * has no event page to be published by. Without being vouched for here it lost its href in the preview
+     * and again in the staged draft. Event emails must not gain it.
+     */
+    it('vouches for the survey disclosure link on the survey surface only', STATE_ONLY, () => {
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
+
+      internals().selectorForm.controls.deliveryType.setValue('survey');
+      fixture.detectChanges();
+
+      expect(internals().emailExtractedLinks()).toEqual(['https://linuxfoundation.org/privacy']);
+      expect(internals().generatedDestinations()).toContain('https://linuxfoundation.org/privacy');
+
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
     });
 
     it('omits the CTA when the registration URL is not an http(s) URL', STATE_ONLY, async () => {
@@ -2872,6 +2915,39 @@ describe('CampaignsComponent — email delivery channel', () => {
       expect(seq().canStageSequence()).toBe(!held);
     });
 
+    it('refuses to stage a series whose sends carry no copy, and allows the same series once written', STATE_ONLY, () => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      const blank = { subject: '', preheader: '', body: '', cta: '', ctaUrl: '' } as EmailBriefCopy;
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: blank }]);
+
+      // Staged like this the create sends `subject` and `bodyHtml` up empty, upstream leaves the
+      // cloned template's own words in place, and the draft reads as another campaign's email.
+      expect(seq().canStageSequence(), 'stage a series with no copy').toBe(false);
+
+      // The ONLY thing changed between the two assertions is the copy, so nothing else can be
+      // what moved the guard.
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: copyFor('Survey Promo') }]);
+      expect(seq().canStageSequence(), 'stage the same series once written').toBe(true);
+    });
+
+    it.each([
+      ['a blank subject', { subject: '' }],
+      ['a body with no visible text', { body: '<p><span></span></p>' }],
+    ])('refuses the series when one send has %s: a blank field is staged as the template wrote it', STATE_ONLY, (_label, missing) => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      seq().surveySequenceSends.set([
+        { stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: { ...copyFor('Survey Promo'), ...missing } as EmailBriefCopy },
+      ]);
+
+      expect(seq().canStageSequence()).toBe(false);
+    });
+
     it('does not hold a send of a series that was reset while its create was in flight', STATE_ONLY, async () => {
       selectSurvey();
       seq().emailBriefOutput.set(surveyBrief);
@@ -3870,6 +3946,74 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       // The picker is hidden on this surface, so an empty selection would never be filled.
       expect(seq().selectedEmailTemplateId()).toBe('hs-7');
+    });
+  });
+  /**
+   * Clicks the Implement tab no longer asks for: drafting the email on arrival (a missed click
+   * cloned the template's OLD content into the new draft) and drafting variant B on the A/B tick.
+   */
+  describe('input shortcuts on Implement', () => {
+    const eventBrief = { eventDetails: { name: 'Synthetic Summit 2026', slug: 'synthetic-summit-2026' } } as unknown as CampaignBriefOutput;
+    const copyOf = (subject: string) => ({ enabled: true, copy: { subject, preheader: 'p', body: `<p>${subject}</p>`, cta: '', ctaUrl: '' } });
+    const settle = async (): Promise<void> => {
+      await fixture.whenStable();
+      await Promise.resolve();
+      fixture.detectChanges();
+    };
+
+    it('drafts the email on the first arrival at Implement for an event email, and only once', async () => {
+      selectEmail();
+      internals().emailBriefOutput.set(eventBrief);
+      internals().emailBriefId.set('brief-9');
+      const gen = vi.spyOn(TestBed.inject(CampaignService), 'generateEmailCopy').mockReturnValue(of(copyOf('Drafted')) as never);
+
+      internals().selectTab('implementation', 'email');
+      await settle();
+
+      expect(gen).toHaveBeenCalledTimes(1);
+      expect(internals().emailCopy()?.subject).toBe('Drafted');
+
+      internals().selectTab('audience', 'email');
+      internals().selectTab('implementation', 'email');
+      await settle();
+      expect(gen, 'returning to Implement redrafted over the review').toHaveBeenCalledTimes(1);
+    });
+
+    it('does not draft on arrival over copy that already exists, or with no brief', async () => {
+      selectEmail();
+      const gen = vi.spyOn(TestBed.inject(CampaignService), 'generateEmailCopy').mockReturnValue(of(copyOf('Drafted')) as never);
+
+      internals().selectTab('implementation', 'email');
+      await settle();
+      expect(gen, 'no brief, nothing to draft from').not.toHaveBeenCalled();
+
+      internals().selectTab('audience', 'email');
+      internals().emailBriefOutput.set(eventBrief);
+      internals().emailBriefId.set('brief-9');
+      internals().emailCopy.set({ subject: 'Kept', preheader: 'p', body: '<p>kept</p>' } as EmailBriefCopy);
+      internals().selectTab('implementation', 'email');
+      await settle();
+      expect(gen).not.toHaveBeenCalled();
+      expect(internals().emailCopy()?.subject).toBe('Kept');
+    });
+
+    it('drafts variant B as soon as the A/B box is ticked, but never over a variant already written', async () => {
+      selectEmail();
+      internals().emailBriefOutput.set(eventBrief);
+      internals().emailBriefId.set('brief-9');
+      const gen = vi.spyOn(TestBed.inject(CampaignService), 'generateEmailCopy').mockReturnValue(of(copyOf('Variant B')) as never);
+
+      internals().abTestForm.controls.enabled.setValue(true);
+      await settle();
+      expect(gen).toHaveBeenCalledTimes(1);
+      expect(internals().abTestSubjectB()).toBe('Variant B');
+
+      internals().abTestForm.controls.enabled.setValue(false);
+      internals().abTestForm.controls.subjectB.setValue('Hand-written B');
+      internals().abTestForm.controls.enabled.setValue(true);
+      await settle();
+      expect(gen, 'a tick regenerated over a variant the operator wrote').toHaveBeenCalledTimes(1);
+      expect(internals().abTestSubjectB()).toBe('Hand-written B');
     });
   });
 });

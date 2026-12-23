@@ -7,10 +7,10 @@
     <lfx-org-lens-empty-state
       [state]="state"
       [testId]="'org-training-no-access'"
-      [values]="{ correlationId: correlationId() }"
+      [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
-  } @else if (!emptyState.settled()) {
+  } @else if (!settled()) {
     <div class="flex flex-col gap-6" data-testid="org-training-skeleton">
       <div class="flex flex-col gap-2">
         <p-skeleton height="2rem" width="22rem" />
@@ -55,7 +55,7 @@
     @if (statsError()) {
       <lfx-org-training-stats-error testIdPrefix="org-training-stats" (retry)="retryStats()" />
     } @else {
-      <lfx-org-training-stats [stats]="shownStats()" [range]="range()" [collapsible]="true" />
+      <lfx-org-training-stats [stats]="shownStats()" [range]="range()" [collapsible]="true" [excludeKeys]="statsExcludeKeys()" />
     }
 
     <!-- Content Card: product-type tabs over one group table (search is local to the table) -->
@@ -64,7 +64,7 @@
 
       <section [id]="'org-training-panel-' + activeTab()" [attr.data-testid]="'org-training-panel-' + activeTab()" class="flex flex-col gap-4 p-5">
         <!-- The one filter bar, in the card: name search, range and group-by up front, the other filters behind its toggle. State is in the URL. -->
-        <lfx-org-training-filter-bar [showGroupBy]="true" [projectedFilterParams]="projectedFilterParams">
+        <lfx-org-training-filter-bar [showGroupBy]="true" [projectedFilterParams]="projectedFilterParams" cdpView="training">
           <div class="w-full md:w-72" data-testid="org-training-groups-search">
             <lfx-input-text
               [form]="searchForm"
@@ -106,4 +106,7 @@
   }
 </div>
 
-<lfx-person-detail-drawer />
+<!-- The person drawer is only opened from the learner drill-down, which the all employee view does not have. -->
+@if (!viewMode.isEmployeeView()) {
+  <lfx-person-detail-drawer />
+}

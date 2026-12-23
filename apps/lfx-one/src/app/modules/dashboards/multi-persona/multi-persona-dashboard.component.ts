@@ -11,7 +11,7 @@ import {
   EnrichedPersonaProject,
   FoundationHealthScoreDistributionResponse,
   MultiFoundationSummaryResponse,
-  MyFormationWorkResponse,
+  MyFormationsResponse,
   PastMeeting,
   PendingActionItem,
   PerFoundationAnalytics,
@@ -37,7 +37,7 @@ import { FormationService } from '@services/formation.service';
 import { LensService } from '@services/lens.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { ProjectService } from '@services/project.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { SurveyService } from '@services/survey.service';
 import { UserService } from '@services/user.service';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -71,7 +71,7 @@ export class MultiPersonaDashboardComponent {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly surveyService = inject(SurveyService);
   private readonly userService = inject(UserService);
-  private readonly projectService = inject(ProjectService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly formationService = inject(FormationService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
@@ -128,9 +128,9 @@ export class MultiPersonaDashboardComponent {
   // "In formation" tile (GH-1956) — its own independent-loading signal per the section's per-tile
   // convention; only visible once the flag is on and the caller actually has a formation to show,
   // so it vanishes once the caller's last formation goes Active — the same moment the My Formations
-  // page (#2753, the card's successor) goes empty; both read the same shared `getMyFormationWork()`.
+  // page (#2753, the card's successor) goes empty; both read the same shared `getMyFormations()`.
   protected readonly formationTileLoading = signal(true);
-  protected readonly formationWork: Signal<MyFormationWorkResponse | null> = this.initFormationWork();
+  protected readonly formationWork: Signal<MyFormationsResponse | null> = this.initFormationWork();
   protected readonly formationCount: Signal<number> = computed(() => this.formationWork()?.formations.length ?? 0);
   // The go-live date/countdown (GH-1956 issue body: the tile carries "count, go-live date,
   // countdown") supplied by whichever formation is soonest to go live — the announcement date is
@@ -176,10 +176,13 @@ export class MultiPersonaDashboardComponent {
   }
 
   public handleActionClick(): void {
+    // A forced refresh must not reuse the cached list.
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
   protected handleVoteSubmitted(): void {
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
@@ -303,7 +306,7 @@ export class MultiPersonaDashboardComponent {
       this.refresh$.pipe(
         switchMap(() => {
           // Single unscoped request — the backend aggregates across all of the user's FGA grants.
-          return this.projectService.getPendingActions().pipe(catchError(() => of([] as PendingActionItem[])));
+          return this.pendingActionsService.getPendingActions();
         }),
         // Windowing (dismiss filtering + display cap) is owned by PendingActionsComponent.
         tap(() => this.pendingActionsLoading.set(false))
@@ -313,13 +316,13 @@ export class MultiPersonaDashboardComponent {
   }
 
   // Gated on the flag so a disabled flag never issues the request — only the rendering was gated before.
-  private initFormationWork(): Signal<MyFormationWorkResponse | null> {
+  private initFormationWork(): Signal<MyFormationsResponse | null> {
     return toSignal(
       toObservable(this.formationFlagEnabled).pipe(
         filter(Boolean),
         take(1),
         switchMap(() =>
-          this.formationService.getMyFormationWork().pipe(
+          this.formationService.getMyFormations().pipe(
             catchError((error: unknown) => {
               console.error('[MultiPersonaDashboard] Failed to load formation work', error);
               return of(null);

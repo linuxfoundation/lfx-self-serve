@@ -48,6 +48,7 @@ import {
   MktgGenerationAttribution,
   MktgLegacyDocument,
   MktgListedRevision,
+  MktgListedRevisionFields,
   MktgRevisionRef,
   MktgRedraftRevisionMetadata,
   MktgDocumentRedraftContext,
@@ -328,7 +329,7 @@ export class MktgDocumentStoreService {
               (entry) =>
                 generation &&
                 (entry.metadata?.['generation'] === generation ||
-                  (entry.record && this.sha256(`${entry.record.source.sessionId}:${entry.record.bundle.contentSha256}`) === generation))
+                  (entry.fields && this.sha256(`${entry.fields.source.sessionId}:${entry.fields.contentSha256}`) === generation))
             );
       if (existing) {
         const stored = await this.loadRevision(req, existing, project);
@@ -793,8 +794,8 @@ export class MktgDocumentStoreService {
       summaries.forEach((summary, index) => {
         summary.latest = summary.id === (snapshot.record?.revisionId ?? entries.at(-1)?.id);
         const metadata = entries[index].metadata ?? {};
-        summary.basedOnNumber = numberById.get(entries[index].record?.basedOnId ?? metadata['based-on'] ?? '') ?? null;
-        summary.restoredFromNumber = numberById.get(entries[index].record?.restoredFromId ?? metadata['restored-from'] ?? '') ?? null;
+        summary.basedOnNumber = numberById.get(entries[index].fields?.basedOnId ?? metadata['based-on'] ?? '') ?? null;
+        summary.restoredFromNumber = numberById.get(entries[index].fields?.restoredFromId ?? metadata['restored-from'] ?? '') ?? null;
       });
       const detail: MktgDocumentDetailResponse = {
         project,
@@ -1035,6 +1036,7 @@ export class MktgDocumentStoreService {
   /**
    * List eligible keys with bounded HEADs; hydrate historical bodies for readable summaries by default.
    * First-publication manifests disable hydration so an unreadable historical object cannot erase its ID.
+   * Historical bodies load one at a time and the entry keeps only their summary fields.
    */
   private async listRevisions(
     req: Request,
@@ -1049,6 +1051,7 @@ export class MktgDocumentStoreService {
     const prefix = buildMktgDocumentProjectPrefix(project);
     const objects = await this.objectStore.listObjects(req, 'marketing-os-artifacts', buildMktgDocumentPrefix(project, type.agentKey, documentId));
     const listed: MktgListedRevision[] = [];
+    const incomplete: MktgListedRevision[] = [];
     for (let offset = 0; offset < objects.length; offset += readConcurrency) {
       const batch = await Promise.all(
         objects.slice(offset, offset + readConcurrency).map(async (object): Promise<MktgListedRevision | null> => {
@@ -1060,13 +1063,17 @@ export class MktgDocumentStoreService {
           onEligibleKey?.();
           const entry = { ...parsed, ...object, metadata };
           if (loadHistoricalBodies && (!metadata['content-sha'] || (metadata['origin'] === 'revised' && metadata['comment-count'] === undefined))) {
-            const stored = await this.loadRevision(req, entry, project);
-            return stored ? { ...entry, record: stored.record } : null;
+            incomplete.push(entry);
+            return null;
           }
           return entry;
         })
       );
       listed.push(...batch.filter((entry): entry is MktgListedRevision => entry !== null));
+    }
+    for (const entry of incomplete) {
+      const stored = await this.loadRevision(req, entry, project);
+      if (stored) listed.push({ ...entry, fields: this.listedFields(stored.record, entry.metadata ?? {}) });
     }
     return listed.sort((a, b) => a.sequence - b.sequence || (a.lastModified?.getTime() ?? 0) - (b.lastModified?.getTime() ?? 0) || a.id.localeCompare(b.id));
   }
@@ -1169,25 +1176,41 @@ export class MktgDocumentStoreService {
     return {
       id: entry.id,
       number,
-      createdAt: entry.record?.createdAt ?? metadata['created-at'] ?? entry.lastModified?.toISOString() ?? null,
-      origin: entry.record?.origin ?? ((metadata['origin'] ?? 'generated') as MktgRevisionSummary['origin']),
+      createdAt: entry.fields?.createdAt ?? metadata['created-at'] ?? entry.lastModified?.toISOString() ?? null,
+      origin: entry.fields?.origin ?? ((metadata['origin'] ?? 'generated') as MktgRevisionSummary['origin']),
       restoredFromNumber: null,
-      intakeMode: this.recordedIntakeMode(entry.record?.source.intakeMode ?? metadata['intake-mode']),
-      status: entry.record ? this.recordStatus(entry.record) : Buffer.from(metadata['status'] ?? '', 'base64').toString('utf8'),
-      contentSha256: entry.record?.bundle.contentSha256 ?? metadata['content-sha'] ?? '',
-      format: this.format(entry.record?.bundle.format ?? metadata['format']),
-      commentCount: this.commentCount(entry.record, metadata),
+      intakeMode: this.recordedIntakeMode(entry.fields?.source.intakeMode ?? metadata['intake-mode']),
+      status: entry.fields ? entry.fields.status : Buffer.from(metadata['status'] ?? '', 'base64').toString('utf8'),
+      contentSha256: entry.fields?.contentSha256 ?? metadata['content-sha'] ?? '',
+      format: this.format(entry.fields?.format ?? metadata['format']),
+      commentCount: entry.fields?.commentCount ?? this.commentCount(undefined, metadata),
       upstreamFramework: this.summaryFramework(entry),
-      draftVersion: entry.record?.source.draftVersion ?? (Number(metadata['draft-version']) || undefined),
+      draftVersion: entry.fields?.source.draftVersion ?? (Number(metadata['draft-version']) || undefined),
       latest: false,
       approval: null,
       basedOnNumber: null,
     };
   }
 
+  /** Keep only what a listing summarizes, so the historical body is released before the next one loads. */
+  private listedFields(record: MktgRevisionRecord, metadata: Record<string, string>): MktgListedRevisionFields {
+    return {
+      createdAt: record.createdAt,
+      origin: record.origin,
+      restoredFromId: record.restoredFromId,
+      basedOnId: record.basedOnId,
+      source: { sessionId: record.source.sessionId, draftVersion: record.source.draftVersion, intakeMode: record.source.intakeMode },
+      contentSha256: record.bundle.contentSha256,
+      format: record.bundle.format,
+      status: this.recordStatus(record),
+      commentCount: this.commentCount(record, metadata),
+      upstreamFramework: readMktgFrameworkRef(record.bundle.sidecar?.[MKTG_REBUILD_UPSTREAM_SIDECAR_KEY]),
+    };
+  }
+
   /** New summaries use one bounded HEAD field. Old records remain unknown without extra body reads. */
   private summaryFramework(entry: MktgListedRevision): MktgRevisionRef | null {
-    if (entry.record) return readMktgFrameworkRef(entry.record.bundle.sidecar?.[MKTG_REBUILD_UPSTREAM_SIDECAR_KEY]);
+    if (entry.fields) return entry.fields.upstreamFramework;
     try {
       return readMktgFrameworkRef(JSON.parse(entry.metadata?.[MKTG_REBUILD_UPSTREAM_METADATA_KEY] ?? 'null'));
     } catch {

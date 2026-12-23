@@ -49,6 +49,53 @@ describe('AutocompleteComponent', () => {
 
   const queryAutoComplete = (): AutoComplete => fixture.debugElement.query(By.directive(AutoComplete)).componentInstance as AutoComplete;
 
+  // PrimeNG 20's p-autocomplete never forwards its own [baseZIndex] to p-overlay, which reads only
+  // its options, so the z-index has to travel in overlayOptions (#7255).
+  it('passes the base z-index through overlayOptions so the panel can open above a CDK modal', async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+    expect(queryAutoComplete().overlayOptions).toBeUndefined();
+
+    fixture.componentRef.setInput('baseZIndex', 10000);
+    await fixture.whenStable();
+    expect(queryAutoComplete().overlayOptions).toEqual({ baseZIndex: 10000 });
+  });
+
+  it.each([['Company option'], [undefined]])('puts the RUM action name %s on every suggestion row', async (name) => {
+    await render(new FormGroup({ org: new FormControl('') }));
+    fixture.componentRef.setInput('appendTo', 'self');
+    fixture.componentRef.setInput('optionActionName', name);
+    await fixture.whenStable();
+
+    queryAutoComplete().show();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('li[role="option"]'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('data-dd-action-name')).toBe(name ?? null);
+  });
+
+  it("merges the base z-index into the caller's overlayOptions", async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+
+    fixture.componentRef.setInput('overlayOptions', { appendTo: 'body', autoZIndex: true });
+    fixture.componentRef.setInput('baseZIndex', 10000);
+    await fixture.whenStable();
+
+    expect(queryAutoComplete().overlayOptions).toEqual({ appendTo: 'body', autoZIndex: true, baseZIndex: 10000 });
+  });
+
+  it("passes the caller's overlayOptions through unchanged when no base z-index is set", async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+
+    const overlayOptions = { appendTo: 'body', autoZIndex: true };
+    fixture.componentRef.setInput('overlayOptions', overlayOptions);
+    await fixture.whenStable();
+
+    expect(queryAutoComplete().overlayOptions).toBe(overlayOptions);
+  });
+
   // PrimeNG commits a keyboard selection (Enter/Tab) by indexing into the live
   // `suggestions` array at `focusedOptionIndex`, not by the row the user actually arrow-keyed onto.
   // A row focused before a debounced search response replaces `suggestions` must lose that focus —

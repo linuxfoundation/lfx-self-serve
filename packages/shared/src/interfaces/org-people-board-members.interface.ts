@@ -43,7 +43,7 @@ export interface BoardVotingPill {
 
 /** One person row — derived by grouping assignments by lowercased email (first-wins display fields). */
 export interface BoardMemberPersonGroup {
-  /** Group identity key — lowercased email, or the seat `memberUid` fallback when email is blank. */
+  /** Group identity key — lowercased email, else a CDP seat's person key, else the seat `memberUid`. */
   email: string;
   displayName: string;
   jobTitle: string | null;

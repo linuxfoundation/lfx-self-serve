@@ -60,6 +60,76 @@ describe('Member 360 workbook and tracker round trips', () => {
     const bytes = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
     await expect(parseMember360Xlsx('tracker.xlsx', bytes)).rejects.toThrow('expanded tracker');
   });
+
+  /** A one-sheet tracker whose sheet and workbook XML are edited before it is zipped again. */
+  async function editedTracker(edit: { sheet?: (xml: string) => string; workbook?: (xml: string) => string }): Promise<ArrayBuffer> {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('Tracker').addRows([
+      ['company', 'region', 'owner'],
+      [SYNTHETIC_ORG_NAME, 'EMEA', null],
+    ]);
+    const zip = await JSZip.loadAsync(await book.xlsx.writeBuffer());
+    for (const [path, change] of [
+      ['xl/worksheets/sheet1.xml', edit.sheet],
+      ['xl/workbook.xml', edit.workbook],
+    ] as const) {
+      if (change) zip.file(path, change(await zip.file(path)!.async('string')));
+    }
+    return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+  }
+  const withSheetParts = (parts: { cols?: string; trailing?: string }) => (xml: string) =>
+    xml.replace(/<cols>[\s\S]*?<\/cols>|(?=<sheetData)/, parts.cols ?? '').replace('</worksheet>', `${parts.trailing ?? ''}</worksheet>`);
+  const withDefinedName = (range: string) => (xml: string) =>
+    xml.replace(
+      /<definedNames\/>|<definedNames>[\s\S]*?<\/definedNames>|(?=<calcPr)/,
+      `<definedNames><definedName name="Tracked">${range}</definedName></definedNames>`
+    );
+
+  it('loads cell values without the data validations or defined names a tracker carries', async () => {
+    const xlsx = Object.getPrototypeOf(new ExcelJS.Workbook().xlsx) as { load: (...args: unknown[]) => Promise<ExcelJS.Workbook> };
+    const load = vi.spyOn(xlsx, 'load');
+    try {
+      const bytes = await editedTracker({
+        sheet: withSheetParts({
+          trailing:
+            '<dataValidations count="1"><dataValidation type="list" sqref="B2:B2001"><formula1>"EMEA,APAC"</formula1></dataValidation></dataValidations>',
+        }),
+        workbook: withDefinedName('Tracker!$A$1:$C$2001'),
+      });
+      expect((await parseMember360Xlsx('tracker.xlsx', bytes)).rows).toEqual([{ company: SYNTHETIC_ORG_NAME, region: 'EMEA', owner: '' }]);
+      const loaded = await load.mock.results[0].value;
+      expect(loaded.definedNames.model).toEqual([]);
+      expect(loaded.worksheets[0].dataValidations.model).toEqual({});
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  it('parses a tracker with sheet-wide data validations, column spans and defined names', async () => {
+    const bytes = await editedTracker({
+      sheet: withSheetParts({
+        cols: '<cols><col min="1" max="100000000" width="9"/></cols>',
+        trailing: '<dataValidations count="1"><dataValidation type="whole" sqref="A1:XFD1048576"><formula1>1</formula1></dataValidation></dataValidations>',
+      }),
+      workbook: withDefinedName('Tracker!$A$1:$XFD$1048576'),
+    });
+    expect((await parseMember360Xlsx('tracker.xlsx', bytes)).rows).toEqual([{ company: SYNTHETIC_ORG_NAME, region: 'EMEA', owner: '' }]);
+  });
+
+  it('asks for merged cells to be unmerged rather than reading them as empty', async () => {
+    const bytes = await editedTracker({ sheet: withSheetParts({ trailing: '<mergeCells count="1"><mergeCell ref="B2:C2"/></mergeCells>' }) });
+    await expect(parseMember360Xlsx('tracker.xlsx', bytes)).rejects.toThrow('Unmerge the cells');
+  });
+
+  it('stops reading a sheet at the tracker row and cell caps', async () => {
+    const row = (r: number, cells: number) => `<row r="${r}">${'<c><v>1</v></c>'.repeat(cells)}</row>`;
+    const rows = Array.from({ length: MEMBER_360_MAX_TRACKER_ROWS }, (_, index) => row(index + 3, 1)).join('');
+    const tooManyRows = await editedTracker({ sheet: (xml) => xml.replace('</sheetData>', `${rows}</sheetData>`) });
+    await expect(parseMember360Xlsx('tracker.xlsx', tooManyRows)).rejects.toThrow('Max row count');
+    const tooManyCells = await editedTracker({ sheet: (xml) => xml.replace('</sheetData>', `${row(3, MEMBER_360_MAX_TRACKER_COLUMNS + 1)}</sheetData>`) });
+    await expect(parseMember360Xlsx('tracker.xlsx', tooManyCells)).rejects.toThrow('Max column count');
+  });
+
   it('produces identical bytes from the same tabs regardless of download or envelope time', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

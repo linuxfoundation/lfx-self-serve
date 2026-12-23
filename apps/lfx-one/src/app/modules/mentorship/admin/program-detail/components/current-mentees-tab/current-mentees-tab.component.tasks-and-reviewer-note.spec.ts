@@ -1,0 +1,762 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
+import {
+  MentorshipAdminApplicationStatusUpdate,
+  MentorshipAdminMenteesQuery,
+  MentorshipAdminDeclinePendingResponse,
+  MentorshipAdminMenteesResponse,
+  MentorshipTaskUpdate,
+  MentorshipAdminTermOption,
+  MentorshipApplicantTask,
+  MentorshipTaskCreateRequest,
+  MentorshipTaskCreateResponse,
+  MentorshipProgramApplicant,
+  MentorshipTaskFormValue,
+} from '@lfx-one/shared/interfaces';
+import { MentorshipAdminService } from '@services/mentorship-admin.service';
+import { MentorshipService } from '@services/mentorship.service';
+import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MenteeNoteDialogComponent } from '../../../../components/mentee-note-dialog/mentee-note-dialog.component';
+import { MenteesDownloadMenuComponent } from '../../../../components/mentees-download-menu/mentees-download-menu.component';
+import { MentorshipMenteesExportService } from '../../../../services/mentorship-mentees-export.service';
+import { MentorshipTaskDialogService } from '../../../../services/mentorship-task-dialog.service';
+import { MentorshipTaskFileService } from '../../../../services/mentorship-task-file.service';
+import { CurrentMenteesTabComponent } from './current-mentees-tab.component';
+
+describe('CurrentMenteesTabComponent', () => {
+  const mentee = (overrides: Partial<MentorshipProgramApplicant> = {}): MentorshipProgramApplicant => ({
+    id: 'app_1',
+    name: 'Ifeoma Adeyemi',
+    userId: '6f1c2d3e-4a5b-4c6d-8e7f-901234567890',
+    email: 'ifeoma.adeyemi@example.com',
+    status: 'pending',
+    termId: 'trm_fall26',
+    termName: 'Fall 2026',
+    createdOn: '2026-06-28',
+    updatedOn: '2026-07-02',
+    tasksSubmitted: 2,
+    tasksTotal: 5,
+    ...overrides,
+  });
+
+  const tasks = (): MentorshipApplicantTask[] => [
+    {
+      id: 'tsk_1',
+      name: 'Resume',
+      description: 'Upload the most recent version of your resume.',
+      status: 'submitted',
+      prerequisite: false,
+      createdOn: '2026-05-14',
+      updatedOn: '2026-09-01',
+      hasSubmission: true,
+    },
+    {
+      id: 'tsk_2',
+      name: 'Cover Letter',
+      description: 'A letter to the program covering the following topics:',
+      status: 'pending',
+      prerequisite: true,
+      createdOn: '2026-05-14',
+      updatedOn: '2026-06-20',
+    },
+  ];
+
+  const term = (name: string, status: MentorshipAdminTermOption['status']): MentorshipAdminTermOption => ({ id: `trm_${name}`, name, status });
+
+  const firstPage = (): MentorshipAdminMenteesResponse => ({
+    data: [
+      mentee({
+        otherApplications: [{ programId: 'mp_apicurio_winter26', programName: 'Apicurio Registry', status: 'pending', tasksSubmitted: 1, tasksTotal: 3 }],
+      }),
+      // Same `pending` status, but every prerequisite is in.
+      mentee({ id: 'app_2', name: 'Diego Souza', tasksSubmitted: 5, tasksTotal: 5 }),
+      mentee({ id: 'app_3', name: 'Samir Okafor', status: 'declined', termName: 'Winter 2027' }),
+      mentee({ id: 'app_4', name: 'Alex Rivera', status: 'accepted' }),
+      mentee({ id: 'app_5', name: 'Aiko Tanaka', status: 'graduated', tasksSubmitted: undefined, tasksTotal: undefined }),
+    ],
+    total: 25,
+  });
+
+  let fixture: ComponentFixture<CurrentMenteesTabComponent>;
+  let openCreate: ReturnType<typeof vi.fn>;
+  let openEdit: ReturnType<typeof vi.fn>;
+  let updateTask: ReturnType<typeof vi.fn<(taskId: string, body: MentorshipTaskUpdate) => Observable<MentorshipApplicantTask>>>;
+  let getProgramMentees: ReturnType<typeof vi.fn<(programId: string, query: MentorshipAdminMenteesQuery) => Observable<MentorshipAdminMenteesResponse>>>;
+  let getApplicationTasks: ReturnType<typeof vi.fn<(applicationId: string) => Observable<MentorshipApplicantTask[]>>>;
+  let updateApplicationStatus: ReturnType<typeof vi.fn<(applicationId: string, body: MentorshipAdminApplicationStatusUpdate) => Observable<void>>>;
+  let withdrawApplication: ReturnType<typeof vi.fn<(applicationId: string) => Observable<void>>>;
+  let declinePendingForTerm: ReturnType<typeof vi.fn<(programId: string, termId: string) => Observable<MentorshipAdminDeclinePendingResponse>>>;
+  let updateApplicationNote: ReturnType<typeof vi.fn<(applicationId: string, note: string) => Observable<void>>>;
+  let createTasks: ReturnType<typeof vi.fn<(request: MentorshipTaskCreateRequest) => Observable<MentorshipTaskCreateResponse>>>;
+  /** What the stubbed dialog service closes with: an attendance type for Accept, a term for Decline by Term, a note. */
+  let dialogResult: unknown;
+  let dialogOpen: ReturnType<typeof vi.fn>;
+  let exportDownload: ReturnType<typeof vi.fn>;
+
+  /** Runs the effects that start a read, then renders what it wrote. */
+  const settle = (): void => {
+    fixture.detectChanges();
+    fixture.detectChanges();
+  };
+
+  beforeEach(() => {
+    openCreate = vi.fn().mockReturnValue(of(undefined) satisfies Observable<MentorshipTaskFormValue | undefined>);
+    openEdit = vi.fn().mockReturnValue(of(undefined) satisfies Observable<MentorshipTaskFormValue | undefined>);
+    updateTask = vi.fn();
+    getProgramMentees = vi.fn().mockReturnValue(of(firstPage()));
+    getApplicationTasks = vi.fn().mockReturnValue(of(tasks()));
+    updateApplicationStatus = vi.fn().mockReturnValue(of(undefined));
+    withdrawApplication = vi.fn().mockReturnValue(of(undefined));
+    declinePendingForTerm = vi.fn().mockReturnValue(of({ declinedCount: 4 }));
+    updateApplicationNote = vi.fn().mockReturnValue(of(undefined));
+    createTasks = vi.fn().mockReturnValue(of({ created: ['app_4'], failed: [] }));
+    dialogResult = undefined;
+    dialogOpen = vi.fn().mockImplementation(() => ({ onClose: of(dialogResult) }));
+    exportDownload = vi.fn().mockReturnValue(of(undefined));
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [CurrentMenteesTabComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        {
+          provide: MentorshipAdminService,
+          useValue: {
+            getProgramMentees,
+            getApplicationTasks,
+            updateApplicationStatus,
+            withdrawApplication,
+            declinePendingForTerm,
+            updateApplicationNote,
+          },
+        },
+        { provide: MentorshipService, useValue: { createTasks, updateTask } },
+        { provide: DialogService, useValue: { open: dialogOpen } },
+        // Stub the dialog service so the spec never touches PrimeNG's DialogService,
+        // and so we can assert on the exact assignee payload the tab hands off.
+        { provide: MentorshipTaskDialogService, useValue: { openCreate, openEdit } },
+        { provide: MentorshipTaskFileService, useValue: { download: vi.fn() } },
+        { provide: MentorshipMenteesExportService, useValue: { download: exportDownload } },
+      ],
+    });
+
+    fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+    fixture.componentRef.setInput('programId', 'prog_1');
+    fixture.componentRef.setInput('programPublished', true);
+    fixture.componentRef.setInput('terms', [term('Fall 2026', 'open'), term('Winter 2027', 'open'), term('Spring 2026', 'closed')]);
+    settle();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const rowFor = (id: string) => fixture.componentInstance['rows']().find((row) => row.id === id);
+  const labelsFor = (id: string): string[] => rowFor(id)?.actions.map((action) => action.label) ?? [];
+  const lastQuery = (): MentorshipAdminMenteesQuery => getProgramMentees.mock.calls[getProgramMentees.mock.calls.length - 1][1];
+  const clickViewTasks = (id: string): void => {
+    element().querySelector<HTMLElement>(`[data-testid="mentorship-current-mentee-view-tasks-${id}"]`)?.querySelector<HTMLButtonElement>('button')?.click();
+    settle();
+  };
+
+  describe('reviewer note', () => {
+    const noteText = (id: string): string | undefined => element().querySelector(`[data-testid="mentorship-current-mentee-note-${id}"]`)?.textContent?.trim();
+    const clickNote = (id: string): void => {
+      element().querySelector<HTMLButtonElement>(`[data-testid="mentorship-current-mentee-note-${id}"]`)?.click();
+      settle();
+    };
+    const showNote = (note: string): void => {
+      getProgramMentees.mockReturnValue(of({ data: [mentee({ note })], total: 1 }));
+      fixture.componentInstance['onRetry']();
+      settle();
+    };
+
+    it('opens the note dialog on the note the row arrived with', () => {
+      showNote('from the server');
+
+      clickNote('app_1');
+
+      expect(dialogOpen).toHaveBeenCalledWith(
+        MenteeNoteDialogComponent,
+        expect.objectContaining({ data: { personName: 'Ifeoma Adeyemi', note: 'from the server' } })
+      );
+    });
+
+    it('sends the trimmed note for the application and writes it into the row', () => {
+      dialogResult = '  needs a second look  ';
+
+      clickNote('app_2');
+
+      expect(updateApplicationNote).toHaveBeenCalledWith('app_2', 'needs a second look');
+      expect(noteText('app_2')).toBe('needs a second look');
+      expect(noteText('app_1')).toBe('Add note');
+    });
+
+    it('opens the dialog on the saved note the next time', () => {
+      dialogResult = 'a saved note';
+      clickNote('app_1');
+
+      clickNote('app_1');
+
+      expect(dialogOpen).toHaveBeenLastCalledWith(
+        MenteeNoteDialogComponent,
+        expect.objectContaining({ data: { personName: 'Ifeoma Adeyemi', note: 'a saved note' } })
+      );
+    });
+
+    it('sends an empty note to clear the one the row arrived with', () => {
+      showNote('from the server');
+      dialogResult = '';
+
+      clickNote('app_1');
+
+      expect(updateApplicationNote).toHaveBeenCalledWith('app_1', '');
+      expect(noteText('app_1')).toBe('Add note');
+    });
+
+    it('does not send a note that did not change', () => {
+      showNote('from the server');
+      dialogResult = ' from the server ';
+
+      clickNote('app_1');
+
+      expect(updateApplicationNote).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the dialog is dismissed', () => {
+      clickNote('app_1');
+
+      expect(updateApplicationNote).not.toHaveBeenCalled();
+      expect(noteText('app_1')).toBe('Add note');
+    });
+
+    it('keeps the note the row had when the save fails', () => {
+      showNote('from the server');
+      dialogResult = 'a new note';
+      updateApplicationNote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      clickNote('app_1');
+
+      expect(noteText('app_1')).toBe('from the server');
+    });
+
+    it('keeps the dialog shut while that row has a save in flight', () => {
+      const pending = new Subject<void>();
+      updateApplicationNote.mockReturnValue(pending);
+      dialogResult = 'first';
+
+      clickNote('app_1');
+      clickNote('app_1');
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+
+      pending.next();
+      pending.complete();
+      settle();
+      clickNote('app_1');
+
+      expect(noteText('app_1')).toBe('first');
+      expect(dialogOpen).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the dialog shut and lands the save in the tab rebuilt by a tab switch', () => {
+      const pending = new Subject<void>();
+      updateApplicationNote.mockReturnValue(pending);
+      dialogResult = 'saved across the switch';
+      clickNote('app_1');
+
+      // The parent's `@switch` destroys the tab on a switch and builds a new one on the way back.
+      fixture.destroy();
+      fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+      fixture.componentRef.setInput('programId', 'prog_1');
+      fixture.componentRef.setInput('programPublished', true);
+      settle();
+      clickNote('app_1');
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(updateApplicationNote).toHaveBeenCalledTimes(1);
+
+      pending.next();
+      pending.complete();
+      settle();
+
+      expect(noteText('app_1')).toBe('saved across the switch');
+    });
+
+    it('keeps a save over the older answer of a read in flight when it landed', () => {
+      const pending = new Subject<void>();
+      updateApplicationNote.mockReturnValue(pending);
+      dialogResult = 'saved mid-read';
+      clickNote('app_1');
+
+      // Back on the tab while the save is pending: the rebuilt tab's read answers only after the save lands.
+      fixture.destroy();
+      const staleRead = new Subject<MentorshipAdminMenteesResponse>();
+      getProgramMentees.mockReturnValue(staleRead);
+      fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+      fixture.componentRef.setInput('programId', 'prog_1');
+      fixture.componentRef.setInput('programPublished', true);
+      settle();
+
+      pending.next();
+      pending.complete();
+      settle();
+      staleRead.next({ data: [mentee({ note: 'before the save' })], total: 1 });
+      staleRead.complete();
+      settle();
+
+      expect(noteText('app_1')).toBe('saved mid-read');
+    });
+
+    it('trusts a read that started after the save', () => {
+      dialogResult = 'saved earlier';
+      clickNote('app_1');
+
+      showNote('changed since');
+
+      expect(noteText('app_1')).toBe('changed since');
+    });
+
+    it('survives the dialog service declining to open a second dialog', () => {
+      // PrimeNG returns null when a dialog of the same component is still registered.
+      dialogOpen.mockReturnValue(null);
+
+      expect(() => clickNote('app_1')).not.toThrow();
+      expect(updateApplicationNote).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('View Tasks', () => {
+    it('reads no tasks until a row is expanded', () => {
+      expect(getApplicationTasks).not.toHaveBeenCalled();
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).toBeNull();
+    });
+
+    it('reads the tasks of the expanded row only, and shows prerequisite tasks by default', () => {
+      clickViewTasks('app_1');
+
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+      expect(getApplicationTasks).toHaveBeenCalledWith('app_1');
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).not.toBeNull();
+      expect(element().querySelector('[data-testid="mentorship-applicant-task-row-tsk_1"]')?.textContent).toContain('Resume');
+      expect(element().querySelector('[data-testid="mentorship-applicant-task-row-tsk_2"]')?.textContent).toContain('Cover Letter');
+    });
+
+    it('collapses and re-expands from the cache without a second request', () => {
+      clickViewTasks('app_1');
+      clickViewTasks('app_1');
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).toBeNull();
+
+      clickViewTasks('app_1');
+
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+      expect(element().querySelector('[data-testid="mentorship-applicant-task-row-tsk_1"]')).not.toBeNull();
+    });
+
+    it('shows a loading line while the read is in flight', () => {
+      getApplicationTasks.mockReturnValue(new Subject<MentorshipApplicantTask[]>());
+
+      clickViewTasks('app_1');
+
+      expect(element().querySelector('[data-testid="mentorship-admin-current-mentees-tasks-loading"]')).not.toBeNull();
+    });
+
+    it('shows an inline error with Retry when the read fails, and reads again on Retry', () => {
+      getApplicationTasks.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+      clickViewTasks('app_1');
+      expect(element().querySelector('[data-testid="mentorship-admin-current-mentees-tasks-load-error"]')).not.toBeNull();
+
+      getApplicationTasks.mockReturnValue(of(tasks()));
+      element()
+        .querySelector<HTMLElement>('[data-testid="mentorship-admin-current-mentees-tasks-retry-app_1"]')
+        ?.querySelector<HTMLButtonElement>('button')
+        ?.click();
+      settle();
+
+      expect(getApplicationTasks).toHaveBeenCalledTimes(2);
+      expect(element().querySelector('[data-testid="mentorship-admin-current-mentees-tasks-load-error"]')).toBeNull();
+      expect(element().querySelector('[data-testid="mentorship-applicant-task-row-tsk_1"]')).not.toBeNull();
+    });
+
+    it('collapses every row and clears the cache when the table reloads', () => {
+      clickViewTasks('app_1');
+
+      fixture.componentInstance['onLazyLoad']({ first: 10 });
+      settle();
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).toBeNull();
+
+      clickViewTasks('app_1');
+      expect(getApplicationTasks).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops the answer of a read that finishes after the table reloaded', () => {
+      const late = new Subject<MentorshipApplicantTask[]>();
+      getApplicationTasks.mockReturnValue(late);
+      clickViewTasks('app_1');
+
+      fixture.componentInstance['onLazyLoad']({ first: 10 });
+      settle();
+      late.next(tasks());
+      settle();
+
+      expect(fixture.componentInstance['tasksByApplication']().has('app_1')).toBe(false);
+    });
+
+    it('keeps the newer read when an older one for the same row finishes late', () => {
+      const older = new Subject<MentorshipApplicantTask[]>();
+      const newer = new Subject<MentorshipApplicantTask[]>();
+      getApplicationTasks.mockReturnValueOnce(older).mockReturnValueOnce(newer);
+      clickViewTasks('app_1');
+
+      fixture.componentInstance['onLazyLoad']({ first: 10 });
+      settle();
+      clickViewTasks('app_1');
+      older.next([]);
+      settle();
+
+      expect(fixture.componentInstance['tasksByApplication']().get('app_1')?.status).toBe('loading');
+
+      newer.next(tasks());
+      settle();
+
+      expect(fixture.componentInstance['tasksByApplication']().get('app_1')).toEqual({ status: 'loaded', tasks: tasks() });
+    });
+
+    it('does not render View Tasks when the mentee has no assigned tasks', () => {
+      getProgramMentees.mockReturnValue(of({ data: [mentee({ id: 'app_no_tasks', tasksTotal: undefined, tasksSubmitted: undefined })], total: 1 }));
+      fixture.componentInstance['onRetry']();
+      settle();
+
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-view-tasks-app_no_tasks"]')).toBeNull();
+    });
+  });
+
+  describe('Edit task', () => {
+    // tsk_1 is the only non-prerequisite task, so it is the one carrying the Edit button.
+    const editValue = (overrides: Partial<MentorshipTaskFormValue> = {}): MentorshipTaskFormValue => ({
+      taskId: 'tsk_1',
+      name: tasks()[0].name,
+      description: tasks()[0].description,
+      requiresFileSubmission: false,
+      assignedMenteeIds: [],
+      status: 'submitted',
+      ...overrides,
+    });
+    const savedTask = (overrides: Partial<MentorshipApplicantTask> = {}): MentorshipApplicantTask => ({ ...tasks()[0], ...overrides });
+    const clickEdit = (taskId: string): void => {
+      element().querySelector<HTMLElement>(`[data-testid="mentorship-applicant-task-edit-${taskId}"]`)?.querySelector<HTMLButtonElement>('button')?.click();
+      settle();
+    };
+    const cachedTasks = () => fixture.componentInstance['tasksByApplication']().get('app_1');
+    const submittedOf = (id: string): number | undefined => fixture.componentInstance['applications']().find((row) => row.id === id)?.tasksSubmitted;
+    const taskRowText = (taskId: string): string => element().querySelector(`[data-testid="mentorship-applicant-task-row-${taskId}"]`)?.textContent ?? '';
+
+    beforeEach(() => {
+      clickViewTasks('app_1');
+    });
+
+    it('saves through the BFF and writes the saved task into the row without reading the list again', () => {
+      openEdit.mockReturnValue(of(editValue({ name: 'Resume (final)' })));
+      updateTask.mockReturnValue(of(savedTask({ name: 'Resume (final)' })));
+
+      clickEdit('tsk_1');
+
+      expect(updateTask).toHaveBeenCalledWith('tsk_1', { name: 'Resume (final)' });
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+      expect(getProgramMentees).toHaveBeenCalledTimes(1);
+      expect(taskRowText('tsk_1')).toContain('Resume (final)');
+    });
+
+    it('keeps the list as it was when the save fails', () => {
+      openEdit.mockReturnValue(of(editValue({ name: 'Resume (final)' })));
+      updateTask.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+
+      clickEdit('tsk_1');
+
+      expect(updateTask).toHaveBeenCalledTimes(1);
+      expect(cachedTasks()).toEqual({ status: 'loaded', tasks: tasks() });
+      expect(taskRowText('tsk_1')).not.toContain('Resume (final)');
+    });
+
+    it("moves the row's submitted count with a status change, which Graduate's warning reads", () => {
+      const patch = fixture.componentInstance['patchSavedTask'];
+      expect(submittedOf('app_1')).toBe(2);
+
+      patch('app_1', { ...tasks()[1], status: 'completed' });
+      expect(submittedOf('app_1')).toBe(3);
+
+      patch('app_1', { ...tasks()[1], status: 'in-progress' });
+      expect(submittedOf('app_1')).toBe(2);
+
+      patch('app_1', { ...tasks()[1], status: 'in-progress', name: 'Cover Letter v2' });
+      expect(submittedOf('app_1')).toBe(2);
+    });
+
+    it('reads the page again when a status change moves the row out of the Applied filter', () => {
+      const patch = fixture.componentInstance['patchSavedTask'];
+      getProgramMentees.mockReturnValue(of({ data: [mentee({ tasksSubmitted: 4, tasksTotal: 5 })], total: 1 }));
+      fixture.componentInstance['form'].controls.status.setValue('applied');
+      settle();
+      clickViewTasks('app_1');
+      const reads = getProgramMentees.mock.calls.length;
+      getProgramMentees.mockReturnValue(of({ data: [], total: 0 }));
+
+      patch('app_1', { ...tasks()[1], status: 'completed' });
+      settle();
+
+      expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+      expect(lastQuery()).toMatchObject({ status: 'applied' });
+      expect(fixture.componentInstance['applications']()).toEqual([]);
+      expect(fixture.componentInstance['total']()).toBe(0);
+    });
+
+    it('keeps the page when a status change leaves the row in its filter', () => {
+      const patch = fixture.componentInstance['patchSavedTask'];
+      fixture.componentInstance['form'].controls.status.setValue('applied');
+      settle();
+      clickViewTasks('app_1');
+      const reads = getProgramMentees.mock.calls.length;
+
+      patch('app_1', { ...tasks()[1], status: 'completed' });
+      settle();
+
+      expect(submittedOf('app_1')).toBe(3);
+      expect(getProgramMentees.mock.calls.length).toBe(reads);
+    });
+
+    it('never takes the submitted count below zero', () => {
+      const patch = fixture.componentInstance['patchSavedTask'];
+      getProgramMentees.mockReturnValue(of({ data: [mentee({ tasksSubmitted: 0 })], total: 1 }));
+      fixture.componentInstance['onLazyLoad']({ first: 10 });
+      settle();
+      clickViewTasks('app_1');
+
+      patch('app_1', { ...tasks()[0], status: 'pending' });
+
+      expect(submittedOf('app_1')).toBe(0);
+    });
+
+    it('drops a save that lands after the table reloaded, since the reload brought the newer tasks', () => {
+      const patch = fixture.componentInstance['patchSavedTask'];
+      fixture.componentInstance['onLazyLoad']({ first: 10 });
+      settle();
+      expect(cachedTasks()).toBeUndefined();
+
+      patch('app_1', savedTask({ status: 'completed' }));
+
+      expect(cachedTasks()).toBeUndefined();
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+    });
+
+    it('lands a save for a row that was collapsed mid-save', () => {
+      const response = new Subject<MentorshipApplicantTask>();
+      openEdit.mockReturnValue(of(editValue({ name: 'Resume (final)' })));
+      updateTask.mockReturnValue(response);
+      clickEdit('tsk_1');
+      clickViewTasks('app_1');
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).toBeNull();
+
+      response.next(savedTask({ name: 'Resume (final)' }));
+      response.complete();
+      clickViewTasks('app_1');
+
+      expect(taskRowText('tsk_1')).toContain('Resume (final)');
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Create task', () => {
+    const formValue = (overrides: Partial<MentorshipTaskFormValue> = {}): MentorshipTaskFormValue => ({
+      taskId: undefined,
+      name: 'Submit ingestion benchmark report',
+      description: 'Upload the benchmark output.',
+      requiresFileSubmission: false,
+      assignedMenteeIds: ['app_4'],
+      ...overrides,
+    });
+    const createFor = (id: string): void => {
+      const row = rowFor(id)!;
+      fixture.componentInstance['onRowAction'](row, row.actions.find((action) => action.value === 'create-task')!);
+      settle();
+    };
+
+    it('creates nothing when the dialog is dismissed', () => {
+      createFor('app_4');
+
+      expect(createTasks).not.toHaveBeenCalled();
+    });
+
+    it('sends one application with the form values, then reloads the page and tells the parent', () => {
+      openCreate.mockReturnValue(of(formValue({ dueOn: '2026-09-30', requiresFileSubmission: true })));
+      const emitted = vi.fn();
+      fixture.componentRef.setInput('countsRefresh', emitted);
+      const reads = getProgramMentees.mock.calls.length;
+
+      createFor('app_4');
+
+      expect(createTasks).toHaveBeenCalledTimes(1);
+      expect(createTasks).toHaveBeenCalledWith({
+        applicationIds: ['app_4'],
+        name: 'Submit ingestion benchmark report',
+        description: 'Upload the benchmark output.',
+        dueDate: '2026-09-30',
+        requiresFileSubmission: true,
+      });
+      expect(emitted).toHaveBeenCalledTimes(1);
+      expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+    });
+
+    it('reloads the page and the counts after a failure, which may still have created the task', () => {
+      clickViewTasks('app_4');
+      openCreate.mockReturnValue(of(formValue()));
+      createTasks.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+      const emitted = vi.fn();
+      fixture.componentRef.setInput('countsRefresh', emitted);
+      const reads = getProgramMentees.mock.calls.length;
+
+      createFor('app_4');
+
+      expect(emitted).toHaveBeenCalledTimes(1);
+      expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+      expect(getApplicationTasks).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the form shut while a decision is in flight', () => {
+      withdrawApplication.mockReturnValue(new Subject<void>());
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      const pendingRow = rowFor('app_1')!;
+      fixture.componentInstance['onRowAction'](pendingRow, pendingRow.actions.find((action) => action.value === 'withdraw')!);
+      confirm.mock.calls[0][0].accept?.();
+      const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+      openCreate.mockReturnValue(of(formValue()));
+
+      createFor('app_4');
+
+      expect(withdrawApplication).toHaveBeenCalledTimes(1);
+      expect(openCreate).not.toHaveBeenCalled();
+      expect(createTasks).not.toHaveBeenCalled();
+      expect((toast.mock.calls[0][0] as ToastMessageOptions).summary).toBe('Please wait');
+    });
+
+    it('reads no tasks after creating one for a collapsed row', () => {
+      openCreate.mockReturnValue(of(formValue()));
+
+      createFor('app_4');
+
+      expect(getApplicationTasks).not.toHaveBeenCalled();
+    });
+
+    it('keeps an expanded row expanded and reads its tasks once after the reload', () => {
+      clickViewTasks('app_4');
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+      openCreate.mockReturnValue(of(formValue()));
+
+      createFor('app_4');
+
+      expect(getApplicationTasks).toHaveBeenCalledTimes(2);
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_4"]')).not.toBeNull();
+    });
+
+    it('reads the tasks only once when the row is collapsed and expanded again during the reload', () => {
+      clickViewTasks('app_4');
+      openCreate.mockReturnValue(of(formValue()));
+      const reload = new Subject<ReturnType<typeof firstPage>>();
+      getProgramMentees.mockReturnValue(reload);
+
+      createFor('app_4');
+      fixture.componentInstance['toggleTasksExpanded']('app_4');
+      fixture.componentInstance['toggleTasksExpanded']('app_4');
+      reload.next(firstPage());
+      settle();
+
+      expect(getApplicationTasks.mock.calls.map(([id]) => id)).toEqual(['app_4', 'app_4']);
+    });
+
+    it('collapses the other rows and drops their cached tasks', () => {
+      clickViewTasks('app_1');
+      clickViewTasks('app_4');
+      openCreate.mockReturnValue(of(formValue()));
+
+      createFor('app_4');
+
+      expect(getApplicationTasks.mock.calls.map(([id]) => id)).toEqual(['app_1', 'app_4', 'app_4']);
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-tasks-expanded-app_1"]')).toBeNull();
+    });
+
+    it('asks the admin to wait while another write is in flight, and writes nothing', () => {
+      const pending = new Subject<{ created: string[]; failed: string[] }>();
+      createTasks.mockReturnValue(pending);
+      openCreate.mockReturnValue(of(formValue()));
+      const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+
+      createFor('app_4');
+      createFor('app_4');
+
+      expect(createTasks).toHaveBeenCalledTimes(1);
+      expect((toast.mock.calls[0][0] as ToastMessageOptions).summary).toBe('Please wait');
+    });
+
+    it('keeps the form shut in the tab rebuilt by a tab switch while the create is in flight', () => {
+      const pending = new Subject<{ created: string[]; failed: string[] }>();
+      createTasks.mockReturnValue(pending);
+      openCreate.mockReturnValue(of(formValue()));
+      createFor('app_4');
+
+      // The parent's `@switch` destroys the tab on a switch and builds a new one on the way back.
+      fixture.destroy();
+      fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+      fixture.componentRef.setInput('programId', 'prog_1');
+      fixture.componentRef.setInput('programPublished', true);
+      settle();
+      const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+      createFor('app_4');
+
+      expect(openCreate).toHaveBeenCalledTimes(1);
+      expect(createTasks).toHaveBeenCalledTimes(1);
+      expect((toast.mock.calls[0][0] as ToastMessageOptions).summary).toBe('Please wait');
+
+      pending.next({ created: ['app_4'], failed: [] });
+      pending.complete();
+      createTasks.mockReturnValue(of({ created: ['app_4'], failed: [] }));
+      createFor('app_4');
+
+      expect(openCreate).toHaveBeenCalledTimes(2);
+      expect(createTasks).toHaveBeenCalledTimes(2);
+    });
+
+    it('offers no Create task on a pending row', () => {
+      expect(labelsFor('app_1')).not.toContain('Create task');
+    });
+  });
+
+  describe('Download By Status', () => {
+    it('renders the download menu for Current Mentees of this program', () => {
+      const menu = fixture.debugElement.query(By.directive(MenteesDownloadMenuComponent))?.componentInstance as MenteesDownloadMenuComponent | undefined;
+
+      expect(menu?.programId()).toBe('prog_1');
+      expect(menu?.tab()).toBe('current');
+    });
+
+    it('no longer shows the coming-soon toast', () => {
+      const add = vi.spyOn(TestBed.inject(MessageService), 'add');
+
+      element().querySelector<HTMLElement>('[data-testid="mentorship-current-mentees-download"]')?.querySelector<HTMLButtonElement>('button')?.click();
+      settle();
+
+      expect(add).not.toHaveBeenCalled();
+      expect(exportDownload).not.toHaveBeenCalled();
+    });
+  });
+});

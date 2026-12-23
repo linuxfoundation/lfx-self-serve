@@ -11,14 +11,18 @@ import {
   normalizeGeoTargets,
 } from '../constants/campaign.constants';
 import type {
+  CampaignBiddingCapabilityBlock,
   CampaignBriefOutput,
   MetaBriefSeed,
+  MetaBudgetFlight,
   MetaCampaignCreateRequest,
   MetaCreateRefusalInput,
+  MetaInstagramDsaBlockInput,
   MetaInstagramDsaInput,
   MetaObjective,
   MetaPlacement,
 } from '../interfaces/campaign.interface';
+import { campaignFlightDays, dailyBudgetFromTotal } from './campaign.utils';
 
 /**
  * The Meta create form's rules on the Implement tab (#5980, approach 4): geo, placements, pixel, and the
@@ -42,18 +46,24 @@ export function metaAcceptedGeos(codes: readonly string[]): string[] {
 
 /**
  * The geo list a Meta create actually sends: the eligible chips, or else the eligible `countryCode`.
- * Empty means nothing usable was supplied; Create blocks on it rather than letting the server pick a
- * country (it would pick `US`).
+ * The `countryCode` fallback is dropped when the create sends region or city picks
+ * (`hasSentLocations`, #5904): those are then the whole targeting, and the fallback country would
+ * both target a country nobody picked and overlap a location inside it, which campaign-service
+ * refuses. Empty with no locations means nothing usable was supplied; Create blocks on it rather
+ * than letting the server pick a country (it would pick `US`).
  */
-export function metaEffectiveGeoTargets(chips: readonly string[], countryCode: string): string[] {
+export function metaEffectiveGeoTargets(chips: readonly string[], countryCode: string, hasSentLocations = false): string[] {
   const eligibleChips = metaAcceptedGeos(chips);
-  if (eligibleChips.length > 0) return eligibleChips;
+  if (eligibleChips.length > 0 || hasSentLocations) return eligibleChips;
   return metaAcceptedGeos([countryCode]);
 }
 
-/** The targeted countries that make Meta require the EU DSA disclosures, in request order. */
-export function metaDsaCountries(geos: readonly string[]): string[] {
-  return geos.filter((c) => META_DSA_TERRITORIES.has(c));
+/**
+ * The targeted countries that make Meta require the EU DSA disclosures, in request order: the geo
+ * targets, then the countries of the sent region and city picks (#5904), de-duplicated.
+ */
+export function metaDsaCountries(geos: readonly string[], locationCountries: readonly string[] = []): string[] {
+  return [...new Set([...geos, ...locationCountries])].filter((c) => META_DSA_TERRITORIES.has(c));
 }
 
 /** Whether `key` is one the operator may toggle; `messengerInbox` is not, as campaign-service rejects it. */
@@ -163,6 +173,34 @@ export function metaInstagramDsaFields(
 }
 
 /**
+ * Why Create is held for an Instagram account id or EU DSA disclosure the draft holds but this deployment has
+ * not confirmed it sends, or `null` (#6986): {@link metaInstagramDsaFields} sends none of them until an
+ * explicit yes, so a restored value would otherwise be dropped and Meta would create an ad it will not publish
+ * for Instagram placements or EU geos. The Instagram id counts only with an Instagram placement on, as it is
+ * sent only then. An explicit no (`unsupported`) offers Clear, since the fields are hidden; while the answer
+ * is out or failed, Create waits or offers Retry.
+ */
+export function metaInstagramDsaBlock(input: MetaInstagramDsaBlockInput): CampaignBiddingCapabilityBlock | null {
+  if (input.enabled === true) return null;
+  const { instagramUserId, dsaBeneficiary, dsaPayor } = input.draft;
+  const instagram = input.usesInstagram && instagramUserId.trim() !== '';
+  const dsa = dsaBeneficiary.trim() !== '' || dsaPayor.trim() !== '';
+  if (!instagram && !dsa) return null;
+  const labels = [instagram ? 'Instagram account' : null, dsa ? 'EU DSA disclosures' : null].filter((label) => label !== null).join(' and ');
+  const [object, subject] = dsa ? ['them', 'they are'] : ['it', 'it is'];
+  if (input.enabled === false) {
+    return { kind: 'unsupported', message: `This deployment cannot send the Meta ${labels} on this brief. Clear ${object} to create the campaign.` };
+  }
+  if (input.createCapabilityRead === 'pending') {
+    return { kind: 'pending', message: `Checking whether the Meta ${labels} can be sent. Create waits so ${subject} not dropped.` };
+  }
+  if (!input.briefId) {
+    return { kind: 'unsaved', message: `The Meta ${labels} can't be checked until this brief is saved. Save the brief.` };
+  }
+  return { kind: 'failed', message: `Could not confirm that the Meta ${labels} can be sent, so Create waits rather than dropping ${object}. Retry the check.` };
+}
+
+/**
  * Whether the restored `objective` is one the picker no longer offers (today only `leads` without lead
  * forms). The tab renders it as a disabled option so the screen and the payload agree.
  */
@@ -191,23 +229,47 @@ export function metaBriefSeed(brief: Pick<CampaignBriefOutput, 'structuredCopy' 
 }
 
 /**
- * Why a Meta create is refused before the per-platform form checks, or `null`: the budget, then a geo
- * list with nothing usable in it (which would let the server default to `US`). Split from
- * {@link metaCreateRefusal} because `createBlockedReason` checks Reddit's budget and geo between the two.
+ * What the Meta budget comes to over the flight on screen (#6879), or `null` while the budget or either date cannot be
+ * counted. A daily budget runs every day of the flight, start and end days included; a lifetime budget is the total.
  */
-export function metaBasicsRefusal(budgetUsd: number, effectiveGeoTargets: readonly string[]): string | null {
+export function metaBudgetFlight(budgetUsd: unknown, lifetime: boolean, startDate: string, endDate: string): MetaBudgetFlight | null {
+  const days = campaignFlightDays(startDate, endDate);
+  if (days === null || typeof budgetUsd !== 'number' || !Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
+  if (!lifetime) return { days, total: Math.round(budgetUsd * days * 100) / 100, perDay: budgetUsd };
+  const perDay = dailyBudgetFromTotal(budgetUsd, days);
+  return perDay === null ? null : { days, total: budgetUsd, perDay };
+}
+
+/**
+ * Why a Meta create is refused before the per-platform form checks, or `null`: the budget, then no
+ * location at all, neither a usable country nor a sent region or city pick (which would let the
+ * server default to `US`). Split from {@link metaCreateRefusal} because `createBlockedReason` checks
+ * Reddit's budget and geo between the two.
+ */
+export function metaBasicsRefusal(budgetUsd: number, effectiveGeoTargets: readonly string[], hasSentLocations = false): string | null {
   if (budgetUsd < 1) return 'Meta Ads: set a budget of at least $1.';
-  if (effectiveGeoTargets.length === 0) return 'Meta Ads: add a location, or a country code.';
+  if (effectiveGeoTargets.length === 0 && !hasSentLocations) return 'Meta Ads: add a location, or a country code.';
   return null;
 }
 
 /** Why the Meta form refuses Create, or `null`. The first failing check wins, in this order. */
 export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null {
-  if (!input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) return 'Meta Ads: give at least one ad both primary text and a headline.';
+  // A carousel chosen but no longer offered is held, never sent as single ads instead (#6331).
+  if (input.carouselUnavailable) return 'Meta Ads: carousel ads are not available right now. Choose single image ads as the ad format.';
+  if (input.carousel) {
+    // A carousel's cards take the variants' place: already a whole message.
+    if (input.carousel.refusal !== null) return input.carousel.refusal;
+  } else if (!input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
+    return 'Meta Ads: give at least one ad both primary text and a headline.';
+  } else if (input.video) {
+    // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
+    return input.video;
+  }
   if (!input.hasPlacement) return 'Meta Ads: choose at least one placement.';
   if (!input.pixelValid) return 'Meta Ads: fix the pixel.';
   if (input.instagramDsaInvalid) return 'Meta Ads: fix the Instagram account or the EU disclosure fields.';
   const message =
+    input.instagramDsaBlock ??
     input.audienceTargetingBlock ??
     input.audienceTargetingError ??
     input.detailedTargetingBlock ??
@@ -218,6 +280,8 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     input.deviceOsError ??
     input.adOptionsBlock ??
     input.adOptionsError ??
-    input.leadFormError;
+    input.leadFormError ??
+    input.createControlsError ??
+    null;
   return message === null ? null : `Meta Ads: ${message}`;
 }

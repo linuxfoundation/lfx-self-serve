@@ -11,6 +11,7 @@ import {
   maskEmailForDisplay,
   maskEmailForLogs,
   parseEmailList,
+  parseNamedEmailList,
   redactEmailAddresses,
 } from './email.utils';
 
@@ -205,5 +206,42 @@ describe('maskEmailForDisplay', () => {
     expect(maskEmailForDisplay('a@b@example.com')).toBe('***');
     expect(maskEmailForDisplay('@example.com')).toBe('***');
     expect(maskEmailForDisplay('ada@localhost')).toBe('***');
+  });
+});
+
+describe('parseNamedEmailList', () => {
+  it.each([
+    ['a@acme.example, b@acme.example', ['a@acme.example', 'b@acme.example']],
+    ['a@acme.example;b@acme.example', ['a@acme.example', 'b@acme.example']],
+    ['a@acme.example b@acme.example\nc@acme.example', ['a@acme.example', 'b@acme.example', 'c@acme.example']],
+    ['(a@acme.example), "b@acme.example".', ['a@acme.example', 'b@acme.example']],
+    ['hello world, not-an-address', []],
+    ['oops@, ok@acme.example', ['oops@', 'ok@acme.example']],
+    ["'team@acme.example, o'neil@acme.example", ["'team@acme.example", "o'neil@acme.example"]],
+    ["'quoted@acme.example'", ['quoted@acme.example']],
+  ])('reads the addresses in %j', (raw, emails) => {
+    expect(parseNamedEmailList(raw).map((entry) => entry.email)).toEqual(emails);
+  });
+
+  it('keeps the name of a Name <email> entry, in order with bare addresses', () => {
+    expect(parseNamedEmailList('x@acme.example, Ada Lovelace <ada@acme.example>; "Grace Hopper" <grace@acme.example>, <anon@acme.example>')).toEqual([
+      { name: '', email: 'x@acme.example' },
+      { name: 'Ada Lovelace', email: 'ada@acme.example' },
+      { name: 'Grace Hopper', email: 'grace@acme.example' },
+      { name: '', email: 'anon@acme.example' },
+    ]);
+  });
+
+  it('ends a name at a bare address before it, and keeps a quoted name with a comma whole', () => {
+    expect(parseNamedEmailList('a@acme.example Ada <ada@acme.example>, "Lovelace, Ada" <ada2@acme.example>')).toEqual([
+      { name: '', email: 'a@acme.example' },
+      { name: 'Ada', email: 'ada@acme.example' },
+      { name: 'Lovelace, Ada', email: 'ada2@acme.example' },
+    ]);
+  });
+
+  it('returns nothing for empty input', () => {
+    expect(parseNamedEmailList(null)).toEqual([]);
+    expect(parseNamedEmailList('')).toEqual([]);
   });
 });

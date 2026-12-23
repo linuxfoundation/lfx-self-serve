@@ -28,6 +28,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   Committee,
+  GroupWeeklyBriefShareRequest,
   PaginatedResponse,
   ShareWeeklyBriefResult,
   ValidationError,
@@ -45,7 +46,7 @@ import { formatUtcDateRangeLabel, isGoverningBoard, mapWeeklyBriefSourceRefsToCh
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import {
@@ -242,6 +243,9 @@ export class WeeklyBriefCardComponent {
   // dashboard's own data path, not this one), so this derives the classification directly
   // rather than reading a field that isn't there.
   public readonly isGoverningBoardCommittee: Signal<boolean> = computed(() => isGoverningBoard(this.committee().category));
+
+  // Whether brief loads ask for the "This week so far" tally; a subclass without the tally turns it off.
+  protected readonly includeCurrentActivity: Signal<boolean> = computed(() => this.isGoverningBoardCommittee());
 
   // Current, in-progress-week activity — a BFF enrichment on the response envelope (like
   // caller_rating), sourced server-side from CommitteeActivityService's existing live
@@ -505,7 +509,7 @@ export class WeeklyBriefCardComponent {
             default:
               detail = 'Failed to generate brief. Please try again.';
           }
-          this.messageService.add({ severity: 'error', summary: 'Generate failed', detail });
+          this.notify({ severity: 'error', summary: 'Generate failed', detail });
         },
       });
   }
@@ -521,7 +525,7 @@ export class WeeklyBriefCardComponent {
     if (!committeeUid || !current) return;
     const text = this.editForm.controls.briefText.value.trim();
     if (!text) {
-      this.messageService.add({ severity: 'warn', summary: 'Empty brief', detail: 'Brief text cannot be empty.' });
+      this.notify({ severity: 'warn', summary: 'Empty brief', detail: 'Brief text cannot be empty.' });
       return;
     }
     this.saving.set(true);
@@ -553,7 +557,7 @@ export class WeeklyBriefCardComponent {
           } else {
             detail = 'Failed to save brief. Please try again.';
           }
-          this.messageService.add({ severity: 'error', summary: 'Save failed', detail });
+          this.notify({ severity: 'error', summary: 'Save failed', detail });
         },
       });
   }
@@ -602,7 +606,7 @@ export class WeeklyBriefCardComponent {
     // Matches planning-tab.component.ts's copyToClipboard guard: navigator.clipboard is
     // unavailable during SSR and on some browsers/contexts (non-HTTPS, older Safari).
     if (!isPlatformBrowser(this.platformId) || !navigator.clipboard?.writeText) {
-      this.messageService.add({
+      this.notify({
         severity: 'error',
         summary: 'Copy not supported',
         detail: 'Clipboard access is unavailable in this browser.',
@@ -611,14 +615,14 @@ export class WeeklyBriefCardComponent {
     }
     try {
       await navigator.clipboard.writeText(text);
-      this.messageService.add({
+      this.notify({
         severity: 'success',
         summary: 'Copied',
         detail: 'Brief copied — paste into your mailing list or Slack',
       });
     } catch {
       console.warn('[weekly-brief-card] clipboard write failed');
-      this.messageService.add({
+      this.notify({
         severity: 'error',
         summary: 'Copy failed',
         detail: 'Could not access clipboard.',
@@ -668,14 +672,14 @@ export class WeeklyBriefCardComponent {
           // and onGenerate's 409 branch already close).
           if (err?.status === 404 || err?.status === 409) {
             this.refresh$.next();
-            this.messageService.add({
+            this.notify({
               severity: 'error',
               summary: 'Rating failed',
               detail: 'This brief has changed. Reloaded the latest version — please rate again.',
             });
             return;
           }
-          this.messageService.add({ severity: 'error', summary: 'Rating failed', detail: 'Failed to save your rating. Please try again.' });
+          this.notify({ severity: 'error', summary: 'Rating failed', detail: 'Failed to save your rating. Please try again.' });
         },
       });
   }
@@ -737,6 +741,20 @@ export class WeeklyBriefCardComponent {
       }
       return next;
     });
+  }
+
+  /** Shows a toast; the redesign overrides it with the uikit toast. */
+  protected notify(message: ToastMessageOptions): void {
+    this.messageService.add(message);
+  }
+
+  // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
+  protected sendConfirmedShare(channel: GroupWeeklyBriefShareRequest['channel'], committeeUid: string, revision: number): void {
+    if (channel === 'email') {
+      this.performShare(committeeUid, revision);
+    } else {
+      this.performShareToSlack(committeeUid, revision);
+    }
   }
 
   // Private initializer functions
@@ -849,7 +867,7 @@ export class WeeklyBriefCardComponent {
           // majority of committees that aren't governance-classified, skipping the server's
           // fan-out here costs nothing in the UI — the section wouldn't render either way — and
           // saves a wasted upstream GET on every non-governance committee's card load.
-          return this.weeklyBriefService.getWeeklyBrief(uid, { includeCurrentActivity: this.isGoverningBoardCommittee() }).pipe(
+          return this.weeklyBriefService.getWeeklyBrief(uid, { includeCurrentActivity: this.includeCurrentActivity() }).pipe(
             catchError((err: unknown) => {
               // A failed read (e.g. upstream 503) must not look like "no brief
               // yet" — flag it so the template can show a distinct, retryable
@@ -959,7 +977,7 @@ export class WeeklyBriefCardComponent {
           // null/present, not governance, or the cap already hit) must not keep advancing the
           // counter past the cap.
           const shouldAskCurrentActivity =
-            this.isGoverningBoardCommittee() &&
+            this.includeCurrentActivity() &&
             this.briefResponse()?.current_activity === undefined &&
             currentActivityAskAttempts < WEEKLY_BRIEF_CURRENT_ACTIVITY_MAX_ASK_ATTEMPTS;
           if (shouldAskCurrentActivity) currentActivityAskAttempts += 1;
@@ -1043,7 +1061,7 @@ export class WeeklyBriefCardComponent {
             // The generating branch renders on brief()?.state === 'generating' too, so
             // without this flag it would be a dead end with no way out but a page reload.
             this.pollTimedOut.set(true);
-            this.messageService.add({
+            this.notify({
               severity: 'warn',
               summary: 'Still generating',
               detail: 'This is taking longer than expected — check back in a bit, or refresh.',
@@ -1070,14 +1088,14 @@ export class WeeklyBriefCardComponent {
       .subscribe({
         next: (result: ShareWeeklyBriefResult) => {
           if (result.total_recipients === 0) {
-            this.messageService.add({
+            this.notify({
               severity: 'warn',
               summary: 'No recipients',
               detail: 'No recipients were found for this committee — nothing was sent.',
             });
             return;
           }
-          this.messageService.add({
+          this.notify({
             severity: 'success',
             summary: 'Queued',
             detail: `Brief queued for delivery to ${result.total_recipients} recipient${result.total_recipients === 1 ? '' : 's'}.`,
@@ -1118,7 +1136,7 @@ export class WeeklyBriefCardComponent {
           } else {
             detail = 'Failed to share brief. Please try again.';
           }
-          this.messageService.add({ severity: 'error', summary: 'Share failed', detail });
+          this.notify({ severity: 'error', summary: 'Share failed', detail });
         },
       });
   }
@@ -1137,7 +1155,7 @@ export class WeeklyBriefCardComponent {
       )
       .subscribe({
         next: () => {
-          this.messageService.add({ severity: 'success', summary: 'Sent', detail: 'Brief sent to the committee Slack channel.' });
+          this.notify({ severity: 'success', summary: 'Sent', detail: 'Brief sent to the committee Slack channel.' });
         },
         error: (err: HttpErrorResponse) => {
           const code = (err?.error as { code?: string } | undefined)?.code;
@@ -1189,7 +1207,7 @@ export class WeeklyBriefCardComponent {
           } else {
             detail = 'Failed to share brief. Please try again.';
           }
-          this.messageService.add({ severity: 'error', summary: 'Share failed', detail });
+          this.notify({ severity: 'error', summary: 'Share failed', detail });
         },
       });
   }

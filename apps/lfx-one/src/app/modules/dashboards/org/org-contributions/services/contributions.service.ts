@@ -3,6 +3,7 @@
 
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type { OrgContributionsQuery, OrgContributionsResponse } from '@lfx-one/shared/interfaces';
 import { Observable } from 'rxjs';
 
@@ -12,15 +13,15 @@ export class ContributionsService {
   private readonly http = inject(HttpClient);
 
   /** KPI strip + repositories table + filter options for the list page. */
-  public getContributions(orgUid: string, query: OrgContributionsQuery): Observable<OrgContributionsResponse> {
+  public getContributions(orgUid: string, query: OrgContributionsQuery, company = ''): Observable<OrgContributionsResponse> {
     return this.http.get<OrgContributionsResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/contributions`, {
-      params: buildQueryParams(query),
+      params: buildQueryParams(query, company),
     });
   }
 }
 
 /** Serialize the composed filter/pagination state to URL query params. An empty foundation and empty multi-selects are omitted. */
-function buildQueryParams(query: OrgContributionsQuery): HttpParams {
+function buildQueryParams(query: OrgContributionsQuery, company: string): HttpParams {
   let params = new HttpParams()
     .set('view', query.view)
     .set('range', query.dateRange)
@@ -46,6 +47,9 @@ function buildQueryParams(query: OrgContributionsQuery): HttpParams {
   }
   if (query.employees.length) {
     params = params.set('employees', query.employees.join(','));
+  }
+  if (company) {
+    params = params.set(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, company);
   }
   return params;
 }

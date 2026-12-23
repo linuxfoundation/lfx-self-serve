@@ -78,8 +78,10 @@ export class UiAvatarComponent {
   protected readonly fontSize: Signal<number> = this.initFontSize();
   protected readonly classes: Signal<string> = this.initClasses();
   // A logo is contained, square-cornered, inside the padded box so its artwork stays whole; a photo covers the shape.
+  // Positioned over the box rather than in the grid, so an image's own size can't stretch the avatar (#6290).
   protected readonly imageClasses: Signal<string> = computed(
-    () => `h-full w-full ${this.shape() === 'logo' ? 'object-contain' : 'rounded-[inherit] object-cover'}`
+    () =>
+      `absolute ${this.shape() === 'logo' ? 'inset-[4px] h-[calc(100%-8px)] w-[calc(100%-8px)] object-contain' : 'inset-0 h-full w-full rounded-[inherit] object-cover'}`
   );
   protected readonly fallbackIcon: Signal<string> = computed(() => (this.shape() === 'logo' ? 'fa-light fa-building' : 'fa-light fa-user'));
 
@@ -143,13 +145,13 @@ export class UiAvatarComponent {
 
   private initStatusClasses(): Signal<string> {
     return computed(() => {
-      // Fills and glyph colours keep the glyph at 3:1 or more; white on amber is about 2:1.
+      // White on amber is about 2:1, by design: the status label, in the tooltip and the accessible name, carries the meaning.
       const fills = {
         neutral: 'bg-ui-neutral-500 text-ui-white',
         accent: 'bg-ui-accent-500 text-ui-white',
         feature: 'bg-ui-feature-500 text-ui-white',
         success: 'bg-ui-success-600 text-ui-white',
-        warning: 'bg-ui-warning-500 text-ui-neutral-900',
+        warning: 'bg-ui-warning-500 text-ui-white',
         danger: 'bg-ui-danger-500 text-ui-white',
       };
       // Exact px, not rem: the app root font is 14px.

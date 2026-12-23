@@ -11,7 +11,7 @@ import type { CampaignBiddingControlView, CampaignBiddingDraft, CampaignBiddingP
 
 /**
  * One platform's Bidding choice in the create flow (#3299): Automatic (the default) or Manual with a
- * max cost-per-click bid.
+ * max cost-per-click bid, or, where the view names one, another bid (Reddit's CPM or CPV15, #7562).
  *
  * Owns the form only. The implementation tab owns the choice, validates it against the rest of the
  * platform's config (objective, budget) with the shared `campaignBiddingError`, and passes the
@@ -34,7 +34,12 @@ export class CampaignBiddingControlComponent implements OnInit {
   });
 
   protected readonly rule: Signal<CampaignBiddingPlatformRule> = computed(() => CAMPAIGN_BIDDING_RULES[this.view().platform]);
-  protected readonly amountLabel: Signal<string> = computed(() => (this.rule().currency === 'USD' ? 'Max CPC bid (USD)' : 'Max CPC bid (ad account currency)'));
+  protected readonly amountLabel: Signal<string> = computed(
+    () => this.view().amountLabel ?? (this.rule().currency === 'USD' ? 'Max CPC bid (USD)' : 'Max CPC bid (ad account currency)')
+  );
+  /** The Manual option's label and limits line: the max CPC's, unless the view names another bid (Reddit's CPM or CPV15, #7562). */
+  protected readonly manualLabel: Signal<string> = computed(() => this.view().manualLabel ?? 'Manual max CPC bid');
+  protected readonly limitText: Signal<string> = computed(() => this.view().limitText ?? this.rule().limitText);
   protected readonly isManual: Signal<boolean> = computed(() => this.view().value.strategy === 'manual');
   protected readonly ids = computed(() => {
     const prefix = `campaign-bidding-${this.view().platform}`;

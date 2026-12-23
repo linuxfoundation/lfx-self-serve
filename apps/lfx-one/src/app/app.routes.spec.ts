@@ -3,25 +3,41 @@
 
 import { Component, inject, PLATFORM_ID, REQUEST_CONTEXT, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, provideRouter, RedirectFunction, Router, UrlSegment } from '@angular/router';
+import {
+  ActivatedRoute,
+  ActivatedRouteSnapshot,
+  CanActivateFn,
+  provideRouter,
+  RedirectFunction,
+  Router,
+  RouterStateSnapshot,
+  UrlSegment,
+  UrlTree,
+} from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
+import { DEFER_WRITER_GRANTS_ROUTE_DATA_KEY, HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
 import { Lens } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 import { routes } from './app.routes';
+import { OrgAuditLogComponent } from './modules/dashboards/org/org-audit-log/org-audit-log.component';
 import { OrgRollUpUnavailableComponent } from './modules/dashboards/org/org-rollup-unavailable/org-rollup-unavailable.component';
 import { HealthMetricsTrainingComponent } from './modules/dashboards/health-metrics-training/health-metrics-training.component';
 import { MyNewsletterFoundationsComponent } from './modules/newsletters/my-newsletter-foundations/my-newsletter-foundations.component';
 import { MyNewslettersComponent } from './modules/newsletters/my-newsletters/my-newsletters.component';
 import { NewsletterSharePreviewComponent } from './modules/newsletters/newsletter-share-preview/newsletter-share-preview.component';
 import { NEWSLETTER_ROUTES } from './modules/newsletters/newsletters.routes';
+import { EventRegisterComponent } from './modules/events/event-register/event-register.component';
 import { VoteDetailComponent } from './modules/votes/vote-detail/vote-detail.component';
 import { authGuard } from './shared/guards/auth.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
 import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
+import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
+import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { newsletterAccessGuard } from './shared/guards/newsletter-access.guard';
-import { orgLensLfStaffOnlyGuard } from './shared/guards/org-lens-lf-staff-only.guard';
+import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
+import { orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
+import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
 import { projectQueryParamGuard } from './shared/guards/project-query-param.guard';
@@ -30,6 +46,8 @@ import { voteAnonymousSsrMatchGuard } from './shared/guards/vote-anonymous-ssr-m
 import { voteTokenMatchGuard } from './shared/guards/vote-token-match.guard';
 import { AccountContextService } from './shared/services/account-context.service';
 import { LensService } from './shared/services/lens.service';
+import { OrgLensViewModeService } from './shared/services/org-lens-view-mode.service';
+import { OrgRoleGrantsService } from './shared/services/org-role-grants.service';
 
 import type { Route } from '@angular/router';
 
@@ -270,17 +288,7 @@ describe('Org Lens roll-up routes', () => {
     ['legacy', org.children!],
     ['addressed', addressed.children!],
   ])('declares the unavailable page ahead of every page a roll-up cannot render yet (%s mount)', (_mount, children) => {
-    expect(gates(children).map((gate) => gate.path)).toEqual([
-      'overview',
-      'memberships/:foundationSlug',
-      'projects',
-      'projects/:projectSlug',
-      'roi',
-      'people',
-      'contributions',
-      'meetings',
-      'groups',
-    ]);
+    expect(gates(children).map((gate) => gate.path)).toEqual(['memberships/:foundationSlug', 'projects/:projectSlug']);
     for (const gate of gates(children)) {
       expect(children[children.indexOf(gate) + 1].path).toBe(gate.path);
     }
@@ -295,14 +303,28 @@ describe('Org Lens roll-up routes', () => {
       const page = children[children.indexOf(gate) + 1];
       expect(gate.canMatch).toEqual([...(page.canMatch ?? []), orgRollUpUnavailablePageGuard]);
     }
-    expect(gates(children).find((gate) => gate.path === 'roi')?.canMatch).toEqual([orgLensLfStaffOnlyGuard, orgRollUpUnavailablePageGuard]);
   });
 
   it('lazy-loads the unavailable page for every address under a gated page', async () => {
-    const people = gates(addressed.children!).find((gate) => gate.path === 'people')!;
+    const memberships = gates(addressed.children!).find((gate) => gate.path === 'memberships/:foundationSlug')!;
 
-    expect(people.children?.map((child) => child.path)).toEqual(['**']);
-    expect(await people.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
+    expect(memberships.children?.map((child) => child.path)).toEqual(['**']);
+    expect(await memberships.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
+  });
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('sends a roll-up home from Meetings, Groups and ROI Metrics (%s mount)', (_mount, children) => {
+    for (const path of ['meetings', 'groups', 'roi']) {
+      const pages = children.filter((route) => route.path === path);
+
+      expect(pages).toHaveLength(1);
+      expect(pages[0].canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
+    }
+    expect(children.find((route) => route.path === 'meetings')!.canActivate).toHaveLength(1);
+    expect(children.find((route) => route.path === 'groups')!.canActivate).toHaveLength(2);
+    expect(children.find((route) => route.path === 'roi')!.children!.map((child) => child.path)).toEqual(['', 'projects/:projectSlug']);
   });
 
   it("sends a bare roll-up address to its Memberships page and an organization's to its overview", () => {
@@ -324,10 +346,9 @@ describe('Org Lens roll-up routes', () => {
 
   describe('bare /company', () => {
     const legacyHome = org.children!.find((route) => route.path === '')!;
-    const overviewGate = gates(org.children!).find((gate) => gate.path === 'overview')!;
     const sentinel = (page: string): Route[] => [{ path: '**', component: RouteSentinelComponent, data: { page } }];
 
-    // Keeps the production redirect and the production overview gate; only the lazy pages are sentinels.
+    // Keeps the production redirect; only the lazy pages are sentinels.
     async function visitBareOrg(isRollUp: boolean, home: Route = legacyHome): Promise<string | undefined> {
       TestBed.configureTestingModule({
         providers: [
@@ -335,12 +356,7 @@ describe('Org Lens roll-up routes', () => {
           provideRouter([
             {
               path: ORG_LENS_URL_ROOT,
-              children: [
-                home,
-                { ...overviewGate, children: sentinel('Roll-up unavailable') },
-                { path: 'overview', children: sentinel('Overview') },
-                { path: 'memberships', children: sentinel('Memberships') },
-              ],
+              children: [home, { path: 'overview', children: sentinel('Overview') }, { path: 'memberships', children: sentinel('Memberships') }],
             },
           ]),
         ],
@@ -360,11 +376,266 @@ describe('Org Lens roll-up routes', () => {
       expect(TestBed.inject(Router).url).toBe('/company/overview');
     });
 
-    // Belt and braces: were bare `/company` ever redirected to the overview on a roll-up, the gate still catches it,
-    // although the URL being recognized is `/company`.
-    it('still gates the overview when a bare-address redirect lands there on a roll-up', async () => {
-      expect(await visitBareOrg(true, { path: '', pathMatch: 'full', redirectTo: 'overview' })).toBe('Roll-up unavailable');
-      expect(TestBed.inject(Router).url).toBe('/company/overview');
+    it('does not gate the overview on a roll-up, which renders the whole family', () => {
+      expect(gates(org.children!).some((gate) => gate.path === 'overview')).toBe(false);
+      expect(gates(addressed.children!).some((gate) => gate.path === 'overview')).toBe(false);
     });
+  });
+});
+
+// Company lens Crowdfunding (#5838): the Initiatives and Donations pages became tabs, and every old address must still land.
+describe('Company lens Crowdfunding routes', () => {
+  function collect(tree: Route[], predicate: (route: Route) => boolean): Route[] {
+    return tree.flatMap((route) => [...(predicate(route) ? [route] : []), ...(route.children ? collect(route.children, predicate) : [])]);
+  }
+  const orgCrowdfunding = collect(routes, (route) => route.path === 'crowdfunding' && route.data?.['lens'] === 'org');
+
+  it('mounts the page under both company address forms', () => {
+    expect(orgCrowdfunding).toHaveLength(2);
+  });
+
+  it('gives the page its two tabs, plus the initiative detail page, behind the roll-up guard', () => {
+    for (const page of orgCrowdfunding) {
+      expect(page.canActivate).toBeDefined();
+      const shell = page.children?.find((child) => child.path === '');
+      // The last child is the flag-off fallback: a declined Donations tab lands on Initiatives, not outside Crowdfunding.
+      expect(shell?.children?.map((child) => child.path)).toEqual(['initiatives', 'donations', 'donations']);
+      expect(shell?.children?.[2]).toMatchObject({ redirectTo: 'initiatives' });
+      expect(shell?.children?.slice(0, 2).every((child) => child.data?.['embedded'] === true && child.data?.['lens'] === 'org')).toBe(true);
+      expect(page.children?.some((child) => child.path === 'initiatives/:slug')).toBe(true);
+    }
+  });
+
+  it('redirects the old Initiatives and Donations addresses, detail pages included, to the tabs', () => {
+    const redirects = collect(routes, (route) => route.redirectTo === 'crowdfunding/initiatives' || route.redirectTo === 'crowdfunding/donations');
+    expect(redirects.map((route) => `${route.path}>${route.redirectTo}`).sort()).toEqual([
+      'donations>crowdfunding/donations',
+      'donations>crowdfunding/donations',
+      'initiatives>crowdfunding/initiatives',
+      'initiatives>crowdfunding/initiatives',
+    ]);
+    // A prefix redirect carries the rest of the address, so `initiatives/<initiative>` lands on its detail page.
+    expect(redirects.every((route) => (route.pathMatch ?? 'prefix') === 'prefix')).toBe(true);
+  });
+});
+
+// #5855 — the Memberships page and its detail page are closed to the all employee view (epic #5845). The guard's own
+// behaviour is covered by its spec; this runs each route's real guard to pin that both routes carry it.
+describe('Company Lens Memberships routes (#5855)', () => {
+  const verdictFor = async (path: string, url: string, employeeView: boolean): Promise<string | true> => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(employeeView) } },
+        { provide: OrgRoleGrantsService, useValue: { loaded: signal(true) } },
+      ],
+    });
+    // A page that cannot render a family roll-up is preceded by its roll-up stand-in (same path, no guard); the page itself is the one that has `canActivate`.
+    const pages = (tree: Route[]): Route[] =>
+      tree.flatMap((route) => [...(route.path === path ? [route] : []), ...(route.children ? pages(route.children) : [])]);
+    const guard = pages(routes).find((route) => route.canActivate)!.canActivate![0] as CanActivateFn;
+    const result = await TestBed.runInInjectionContext(() => guard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot));
+    return result === true ? true : TestBed.inject(Router).serializeUrl(result as UrlTree);
+  };
+
+  it.each([
+    ['memberships', '/company/acme-inc/memberships'],
+    ['memberships/:foundationSlug', '/company/acme-inc/memberships/linux-foundation'],
+  ])('redirects %s to Overview in the employee view and opens it in the full view', async (path, url) => {
+    expect(await verdictFor(path, url, true)).toBe('/company/acme-inc/overview');
+
+    TestBed.resetTestingModule();
+    expect(await verdictFor(path, url, false)).toBe(true);
+  });
+});
+
+// #5856 — the People page is hidden in the all employee view (epic #5845): its route redirects to Overview there.
+describe('Company Lens People route (all employee view)', () => {
+  it('is guarded so the employee view redirects to Overview, and the full view opens it', async () => {
+    // The page route itself, not its roll-up stand-in (same path, match guards only), on the legacy mount.
+    const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
+    const peopleRoute = org.children!.find((route) => route.path === 'people' && !!route.loadComponent);
+    expect(peopleRoute?.canActivate).toHaveLength(1);
+
+    const isEmployeeView = signal(true);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView } },
+        { provide: OrgRoleGrantsService, useValue: { loaded: signal(true) } },
+      ],
+    });
+    const router = TestBed.inject(Router);
+    const verdict = async (): Promise<unknown> =>
+      TestBed.runInInjectionContext(() =>
+        (peopleRoute?.canActivate?.[0] as CanActivateFn)({} as ActivatedRouteSnapshot, { url: '/company/acme-inc/people' } as RouterStateSnapshot)
+      );
+
+    expect(router.serializeUrl((await verdict()) as UrlTree)).toBe('/company/acme-inc/overview');
+
+    isEmployeeView.set(false);
+    expect(await verdict()).toBe(true);
+  });
+});
+
+// Epic #5845 (#5858): the company Profile page redirects to Overview in the all employee view. The redirect itself is
+// `orgLensFullViewOnlyGuard`'s own spec; this pins that both mounts of the page carry it beside the roll-up redirect.
+describe('Org Lens Profile route in the all employee view', () => {
+  const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
+  const addressed = org.children!.find((route) => route.path === `:${ORG_SEGMENT_PARAM}`)!;
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('keeps the roll-up redirect and adds the full-view-only guard (%s mount)', (_mount, children) => {
+    const profile = children.find((route) => route.path === 'profile')!;
+
+    expect(profile.canActivate).toHaveLength(2);
+    expect(profile.canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
+    expect(typeof profile.canActivate![1]).toBe('function');
+  });
+});
+
+describe('Company Lens Audit Log route', () => {
+  const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
+  const addressed = org.children!.find((route) => route.path === `:${ORG_SEGMENT_PARAM}`)!;
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('sits right after Profile behind the flag, the roll-up redirect and the access guard (%s mount)', (_mount, children) => {
+    const pages = children.filter((route) => route.path === 'audit-log');
+
+    expect(pages).toHaveLength(1);
+    expect(children.indexOf(pages[0])).toBe(children.findIndex((route) => route.path === 'profile') + 1);
+    expect(pages[0].canMatch).toEqual([orgAuditLogFlagGuard]);
+    expect(pages[0].canActivate).toEqual([orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard]);
+  });
+
+  it('lazy-loads the Audit Log page', async () => {
+    const page = addressed.children!.find((route) => route.path === 'audit-log')!;
+
+    expect(await page.loadComponent?.()).toBe(OrgAuditLogComponent);
+  });
+});
+
+// #6418 (epic #6417): the meeting join and meeting not-found pages never read writer grants, so their four top-level
+// routes (redesigned and legacy) defer WriterGrantsService's lookup. Any other route carrying the flag would keep its
+// lens set narrow until the next navigation, so pin that only these four do — lazily loaded child routes included.
+describe('Writer-grants deferral route flag', () => {
+  // Walks `children` and resolves every `loadChildren` route array, so a flag inside a lazy module is caught too.
+  async function flaggedRoutes(tree: Route[]): Promise<Route[]> {
+    const perRoute = await Promise.all(
+      tree.map(async (route) => {
+        const lazy = route.loadChildren ? await route.loadChildren() : undefined;
+        return [
+          ...(route.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY] === true ? [route] : []),
+          ...(route.children ? await flaggedRoutes(route.children) : []),
+          ...(Array.isArray(lazy) ? await flaggedRoutes(lazy) : []),
+        ];
+      })
+    );
+    return perRoute.flat();
+  }
+
+  it('flags exactly the four top-level meeting join and not-found routes', async () => {
+    const meetingPages = routes.filter((route) => route.path === 'meetings/not-found' || route.path === 'meetings/:id');
+
+    expect(meetingPages).toHaveLength(4);
+    expect(await flaggedRoutes(routes)).toEqual(meetingPages);
+  });
+
+  it('does not flag the in-shell meetings module or its lazy routes', async () => {
+    const shellMeetings = shellRoute.children!.find((route) => route.path === 'meetings' && !!route.loadChildren)!;
+    const meetingRoutes = await shellMeetings.loadChildren!();
+
+    expect(shellMeetings.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]).toBeUndefined();
+    expect(Array.isArray(meetingRoutes) && meetingRoutes.length).toBeTruthy();
+    expect(await flaggedRoutes(meetingRoutes as Route[])).toEqual([]);
+  });
+});
+
+describe('Event register permalink route isolation', () => {
+  const children = shellRoute.children!;
+  const register = children.find((route) => route.path === 'events/:slug/register')!;
+  const eventsMount = children.find((route) => route.path === 'events')!;
+
+  it('mounts the register route ahead of the lens-redirected events mount, behind authGuard only', async () => {
+    expect(children.indexOf(register)).toBeLessThan(children.indexOf(eventsMount));
+    expect(register).toMatchObject({ pathMatch: 'full', canActivate: [authGuard] });
+    expect(await register.loadComponent!()).toBe(EventRegisterComponent);
+  });
+
+  it('stays reachable with a Project or Foundation lens active: no lens, project or request-lens guard runs on it', () => {
+    for (const guard of [lensRedirectGuard, projectQueryParamGuard, myEventsRequestLensGuard, openprofileMeLensGuard]) {
+      expect(register.canActivate).not.toContain(guard);
+    }
+    expect(register.data).toEqual({ preload: false });
+    expect(shellRoute.canActivate).toEqual([authGuard]);
+  });
+
+  it('keeps the guards on the generic events mount', () => {
+    expect(eventsMount.canActivate).toContain(lensRedirectGuard);
+  });
+});
+
+describe('retired formation checklist page (#7028)', () => {
+  @Component({ selector: 'lfx-overview-stub', template: '' })
+  class OverviewStubComponent {}
+
+  @Component({ selector: 'lfx-not-found-stub', template: '' })
+  class NotFoundStubComponent {}
+
+  it('redirects /project/formation to the project overview, keeping the project context in the query string', async () => {
+    const retired = findRoute(routes, 'project/formation') as Route;
+    expect(retired).toMatchObject({ pathMatch: 'full' });
+    expect(typeof retired.redirectTo).toBe('function');
+
+    // Mounted inside the same pathless shell as production, so a relative target would resolve against it (it once became /project/project/overview).
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', children: [retired, { path: 'project/overview', component: OverviewStubComponent }] },
+          { path: '**', component: NotFoundStubComponent },
+        ]),
+      ],
+    });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/project/formation?project=open-data-consortium&item=legal-review');
+
+    expect(router.url).toBe('/project/overview?project=open-data-consortium&item=legal-review');
+  });
+
+  it('redirects /foundation/formations/:slug to the project Dashboard for that project (#7083)', async () => {
+    const retired = findRoute(routes, 'foundation/formations/:projectSlug') as Route;
+    expect(retired).toMatchObject({ pathMatch: 'full' });
+    expect(typeof retired.redirectTo).toBe('function');
+    expect(retired.component).toBeUndefined();
+    expect(retired.loadComponent).toBeUndefined();
+
+    // Same pathless shell as production.
+    expect(retired.canMatch).toBeUndefined();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: '',
+            children: [retired, { path: 'project/overview', component: OverviewStubComponent }],
+          },
+          { path: '**', component: NotFoundStubComponent },
+        ]),
+      ],
+    });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/foundation/formations/open-data-consortium?project=tlf&tab=people');
+
+    expect(router.url).toBe('/project/overview?project=open-data-consortium&tab=people');
+  });
+
+  it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
+    const overview = findRoute(routes, 'project/overview');
+    expect(overview?.canActivate).toEqual([projectQueryParamGuard]);
   });
 });

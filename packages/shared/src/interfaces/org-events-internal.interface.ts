@@ -6,7 +6,7 @@
 // They live in the shared package because AGENTS.md prohibits module-level interfaces
 // inside apps/lfx-one/; they are not part of the public API surface consumed by the frontend.
 
-/** Row from ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS (platinum_lfx_one_org_events). */
+/** Row from ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS (platinum_lfx_one_org_events), or its CDP twin CDP_EVENTS. */
 export interface OrgEventRow {
   EVENT_ID: string;
   EVENT_NAME: string;
@@ -22,8 +22,10 @@ export interface OrgEventRow {
   ORG_ATTENDEE_COUNT: number;
   EVENT_REGISTRATIONS_GOAL: number | null;
   ORG_SPEAKER_ACCEPTED_COUNT: number;
-  ORG_SPEAKER_SUBMITTED_COUNT: number;
-  IS_ORG_SPONSOR: boolean;
+  /** NULL in CDP_EVENTS: not measured for a CDP company. */
+  ORG_SPEAKER_SUBMITTED_COUNT: number | null;
+  /** NULL in CDP_EVENTS: not measured for a CDP company. */
+  IS_ORG_SPONSOR: boolean | null;
   TOTAL_RECORDS: number;
 }
 
@@ -120,3 +122,11 @@ export type OrgEventAttendanceMonthlyRow = Record<OrgEventAttendanceMetricColumn
   ACCOUNT_NAME: string;
   MONTH_START_DATE: Date;
 };
+
+export interface OrgFamilyEventAttendanceMonthlyRow {
+  MONTH_START_DATE: Date;
+  ATTENDEES: number | null;
+  SPEAKERS: number | null;
+  TOTAL_ATTENDEES: number | null;
+  TOTAL_SPEAKERS: number | null;
+}

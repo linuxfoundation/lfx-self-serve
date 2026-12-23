@@ -32,6 +32,8 @@ export class UiPaginationComponent {
   public readonly pageSize = input<number>(10);
   /** Number of rows across every page. */
   public readonly total = input.required<number>();
+  /** Hide unconfirmed range/total text without unmounting the navigation controls. */
+  public readonly showInfo = input<boolean>(true);
 
   /** Zero-based current page. Supports two-way binding with `[(page)]`. */
   public readonly page = model<number>(0);

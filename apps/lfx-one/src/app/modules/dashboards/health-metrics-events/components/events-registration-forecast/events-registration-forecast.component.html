@@ -4,12 +4,7 @@
 <!-- Exact px sizes from the design; the 14px root makes the rem scale undershoot them. -->
 <div class="flex flex-col gap-[16px]" data-testid="events-registration-forecast">
   @if (closedPeriod()) {
-    <lfx-empty-state
-      variant="compact"
-      icon="fa-light fa-calendar-check"
-      [title]="closedTitle()"
-      subtitle="There is nothing left to forecast for a period that has already ended."
-      data-testid="events-registration-forecast-closed" />
+    <!-- Nothing: a completed year hides the whole section (the tab's hiddenSections). -->
   } @else if (loadFailed()) {
     <lfx-empty-state
       variant="compact"
@@ -47,7 +42,7 @@
     <lfx-table
       styleClass="hm-table"
       [rowHover]="false"
-      [value]="pageRows()"
+      [value]="rowViews()"
       [paginator]="false"
       [tableStyle]="{ 'min-width': '520px' }"
       data-testid="events-registration-forecast-table">
@@ -64,6 +59,7 @@
           <th scope="col" class="w-[240px] min-w-[200px]" [attr.aria-sort]="sorting.headers().registrations.ariaSort">
             <lfx-health-metrics-th
               label="Registrations"
+              tip="The registration goal and attendance numbers are visible only to LF staff."
               [sort]="sorting.headers().registrations.state"
               (sorted)="sorting.toggle('registrations')"
               data-testid="events-registration-forecast-sort-registrations" />
@@ -96,6 +92,5 @@
         </tr>
       </ng-template>
     </lfx-table>
-    <lfx-ui-pagination [total]="rowViews().length" [pageSize]="pageSize" [(page)]="page" />
   }
 </div>

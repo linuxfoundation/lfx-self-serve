@@ -22,6 +22,13 @@
     </button>
   </div>
 
+  @if (windowNote(); as note) {
+    <p class="text-xs text-gray-500" data-testid="audience-window-note">
+      <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
+      {{ note }}
+    </p>
+  }
+
   @if (loading() && !data()) {
     <div class="flex items-center justify-center rounded-lg border border-gray-200 bg-white p-8" data-testid="audience-loading">
       <div class="flex items-center gap-2 text-sm text-gray-500">

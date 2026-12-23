@@ -1,0 +1,47 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// The right column folds into the info drawer and Add/Create turns icon-only when the page row is 1080px or narrower.
+.gd-row {
+  container-type: inline-size;
+  container-name: gdrow;
+}
+
+// One query toggles both buttons, so no fractional width shows both.
+.gd-ac-icon,
+.gd-info-btn {
+  display: none;
+}
+
+@container gdrow (max-width: 1080px) {
+  .gd-aside,
+  .gd-ac {
+    display: none;
+  }
+
+  .gd-ac-icon,
+  .gd-info-btn {
+    display: inline-block;
+  }
+}
+
+// The fade under the drawer's close button tracks the body's scroll; browsers without scroll timelines show none.
+.gd-drawer-hd::after {
+  @apply pointer-events-none absolute inset-x-0 top-full h-[28px] bg-gradient-to-b from-white via-white/85 to-white/0 opacity-0;
+  content: '';
+  animation: gd-drawer-hd-fade linear both;
+  animation-timeline: scroll(nearest);
+  animation-range: 0 32px;
+}
+
+@keyframes gd-drawer-hd-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-drawer-hd::after {
+    animation: none;
+  }
+}

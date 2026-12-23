@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { InteractivityChecker } from '@angular/cdk/a11y';
-import { Component, signal, viewChild, TemplateRef } from '@angular/core';
+import { Component, signal, viewChild, TemplateRef, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -12,6 +12,7 @@ import { DrawerModule } from 'primeng/drawer';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '../../providers/runtime-config.provider';
 import { ChunkLoadRecoveryService } from '../../services/chunk-load-recovery.service';
 import { IntercomService } from '../../services/intercom.service';
 import { UiDrawerComponent } from '../../uikit/drawer/drawer.component';
@@ -37,6 +38,47 @@ class RecoveryTestHostComponent {
 
 describe('ChunkLoadRecoveryComponent', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('keeps native recovery controls focusable while suppressing repeated reloads', async () => {
+    const reloading = signal(false);
+    const reload = vi.fn(() => reloading.set(true));
+    const openMessenger = vi.fn();
+    TestBed.configureTestingModule({
+      imports: [RecoveryTestHostComponent],
+      providers: [
+        provideRouter([]),
+        MessageService,
+        { provide: IntercomService, useValue: { openMessenger } },
+        { provide: ChunkLoadRecoveryService, useValue: { needsReload: signal(true), reloading, reload } },
+      ],
+    });
+    TestBed.inject(TransferState).set(RUNTIME_CONFIG_KEY, { ...DEFAULT_RUNTIME_CONFIG, intercomAppId: 'synthetic-intercom-app' });
+    const fixture = TestBed.createComponent(RecoveryTestHostComponent);
+    await fixture.whenStable();
+    const button = fixture.nativeElement.querySelector('[data-testid="chunk-load-recovery-reload"] button') as HTMLButtonElement;
+    const support = fixture.nativeElement.querySelector('[data-testid="chunk-load-recovery-support"] button') as HTMLButtonElement;
+    expect(button.type).toBe('button');
+    expect(support.type).toBe('button');
+    button.focus();
+    button.click();
+    await fixture.whenStable();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(fixture.nativeElement.querySelector('[data-testid="chunk-load-recovery-spinner"]')).not.toBeNull();
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+    support.click();
+    expect(openMessenger).toHaveBeenCalledWith('synthetic-intercom-app', expect.any(Function));
+
+    reloading.set(false);
+    await fixture.whenStable();
+    expect(button.getAttribute('aria-busy')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="chunk-load-recovery-spinner"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    fixture.destroy();
+  });
 
   it('coalesces mutation batches into one frame and cancels pending work on destruction', async () => {
     TestBed.configureTestingModule({

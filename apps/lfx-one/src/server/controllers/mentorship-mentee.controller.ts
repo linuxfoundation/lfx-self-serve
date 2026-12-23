@@ -7,6 +7,7 @@ import { hasMentorshipTaskFileExtension, isMentorshipMenteeUpdatableTaskStatus, 
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { parseMentorshipMenteeContactMessage } from '../helpers/mentorship-mentee-contact.helper';
 import { parseMentorshipMenteeRegisterRequest } from '../helpers/mentorship-mentee-register.helper';
 import { parseMentorshipMenteeProfileUpdate } from '../helpers/mentorship-mentee-profile-update.helper';
 import { parseTrimmedString } from '../helpers/mentorship-params.helper';
@@ -89,16 +90,82 @@ export class MentorshipMenteeController {
         throw new AuthenticationError('User authentication required', { operation: 'withdraw_mentorship_mentee_application' });
       }
 
-      // Upstream checks access on `mentorship_application:<id>`, so only a UUID can match.
-      const applicationId = parseTrimmedString(req.params['applicationId']);
-      if (!applicationId || !isUuid(applicationId)) {
-        throw ServiceValidationError.forField('applicationId', 'applicationId must be an application UUID', {
-          operation: 'withdraw_mentorship_mentee_application',
-        });
-      }
+      const applicationId = this.parseApplicationId(req, 'withdraw_mentorship_mentee_application');
 
       await this.menteeService.withdrawMenteeApplication(req, applicationId);
       logger.success(req, 'withdraw_mentorship_mentee_application', startTime, { applicationId });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // POST /api/mentorship/mentee/applications/:applicationId/completion-letter  (no body) -> 204
+  // Auth: logged-in user required (401 otherwise). Upstream sends the letter only for the caller's own
+  // graduated mentee application (404 / 409 otherwise), refuses a repeat within its cooldown (429) and
+  // answers 5xx when the send fails; all pass through with upstream's message.
+  public async sendMenteeCompletionLetter(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'send_mentorship_mentee_completion_letter');
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation: 'send_mentorship_mentee_completion_letter' });
+      }
+
+      const applicationId = this.parseApplicationId(req, 'send_mentorship_mentee_completion_letter');
+
+      await this.menteeService.sendMenteeCompletionLetter(req, applicationId);
+      logger.success(req, 'send_mentorship_mentee_completion_letter', startTime, { applicationId });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/mentorship/mentee/applications/:applicationId/contacts -> MentorshipMenteeContacts
+  // Auth: logged-in user required (401 otherwise). Upstream lists the approved mentors and whether there is a
+  // Program Admin only for the caller's own accepted or graduated mentee application (403 / 404 / 409 otherwise).
+  public async getMenteeApplicationContacts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_mentee_contacts';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const applicationId = this.parseApplicationId(req, operation);
+      const contacts = await this.menteeService.getMenteeApplicationContacts(req, applicationId);
+      logger.success(req, operation, startTime, { applicationId, mentorCount: contacts.mentors.length, hasProgramAdmin: contacts.hasProgramAdmin });
+      res.json(contacts);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // POST /api/mentorship/mentee/applications/:applicationId/contacts/message
+  //   { mentorMemberIds: string[], programAdmin: boolean, message: string } -> 204
+  // Auth: logged-in user required (401 otherwise). The body is validated here (400); upstream checks the caller's own
+  // accepted or graduated mentee application (403 / 404 / 409), that every mentor is an approved mentor of the
+  // program (400), and answers 503 when no email was sent. The message is never logged.
+  public async sendMenteeContactMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'send_mentorship_mentee_contact_message';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const applicationId = this.parseApplicationId(req, operation);
+      const request = parseMentorshipMenteeContactMessage(req.body, operation);
+      await this.menteeService.sendMenteeContactMessage(req, applicationId, request);
+      logger.success(req, operation, startTime, {
+        applicationId,
+        mentorCount: request.mentorMemberIds.length,
+        programAdmin: request.programAdmin,
+        messageLength: request.message.length,
+      });
       res.status(204).send();
     } catch (error) {
       next(error);
@@ -109,7 +176,7 @@ export class MentorshipMenteeController {
   // Auth: logged-in user required (401 otherwise). A mentee can only start a task or submit one; the
   // reviewer statuses are refused here. Any other body key, notably `file`, is ignored and never
   // forwarded: the file goes through its own route, and upstream checks a required one against the one stored.
-  // A submit after the task's due date (end of that UTC day) is refused with a 400 `TASK_PAST_DUE`.
+  // A submit after the task's due date (once that date has ended in UTC−12) is refused with a 400 `TASK_PAST_DUE`.
   // Upstream's 400 (a required file is missing), 403 (not the assignee), 404 and 409 (not a legal
   // move from the task's status) pass through.
   public async updateMenteeTaskStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -331,5 +398,14 @@ export class MentorshipMenteeController {
       service: 'mentorship_mentee_controller',
       path: req.path,
     });
+  }
+
+  /** The route's application ID; upstream checks access on `mentorship_application:<id>`, so only a UUID can match. */
+  private parseApplicationId(req: Request, operation: string): string {
+    const applicationId = parseTrimmedString(req.params['applicationId']);
+    if (!applicationId || !isUuid(applicationId)) {
+      throw ServiceValidationError.forField('applicationId', 'applicationId must be an application UUID', { operation });
+    }
+    return applicationId;
   }
 }

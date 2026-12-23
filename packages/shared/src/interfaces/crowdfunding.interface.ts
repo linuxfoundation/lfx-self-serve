@@ -330,7 +330,12 @@ export interface DonationStats {
   activeRecurringCount: number;
 }
 
-export type RecurringDonationStatus = 'active' | 'paused' | 'canceled';
+/**
+ * Status Self Serve shows for a recurring donation (lfx-crowdfunding#512). `past_due` is a failed charge Stripe is
+ * retrying, `pending` is a first payment not completed yet (CF `incomplete`), and `inactive` is any CF status Self
+ * Serve doesn't recognise: never shown as Active and never offered Cancel.
+ */
+export type RecurringDonationStatus = 'active' | 'past_due' | 'pending' | 'paused' | 'canceled' | 'inactive';
 
 export interface RecurringDonation {
   id: string;
@@ -480,3 +485,13 @@ export interface InitiativeMenuItem {
 }
 
 export type AllowedLogoMimeType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+
+/** A tab on the Company lens Crowdfunding page (#5838). */
+export type OrgCrowdfundingTab = 'initiatives' | 'donations';
+
+/** A tab-bar entry on the Company lens Crowdfunding page (#5838). */
+export interface OrgCrowdfundingTabItem {
+  id: OrgCrowdfundingTab;
+  label: string;
+  icon: string;
+}

@@ -47,7 +47,6 @@ of conduct, development process, and how to submit pull requests.
 - **Node.js** 22.13+ or 23.4+ (`engines` in package.json; `node:sqlite` is unflagged from those releases)
 - **Yarn** v4.9.2+ package manager
 - **Auth0 Account** for authentication setup
-- **Supabase Project** for user profile email management
 
 #### Environment Setup
 
@@ -78,12 +77,6 @@ of conduct, development process, and how to submit pull requests.
    - Set `M2M_AUTH_CLIENT_ID` and `M2M_AUTH_CLIENT_SECRET` for server-side API calls
    - Configure `M2M_AUTH_ISSUER_BASE_URL` (typically same as Auth0 base URL)
    - Set `M2M_AUTH_AUDIENCE` to match your API audience
-
-   **Supabase Configuration:**
-   - Create a project in [Supabase](https://supabase.com)
-   - Get your project URL and anon key from Project Settings → API
-   - Set `SUPABASE_URL` and `POSTGRES_API_KEY`
-   - Used exclusively for user profile email management
 
    **Microservice Configuration:**
    - Set `LFX_V2_SERVICE` to your query service endpoint

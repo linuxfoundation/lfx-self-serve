@@ -4,7 +4,7 @@ description: How to read the Company lens Groups page — the working groups, co
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, groups, committees, working-groups, seats, seat-holders, export, csv]
-last_updated: 2026-11-06
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -35,6 +35,10 @@ You open **Groups** from the Company lens sidebar, under **Company Engagement**,
 If your only role on that company is CLA Manager or initial CLA Manager designee, you land on its **EasyCLA** page instead. See [Where do I find EasyCLA?](../easycla/#where-do-i-find-easycla).
 
 When you cannot open the company, the page is replaced by the same access message as the other Company lens pages, such as **You do not have access to this company**. Those messages are covered in [What happens when a link does not open a company?](../choose-a-company/#what-happens-when-a-link-does-not-open-a-company).
+
+## Why is Groups missing for a company family?
+
+The Groups page covers one company at a time. When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the sidebar has no **Groups**, and opening a family's Groups address, such as from a bookmark, takes you to the family's **Memberships** page. To see a company's Groups page, pick that one company in the company selector.
 
 ## What do the tiles on Groups count?
 
@@ -85,6 +89,18 @@ An empty list says why, and a failed load says so. An empty list is not the same
 | **No groups match the current filters**                                                                   | The search or menus match no group                                | Select **Clear filters**           |
 | **Unable to load group participation**                                                                    | The list did not load                                             | Refresh the page                   |
 | **Select a company to view group participation.**                                                         | No company is selected                                            | Select a company in the switcher   |
+
+## What does Groups show for a non-member company?
+
+LF staff can open the Groups page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/groups`. It is the same page, with a few differences:
+
+- The page says its figures are estimates: seats are credited to the company from its people's affiliations, not from company-verified data.
+- A row's number is how many different people hold a seat in the group. **Total Seats** counts seat records, so a person who holds two seats on one group counts once in the row and twice in the total.
+- A row opens no group page and links to no membership: a company like this has neither. The seat-holder panel has no **View group page** link. It names only the people it can identify, without email addresses, so it can list fewer people than the row's number, and it says so.
+- **Export to CSV** has an **ID** column in place of **Group UID**.
+- Groups in the **Board** category are left out, as for any company.
+
+A company that is listed only because of its recent activity has no group seat credited to it at all. Its **Groups** page says **Not available**, with the reason, instead of **No group participation found**, because there is nothing to count, not even zero. A company with credited records that holds no seats outside boards shows the usual empty message.
 
 ## Related sections
 

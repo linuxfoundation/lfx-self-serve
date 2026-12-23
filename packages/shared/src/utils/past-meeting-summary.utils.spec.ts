@@ -4,7 +4,26 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PastMeetingSummary } from '../interfaces';
-import { getPastMeetingSummaryContent, isPastMeetingSummaryReadOnly } from './past-meeting-summary.utils';
+import { canReviewPastMeetingSummary, getPastMeetingSummaryContent, isPastMeetingSummaryReadOnly } from './past-meeting-summary.utils';
+
+describe('canReviewPastMeetingSummary', () => {
+  // can_review_summary maps to FGA v1_past_meeting#summary_approver (organizer or host); organizer is a subset
+  // of it and is still accepted so organizers keep working where the flag is absent.
+  it.each([
+    { label: 'a host (summary_approver only)', meeting: { organizer: false, can_review_summary: true }, expected: true },
+    { label: 'an organizer with the flag', meeting: { organizer: true, can_review_summary: true }, expected: true },
+    { label: 'an organizer without the flag', meeting: { organizer: true }, expected: true },
+    { label: 'a viewer with neither', meeting: { organizer: false, can_review_summary: false }, expected: false },
+    { label: 'a viewer with no flags', meeting: {}, expected: false },
+  ])('returns $expected for $label', ({ meeting, expected }) => {
+    expect(canReviewPastMeetingSummary(meeting)).toBe(expected);
+  });
+
+  it('fails closed when the meeting has not loaded', () => {
+    expect(canReviewPastMeetingSummary(null)).toBe(false);
+    expect(canReviewPastMeetingSummary(undefined)).toBe(false);
+  });
+});
 
 describe('isPastMeetingSummaryReadOnly', () => {
   // Every combination of the organizer flag (true / false / absent) with the summary's uid
@@ -30,6 +49,11 @@ describe('isPastMeetingSummaryReadOnly', () => {
 
   it('fails closed when the summary is undefined rather than null', () => {
     expect(isPastMeetingSummaryReadOnly({ organizer: true }, undefined)).toBe(true);
+  });
+
+  it('lets a host who is not an organizer edit once the summary has a uid', () => {
+    expect(isPastMeetingSummaryReadOnly({ organizer: false, can_review_summary: true }, { uid: 'sum-1' })).toBe(false);
+    expect(isPastMeetingSummaryReadOnly({ organizer: false, can_review_summary: true }, { uid: '' })).toBe(true);
   });
 });
 
@@ -61,6 +85,11 @@ describe('getPastMeetingSummaryContent', () => {
     { label: 'awaiting approval, organizer', flags: { approved: false }, organizer: true, expected: 'Generated' },
   ])('$label', ({ flags, organizer, expected }) => {
     expect(getPastMeetingSummaryContent({ organizer }, summary(flags))).toBe(expected);
+  });
+
+  it('shows a host (not an organizer) a summary awaiting approval', () => {
+    expect(getPastMeetingSummaryContent({ organizer: false, can_review_summary: true }, summary({ approved: false }))).toBe('Generated');
+    expect(getPastMeetingSummaryContent({ organizer: false, can_review_summary: false }, summary({ approved: false }))).toBeNull();
   });
 
   it('returns null for a blank or missing summary', () => {

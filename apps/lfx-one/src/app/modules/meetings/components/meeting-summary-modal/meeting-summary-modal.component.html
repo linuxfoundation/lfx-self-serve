@@ -34,4 +34,23 @@
   } @else {
     <p class="text-sm text-gray-500 text-center py-4" data-testid="summary-empty">No summary content available.</p>
   }
+
+  <!-- Delete (meeting organizer only) -->
+  @if (canDelete) {
+    <div class="flex justify-end">
+      <lfx-button
+        label="Delete"
+        icon="fa-light fa-trash-can"
+        size="small"
+        severity="danger"
+        [outlined]="true"
+        [loading]="deleting()"
+        data-testid="meeting-summary-modal-delete-button"
+        (onClick)="confirmDelete()"></lfx-button>
+    </div>
+  }
 </div>
+
+@if (canDelete) {
+  <p-confirmDialog></p-confirmDialog>
+}

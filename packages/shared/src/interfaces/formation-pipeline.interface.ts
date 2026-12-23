@@ -169,11 +169,11 @@ export interface UpstreamPipelineSettings {
 /** Page tabs of the LF-root Formations page: the pipeline, plus the existing formations and proposals tabs. */
 export type FormationsQueuePageTab = 'pipeline' | ProjectApplicationTab;
 
-/** Where a pipeline row opens: the formation checklist when it has one, else the project's own dashboard. */
+/** Where a pipeline row opens: the project's own Dashboard. */
 export interface FormationPipelineRowLink {
   commands: string[];
-  /** Query params to set; `null` keeps the current ones (`queryParamsHandling="preserve"`). */
-  queryParams: Record<string, string> | null;
+  /** Query params to set: `project` names the project to open. */
+  queryParams: Record<string, string>;
 }
 
 /** A {@link FormationPipelineRow} with its display strings resolved once, for the table and the phone card list. */
@@ -192,4 +192,30 @@ export interface FormationPipelineTableRow extends FormationPipelineRow {
   ownerLabel: string;
   updatedLabel: string;
   link: FormationPipelineRowLink;
+}
+
+/** The four stages the formation-detail stage strip walks through, in order. */
+export type FormationStripStageKey = 'prospect' | 'exploratory' | 'engaged' | 'active';
+
+/** Where one strip step sits relative to the project's current stage. */
+export type FormationStripStepState = 'done' | 'current' | 'upcoming';
+
+/** One step of the formation-detail stage strip. */
+export interface FormationStripStep {
+  key: FormationStripStageKey;
+  label: string;
+  state: FormationStripStepState;
+  /** ISO date the stage was reached, or `null` when the data does not exist. */
+  date: string | null;
+}
+
+/** `GET /api/formations/pipeline/:projectUid/summary` — the two header fields the per-project formation page needs. */
+export interface FormationPipelineSummary {
+  uid: string;
+  slug: string;
+  stage: FormationPipelineStage;
+  /** Expected launch (`project_settings.announcement_date`); `null` when unset. */
+  announcement_date: string | null;
+  /** The Formation Lead's display name only (no email or username); `null` when unset or unnamed. */
+  formation_lead_name: string | null;
 }

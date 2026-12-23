@@ -8,7 +8,7 @@ import { Meeting, MeetingDetailsState, MeetingHomeRow } from '@lfx-one/shared/in
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingDetailsContext } from '../../meeting-details.context';
@@ -29,7 +29,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
   let state: WritableSignal<MeetingDetailsState>;
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let toastShow: ReturnType<typeof vi.fn>;
-  let refreshList: ReturnType<typeof vi.fn>;
+  let refreshGuestTotal: ReturnType<typeof vi.fn>;
+  let refreshParticipants: ReturnType<typeof vi.fn>;
+  let removedRegistrantUids: WritableSignal<ReadonlySet<string>>;
   let selfInvite: WritableSignal<readonly string[] | undefined>;
   const listedSelfRegistrantUids = signal<readonly string[]>([]);
 
@@ -66,7 +68,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
       rememberRemovedRegistrants: vi.fn(),
     };
     toastShow = vi.fn();
-    refreshList = vi.fn();
+    refreshGuestTotal = vi.fn();
+    refreshParticipants = vi.fn();
+    removedRegistrantUids = signal<ReadonlySet<string>>(new Set());
     const row = computed(() => ({ key: meeting().id, meeting: meeting(), title: meeting().title, occurrenceId: 'occ-1' }) as MeetingHomeRow);
     const context = {
       row,
@@ -76,7 +80,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
       organizer: computed(() => meeting().organizer === true),
       invited: computed(() => !!meeting().invited),
       listedSelfRegistrantUids,
-      refreshList,
+      refreshGuestTotal,
+      refreshParticipants,
+      removedRegistrantUids,
     };
 
     TestBed.configureTestingModule({
@@ -123,7 +129,7 @@ describe('MeetingDetailsOwnActionsComponent', () => {
     await render();
     await click(find('meeting-details-resend'));
 
-    expect(overlay('meeting-details-resend-dialog')?.textContent).toContain('Resend Your Invitation');
+    expect(overlay('meeting-details-resend-dialog')?.textContent).toContain('Resend your Invitation');
     const message = overlay('meeting-details-resend-message');
     expect(message?.textContent?.trim()).toBe("Resend your invitation to “Synthetic sync”? We'll email it to your own address again.");
     expect(document.querySelector('[role="alertdialog"]')?.getAttribute('aria-describedby')).toBe(message?.id);
@@ -185,14 +191,28 @@ describe('MeetingDetailsOwnActionsComponent', () => {
     expect(meetingService['removeMyMeetingRegistration']).toHaveBeenCalledWith('synthetic-meeting', 'meetings-home');
     expect(meetingService['markRegistrationRemoved']).toHaveBeenCalledWith('synthetic-meeting', ['reg-me']);
     expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed from meeting' }));
+    expect(refreshGuestTotal).toHaveBeenCalledTimes(1);
+    expect(refreshParticipants).not.toHaveBeenCalled();
   });
 
-  it('says so when some registrations survive the removal', async () => {
-    meetingService['removeMyMeetingRegistration'].mockReturnValue(of({ removed_registrant_ids: [], remaining_registrant_ids: ['reg-me'] }));
+  it('leaves the invited total alone when the removal fails', async () => {
+    meetingService['removeMyMeetingRegistration'].mockReturnValue(throwError(() => new Error('down')));
     await render();
     await removeConfirmed();
 
-    expect(refreshList).toHaveBeenCalled();
+    expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
+    expect(refreshGuestTotal).not.toHaveBeenCalled();
+    expect(refreshParticipants).not.toHaveBeenCalled();
+  });
+
+  it('says so when some registrations survive the removal, and drops the ended ones from an opened guest list', async () => {
+    removedRegistrantUids.set(new Set(['reg-guest']));
+    meetingService['removeMyMeetingRegistration'].mockReturnValue(of({ removed_registrant_ids: ['reg-old'], remaining_registrant_ids: ['reg-me'] }));
+    await render();
+    await removeConfirmed();
+
+    expect([...removedRegistrantUids()]).toEqual(['reg-guest', 'reg-old']);
+    expect(refreshParticipants).toHaveBeenCalledTimes(1);
     expect(toastShow).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'error',

@@ -23,9 +23,11 @@ import {
   EMPTY_ORG_EVENTS_RESPONSE,
   ORG_EVENTS_ALL_COMPANIES_LABEL,
   ORG_EVENTS_ALL_FOUNDATIONS_LABEL,
+  ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES,
   ORG_EVENTS_COMPANY_EMAIL_CAPTION_PHRASE,
   ORG_EVENTS_COMPANY_QUERY_PARAM,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
+  ORG_EVENTS_CDP_PAGE_COPY,
   ORG_EVENTS_PAGE_COPY,
   ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE,
   ORG_EVENTS_PARTICIPATION_LABEL,
@@ -39,6 +41,7 @@ import {
   ORG_EVENTS_SCOPE_LABEL,
   ORG_EVENTS_SCOPE_OPTIONS,
   ORG_EVENTS_SCOPE_QUERY_PARAM,
+  ORG_EVENTS_STATUS_QUERY_PARAM,
   ORG_EVENTS_STATUS_OPTIONS,
   ORG_EVENTS_TABS,
   ORG_LENS_DEFAULT_TIME_RANGE,
@@ -67,20 +70,24 @@ import { effectiveOrgEventsParticipation, orgLensTimeRangeUrlParam } from '@lfx-
 import { AccountContextService } from '@services/account-context.service';
 import { EventsService } from '@services/events.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import {
   readOrgEventsCompany,
   readOrgEventsFoundation,
   readOrgEventsParticipation,
   readOrgEventsScope,
+  readOrgEventsStatus,
   syncOrgEventsCompanyWithUrl,
   syncOrgEventsFoundationWithUrl,
   syncOrgEventsParticipationWithUrl,
   syncOrgEventsScopeWithUrl,
+  syncOrgEventsStatusWithUrl,
 } from '@shared/utils/org-events-filters-url.util';
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 
 import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
+import { OrgCompanyCodesComponent } from './components/org-company-codes/org-company-codes.component';
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
 import { OrgEventsTableComponent } from './components/org-events-table/org-events-table.component';
@@ -101,6 +108,7 @@ import { OrgEventsTableComponent } from './components/org-events-table/org-event
     DiscoverEventsButtonComponent,
     EventAttendeesDrawerComponent,
     EventSpeakersDrawerComponent,
+    OrgCompanyCodesComponent,
     OrgEventsTableComponent,
   ],
   templateUrl: './org-events-dashboard.component.html',
@@ -110,6 +118,8 @@ export class OrgEventsDashboardComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/events`, lfx-self-serve#6613).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly eventsService = inject(EventsService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
 
@@ -117,7 +127,6 @@ export class OrgEventsDashboardComponent {
   public readonly emptyState = inject(OrgLensEmptyStateService);
 
   // === Template constants ===
-  public readonly statusOptions = ORG_EVENTS_STATUS_OPTIONS;
   public readonly timeRangeOptions = [...ORG_LENS_TIME_RANGE_OPTIONS];
   public readonly participationOptions = [...ORG_EVENTS_PARTICIPATION_OPTIONS];
   public readonly scopeOptions = [...ORG_EVENTS_SCOPE_OPTIONS];
@@ -140,7 +149,7 @@ export class OrgEventsDashboardComponent {
   public readonly speakersDrawerVisible = signal(false);
   public readonly activeDrawerEvent = signal<OrgEvent | null>(null);
   public readonly searchTerm = signal('');
-  public readonly selectedStatus = signal<string | null>(null);
+  public readonly selectedStatus = signal<string | null>(readOrgEventsStatus(this.route));
   public readonly upcomingEventsLoading = signal(true);
   public readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   public readonly upcomingSortField = signal('EVENT_START_DATE');
@@ -158,16 +167,36 @@ export class OrgEventsDashboardComponent {
   // === Computed / toSignal ===
   // Debounced search feeds the server-side query so typing doesn't fire a request per keystroke.
   private readonly debouncedSearchTerm = toSignal(toObservable(this.searchTerm).pipe(debounceTime(300), distinctUntilChanged()), { initialValue: '' });
-  public readonly companyName = computed(() => this.accountContext.selectedAccount().accountName ?? '');
-  public readonly isRollUp = this.accountContext.isRollUp;
-  public readonly pageCopy: Signal<OrgEventsPageCopy> = computed(() => (this.isRollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
+  /**
+   * A CDP company (lfx-self-serve#6613): LF staff only, one organization with no role grants. Its submitted talks and
+   * sponsorships are not measured, so the status filter does not offer them and the table says "Not available".
+   */
+  public readonly isCdp = this.lensCompany.isCdp;
+  // The key the Events reads take: the selected account's id, or the CDP id.
+  public readonly companyKey = computed(() => this.lensCompany.company().key);
+  public readonly companyName = computed(() => this.lensCompany.company().name ?? '');
+  public readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
+  public readonly statusOptions = computed(() =>
+    this.isCdp() ? ORG_EVENTS_STATUS_OPTIONS.filter((option) => !ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(option.value ?? '')) : ORG_EVENTS_STATUS_OPTIONS
+  );
+  // A status the company is not measured on (a CDP company opened from a shared address) reads as no status.
+  private readonly effectiveStatus = computed(() => {
+    const status = this.selectedStatus();
+    return status && this.isCdp() && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status) ? null : status;
+  });
+  public readonly pageCopy: Signal<OrgEventsPageCopy> = computed(() => {
+    if (this.isCdp()) return ORG_EVENTS_CDP_PAGE_COPY;
+    return this.isRollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY;
+  });
   // Spec 053 / #2961 — the page-level state replacing the page (`could-not-load`, `staff-check-failed`,
   // `contractor-no-grant`, `no-organization`), or null when the page renders.
-  public readonly pageState = this.emptyState.pageState;
+  // A CDP company's page is decided by the CDP shell, so no account page state applies to it.
+  public readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  public readonly settled = computed(() => this.isCdp() || this.emptyState.settled());
   public readonly correlationId = this.orgRoleGrantsService.correlationId;
   // The page's content, its org-naming title and its fetches wait for the classifier and never appear
   // behind a page-level state: a refused caller's reads would only fail and toast "Failed to load".
-  public readonly contentVisible = computed(() => this.emptyState.settled() && !this.emptyState.hasPageState());
+  public readonly contentVisible = computed(() => this.settled() && this.pageState() === null);
   public readonly activeTab: Signal<OrgEventsTabId> = this.initActiveTab();
   // The pickers, undebounced: each one drives the reads.
   private readonly timeRange: Signal<OrgLensTimeRange> = toSignal(this.filterForm.controls.timeRange.valueChanges, {
@@ -188,7 +217,7 @@ export class OrgEventsDashboardComponent {
   });
   private readonly currentServedOrganizations = computed<readonly OrgLensRowOrganization[] | null>(() => {
     const served = this.servedOrganizations();
-    return this.isRollUp() && served?.accountId === this.accountContext.selectedAccount().accountId ? served.organizations : null;
+    return this.isRollUp() && served?.accountId === this.companyKey() ? served.organizations : null;
   });
   public readonly effectiveCompany = computed(() => {
     const company = this.company();
@@ -287,6 +316,15 @@ export class OrgEventsDashboardComponent {
     syncOrgEventsParticipationWithUrl(this.filterForm.controls.participation, this.route, this.router);
     syncOrgEventsScopeWithUrl(this.filterForm.controls.scope, this.route, this.router);
     syncOrgEventsCompanyWithUrl(this.filterForm.controls.company, this.route, this.router);
+    syncOrgEventsStatusWithUrl(this.selectedStatus, this.route, this.router);
+
+    // A status a CDP company is not measured on (opened from a shared address) is dropped, so the select, the URL and the filters agree.
+    toObservable(this.isCdp)
+      .pipe(takeUntilDestroyed())
+      .subscribe((isCdp) => {
+        const status = this.selectedStatus();
+        if (isCdp && status && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status)) this.selectedStatus.set(null);
+      });
 
     // Count is disabled on the Upcoming tab (it always counts registrations); the picked value is kept for the Past tab.
     toObservable(this.isPastTab)
@@ -333,7 +371,7 @@ export class OrgEventsDashboardComponent {
   /** Every filter back to its default; the URL-backed ones reset through one URL write and the pickers follow it, `tab` is kept. */
   public clearFilters(): void {
     this.searchTerm.set('');
-    this.selectedStatus.set(null);
+    // The navigation below drops ?status=, and the address subscription then clears the picker, so no status-only navigation races it.
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -342,6 +380,7 @@ export class OrgEventsDashboardComponent {
         [ORG_EVENTS_PARTICIPATION_QUERY_PARAM]: null,
         [ORG_EVENTS_SCOPE_QUERY_PARAM]: null,
         [ORG_EVENTS_COMPANY_QUERY_PARAM]: null,
+        [ORG_EVENTS_STATUS_QUERY_PARAM]: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -423,7 +462,7 @@ export class OrgEventsDashboardComponent {
   private initEventsSummary(): Signal<{ company: string; summary: OrgEventsSummary } | null> {
     const query$ = toObservable(
       computed(() => {
-        const accountId = this.contentVisible() ? this.accountContext.selectedAccount().accountId : null;
+        const accountId = this.contentVisible() ? this.companyKey() : null;
         this.retryCount();
         return accountId ? { accountId, ...this.tileFilters() } : null;
       })
@@ -454,7 +493,7 @@ export class OrgEventsDashboardComponent {
   private initFoundationsResponse(): Signal<OrgEventFoundationsResponse | null> {
     const query$ = toObservable(
       computed(() => {
-        const accountId = this.contentVisible() ? this.accountContext.selectedAccount().accountId : null;
+        const accountId = this.contentVisible() ? this.companyKey() : null;
         const retry = this.retryCount();
         return accountId ? { accountId, eventScope: this.effectiveScope(), retry } : null;
       })
@@ -490,7 +529,7 @@ export class OrgEventsDashboardComponent {
       toObservable(
         computed(() => {
           if (this.activeTab() !== tab) return null;
-          const accountId = this.accountContext.selectedAccount().accountId;
+          const accountId = this.companyKey();
           if (!accountId || !this.contentVisible()) return null;
           this.retryCount();
           let companyCheck: 'pending' | 'failed' | null = null;
@@ -506,7 +545,7 @@ export class OrgEventsDashboardComponent {
             // The Upcoming tab ignores the range, so a range pick does not refetch it.
             ...(isPast ? { range: this.timeRange() } : {}),
             searchQuery: this.debouncedSearchTerm() || undefined,
-            status: this.selectedStatus() ?? null,
+            status: this.effectiveStatus() ?? null,
             sortField: sortField(),
             sortOrder: sortOrder(),
           };

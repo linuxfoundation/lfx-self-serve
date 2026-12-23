@@ -68,6 +68,8 @@ describe('ImplementationTabComponent submit gate', () => {
     c.campaignForm.controls['includeDemandGen'].setValue(false);
     c.campaignForm.get('headlines')?.controls.forEach((ctrl) => ctrl.setValue('Attend KubeCon'));
     c.campaignForm.get('descriptions')?.controls.forEach((ctrl) => ctrl.setValue('Join us in September'));
+    // The create-capability read has answered, so its own gate (#6655) stays out of these tests.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
     fixture.detectChanges();
   }
 
@@ -129,8 +131,9 @@ describe('ImplementationTabComponent submit gate', () => {
   /**
    * The other half of `error`, and the reason the guard keys on the brief id rather than the
    * status. A save that simply FAILED carries no id, and its own banner tells the user "You can
-   * continue setting up the campaign" — so disabling Create here would contradict the message
-   * they are reading. With the cutover dark the legacy create needs no brief id at all.
+   * continue setting up the campaign" — so this guard leaves Create alone. With the cutover dark the
+   * legacy create needs no brief id at all. A Google create still waits for the capability read,
+   * which has no brief id to run against, so that gate names the save as the blocker (#6655).
    */
   it('does not block submit when a save failed without leaving a brief id', STATE_ONLY, async () => {
     makeOtherwiseValid();
@@ -143,6 +146,13 @@ describe('ImplementationTabComponent submit gate', () => {
     });
 
     expect(canSubmit()).toBe(true);
+
+    fixture.componentRef.setInput('googleCreativeEnabled', null);
+    fixture.detectChanges();
+    expect(canSubmit()).toBe(false);
+    expect((fixture.componentInstance as unknown as { googleCreateCapabilityBlock(): { kind: string } | null }).googleCreateCapabilityBlock()?.kind).toBe(
+      'unsaved'
+    );
   });
 
   /**
@@ -511,6 +521,26 @@ describe('ImplementationTabComponent replace saved brief', () => {
     expect(replaceButton()).toBeNull();
   });
 
+  /** #7313 rule 4: a `platform-exists` refusal offers to save over just the named sections, after a confirm. */
+  it('saves over the named platforms only after the confirm, then moves focus to the save status', async () => {
+    setPersistence({ ...refused, conflict: 'platform-exists', conflictPlatforms: ['reddit-ads'] });
+    const emitted = vi.fn();
+    fixture.componentInstance.saveOverBriefPlatformsRequested.subscribe(emitted);
+    const find = (id: string): HTMLButtonElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${id}"] button`) as HTMLButtonElement | null;
+
+    find('implementation-brief-save-over-btn')?.click();
+    fixture.detectChanges();
+    expect(emitted).not.toHaveBeenCalled();
+    expect(find('implementation-brief-save-over-confirm-btn')?.getAttribute('aria-describedby')).toBe('implementation-brief-save-over-explanation');
+    find('implementation-brief-save-over-confirm-btn')?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(emitted).toHaveBeenCalledWith(['reddit-ads']);
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('implementation-brief-persistence');
+  });
+
   /** #4983: the other way out of the same refusal — keep the saved brief and edit it. */
   it('offers Open to edit beside Replace, and asks the parent to open the saved brief', () => {
     setPersistence(refused);
@@ -624,7 +654,6 @@ describe('ImplementationTabComponent meta audience targeting', () => {
       metaCopy: { variants: [{ primaryText: 'Primary', headline: 'Headline', description: '' }], recommendedGeos: ['US'] },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
   const query = (f: ComponentFixture<ImplementationTabComponent>, testId: string): HTMLElement | null =>
@@ -774,6 +803,14 @@ describe('ImplementationTabComponent meta audience targeting', () => {
     expect(c(remounted.f)['metaAudienceTargeting']()).toEqual(DEFAULT_META_AUDIENCE_TARGETING);
   });
 
+  // #7313: a platform the brief gained after a save-over keeps its seed; the draft's copy of it is not replayed.
+  it('takes a reseeded platform from the brief, not the draft', STATE_ONLY, async () => {
+    const { f, latest } = await mount(true, true, { ...held({ genders: ['male'] }), reseedPlatforms: ['meta-ads'] });
+
+    expect(c(f)['metaAudienceTargeting']()).toEqual(DEFAULT_META_AUDIENCE_TARGETING);
+    expect(latest()?.reseedPlatforms).toBeUndefined();
+  });
+
   it('saves the targeting to the draft, restores it, and clears it on a brief switch', STATE_ONLY, async () => {
     const { f, latest } = await mount(true, true);
     await edit(f, { genders: ['male'], customAudiences: ['1001'] });
@@ -807,7 +844,6 @@ describe('ImplementationTabComponent meta ad options', () => {
       metaCopy: { variants: [{ primaryText: 'Primary', headline: 'Headline', description: '' }], recommendedGeos: ['US'] },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
   const query = (f: ComponentFixture<ImplementationTabComponent>, testId: string): HTMLElement | null =>
@@ -911,8 +947,9 @@ describe('ImplementationTabComponent meta ad options', () => {
     choose(f, 'optimizationGoal', 'LANDING_PAGE_VIEWS');
     objective(f, 'conversions');
 
-    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW' });
-    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW' });
+    // The goal conversions does not take is cleared; the event starts on Complete registration (#6879).
+    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
+    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
   });
 
   it('refuses landing page views under manual bidding, disabling the option', async () => {

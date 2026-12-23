@@ -126,6 +126,20 @@ New types must be exported from `index.ts` in their directory. Without this, the
 export * from './widget.interface';
 ```
 
+#### 4a. No import-time side effects in shared (CRITICAL)
+
+`packages/shared/package.json` declares `"sideEffects": false`, so the build may drop any shared file whose exports nothing uses, and with it anything the file does when imported. A file in `packages/shared/src` may only compute its own exports. `side-effect-free.spec.ts` catches the two plain forms below. See [package-architecture.md § Shared files have no import-time side effects](../architecture/shared/package-architecture.md#shared-files-have-no-import-time-side-effects).
+
+**Violation:**
+
+```typescript
+import './polyfills'; // bare side-effect import
+globalThis.lfxFormatters = { currency }; // top-level global write
+Chart.register(annotationPlugin); // top-level registration
+```
+
+**Fix:** Run the effect from the app (`main.ts`, a provider), and keep shared files to declarations and pure values (`new Set(...)`, `.map(...)`, zod schemas).
+
 ---
 
 ### 5. No `as unknown as Type` (CRITICAL)

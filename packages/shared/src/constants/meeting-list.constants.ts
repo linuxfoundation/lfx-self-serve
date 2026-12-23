@@ -6,6 +6,8 @@ import { RECURRENCE_DAYS_OF_WEEK } from './meeting.constants';
 import type {
   MeetingCalendarTypeColor,
   MeetingDetailsFeature,
+  MeetingExportFormat,
+  MeetingExportFormatOption,
   MeetingGroupTypePattern,
   MeetingHomeArtifact,
   MeetingHomeAttendanceKind,
@@ -15,6 +17,9 @@ import type {
   MeetingsHomeFilters,
   MeetingsHomePastFilters,
   MeetingVisibilityInfo,
+  PublicCalendarModalAction,
+  PublicCalendarModalActionStyle,
+  PublicCalendarModalDetails,
   UiBadgeTone,
 } from '../interfaces';
 
@@ -26,6 +31,12 @@ export const NO_MEETING_JOIN_LINK: MeetingJoinLink = { url: null, error: null, c
 
 /** Rows the meetings home list loads per page. */
 export const MEETINGS_HOME_PAGE_SIZE = 20;
+
+/** How long the meetings home reuses a join link or host-key detail, so the Next card and its list row share one request. */
+export const MEETINGS_HOME_JOIN_SHARE_MS = 60_000;
+
+/** How often the meetings home re-fetches its most recent past meetings while a date that ended is still in its join buffer. */
+export const MEETINGS_HOME_ENDED_PAST_POLL_MS = 90_000;
 
 /** Gap in px between the tabs rule and a day heading; must match the day-group separator's -mt-[20px] and pt-[20px]. */
 export const MEETINGS_HOME_DAY_HEADING_GAP_PX = 20;
@@ -103,7 +114,6 @@ export const MEETING_HOME_ATTENDANCE_BG_CLASSES: Record<MeetingHomeAttendanceKin
   no: 'bg-red-500',
   attended: 'bg-blue-500',
   attendedPoor: 'bg-amber-500',
-  absent: 'bg-gray-300',
 };
 
 /** Visibility badge icon and tooltip copy per kind. */
@@ -118,14 +128,21 @@ export const MEETING_VISIBILITY_INFO: Record<MeetingVisibilityKind, MeetingVisib
     kind: MeetingVisibilityKind.PRIVATE,
     title: 'Private',
     description: 'Meeting not publicly discoverable. Only invited people can find this meeting across the app or the project calendar.',
-    icon: 'fa-solid fa-shield-halved',
+    icon: 'fa-solid fa-lock',
   },
   [MeetingVisibilityKind.RESTRICTED]: {
     kind: MeetingVisibilityKind.RESTRICTED,
     title: 'Restricted',
     description: 'Only invited people can join',
-    icon: 'fa-solid fa-lock',
+    icon: 'fa-solid fa-shield-halved',
   },
+};
+
+/** Badge icon of each visibility in the meeting details drawer; Private and Restricted are solid, like the list's badges. */
+export const MEETING_DETAILS_VISIBILITY_ICONS: Record<MeetingVisibilityKind, string> = {
+  [MeetingVisibilityKind.PUBLIC]: 'fa-light fa-globe',
+  [MeetingVisibilityKind.PRIVATE]: 'fa-solid fa-lock',
+  [MeetingVisibilityKind.RESTRICTED]: 'fa-solid fa-shield-halved',
 };
 
 /** Badge tone of each visibility in the meeting details drawer. */
@@ -133,6 +150,11 @@ export const MEETING_DETAILS_VISIBILITY_TONES: Record<MeetingVisibilityKind, UiB
   [MeetingVisibilityKind.PUBLIC]: 'success',
   [MeetingVisibilityKind.PRIVATE]: 'neutral',
   [MeetingVisibilityKind.RESTRICTED]: 'danger',
+};
+
+/** Fill override of a visibility badge in the meeting details drawer: Private matches the list's badge, darker than the solid neutral tone. */
+export const MEETING_DETAILS_VISIBILITY_FILL_CLASSES: Partial<Record<MeetingVisibilityKind, string>> = {
+  [MeetingVisibilityKind.PRIVATE]: '!bg-gray-900',
 };
 
 /** Feature badges of the meeting details drawer, in order. */
@@ -145,6 +167,37 @@ export const MEETING_DETAILS_FEATURES: readonly MeetingDetailsFeature[] = [
 
 /** Id the meeting details drawer registers with the app's open-overlay tracking while it is open. */
 export const MEETING_DETAILS_OVERLAY_ID = 'meeting-details-drawer';
+
+/** Analytics event sent when a meeting transcript or summary is downloaded. */
+export const MEETING_EXPORT_EVENT = 'meeting_export';
+
+/** Every Download menu item a meeting dialog can offer, by format. */
+export const MEETING_EXPORT_FORMAT_OPTIONS: Readonly<Record<MeetingExportFormat, MeetingExportFormatOption>> = {
+  txt: { format: 'txt', label: 'Plain text', icon: 'fa-light fa-file-lines', iconClass: 'text-gray-600', mimeType: 'text/plain' },
+  md: { format: 'md', label: 'Markdown', icon: 'fa-brands fa-markdown', iconClass: 'text-gray-900', mimeType: 'text/markdown' },
+  docx: {
+    format: 'docx',
+    label: 'Word document',
+    icon: 'fa-light fa-file-word',
+    iconClass: 'text-blue-700',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+  pdf: { format: 'pdf', label: 'PDF', icon: 'fa-light fa-file-pdf', iconClass: 'text-red-600', mimeType: 'application/pdf' },
+};
+
+/** Transcript Download menu, in order; the server generates DOCX and PDF. */
+export const MEETING_TRANSCRIPT_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [
+  MEETING_EXPORT_FORMAT_OPTIONS.txt,
+  MEETING_EXPORT_FORMAT_OPTIONS.docx,
+  MEETING_EXPORT_FORMAT_OPTIONS.pdf,
+];
+
+/** AI summary Download menu, in order; the server generates PDF and DOCX. */
+export const MEETING_SUMMARY_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [
+  MEETING_EXPORT_FORMAT_OPTIONS.md,
+  MEETING_EXPORT_FORMAT_OPTIONS.pdf,
+  MEETING_EXPORT_FORMAT_OPTIONS.docx,
+];
 
 /** Analytics event sent when the meeting details drawer opens, in place of a meeting page view. */
 export const MEETING_DETAILS_OPENED_EVENT = 'Meeting Details Opened';
@@ -234,3 +287,28 @@ export const MEETINGS_HOME_CALENDAR_START_HOUR = 8;
 
 /** Chips a month view cell shows before "+N more". */
 export const MEETINGS_HOME_CALENDAR_MONTH_CHIPS = 3;
+
+/** Label, look and icon of each public calendar modal action. */
+export const PUBLIC_CALENDAR_MODAL_ACTIONS: Record<PublicCalendarModalAction, PublicCalendarModalActionStyle> = {
+  join: { label: 'Join meeting', variant: 'primary', icon: 'fa-light fa-video' },
+  'add-to-calendar': { label: 'Add to calendar', variant: 'secondary', icon: 'fa-light fa-calendar-plus' },
+  register: { label: 'Register', variant: 'primary', icon: '' },
+  'sign-in': { label: 'Sign in', variant: 'secondary-accent', icon: '' },
+  'sign-in-register': { label: 'Sign in to register', variant: 'secondary-accent', icon: '' },
+  'sign-in-summary': { label: 'Sign in for summary', variant: 'secondary-accent', icon: '' },
+  'sign-in-watch': { label: 'Sign in to watch', variant: 'secondary-accent', icon: '' },
+  'view-summary': { label: 'View summary', variant: 'secondary', icon: 'fa-light fa-sparkles' },
+  'watch-recording': { label: 'Watch recording', variant: 'recording', icon: 'fa-light fa-play' },
+};
+
+/** The public calendar modal's details before or without anything loaded. */
+export const PUBLIC_CALENDAR_MODAL_NO_DETAILS: PublicCalendarModalDetails = {
+  loading: false,
+  failed: false,
+  invited: false,
+  access: false,
+  recording: false,
+  summary: false,
+  shareUrl: null,
+  description: '',
+};

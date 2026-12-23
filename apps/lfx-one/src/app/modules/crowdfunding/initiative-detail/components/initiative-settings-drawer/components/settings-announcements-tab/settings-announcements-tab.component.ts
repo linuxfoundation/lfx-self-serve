@@ -2,17 +2,23 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { Component, inject, input, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { filter, firstValueFrom, map } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { RichEditorComponent } from '@components/rich-editor/rich-editor.component';
+import {
+  CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS,
+  CROWDFUNDING_ANNOUNCEMENT_MESSAGE_TOO_LONG_MESSAGE,
+  CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES,
+  CROWDFUNDING_ANNOUNCEMENT_TITLE_TOO_LONG_MESSAGE,
+} from '@lfx-one/shared/constants';
 import { Announcement, InitiativeDetail } from '@lfx-one/shared/interfaces';
-import { htmlRequiredValidator } from '@lfx-one/shared/validators';
+import { htmlRequiredValidator, maxUtf8BytesValidator } from '@lfx-one/shared/validators';
 import { CrowdfundingService } from '@services/crowdfunding.service';
 
 @Component({
@@ -35,15 +41,28 @@ export class SettingsAnnouncementsTabComponent {
   protected readonly editingId = signal<string | null>(null);
   protected readonly showAddForm = signal(false);
 
+  protected readonly titleTooLongMessage = CROWDFUNDING_ANNOUNCEMENT_TITLE_TOO_LONG_MESSAGE;
+  protected readonly messageTooLongMessage = CROWDFUNDING_ANNOUNCEMENT_MESSAGE_TOO_LONG_MESSAGE;
+
+  // Same limits the server checks: the trimmed title in UTF-8 bytes (the upstream service's cap) and
+  // the message in characters of raw HTML. The server trims the message first; the editor adds no
+  // surrounding whitespace, so counting it untrimmed here changes nothing in practice.
   protected readonly addForm = new FormGroup({
-    title: new FormControl('', [Validators.required, Validators.maxLength(200)]),
-    description: new FormControl('', [htmlRequiredValidator()]),
+    title: new FormControl('', [Validators.required, maxUtf8BytesValidator(CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES, { trim: true })]),
+    description: new FormControl('', [htmlRequiredValidator(), Validators.maxLength(CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS)]),
   });
 
   protected readonly editForm = new FormGroup({
-    title: new FormControl('', [Validators.required, Validators.maxLength(200)]),
-    description: new FormControl('', [htmlRequiredValidator()]),
+    title: new FormControl('', [Validators.required, maxUtf8BytesValidator(CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES, { trim: true })]),
+    description: new FormControl('', [htmlRequiredValidator(), Validators.maxLength(CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS)]),
   });
+
+  private readonly addFormValue = toSignal(this.addForm.valueChanges, { initialValue: this.addForm.value });
+  private readonly editFormValue = toSignal(this.editForm.valueChanges, { initialValue: this.editForm.value });
+  protected readonly addTitleTooLong = this.initFieldError(this.addFormValue, this.addForm.controls.title, 'maxUtf8Bytes');
+  protected readonly addMessageTooLong = this.initFieldError(this.addFormValue, this.addForm.controls.description, 'maxlength');
+  protected readonly editTitleTooLong = this.initFieldError(this.editFormValue, this.editForm.controls.title, 'maxUtf8Bytes');
+  protected readonly editMessageTooLong = this.initFieldError(this.editFormValue, this.editForm.controls.description, 'maxlength');
 
   public constructor() {
     toObservable(this.visible)
@@ -128,6 +147,14 @@ export class SettingsAnnouncementsTabComponent {
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
       accept: () => void this.runDelete(a),
+    });
+  }
+
+  /** True while `control` has `errorKey`. The control's validator decides; the form value only tells the signal when to look again. */
+  private initFieldError(formValue: Signal<unknown>, control: AbstractControl, errorKey: string): Signal<boolean> {
+    return computed(() => {
+      formValue();
+      return control.hasError(errorKey);
     });
   }
 

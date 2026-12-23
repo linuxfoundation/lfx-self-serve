@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  DEFAULT_EVENTS_PAGE_SIZE,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_EVENTS_SCOPE,
+  MAX_EVENTS_PAGE_SIZE,
   ORG_EVENTS_COUNTED_COLUMN_SUFFIX,
   ORG_EVENTS_FOUNDATION_ID_MAX_LENGTH,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
@@ -14,8 +16,16 @@ import {
   ORG_EVENTS_SCOPE_QUERY_PARAM,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGES,
+  VALID_ORG_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
-import type { EventAttendeeFoundationOptionRow, OrgEventsFilters, OrgEventsParticipation, OrgLensTimeRange } from '@lfx-one/shared/interfaces';
+import type {
+  EventAttendeeFoundationOptionRow,
+  GetOrgEventsOptions,
+  OrgEventsFilters,
+  OrgEventsParticipation,
+  OrgLensTimeRange,
+  OrgPeopleSource,
+} from '@lfx-one/shared/interfaces';
 import {
   isOrgLensTimeRange,
   normalizeLegacyOrgLensTimeRange,
@@ -26,7 +36,7 @@ import {
 import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
-import { getStringQueryParam } from './validation.helper';
+import { getStringQueryParam, parseOffsetPagination } from './validation.helper';
 
 /**
  * Validate the Org Lens Events filters (`participation`, `eventScope`, `foundation`, `range`; lfx-self-serve#4598). Events count
@@ -49,37 +59,65 @@ export function parseOrgEventsFilters(req: Request, operation: string): OrgEvent
   };
 }
 
-/** `ALL_COUNT_COMPANY_EMAIL`, `REGISTERED_COUNT_COMPANY_EMAIL` or `ATTENDED_COUNT_COMPANY_EMAIL` of `ORG_EVENTS` — the per-event distinct-people count of a participation. */
-export function orgEventsCountColumn(participation: OrgEventsParticipation): string {
-  return `${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_COUNT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX}`;
+/** `GET …/lens/events`: tab, search, status, page and sort, plus the Events filters. An unknown status is no status. */
+export function parseOrgEventsListOptions(req: Request, operation: string): GetOrgEventsOptions {
+  const { pageSize, offset } = parseOffsetPagination(req, { defaultPageSize: DEFAULT_EVENTS_PAGE_SIZE, maxPageSize: MAX_EVENTS_PAGE_SIZE });
+  const rawStatus = getStringQueryParam(req, 'status');
+  const filters = parseOrgEventsFilters(req, operation);
+  return {
+    isPast: req.query['isPast'] === 'true',
+    searchQuery: getStringQueryParam(req, 'searchQuery'),
+    status: rawStatus && VALID_ORG_EVENT_STATUS_VALUES.has(rawStatus) ? rawStatus : null,
+    pageSize,
+    offset,
+    sortField: getStringQueryParam(req, 'sortField') ?? 'EVENT_START_DATE',
+    sortOrder: String(req.query['sortOrder'] ?? 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC',
+    participation: filters.participation,
+    eventScope: filters.scope,
+    foundation: filters.foundation,
+    range: filters.range,
+  };
+}
+
+/**
+ * `ALL_COUNT_COMPANY_EMAIL`, `REGISTERED_COUNT_COMPANY_EMAIL` or `ATTENDED_COUNT_COMPANY_EMAIL` of `ORG_EVENTS` — the per-event
+ * distinct-people count of a participation. Every column helper takes the source, since a CDP company's twin tables carry `_VERIFIED` columns only.
+ */
+export function orgEventsCountColumn(participation: OrgEventsParticipation, source: OrgPeopleSource = 'account'): string {
+  return `${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_COUNT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]}`;
 }
 
 /** `HAS_FOOTPRINT_COMPANY_EMAIL` of `ORG_EVENTS` — whether the company has company-email activity at the event. */
-export function orgEventsFootprintColumn(): string {
-  return `HAS_FOOTPRINT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX}`;
+export function orgEventsFootprintColumn(source: OrgPeopleSource = 'account'): string {
+  return `HAS_FOOTPRINT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]}`;
+}
+
+/** The accepted and submitted speaker counts of `ORG_EVENTS`: company-email speakers. A CDP company's submitted talks are not measured (NULL). */
+export function orgEventsSpeakerCountColumns(source: OrgPeopleSource = 'account'): { accepted: string; submitted: string } {
+  return source === 'account'
+    ? { accepted: 'SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL', submitted: 'SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL' }
+    : { accepted: 'ORG_SPEAKER_ACCEPTED_COUNT', submitted: 'ORG_SPEAKER_SUBMITTED_COUNT' };
 }
 
 /**
  * `ORG_EVENT_PARTICIPATION` predicate selecting the company-email attendees a participation counts (no leading `AND`):
  * the row-level conjunction flag dbt computes for the pair (`IS_COUNTED_REGISTERED_COMPANY_EMAIL`, `IS_COUNTED_ATTENDED_COMPANY_EMAIL`, ...).
  */
-export function orgEventsAttendeePredicate(participation: OrgEventsParticipation): string {
-  return `IS_COUNTED_${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX} = TRUE`;
+export function orgEventsAttendeePredicate(participation: OrgEventsParticipation, source: OrgPeopleSource = 'account'): string {
+  return `IS_COUNTED_${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]} = TRUE`;
 }
 
 /** Predicate for the accepted speakers whose own speaker record carries a company email (no leading `AND`): `IS_COUNTED_SPEAKER_COMPANY_EMAIL`. */
-export function orgEventsSpeakerPredicate(): string {
-  return `IS_COUNTED_SPEAKER_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX} = TRUE`;
+export function orgEventsSpeakerPredicate(source: OrgPeopleSource = 'account'): string {
+  return `IS_COUNTED_SPEAKER_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]} = TRUE`;
 }
 
 /**
- * `ORG_EVENT_PARTICIPATION` predicate for a speaker of any status (accepted or submitted) whose own speaker record carries a company
- * email (no leading `AND`). The Events page lists accepted and submitted speakers, so it needs this wider twin of
- * {@link orgEventsSpeakerPredicate}; a personal-email speaker matches neither.
+ * `ORG_EVENT_PARTICIPATION` predicate for a speaker of any status whose own speaker record carries a company email (no leading `AND`):
+ * the one dbt flag `SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL` counts. Account tables only; a CDP company has accepted speakers alone.
  */
-export function orgEventsSubmittedSpeakerPredicate(alias = ''): string {
-  const column = (name: string) => (alias ? `${alias}.${name}` : name);
-  return `(${column('IS_COUNTED_SPEAKER_COMPANY_EMAIL')} = TRUE OR (${column('IS_SPEAKER_SUBMITTED')} = TRUE AND ${column('IS_SPK_COMPANY_EMAIL')} = TRUE))`;
+export function orgEventsSubmittedSpeakerPredicate(): string {
+  return 'IS_SPK_COMPANY_EMAIL = TRUE';
 }
 
 /**

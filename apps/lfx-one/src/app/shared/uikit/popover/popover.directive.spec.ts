@@ -1019,13 +1019,14 @@ describe('UiPopoverDirective', () => {
   });
 
   describe('alignment', () => {
-    const firstPosition = async (template: string): Promise<ConnectedPosition | undefined> => {
+    const allPositions = async (template: string): Promise<ConnectedPosition[]> => {
       const spy = vi.spyOn(FlexibleConnectedPositionStrategy.prototype, 'withPositions');
       await mount(template, [UiButtonComponent]);
       (host.nativeElement.querySelector('lfx-ui-button button') as HTMLButtonElement).click();
       await settle();
-      return spy.mock.calls.at(-1)?.[0][0];
+      return spy.mock.calls.at(-1)?.[0] ?? [];
     };
+    const firstPosition = async (template: string): Promise<ConnectedPosition | undefined> => (await allPositions(template))[0];
 
     it('lines the panel up with the start edge by default', async () => {
       expect(await firstPosition(BUTTON_TEMPLATE)).toMatchObject({ originX: 'start', overlayX: 'start', originY: 'bottom' });
@@ -1035,8 +1036,13 @@ describe('UiPopoverDirective', () => {
       expect(await firstPosition(END_BUTTON_TEMPLATE)).toMatchObject({ originX: 'end', overlayX: 'end', originY: 'bottom' });
     });
 
-    it('centers the panel first with popoverAlign="center"', async () => {
-      expect(await firstPosition(CENTER_BUTTON_TEMPLATE)).toMatchObject({ originX: 'center', overlayX: 'center', originY: 'bottom' });
+    it('keeps the panel centered with popoverAlign="center", below then above, with no edge-aligned fallback', async () => {
+      const positions = await allPositions(CENTER_BUTTON_TEMPLATE);
+
+      expect(positions.map(({ originX, overlayX, originY }) => ({ originX, overlayX, originY }))).toEqual([
+        { originX: 'center', overlayX: 'center', originY: 'bottom' },
+        { originX: 'center', overlayX: 'center', originY: 'top' },
+      ]);
     });
   });
 });

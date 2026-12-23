@@ -307,6 +307,36 @@ describe('MentorshipAdminService', () => {
     expect(total).toBe(2);
   });
 
+  it('reads the program activity with its filters, and sends none when unset', () => {
+    let rows = -1;
+    service
+      .getProgramActivity('p 1', { action: 'term-closed', from: '2026-12-01T00:00:00.000Z', to: '2026-12-09T23:59:59.999Z' })
+      .subscribe((r) => (rows = r.data.length));
+    const req = http.expectOne((r) => r.url === '/api/mentorship/admin/programs/p%201/activity');
+    expect(req.request.params.get('action')).toBe('term-closed');
+    expect(req.request.params.get('from')).toBe('2026-12-01T00:00:00.000Z');
+    expect(req.request.params.get('to')).toBe('2026-12-09T23:59:59.999Z');
+    req.flush({ data: [] });
+    expect(rows).toBe(0);
+
+    service.getProgramActivity('p1', {}).subscribe();
+    const unfiltered = http.expectOne((r) => r.url === '/api/mentorship/admin/programs/p1/activity');
+    expect(unfiltered.request.params.keys()).toEqual([]);
+    unfiltered.flush({ data: [] });
+  });
+
+  it('reads Activity access, and treats a failed check as no access', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answers: boolean[] = [];
+    service.getProgramActivityAccess('p1').subscribe((canView) => answers.push(canView));
+    http.expectOne('/api/mentorship/admin/programs/p1/activity/access').flush({ canView: true });
+    service.getProgramActivityAccess('p1').subscribe((canView) => answers.push(canView));
+    http.expectOne('/api/mentorship/admin/programs/p1/activity/access').flush('down', { status: 503, statusText: 'Service Unavailable' });
+    expect(answers).toEqual([true, false]);
+    expect(logged).toHaveBeenCalledWith('[MentorshipAdminService] getProgramActivityAccess failed', expect.objectContaining({ status: 503 }));
+    logged.mockRestore();
+  });
+
   it("reads one application's tasks from the admin endpoint", () => {
     let tasks: MentorshipApplicantTask[] = [];
     service.getApplicationTasks('app 1').subscribe((value) => (tasks = value));

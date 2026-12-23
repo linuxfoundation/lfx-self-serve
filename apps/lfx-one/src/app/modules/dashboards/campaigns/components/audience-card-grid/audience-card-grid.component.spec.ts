@@ -4,7 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { AUDIENCE_SIGNAL_INFO } from '@lfx-one/shared/constants';
+import { AUDIENCE_SIGNAL_GROUPS, AUDIENCE_SIGNAL_INFO, AUDIENCE_SIGNAL_ORDER } from '@lfx-one/shared/constants';
 import type { AudienceCardBucket, AudienceDiscoveredList } from '@lfx-one/shared/interfaces';
 
 import { AudienceCardGridComponent } from './audience-card-grid.component';
@@ -50,6 +50,43 @@ describe('AudienceCardGridComponent', () => {
     fixture.componentRef.setInput('disabled', extra.disabled ?? false);
     fixture.detectChanges();
   }
+
+  it('files every signal under exactly one section', () => {
+    // A signal in no section is discovered, held in state and never rendered.
+    const grouped = AUDIENCE_SIGNAL_GROUPS.flatMap((group) => group.signals);
+
+    expect([...grouped].sort()).toEqual([...AUDIENCE_SIGNAL_ORDER].sort());
+  });
+
+  it("gathers the event's own lists under one heading, opt-ins under another, and the rest last", () => {
+    render([
+      bucket('uncertain', [list({ listId: '901', signal: 'uncertain' })]),
+      bucket('lf_newsletter_opt_in', [list({ listId: '401', signal: 'lf_newsletter_opt_in' })]),
+      bucket('page_view', [list({ listId: '201', signal: 'page_view' })]),
+      bucket('event_registration', [list()]),
+      bucket('last_sent', []),
+    ]);
+
+    const sections = [...host().querySelectorAll('[data-testid^="audience-card-grid-group-"]')];
+    expect(sections.map((section) => section.getAttribute('data-testid'))).toEqual([
+      'audience-card-grid-group-event',
+      'audience-card-grid-group-opt_ins',
+      'audience-card-grid-group-other',
+    ]);
+    expect(sections[0].querySelector('h4')?.textContent?.trim()).toBe('This event');
+    expect([...sections[0].querySelectorAll('[data-testid^="audience-bucket-"]')].map((card) => card.getAttribute('data-testid'))).toEqual([
+      'audience-bucket-event_registration',
+      'audience-bucket-page_view',
+    ]);
+  });
+
+  it('drops a section with nothing in it', () => {
+    render([bucket('event_registration', [list()]), bucket('project_opt_in', []), bucket('uncertain', [])]);
+
+    expect(host().querySelector('[data-testid="audience-card-grid-group-event"]')).not.toBeNull();
+    expect(host().querySelector('[data-testid="audience-card-grid-group-opt_ins"]')).toBeNull();
+    expect(host().querySelector('[data-testid="audience-card-grid-group-other"]')).toBeNull();
+  });
 
   it('hides buckets that classified nothing rather than rendering nine empty cards', () => {
     // The container always builds all nine buckets from AUDIENCE_SIGNAL_ORDER, so filtering to the

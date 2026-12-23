@@ -4,7 +4,7 @@
 // The real validation helper's import graph pulls in partially compiled Angular; load the JIT compiler for it.
 import '@angular/compiler';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Hoisted mocks. stripHostKey is kept as a spy so we can assert every list item is sanitized;
 // its real behaviour (deleting host_key) is covered in meeting.helper.spec.ts.
@@ -126,6 +126,27 @@ describe('UserController — host_key stripping on list endpoints', () => {
     expect(stripHostKeyMock).toHaveBeenCalledTimes(1);
     expect(stripHostKeyMock).toHaveBeenCalledWith(meetings[0]);
     expect(res.json).toHaveBeenCalledWith(meetings);
+  });
+});
+
+describe('UserController.getUserLatestPastMeetings include', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEffectiveEmailMock.mockReturnValue('user@example.com');
+    userSvc.getUserLatestPastMeetings.mockResolvedValue([]);
+  });
+  afterEach(() => getStringQueryParamMock.mockImplementation(() => undefined));
+
+  it.each([
+    ['artifacts,attendance', { includeArtifacts: true, includeAttendance: true, email: 'user@example.com' }],
+    [undefined, { includeArtifacts: false, includeAttendance: false, email: 'user@example.com' }],
+  ])('passes include=%s through to the service', async (include, options) => {
+    const latestReq = { query: {}, path: '/api/user/latest-past-meetings', log: {} } as any;
+    getStringQueryParamMock.mockImplementation(((_req: unknown, name: string) => (name === 'include' ? include : undefined)) as never);
+
+    await new UserController().getUserLatestPastMeetings(latestReq, buildRes(), vi.fn());
+
+    expect(userSvc.getUserLatestPastMeetings).toHaveBeenCalledWith(latestReq, undefined, undefined, options);
   });
 });
 

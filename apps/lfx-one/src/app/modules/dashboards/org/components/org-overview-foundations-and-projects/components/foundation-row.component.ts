@@ -5,6 +5,8 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { Router } from '@angular/router';
 import { TooltipModule } from 'primeng/tooltip';
 
+import { TagComponent } from '@components/tag/tag.component';
+import { ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
 import type { OrgLensFoundationRow } from '@lfx-one/shared/interfaces';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 
@@ -14,7 +16,7 @@ import { tierRibbonClasses } from '../helpers/tier-ribbon.helper';
 /** Presentational foundation row — owns the four-cell main `<tr>` (logo + tier ribbon + Org Role / Voting / Governance badges); inline detail lives in a parent-rendered sibling `<tr>`. */
 @Component({
   selector: 'lfx-foundation-row',
-  imports: [TooltipModule],
+  imports: [TagComponent, TooltipModule],
   templateUrl: './foundation-row.component.html',
   styleUrls: ['./foundation-row.component.scss'],
 })
@@ -25,21 +27,34 @@ export class FoundationRowComponent {
   public readonly row = input.required<OrgLensFoundationRow>();
   public readonly expanded = input<boolean>(false);
   public readonly index = input<number>(0);
+  /** False in the all employee view: the Memberships page is hidden, so the row is not a link and does not navigate. The expansion control stays. */
+  public readonly navigable = input<boolean>(true);
+  /** True in the all employee view: the row shows Board member and Committee member (yes or no) in place of the role, voting and governance badges. */
+  public readonly employeeView = input<boolean>(false);
+  public readonly membershipsLink = input<string[] | null>(null);
 
   public readonly toggle = output<void>();
   public readonly rowClick = output<{ foundationName: string; isMember: boolean }>();
   public readonly caretToggle = output<{ foundationName: string; expanded: boolean }>();
 
-  protected readonly governanceHeaderTooltip =
-    'Average meeting attendance across governance, working groups, and project meetings. <33% Inactive · 33–66% Partial · >66% Active.';
+  protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
+  protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
+
+  /** An LF foundation row of a company with no linked account: membership is not known, so the row says "Not available", never "Non-member". */
+  protected readonly membershipUnknown = computed<boolean>(() => this.row().rowKind === 'lf_membership_unknown');
+
+  /** Company Role and Voting Status as rendered: `null` (membership not known) shows the non-member default dash. */
+  protected readonly orgRoleText = computed<string>(() => this.row().badges.orgRole ?? '—');
+  protected readonly votingStatusText = computed<string>(() => this.row().badges.votingStatus ?? '—');
 
   protected readonly logoSquareClasses = computed(() => foundationLogoSquareClasses(this.row().foundationId));
   protected readonly initials = computed(() => foundationInitials(this.row().foundationName));
   protected readonly ribbonClasses = computed(() => tierRibbonClasses(this.row().membershipTierClass, this.row().rowKind));
   protected readonly testIdSlug = computed<string>(() => this.row().foundationSlug || this.row().foundationId);
 
-  protected readonly trRole = computed<string | null>(() => (this.row().rowKind === 'outside_lf' ? null : 'button'));
-  protected readonly trTabIndex = computed<number | null>(() => (this.row().rowKind === 'outside_lf' ? null : 0));
+  private readonly rowOpens = computed<boolean>(() => this.navigable() && this.row().rowKind !== 'outside_lf');
+  protected readonly trRole = computed<string | null>(() => (this.rowOpens() ? 'button' : null));
+  protected readonly trTabIndex = computed<number | null>(() => (this.rowOpens() ? 0 : null));
 
   /** Always-true today; kept as a signal so the gate can tighten without touching the template. */
   protected readonly showProjectsInvolved = computed<boolean>(() => true);
@@ -61,11 +76,11 @@ export class FoundationRowComponent {
       return;
     }
     const r = this.row();
-    if (r.rowKind === 'outside_lf') {
+    if (!this.rowOpens()) {
       return;
     }
     this.rowClick.emit({ foundationName: r.foundationName, isMember: r.rowKind === 'member' });
-    void this.router.navigate(this.orgLens.orgLensLink('memberships'));
+    void this.router.navigate(this.membershipsLink() ?? this.orgLens.orgLensLink('memberships'));
   }
 
   public onRowKeydown(event: KeyboardEvent): void {
@@ -74,10 +89,10 @@ export class FoundationRowComponent {
     const target = event.target as HTMLElement | null;
     if (target && target.closest('button, a')) return;
     const r = this.row();
-    if (r.rowKind === 'outside_lf') return;
+    if (!this.rowOpens()) return;
     event.preventDefault();
     this.rowClick.emit({ foundationName: r.foundationName, isMember: r.rowKind === 'member' });
-    void this.router.navigate(this.orgLens.orgLensLink('memberships'));
+    void this.router.navigate(this.membershipsLink() ?? this.orgLens.orgLensLink('memberships'));
   }
 
   public onChevronClick(event: Event): void {
@@ -91,6 +106,8 @@ export class FoundationRowComponent {
     const r = this.row();
     if (r.rowKind === 'outside_lf') return 'Outside LF';
     if (r.rowKind === 'non_member') return 'Non-member';
+    // Membership not known: no membership wording at all; the row renders the "Not available" tag in its place.
+    if (r.rowKind === 'lf_membership_unknown') return '';
     const tier = r.membershipTierClass ?? 'Member';
     return `${tier} Member`;
   }
@@ -114,7 +131,7 @@ export class FoundationRowComponent {
 
   private initTrClasses(): string {
     const base = 'border-b border-gray-200 hover:bg-gray-50 transition-colors';
-    return this.row().rowKind === 'outside_lf' ? `${base} cursor-default` : `${base} cursor-pointer`;
+    return this.rowOpens() ? `${base} cursor-pointer` : `${base} cursor-default`;
   }
 
   private initOrgRoleClass(): string {

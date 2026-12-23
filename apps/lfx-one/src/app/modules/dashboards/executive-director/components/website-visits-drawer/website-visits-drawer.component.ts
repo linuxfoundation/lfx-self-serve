@@ -15,6 +15,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { catchError, combineLatest, filter, map, of, switchMap, tap } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import type { ChartData, ChartOptions } from 'chart.js';
@@ -23,7 +24,7 @@ import type { WebActivitiesSummaryResponse, MarketingRecommendedAction, Marketin
 @Component({
   selector: 'lfx-website-visits-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DrawerModule, ChartComponent, SkeletonModule, TagComponent],
+  imports: [ButtonComponent, CardComponent, DrawerModule, DrawerOverlayDirective, ChartComponent, SkeletonModule, TagComponent],
   templateUrl: './website-visits-drawer.component.html',
   styleUrl: './website-visits-drawer.component.scss',
 })

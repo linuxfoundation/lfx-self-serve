@@ -85,7 +85,7 @@
               <lfx-button
                 [label]="'Open ' + voteLabel.singular"
                 [loading]="submitting()"
-                [disabled]="confirmingOpenVote() || !meetsVoterMinimum()"
+                [disabled]="confirmingOpenVote() || blocksOpenForVoterMinimum()"
                 severity="info"
                 (onClick)="onSubmit()"
                 data-testid="vote-manage-submit-btn">
@@ -123,6 +123,15 @@
 
           <p-step-panel [value]="2" data-testid="vote-manage-panel-2">
             <ng-template #content>
+              @if (seatsOptionsMessage(); as seatsMessage) {
+                <lfx-message
+                  severity="warn"
+                  icon="fa-light fa-triangle-exclamation"
+                  [text]="seatsMessage"
+                  styleClass="mb-4"
+                  data-testid="vote-manage-seats-options-warning">
+                </lfx-message>
+              }
               <lfx-vote-question
                 [form]="form()"
                 [formValue]="formValue"

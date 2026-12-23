@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MEMBER_FORM_VOTING_STATUSES } from '../constants/committees.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { acceptedMemberVotingStatus } from './committee.validators';
+import { acceptedMemberVotingStatus, groupLinkUrl } from './committee.validators';
 
 // ValidatorFn only reads control.value, so a bare object stands in for an AbstractControl.
 function control(value: unknown): AbstractControl {
@@ -36,5 +36,21 @@ describe('acceptedMemberVotingStatus', () => {
 
   it('rejects unknown values with the same error shape', () => {
     expect(validate(control('Chair'))).toEqual({ legacyVotingStatus: { value: 'Chair' } });
+  });
+});
+
+describe('groupLinkUrl', () => {
+  const validate = groupLinkUrl();
+
+  it.each([null, undefined, '', '   '])('passes for an empty value (%s)', (value) => {
+    expect(validate(control(value))).toBeNull();
+  });
+
+  it.each(['https://github.com/org/repo', ' https://gitlab.com/org/repo ', 'HTTP://example.org'])('passes for a valid URL (%s)', (value) => {
+    expect(validate(control(value))).toBeNull();
+  });
+
+  it.each(['github.com/org/repo', 'not a url', 'ftp://example.org', 'https://localhost', 'javascript:alert(1)'])('rejects %s', (value) => {
+    expect(validate(control(value))).toEqual({ pattern: true });
   });
 });

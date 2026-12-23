@@ -1,0 +1,151 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-4" aria-labelledby="project-github-orgs-heading" data-testid="project-github-orgs">
+  <div class="flex flex-col gap-1">
+    <h2 id="project-github-orgs-heading" class="flex items-center gap-2 text-base font-semibold text-gray-900">
+      <i class="fa-brands fa-github" aria-hidden="true"></i>
+      {{ copy.heading }}
+    </h2>
+    <p class="text-sm text-gray-500">{{ copy.hint }}</p>
+  </div>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-github-orgs-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loading }}</span>
+      </div>
+    }
+    @case ('no-access') {
+      <p class="text-sm text-gray-500" data-testid="project-github-orgs-no-access">{{ copy.noViewAccess }}</p>
+    }
+    @case ('unavailable') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="project-github-orgs-unavailable">
+        <p class="text-sm text-gray-700">{{ copy.loadFailed }}</p>
+        <lfx-button
+          [label]="copy.retry"
+          icon="fa-light fa-arrow-rotate-right"
+          size="small"
+          [outlined]="true"
+          (onClick)="retry()"
+          data-testid="project-github-orgs-retry" />
+      </div>
+    }
+    @case ('ready') {
+      @if (canAdd()) {
+        <form
+          class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4"
+          aria-labelledby="project-github-orgs-add-title"
+          (submit)="onSubmit($event)"
+          data-testid="project-github-orgs-add">
+          <h3 id="project-github-orgs-add-title" class="text-sm font-semibold text-gray-900">{{ copy.addTitle }}</h3>
+          <div class="flex flex-wrap items-start gap-3">
+            <div class="flex w-72 max-w-full flex-col gap-1">
+              <label for="project-github-orgs-name" class="sr-only">{{ copy.nameLabel }}</label>
+              <lfx-input-text
+                [form]="addForm"
+                control="organizationName"
+                inputId="project-github-orgs-name"
+                size="small"
+                autocomplete="off"
+                [placeholder]="copy.namePlaceholder"
+                [invalid]="!!addError()"
+                [describedBy]="addError() ? 'project-github-orgs-name-error' : null"
+                data-testid="project-github-orgs-name" />
+              @if (addError()) {
+                <p id="project-github-orgs-name-error" class="text-xs text-red-600" role="alert" data-testid="project-github-orgs-add-error">
+                  {{ addError() }}
+                </p>
+              }
+            </div>
+            <lfx-button
+              type="submit"
+              [label]="copy.connect"
+              size="small"
+              [loading]="adding()"
+              [disabled]="adding()"
+              data-testid="project-github-orgs-connect" />
+          </div>
+        </form>
+      }
+
+      @if (rows().length > 0) {
+        @let current = selected();
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-start">
+          <ul
+            class="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white lg:w-80 lg:shrink-0"
+            [attr.aria-label]="copy.listTitle"
+            data-testid="project-github-orgs-list">
+            @let githubRows = rows();
+            @for (row of githubRows; track row.organizationName) {
+              <li
+                class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                [class.bg-blue-50]="row.organizationName === current?.organizationName"
+                [attr.data-testid]="'project-github-org-row-' + row.organizationName">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    class="text-left text-sm font-medium text-gray-900 hover:text-blue-600"
+                    [attr.aria-pressed]="row.organizationName === current?.organizationName"
+                    (click)="select(row.organizationName)"
+                    [attr.data-testid]="'project-github-org-name-' + row.organizationName">
+                    github.com/{{ row.organizationName }}
+                  </button>
+                  @switch (row.rowState) {
+                    @case ('installed') {
+                      <span class="text-xs text-gray-500" [attr.data-testid]="'project-github-org-repositories-' + row.organizationName">{{
+                        row.repositoryLabel
+                      }}</span>
+                    }
+                    @case ('unreadable') {
+                      <lfx-tag
+                        [value]="copy.unreadable"
+                        severity="warn"
+                        [rounded]="true"
+                        [tooltip]="copy.unreadableDetail"
+                        [attr.data-testid]="'project-github-org-unreadable-' + row.organizationName" />
+                    }
+                    @default {
+                      <lfx-tag
+                        [value]="copy.appNotInstalled"
+                        severity="warn"
+                        [rounded]="true"
+                        [attr.data-testid]="'project-github-org-not-installed-' + row.organizationName" />
+                    }
+                  }
+                </div>
+                @if (row.rowState !== 'installed' && canAdd()) {
+                  <lfx-button
+                    [label]="copy.install"
+                    icon="fa-brands fa-github"
+                    size="small"
+                    [outlined]="true"
+                    [ariaLabel]="row.installLabel"
+                    (onClick)="openInstall(row.organizationName)"
+                    [attr.data-testid]="'project-github-org-install-' + row.organizationName" />
+                }
+              </li>
+            }
+          </ul>
+          @if (current) {
+            <lfx-project-github-repositories
+              class="min-w-0 flex-1"
+              [projectUid]="projectUid()"
+              [projectName]="projectName()"
+              [claGroupId]="claGroupId()"
+              [githubOrg]="current"
+              [listRevision]="listRevision()"
+              [listWriteRevision]="listWriteRevision()"
+              [canEnforce]="canEnforce()"
+              [canManage]="canAdd()"
+              [canDisassociate]="canDisassociate()"
+              (changed)="retry()" />
+          }
+        </div>
+      } @else {
+        <p class="text-sm text-gray-500" data-testid="project-github-orgs-empty">{{ copy.empty }}</p>
+      }
+    }
+  }
+</section>

@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<lfx-ui-drawer heading="Edit stage and legal entity" data-testid="formation-record-edit-drawer">
+<lfx-ui-drawer heading="Edit formation stage and legal entity" data-testid="formation-record-edit-drawer">
   @if (loading()) {
     <p class="text-ui-neutral-600" role="status" data-testid="formation-record-edit-loading">Loading the current record…</p>
   } @else if (loadFailed()) {
@@ -22,7 +22,7 @@
       </div>
     }
 
-    <lfx-ui-select label="Stage" [(value)]="stage" data-testid="formation-record-stage">
+    <lfx-ui-select label="Formation Stage" [(value)]="stage" data-testid="formation-record-stage">
       @for (option of stageOptions(); track option.value) {
         <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="option.disabled" />
       }
@@ -51,6 +51,39 @@
     <lfx-ui-input label="Formation date" placeholder="YYYY-MM-DD" [(value)]="formationDate" data-testid="formation-record-formation-date" />
 
     <lfx-ui-input label="Formation document URL" type="url" placeholder="https://" [(value)]="documentUrl" data-testid="formation-record-document-url" />
+
+    @if (sourcesLoading()) {
+      <p class="text-ui-neutral-600" role="status" data-testid="formation-record-sources-loading">Loading committees and mailing lists…</p>
+    } @else if (sourcesLoadFailed()) {
+      <div class="flex flex-col items-start gap-[12px]" role="alert" data-testid="formation-record-sources-load-error">
+        <p class="text-ui-neutral-700">{{ sourcesLoadFailedMessage }}</p>
+        <lfx-ui-button variant="secondary" (click)="onReloadSources()" data-testid="formation-record-sources-retry">Try again</lfx-ui-button>
+      </div>
+    } @else {
+      <lfx-ui-select
+        label="Formation committee"
+        hint="The committee the companies list reads for this project. Not set reads every committee."
+        [(value)]="formationCommitteeUid"
+        [disabled]="saving()"
+        data-testid="formation-record-formation-committee">
+        <lfx-ui-option value="" label="Not set" />
+        @for (option of committeePickerOptions(); track option.value) {
+          <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="option.disabled" />
+        }
+      </lfx-ui-select>
+
+      <lfx-ui-select
+        label="Formation mailing list"
+        hint="The mailing list the companies list reads for this project. Not set reads every mailing list."
+        [(value)]="formationMailingListUid"
+        [disabled]="saving()"
+        data-testid="formation-record-formation-mailing-list">
+        <lfx-ui-option value="" label="Not set" />
+        @for (option of mailingListPickerOptions(); track option.value) {
+          <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="option.disabled" />
+        }
+      </lfx-ui-select>
+    }
 
     @if (confirming()) {
       <div

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ProjectStage } from '../enums/project-stage.enum';
+import type { FormationStripStageKey, FormationStripStepState } from '../interfaces/formation-pipeline.interface';
 import type { StatCardItem } from '../interfaces/stat-card.interface';
 import type { TagSeverity } from '../interfaces/components.interface';
 import type {
@@ -235,3 +236,21 @@ export const FORMATION_PIPELINE_MAX_ANCESTRY_DEPTH = 8;
 
 /** Longest `q` name search the pipeline API accepts. */
 export const FORMATION_PIPELINE_SEARCH_MAX_LENGTH = 100;
+
+/** The stage strip's steps, in order, built from the pipeline's own labels so a label change stays a one-line edit. Active is not a pipeline stage. */
+export const FORMATION_STRIP_STAGES: readonly { key: FormationStripStageKey; label: string; upstream: string }[] = [
+  { key: 'prospect', label: FORMATION_PIPELINE_STAGE_LABELS.prospect, upstream: FORMATION_PIPELINE_STAGE_UPSTREAM.prospect },
+  { key: 'exploratory', label: FORMATION_PIPELINE_STAGE_LABELS.exploratory, upstream: FORMATION_PIPELINE_STAGE_UPSTREAM.exploratory },
+  { key: 'engaged', label: FORMATION_PIPELINE_STAGE_LABELS.engaged, upstream: FORMATION_PIPELINE_STAGE_UPSTREAM.engaged },
+  { key: 'active', label: 'Active', upstream: ProjectStage.Active },
+];
+
+/** Prefix the stored formation stages carry ("Formation - Engaged"); the formation page never shows it. */
+export const FORMATION_STAGE_PREFIX = 'Formation - ';
+
+/** Tailwind classes of a strip step by its state. */
+export const FORMATION_STRIP_STEP_CLASSES: Record<FormationStripStepState, string> = {
+  current: 'bg-blue-600 text-white',
+  done: 'bg-blue-100 text-blue-700',
+  upcoming: 'bg-gray-100 text-gray-500',
+};

@@ -1,14 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_DETAIL_CACHE_TTL_MS,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS,
+} from '@lfx-one/shared/constants';
 import type { Committee, CommitteeMember } from '@lfx-one/shared/interfaces';
-import { of, throwError } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeService } from './committee.service';
+import { PendingActionsService } from './pending-actions.service';
+
+const invalidatePendingActions = vi.fn();
 
 // Pins the slug↔UID alias contract join/leave/update rely on (GH-2072): a vanity-route load
 // caches under the slug, writes evict by UID, and both keys must drop together.
@@ -29,7 +36,12 @@ describe('CommitteeService detail cache aliases', () => {
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() };
     http.get.mockReturnValue(of(COMMITTEE));
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -170,7 +182,12 @@ describe('CommitteeService.bulkCreateCommitteeMembers', () => {
 
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(() => of(result)) };
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -207,13 +224,177 @@ describe('CommitteeService.bulkCreateCommitteeMembers', () => {
   });
 });
 
+describe('CommitteeService.lookupMemberAccount (#7229)', () => {
+  const UID = '7cad5a8d-19d0-41a4-81a6-043453daf9ee';
+  const EMAIL = 'ada@acme-motors.example';
+  const ROW = {
+    uid: 'ada-lovelace',
+    email: EMAIL,
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    job_title: null,
+    organization: null,
+    committee: null,
+    type: 'committee_member' as const,
+    username: 'ada-lovelace',
+  };
+
+  let service: CommitteeService;
+  let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    http = { get: vi.fn(), post: vi.fn(() => of({ result: ROW })) };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('posts the email in the body, never the URL, and unwraps the result', () => {
+    let received: unknown;
+    service.lookupMemberAccount(UID, EMAIL).subscribe((value) => (received = value));
+
+    expect(http.post).toHaveBeenCalledWith(`/api/committees/${UID}/members/account-lookup`, { email: EMAIL });
+    expect(http.post.mock.calls[0][0]).not.toContain('acme-motors');
+    expect(received).toEqual(ROW);
+  });
+
+  it('completes after the first lookup response', () => {
+    const response = new Subject<{ result: typeof ROW | null }>();
+    http.post.mockReturnValueOnce(response);
+    const next = vi.fn();
+    const complete = vi.fn();
+    service.lookupMemberAccount(UID, EMAIL).subscribe({ next, complete });
+
+    response.next({ result: ROW });
+    response.next({ result: null });
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(ROW);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(response.observed).toBe(false);
+  });
+
+  it('resolves null on a directory miss', () => {
+    http.post.mockReturnValueOnce(of({ result: null }));
+    let received: unknown = 'unset';
+    service.lookupMemberAccount(UID, EMAIL).subscribe((value) => (received = value));
+
+    expect(received).toBeNull();
+  });
+
+  it.each([
+    [403, 'AUTHORIZATION_REQUIRED'],
+    [429, 'RATE_LIMITED'],
+    [503, 'SERVICE_UNAVAILABLE'],
+  ])('degrades a %s to null and logs only the status and code', (status, code) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status, error: { code }, url: `/api/committees/${UID}/members/account-lookup` })));
+    let received: unknown = 'unset';
+    service.lookupMemberAccount(UID, EMAIL).subscribe((value) => (received = value));
+
+    expect(received).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Error looking up member account:', { status, code });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(EMAIL);
+  });
+
+  it('gives up on a directory that never answers once the budget is spent, resolving null', () => {
+    vi.useFakeTimers();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(NEVER);
+    let received: unknown = 'unset';
+    service.lookupMemberAccount(UID, EMAIL).subscribe((value) => (received = value));
+
+    vi.advanceTimersByTime(COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS - 1);
+    expect(received).toBe('unset');
+
+    vi.advanceTimersByTime(1);
+    expect(received).toBeNull();
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(EMAIL);
+  });
+});
+
+describe('CommitteeService.reconcileAccountInvites (#7277)', () => {
+  const UID = '7cad5a8d-19d0-41a4-81a6-043453daf9ee';
+  const BODY = { member_emails: ['ada@acme-motors.example'], invite_uids: ['b0000000-0000-0000-0000-000000000002'] };
+  const COUNTS = { revoked: 1, unresolved: 0, failed: 0 };
+
+  let service: CommitteeService;
+  let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    http = { get: vi.fn(), post: vi.fn(() => of(COUNTS)) };
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('posts the lists in the body, never the URL, and passes the counts through', () => {
+    let received: unknown;
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    expect(http.post).toHaveBeenCalledWith(`/api/committees/${UID}/invites/account-reconcile`, BODY);
+    expect(http.post.mock.calls[0][0]).not.toContain('acme-motors');
+    expect(received).toEqual(COUNTS);
+  });
+
+  it.each([
+    [403, 'AUTHORIZATION_REQUIRED'],
+    [429, 'RATE_LIMITED'],
+    [502, 'BAD_GATEWAY'],
+  ])('degrades a %s to null and logs only the status and code', (status, code) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status, error: { code }, url: `/api/committees/${UID}/invites/account-reconcile` }))
+    );
+    let received: unknown = 'unset';
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    expect(received).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Error reconciling pending invites:', { status, code });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('acme-motors');
+  });
+
+  it('gives up once the budget is spent, resolving null', () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(NEVER);
+    let received: unknown = 'unset';
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    vi.advanceTimersByTime(COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS - 1);
+    expect(received).toBe('unset');
+
+    vi.advanceTimersByTime(1);
+    expect(received).toBeNull();
+  });
+});
+
 describe('CommitteeService.updateCommitteeDocument', () => {
   let service: CommitteeService;
   let patch: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     patch = vi.fn().mockReturnValue(of({ uid: 'doc-1', type: 'link', name: 'Renamed' }));
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() } }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -252,5 +433,46 @@ describe('CommitteeService.updateCommitteeDocument', () => {
     service.updateCommitteeDocument('committee-1', 'doc-1', 'folder', { name: 'Taken' }).subscribe({ error: (err) => (error = err) });
 
     expect(error).toEqual({ status: 409 });
+  });
+});
+
+describe('CommitteeService join-application review (#6983)', () => {
+  let service: CommitteeService;
+  let post: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    post = vi.fn();
+    invalidatePendingActions.mockReset();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: { get: vi.fn(() => of({})), post } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it.each([
+    ['approveApplication', (): Observable<unknown> => service.approveApplication('committee-1', 'application-1')],
+    ['rejectApplication', (): Observable<unknown> => service.rejectApplication('committee-1', 'application-1', 'notes')],
+  ])('%s clears the cached pending actions once the review is saved', (_name, review) => {
+    post.mockReturnValue(of({}));
+
+    review().subscribe();
+
+    expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['approveApplication', (): Observable<unknown> => service.approveApplication('committee-1', 'application-1')],
+    ['rejectApplication', (): Observable<unknown> => service.rejectApplication('committee-1', 'application-1', 'notes')],
+  ])('%s keeps the cached pending actions when the review fails', (_name, review) => {
+    post.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    review().subscribe({ error: vi.fn() });
+
+    expect(invalidatePendingActions).not.toHaveBeenCalled();
   });
 });

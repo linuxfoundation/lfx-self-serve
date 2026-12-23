@@ -83,23 +83,30 @@ export class ProfileAuthReturnService {
     sessionStorage.removeItem(PENDING_PROFILE_SAVE_KEY);
 
     // Stored as one of: { savedAt, userMetadata } (drawer's mapped text-field save),
-    // { savedAt, avatarPending, userMetadata? } (avatar-upload redirect, mapped and optional), or the
+    // { savedAt, avatarPending, userMetadata? } (avatar-upload redirect, mapped and optional),
+    // { savedAt, primaryEmailPending, userMetadata? } (drawer's primary-email redirect), or the
     // pre-LFXV2-2933 legacy { savedAt, form } (raw, no avatarPending — mapLegacyFormEnvelope below
     // preserves its original non-clearing semantics). Discard past the TTL so a stale or abandoned
     // profile-edit authorization isn't silently replayed by a later, unrelated profile-auth return.
     let userMetadata: Partial<UserMetadata> | undefined;
     let avatarPending = false;
+    let avatarRemovalPending = false;
+    let primaryEmailPending = false;
     try {
       const envelope = JSON.parse(savedState) as {
         savedAt?: unknown;
         userMetadata?: Partial<UserMetadata>;
         form?: Partial<UserMetadata>;
         avatarPending?: boolean;
+        avatarRemovalPending?: boolean;
+        primaryEmailPending?: boolean;
       };
       if (typeof envelope?.savedAt !== 'number' || Date.now() - envelope.savedAt > ProfileAuthReturnService.pendingSaveTtlMs) {
         return;
       }
       avatarPending = envelope.avatarPending === true;
+      avatarRemovalPending = envelope.avatarRemovalPending === true;
+      primaryEmailPending = envelope.primaryEmailPending === true;
       if (envelope.userMetadata) {
         userMetadata = envelope.userMetadata;
       } else if (envelope.form) {
@@ -114,6 +121,14 @@ export class ProfileAuthReturnService {
     // `window.location.href` in the drawer is wiped by the same-tick navigation before it can be read.
     if (avatarPending) {
       this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Please re-select your image to upload it.' });
+    }
+    // A removal is not replayed on its own: the user confirms it by selecting Remove photo again.
+    if (avatarRemovalPending) {
+      this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Select Remove photo again to remove your photo.' });
+    }
+    // Nor is a primary-email change: replaying an identity change unconfirmed is riskier than asking again.
+    if (primaryEmailPending) {
+      this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Use Make Primary on your new email to finish changing it.' });
     }
 
     if (!userMetadata) {

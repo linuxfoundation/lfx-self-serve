@@ -79,6 +79,10 @@ describe('UiInputComponent', () => {
     expect(field().getAttribute('aria-activedescendant')).toBe('option-2');
   });
 
+  it('greys the placeholder with neutral-400', () => {
+    expect(field().classList).toContain('placeholder:text-ui-neutral-400');
+  });
+
   it('writes typed text to the value model', async () => {
     field().value = 'linux';
     field().dispatchEvent(new Event('input'));

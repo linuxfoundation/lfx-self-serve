@@ -21,7 +21,12 @@ import {
   googleAdsEchoed,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import type { GoogleCampaignChannel, GoogleDemographicExclusionLists, GoogleDemographicFieldRefusal } from '../interfaces/campaign.interface';
+import type {
+  GoogleCampaignChannel,
+  GoogleDemographicExclusionLists,
+  GoogleDemographicFieldRefusal,
+  GoogleExcludedDemographicList,
+} from '../interfaces/campaign.interface';
 
 const GENDER_MAP: Readonly<Record<string, string>> = Object.fromEntries(GOOGLE_ADS_GENDERS.map((g) => [g, g]));
 const PARENTAL_MAP: Readonly<Record<string, string>> = Object.fromEntries(GOOGLE_ADS_PARENTAL_STATUSES.map((s) => [s, s]));
@@ -221,6 +226,29 @@ export function googleDisplayDemographicsCarried(raw: unknown): boolean {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const obj = raw as Record<string, unknown>;
   return DISPLAY_TARGETING_LISTS.some(({ key }) => Array.isArray(obj[key]) && (obj[key] as unknown[]).length > 0);
+}
+
+/**
+ * Whether the Implement tab's collapsed "More demographics" or ad schedule section is open (#6545), given whether it
+ * holds a value and whether it was open before: it opens when a value appears (a restored draft), so nothing the create
+ * would send starts hidden, and otherwise stays as the operator left it, so emptying it does not shut it on them. The
+ * reviewer advised against both sections for most event campaigns, so they start collapsed rather than being removed.
+ */
+export function googleOptionalSectionOpen(holdsValue: boolean, wasOpen: boolean): boolean {
+  return holdsValue || wasOpen;
+}
+
+/**
+ * Whether the "More demographics" panel holds any choice (#6545): an observed dimension, an income or parental-status
+ * exclusion, or Display targeting ({@link googleDisplayDemographicsCarried}).
+ */
+export function googleMoreDemographicsSet(lists: {
+  observed: readonly string[];
+  incomes: readonly string[];
+  parental: readonly string[];
+  display: unknown;
+}): boolean {
+  return lists.observed.length > 0 || lists.incomes.length > 0 || lists.parental.length > 0 || googleDisplayDemographicsCarried(lists.display);
 }
 
 /** The spellings the tab's demographic checkboxes offer and write, per list, keyed as {@link DISPLAY_TARGETING_SPECS}. */
@@ -523,4 +551,19 @@ export function googleDemandGenDemographicsLeftOut(raw: unknown): string[] {
   if (demandGenDemographicsShapeRefusal('the demographics', raw) !== null) return [];
   const plan = demandGenDemographicPlan('the demographics', raw as Record<string, unknown>);
   return plan.refusal === null ? plan.everyone : [];
+}
+
+/**
+ * The warning the Implement tab shows when a shown demographic exclusion list holds Unknown (#6542): `null` when none
+ * does. Unknown is Google's bucket for people it could not classify (`UNDETERMINED`, `AGE_RANGE_UNDETERMINED`,
+ * `INCOME_RANGE_UNDETERMINED` and so on), often most of an audience, so excluding it can quietly remove most of a
+ * campaign's reach. A warning only: the exclusion is still sent if the operator keeps it. A non-string entry, which a
+ * restored draft can carry for the shared refusal to name, is skipped rather than read.
+ */
+export function googleUnknownDemographicExclusionWarning(lists: readonly GoogleExcludedDemographicList[]): string | null {
+  const labels = lists
+    .filter(({ values }) => values.some((value) => typeof value === 'string' && value.trim().toUpperCase().endsWith('UNDETERMINED')))
+    .map(({ label }) => label);
+  if (labels.length === 0) return null;
+  return `Excluding Unknown (${labels.join(', ')}) removes everyone Google Ads could not classify, which is often most of the audience. Untick Unknown unless you mean to leave those people out.`;
 }

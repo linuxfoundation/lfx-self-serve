@@ -3,10 +3,44 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 <!-- Bleeds over the card's 20px padding. -->
-@if (context.organizer() || roster() === undefined || rsvpAttendance()) {
+@if (showDivider()) {
   <div class="-mx-[20px] h-px bg-gray-200" aria-hidden="true"></div>
 }
-@if (roster() === undefined) {
+@if (!context.guestsRequested() && context.canViewGuests()) {
+  <lfx-ui-button
+    variant="tertiary-accent"
+    size="large"
+    icon="fa-light fa-users"
+    fullWidth
+    (click)="context.tab.set('guests')"
+    data-testid="meeting-details-guests-summary">
+    @if (context.meeting().registrant_count !== undefined) {
+      {{ context.meeting().registrant_count }} invited
+    } @else {
+      View guests
+    }
+  </lfx-ui-button>
+} @else if (!context.guestsRequested()) {
+  <!-- Without guest-list access the total is information, not an action, as on the meeting page (#7197). -->
+  <!-- The button's height keeps the card from shifting; neutral gray keeps it from reading as a link. -->
+  <p class="m-0 flex h-ui-medium items-center justify-center gap-[8px] label-14 text-gray-600" data-testid="meeting-details-guests-summary">
+    <i class="fa-light fa-users text-[18px]" aria-hidden="true"></i>
+    <span>{{ context.meeting().registrant_count }} invited</span>
+  </p>
+} @else if (!responsesOn()) {
+  <!-- Without RSVPs the total stays after Guests opens, read from the tab once it loads (#7473). -->
+  @if (openedTotal(); as total) {
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="large"
+      icon="fa-light fa-users"
+      fullWidth
+      (click)="context.tab.set('guests')"
+      data-testid="meeting-details-guests-summary">
+      {{ total }} invited
+    </lfx-ui-button>
+  }
+} @else if (roster() === undefined) {
   <div class="flex flex-col gap-[6px]" aria-busy="true" data-testid="meeting-details-rsvp-loading">
     <lfx-ui-skeleton width="60%" height="16px" />
     <lfx-ui-skeleton height="5px" />

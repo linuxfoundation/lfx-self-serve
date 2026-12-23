@@ -14,7 +14,6 @@ const { logger, gaqlSearch } = vi.hoisted(() => ({
 
 vi.mock('./logger.service', () => ({ logger }));
 vi.mock('./campaign-proxy.service', () => ({ gaqlSearch }));
-vi.mock('./linkedin-ads.service', () => ({ getLinkedInAnalytics: vi.fn() }));
 vi.mock('./meta-ads.service', () => ({ getMetaAnalytics: vi.fn() }));
 vi.mock('./reddit-ads.service', () => ({ getRedditAnalytics: vi.fn() }));
 

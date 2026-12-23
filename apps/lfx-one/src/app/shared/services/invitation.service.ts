@@ -6,6 +6,8 @@ import { inject, Injectable, signal, WritableSignal } from '@angular/core';
 import { PendingInvitation, AcceptCommitteeInviteRequest, AcceptInvitationOptions } from '@lfx-one/shared/interfaces';
 import { catchError, finalize, Observable, of, shareReplay, tap } from 'rxjs';
 
+import { PendingActionsService } from './pending-actions.service';
+
 /**
  * Shared client for the current user's pending committee invitations.
  *
@@ -32,6 +34,7 @@ export class InvitationService {
   public resolvedInviteUids: WritableSignal<Set<string>> = signal<Set<string>>(new Set());
 
   private readonly http = inject(HttpClient);
+  private readonly pendingActionsService = inject(PendingActionsService);
 
   /**
    * Stash of invitations removed by {@link markResolved}, keyed by UID, so undo can restore the
@@ -74,12 +77,16 @@ export class InvitationService {
     if (options?.fromLfidInvite === true) {
       body.from_lfid_invite = true;
     }
-    return this.http.post<void>(`/api/committees/${encodeURIComponent(committeeUid)}/invites/${encodeURIComponent(inviteUid)}/accept`, body);
+    return this.http
+      .post<void>(`/api/committees/${encodeURIComponent(committeeUid)}/invites/${encodeURIComponent(inviteUid)}/accept`, body)
+      .pipe(tap(() => this.pendingActionsService.invalidate()));
   }
 
   /** Declines an invitation. Upstream is invitee-authenticated; returns 204. */
   public declineInvitation(committeeUid: string, inviteUid: string): Observable<void> {
-    return this.http.post<void>(`/api/committees/${encodeURIComponent(committeeUid)}/invites/${encodeURIComponent(inviteUid)}/decline`, {});
+    return this.http
+      .post<void>(`/api/committees/${encodeURIComponent(committeeUid)}/invites/${encodeURIComponent(inviteUid)}/decline`, {})
+      .pipe(tap(() => this.pendingActionsService.invalidate()));
   }
 
   /**

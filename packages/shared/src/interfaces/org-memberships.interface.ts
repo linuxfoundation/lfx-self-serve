@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { OrgLensFoundationProject } from './org-lens.interface';
+import type { OrgLensRollUpCoverage } from './org-selector.interface';
 
 export interface OrgLensRowOrganization {
   accountId: string;
@@ -37,6 +38,7 @@ export interface OrgActiveMembershipsResponse {
   summary: OrgMembershipsSummary;
   memberships: OrgActiveMembership[];
   organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 /**
@@ -75,6 +77,7 @@ export interface OrgExpiredMembershipsResponse {
   accountId: string;
   memberships: OrgExpiredMembership[];
   organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 export interface OrgDiscoverOpportunity {
@@ -125,10 +128,16 @@ export interface OrgMembershipKeyContactPerson {
   initials: string;
   avatarUrl?: string | null;
   /**
-   * LF username, the only key the drawer may look company addresses up on; `email` is display-only.
-   * Null means the drawer has nothing to look an address up on, not "no company address".
+   * LF username, a company-address lookup key for the drawer; `email` is display-only. Key-contact rows can also be
+   * looked up by `personId` (the key-contact record id). On board and committee seats `personId` is the committee-member
+   * uid, so this is their only key. Null means this key is missing, not "no company address".
    */
   username?: string | null;
+  /**
+   * Set on a key-contact row taken from a write response. The key-contact index may still hold the previous person
+   * under this `personId`, so the drawer must not look addresses up by it until the page reloads.
+   */
+  awaitingIndex?: boolean;
 }
 
 /**
@@ -434,7 +443,7 @@ export interface ActiveMembershipRow extends OrgActiveMembership {
   tierRange: string;
   memberSinceFormatted: string;
   membershipLink: string[] | null;
-  companyLinkLabel: string | null;
+  foundationLinkLabel: string | null;
 }
 
 export interface ExpiredMembershipRow extends OrgExpiredMembership {

@@ -2,11 +2,16 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <lfx-ui-modal heading="Register for Meeting" data-testid="meeting-details-register-modal">
+  @if (row; as row) {
+    <lfx-meeting-dialog-context [row]="row" data-testid="meeting-details-register-context" />
+  }
   <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
   <form class="flex flex-col gap-[16px]" [formGroup]="form" (keydown.enter)="submit()" data-testid="meeting-details-register-form">
-    <p class="text-[14px] leading-[20px] text-gray-600">
-      Register for <span class="font-semibold text-gray-900">{{ meetingTitle }}</span>
-    </p>
+    @if (!row) {
+      <p class="text-[14px] leading-[20px] text-gray-600" data-testid="meeting-details-register-intro">
+        Register for <span class="font-semibold text-gray-900">{{ meetingTitle }}</span>
+      </p>
+    }
     <div class="grid grid-cols-1 gap-[16px] sm:grid-cols-2">
       <lfx-ui-input
         label="First Name"

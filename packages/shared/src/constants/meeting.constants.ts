@@ -5,12 +5,19 @@ import { ArtifactVisibility, MeetingType, MeetingVisibility, CancelOnCommitteeRe
 import type {
   AttachmentCategory,
   CardSelectorOption,
+  ComposerAccessIcon,
+  MeetingResponseResets,
   MeetingTypeConfig,
   MeetingComposerPreviewFeature,
+  MeetingComposerSectionId,
+  MeetingTimeSlot,
   RsvpResponse,
   ShowMeetingAttendeesLockOptions,
 } from '../interfaces';
 import { lfxColors } from './colors.constants';
+
+/** A meeting with no schedule changes on record: no answer is judged stale. */
+export const NO_RESPONSE_RESETS: MeetingResponseResets = { resets: [] };
 
 /** Every valid RSVP answer; used to reject an acknowledgement whose answer is missing or unrecognised. */
 export const RSVP_RESPONSES: readonly RsvpResponse[] = ['accepted', 'maybe', 'declined'];
@@ -151,6 +158,20 @@ export const MEETING_FEATURE_BY_KEY = {
   },
 };
 
+/** Sentence-case feature names the redesigned composer shows, keyed like {@link MEETING_FEATURE_BY_KEY}. */
+export const MEETING_COMPOSER_FEATURE_LABELS: Record<keyof typeof MEETING_FEATURE_BY_KEY, string> = {
+  recording_enabled: 'Enable recording',
+  zoom_ai_enabled: 'AI meeting summary',
+  transcript_enabled: 'Generate transcripts',
+  youtube_upload_enabled: 'YouTube auto-upload',
+  auto_email_reminder_enabled: 'Send reminder email to participants',
+};
+
+/** Icons the redesigned composer shows in place of {@link MEETING_FEATURE_BY_KEY}'s, keyed the same way. */
+export const MEETING_COMPOSER_FEATURE_ICONS: Partial<Record<keyof typeof MEETING_FEATURE_BY_KEY, string>> = {
+  zoom_ai_enabled: 'fa-light fa-sparkles',
+};
+
 /**
  * Artifact visibility control options
  * @description Defines who can access meeting artifacts (recordings, transcripts, AI summaries)
@@ -227,6 +248,18 @@ export const MEETING_JOIN_RESTRICTION_OPTIONS: CardSelectorOption<boolean>[] = [
     },
   },
 ];
+
+/** Icon chips of the redesigned composer's visibility tiles, by visibility. */
+export const MEETING_COMPOSER_VISIBILITY_ICONS: Record<MeetingVisibility, ComposerAccessIcon> = {
+  [MeetingVisibility.PUBLIC]: { icon: 'fa-light fa-globe', checkedIcon: 'fa-solid fa-globe', tone: 'success' },
+  [MeetingVisibility.PRIVATE]: { icon: 'fa-light fa-lock', checkedIcon: 'fa-solid fa-lock', tone: 'neutral' },
+};
+
+/** Icon chips of the redesigned composer's join restriction tiles, by the `restricted` value as a string. */
+export const MEETING_COMPOSER_JOIN_ICONS: Record<string, ComposerAccessIcon> = {
+  false: { icon: 'fa-light fa-link', checkedIcon: 'fa-solid fa-link', tone: 'accent' },
+  true: { icon: 'fa-light fa-shield-halved', checkedIcon: 'fa-solid fa-shield-halved', tone: 'danger' },
+};
 
 /**
  * Meeting type color mappings
@@ -398,6 +431,23 @@ export const MEETING_COMPOSER_SECTIONS = [
   { id: 'agenda-resources', label: 'Agenda & resources', icon: 'fa-light fa-list-check', required: false },
 ] as const;
 
+/** One-line description under each section title in the redesigned composer. */
+export const MEETING_COMPOSER_SECTION_DESCRIPTIONS: Record<MeetingComposerSectionId, string> = {
+  'details-access': 'Name the meeting, pick its type and decide who can find and join it.',
+  'date-schedule': 'When it starts, how long it runs and whether it repeats.',
+  'platform-features': 'Where the meeting happens and what gets captured for people who can’t attend live.',
+  guests: 'Add people one by one, or invite a whole group at once.',
+  'agenda-resources': 'Share the plan and any material guests should look at beforehand.',
+};
+
+/** What an occurrence edit leaves out of each section, shown at the end of the section in the redesigned composer. */
+export const MEETING_COMPOSER_OCCURRENCE_NOTES: Partial<Record<MeetingComposerSectionId, string>> = {
+  'details-access': 'Meeting type, organizer, visibility and join restriction apply to every occurrence, so they’re not shown here.',
+  'date-schedule': 'Timezone, early join and how often the meeting repeats apply to every occurrence, so they’re not shown here.',
+  guests: 'Groups, and guests invited to every occurrence, belong to the series, so they can’t be changed here.',
+  'agenda-resources': 'Documents and links are shared by every occurrence, so they’re not shown here.',
+};
+
 /**
  * Sections the quick create dialog puts in front of the organizer.
  * @description Everything the dialog's two columns cover — platform and features are the one section
@@ -555,6 +605,12 @@ export const EMAIL_REMINDER_TOOLTIP =
  */
 export const REMINDER_MINUTES_ERROR_KEYS = ['required', 'pattern', 'min', 'max'] as const;
 
+/** Redesigned composer: one note on every feature that needs recording. */
+export const RECORDING_REQUIRED_NOTE = 'Turn on recording to use this';
+
+/** Redesigned composer: suffix on a platform that is not available yet. */
+export const MEETING_PLATFORM_SOON_SUFFIX = ' (Soon)';
+
 /**
  * Why a recording-gated feature toggle can't be switched on yet, keyed by its form control
  * @description Transcripts and YouTube upload are both produced from the Zoom recording, so each row
@@ -616,6 +672,12 @@ export const SECONDS_IN_MINUTE = 60;
  * @description Standard 1000ms = 1 second
  */
 export const MS_IN_SECOND = 1000;
+
+/**
+ * Number of milliseconds in one hour
+ * @description Calculated as: 60 minutes × 60 seconds × 1000 milliseconds = 3,600,000 ms
+ */
+export const MS_IN_HOUR = MINUTES_IN_HOUR * SECONDS_IN_MINUTE * MS_IN_SECOND;
 
 /**
  * Number of days in a week
@@ -770,6 +832,12 @@ export const RESTRICTED_MEETING_FEATURE = {
   color: lfxColors.red[500],
 };
 
+/** Guests past this many get a filter over the redesigned composer's guest list. */
+export const COMPOSER_GUEST_FILTER_THRESHOLD = 10;
+
+/** Most addresses from one paste or entry that the composer's guests input looks up in the directory. */
+export const COMPOSER_GUEST_LOOKUP_LIMIT = 50;
+
 /**
  * Show meeting attendees feature configuration
  * @description Feature toggle config for sharing the guest list with guests in LFX: the guest list
@@ -801,7 +869,10 @@ export const COMPOSER_ATTENDEE_LOCK: ShowMeetingAttendeesLockOptions = { allowRe
 /** Character limit for the meeting agenda (`description`) */
 export const MEETING_AGENDA_MAX_LENGTH = 2000;
 
-/** Character limit for the note sent with a cancelled occurrence (matches the upstream ITX cap) */
+/** Native cap on the meeting title input in the redesigned composer; the API sets none. */
+export const MEETING_TITLE_MAX_LENGTH = 150;
+
+/** Character limit for the note sent with a cancelled occurrence or deleted meeting (matches the upstream ITX cap) */
 export const MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH = 4000;
 
 /** Agenda length at which the character counter turns amber */
@@ -896,6 +967,14 @@ export const EARLY_JOIN_CHIP_OPTIONS = [
  */
 export const EARLY_JOIN_TOOLTIP = 'Allow guests to join the meeting early. Useful for informal networking before the official start time.';
 
+/** Start-time rows for the redesigned composer: every 15 minutes from 12:00 AM to 11:45 PM. */
+export const MEETING_START_TIME_SLOTS: readonly MeetingTimeSlot[] = Array.from({ length: 96 }, (_, index) => {
+  const minuteOfDay = index * 15;
+  const hours = Math.floor(minuteOfDay / 60);
+  const label = `${hours % 12 || 12}:${String(minuteOfDay % 60).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+  return { label, value: label, minuteOfDay };
+});
+
 // ============================================================================
 // Template Re-exports
 // ============================================================================
@@ -941,6 +1020,27 @@ export const USER_MEETINGS_INCLUDE_ATTENDANCE = 'attendance';
 /** `include` value that makes GET /api/meetings add the viewer's `my_rsvp` / `my_rsvps` / `my_registrant_ids`, as the user feed always does. */
 export const MEETINGS_INCLUDE_VIEWER_RSVP = 'viewer_rsvp';
 
+/** `include` value that opts public meeting detail into the legacy join page's count, hosts, own RSVPs and timeline. */
+export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
+
+/** `include` value that opts public meeting detail into only the count, hosts and guest-list eligibility, as the meetings-list drawer needs (#6978). */
+export const PUBLIC_MEETING_INCLUDE_GUEST_FACTS = 'guest_facts';
+
+/** `include` value that makes public past meeting detail return only the host participants, without the counts, for a row that already carries them (#6979). */
+export const PUBLIC_PAST_MEETING_INCLUDE_HOSTS = 'hosts';
+
+/** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
+export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
+
+/** Largest `page_size` `GET /api/past-meetings/:uid/participants` accepts for a single-page read. */
+export const PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX = 100;
+
+/** Most meeting ids one GET /api/meetings/rsvp-summaries request accepts. */
+export const MEETING_RSVP_SUMMARIES_MAX_IDS = 50;
+
+/** Shape of a meeting id a query-service tag may carry. */
+export const MEETING_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** Meetings per query-service request when loading organizer attendance summaries. */
 export const MEETING_ATTENDANCE_BATCH_SIZE = 25;
 
@@ -976,6 +1076,13 @@ export const MEETING_ATTACHMENT_WRITE_CONCURRENCY = 3;
 
 /** Session cache TTL for past-meeting recording fetches; balances dedupe vs post-processing staleness. */
 export const PAST_MEETING_RECORDING_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** How often, and how many times, a restored recording's lookup is repeated while the search index still lacks its link (about a minute). */
+export const RESTORED_RECORDING_LINK_RETRY_MS = 10 * 1000;
+export const RESTORED_RECORDING_LINK_RETRIES = 6;
+
+/** Shown on the disabled Recording button while a restored recording's link is still coming back. */
+export const RESTORED_RECORDING_PENDING_TOOLTIP = 'Restored. The link can take a minute to appear. If it does not, refresh the page.';
 
 /**
  * Short TTL for the meeting-detail cache — just long enough for the writerGuard
@@ -1075,6 +1182,9 @@ export const NOTES_ATTACHMENT_CATEGORY: AttachmentCategory = 'Notes';
 /** How often the meeting page re-reads the wall clock so time-gated UI (join window, ended) updates without a reload. */
 export const MEETING_CLOCK_TICK_MS = 5_000;
 
+/** How long after an Edit meeting save the meeting details read the invited total once more, since newly added guests index shortly after (#7452). */
+export const MEETING_RECENTLY_SAVED_WINDOW_MS = 15_000;
+
 /** Router navigation state that sends a `/meetings/:id` visit to the legacy page when the redesigned one can't serve it. */
 export const MEETING_PAGE_LEGACY_STATE = 'meetingPageLegacy';
 
@@ -1098,3 +1208,20 @@ export const MEETING_DETAILS_VISIBLE_FILES = 5;
 
 /** How recent an attachment change must be for the materials to show as Updated. */
 export const MEETING_MATERIALS_UPDATED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Shown when an attachment's scope change was refused because the attachment changed after it was read for the edit. */
+export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed by someone else while saving, so its scope was not updated. Please try again.';
+
+/**
+ * How many days ahead of its last start (or of its creation, if it was never started) a meeting may be
+ * scheduled. Zoom deletes a meeting that is not started for about 12 months, with no warning, and the
+ * meetings API refuses a start beyond this limit. Keep in sync with `DefaultZoomExpiryHorizonDays` in
+ * itx-service-zoom; the API is the source of truth (PCC-1739).
+ */
+export const ZOOM_EXPIRY_HORIZON_DAYS = 360;
+
+/** Part of the sentence the meetings API puts in its 400 when it refuses a start beyond the Zoom expiry limit. */
+export const ZOOM_EXPIRY_REFUSAL_MARKER = 'not started for 12 months';
+
+/** Shown on the schedule form as a notice, and as the error when a start is beyond the limit. Same wording as PCC. */
+export const ZOOM_EXPIRY_MESSAGE = `Zoom deletes meetings that are not started for 12 months, so a meeting can't be scheduled or moved more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead.`;

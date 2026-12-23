@@ -14,7 +14,21 @@
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
       <div class="flex flex-col gap-1.5">
-        <label for="pa-project-name" class="text-sm text-gray-700">{{ labels['project_name'] }} <span class="text-red-600" aria-hidden="true">*</span></label>
+        <div class="flex items-center">
+          <label for="pa-project-name" class="text-sm text-gray-700">{{ labels['project_name'] }} <span class="text-red-600" aria-hidden="true">*</span></label>
+          <button
+            type="button"
+            class="ml-1 text-gray-400 hover:text-gray-600 cursor-help text-xs"
+            [pTooltip]="tooltips['project_name']"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            [attr.aria-label]="labels['project_name'] + ' info'"
+            aria-describedby="pa-project-name-tip"
+            data-testid="project-application-form-project-name-info">
+            <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+          </button>
+          <span id="pa-project-name-tip" class="sr-only">{{ tooltips['project_name'] }}</span>
+        </div>
         <lfx-input-text
           [form]="form"
           control="project_name"
@@ -139,6 +153,7 @@
             inputId="pa-legal"
             [placeholder]="legalSearchPlaceholder"
             [manualEntryLabel]="legalManualEntryLabel"
+            [unlinkedNote]="legalUnlinkedNote"
             describedBy="pa-legal-error"
             [invalid]="invalid()['legal_contact_email']"
             [required]="true"
@@ -149,8 +164,8 @@
             (onUserSelect)="onLegalPicked()"
             (onClear)="onLegalCleared()"
             (onManualEntry)="switchToManualLegal()" />
-          <p class="text-xs text-gray-500 m-0">
-            {{ legalSearchHint }}
+          <p class="text-xs text-gray-500 m-0" data-testid="project-application-form-legal-search-hint">
+            {{ legalSearchGroupsHelp }} {{ legalSearchHint }}
             <button
               type="button"
               class="text-primary hover:underline"
@@ -204,7 +219,7 @@
           styleClass="w-full"
           dataTest="project-application-form-formation-list" />
         <p id="pa-formation-list-hint" class="text-xs text-gray-500 m-0">
-          Who else should be on the formation checklist? Separate emails with commas, spaces or new lines.
+          Who else should hear about this formation? Separate emails with commas, spaces or new lines.
         </p>
         @if (formationListPreview().valid.length > 0 || formationListPreview().invalid.length > 0) {
           <p class="text-xs text-gray-600 m-0" data-testid="project-application-form-formation-list-preview">
@@ -266,7 +281,21 @@
       </div>
 
       <div class="flex flex-col gap-1.5 md:col-span-2">
-        <label for="pa-mission" class="text-sm text-gray-700">{{ labels['mission_statement'] }} <span class="text-red-600" aria-hidden="true">*</span></label>
+        <div class="flex items-center">
+          <label for="pa-mission" class="text-sm text-gray-700">{{ labels['mission_statement'] }} <span class="text-red-600" aria-hidden="true">*</span></label>
+          <button
+            type="button"
+            class="ml-1 text-gray-400 hover:text-gray-600 cursor-help text-xs"
+            [pTooltip]="tooltips['mission_statement']"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            [attr.aria-label]="labels['mission_statement'] + ' info'"
+            aria-describedby="pa-mission-tip"
+            data-testid="project-application-form-mission-info">
+            <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+          </button>
+          <span id="pa-mission-tip" class="sr-only">{{ tooltips['mission_statement'] }}</span>
+        </div>
         <lfx-textarea
           [form]="form"
           control="mission_statement"
@@ -277,12 +306,14 @@
           [required]="true"
           [invalid]="invalid()['mission_statement']"
           describedBy="pa-mission-hint pa-mission-error"
-          placeholder="The Mission of the Project is to…"
+          placeholder="The mission of the project is to…"
           styleClass="w-full"
           dataTest="project-application-form-mission" />
-        <p id="pa-mission-hint" class="text-xs text-gray-500 m-0">Start with "The Mission of the Project is to…". It is copied into the charter as written.</p>
+        <p id="pa-mission-hint" class="text-xs text-gray-500 m-0">Finish the sentence. It is copied into the charter as written.</p>
         @if (invalid()['mission_statement']) {
-          <p id="pa-mission-error" class="text-xs text-red-600 m-0" data-testid="project-application-form-mission-error">Mission statement is required.</p>
+          <p id="pa-mission-error" class="text-xs text-red-600 m-0" data-testid="project-application-form-mission-error">
+            Please complete your mission statement.
+          </p>
         }
       </div>
 
@@ -311,9 +342,23 @@
   <!-- About the project -->
   <section [class]="sectionClass()" aria-labelledby="pa-section-about" data-testid="project-application-form-section-about">
     <div class="flex flex-col gap-0.5">
-      <h2 id="pa-section-about" class="text-base font-medium text-gray-900 m-0">
-        {{ labels['description'] }} <span class="text-red-600" aria-hidden="true">*</span>
-      </h2>
+      <div class="flex items-center">
+        <h2 id="pa-section-about" class="text-base font-medium text-gray-900 m-0">
+          {{ labels['description'] }} <span class="text-red-600" aria-hidden="true">*</span>
+        </h2>
+        <button
+          type="button"
+          class="ml-1 text-gray-400 hover:text-gray-600 cursor-help text-xs"
+          [pTooltip]="tooltips['description']"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          [attr.aria-label]="labels['description'] + ' info'"
+          aria-describedby="pa-description-tip"
+          data-testid="project-application-form-description-info">
+          <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+        </button>
+        <span id="pa-description-tip" class="sr-only">{{ tooltips['description'] }}</span>
+      </div>
       <p class="text-sm text-gray-500 m-0">One paragraph is enough. This becomes the project description on its LFX page.</p>
     </div>
     <div class="flex flex-col gap-1.5">

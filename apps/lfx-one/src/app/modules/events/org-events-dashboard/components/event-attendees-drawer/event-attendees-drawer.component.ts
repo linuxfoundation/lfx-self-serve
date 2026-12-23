@@ -7,24 +7,26 @@ import { Component, computed, inject, input, model, signal } from '@angular/core
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { catchError, finalize, of, skip, switchMap } from 'rxjs';
 
 import { DEFAULT_ORG_EVENTS_PARTICIPATION, ORG_EVENTS_PARTICIPATION_BADGE_LABEL } from '@lfx-one/shared/constants';
 import type { OrgEventAttendeeVm, OrgEventsParticipation } from '@lfx-one/shared/interfaces';
 import { avatarColorClass } from '@lfx-one/shared/utils';
-import { AccountContextService } from '@services/account-context.service';
 import { EventsService } from '@services/events.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { computePersonInitials } from '@shared/utils/person-avatar.util';
 
 @Component({
   selector: 'lfx-event-attendees-drawer',
-  imports: [FormsModule, DrawerModule, InputTextModule],
+  imports: [FormsModule, DrawerModule, DrawerOverlayDirective, InputTextModule],
   templateUrl: './event-attendees-drawer.component.html',
 })
 export class EventAttendeesDrawerComponent {
   private readonly eventsService = inject(EventsService);
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company.
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
 
   public readonly visible = model<boolean>(false);
   public readonly eventId = input<string>('');
@@ -38,7 +40,7 @@ export class EventAttendeesDrawerComponent {
   protected readonly loading = signal(false);
   // A failed read is not a count of zero: the opener's count stays and the list says it could not load.
   protected readonly loadFailed = signal(false);
-  protected readonly companyName = computed(() => this.companyLabel() || (this.accountContext.selectedAccount().accountName ?? ''));
+  protected readonly companyName = computed(() => this.companyLabel() || (this.lensCompany.company().name ?? ''));
 
   // The status badge on every row says what the drawer counts: Registered, Attended, or Registered or attended.
   protected readonly participationLabel = computed(() => ORG_EVENTS_PARTICIPATION_BADGE_LABEL[this.participation()]);
@@ -69,7 +71,7 @@ export class EventAttendeesDrawerComponent {
         skip(1),
         switchMap(({ isVisible, eventId: currentEventId, participation, company }) => {
           if (!isVisible || !currentEventId) return of(null);
-          const accountId = this.accountContext.selectedAccount().accountId;
+          const accountId = this.lensCompany.company().key;
           if (!accountId) return of(null);
           this.searchTerm.set('');
           this.loadFailed.set(false);

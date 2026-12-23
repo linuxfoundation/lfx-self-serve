@@ -9,6 +9,7 @@ import type {
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
 } from '../interfaces/campaign.interface';
+import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
 /**
  * Create-time bidding (#3299): the client-side mirror of the checks campaign-service runs on a
@@ -32,30 +33,40 @@ export function defaultCampaignBiddingDraft(): CampaignBiddingDraft {
  * Automatic is always sendable. Manual needs a finite amount greater than zero, within the
  * platform's bounds, at the platform's precision, and — per platform — the right objective (Meta,
  * Reddit) and a budget that fits the bid (Meta's daily budget of at least 5× the bid, X's bid of at
- * most the daily budget).
+ * most the daily budget). A context `manualRefusal` (a LinkedIn lead gen create) refuses manual outright, and a context
+ * `manualBid` (a Reddit CPM or CPV15 bid, #7562) names the bid and holds it to its own range instead of the objective rule.
  */
 export function campaignBiddingError(platform: CampaignBiddingPlatform, draft: CampaignBiddingDraft, context: CampaignBiddingContext = {}): string | null {
   if (draft.strategy === 'automatic') {
     return null;
   }
+  if (context.manualRefusal) {
+    return context.manualRefusal;
+  }
   const rule = CAMPAIGN_BIDDING_RULES[platform];
   const amount = draft.bidAmount;
+  const kind = context.manualBid;
+  const noun = kind?.noun ?? 'max CPC bid';
   if (typeof amount !== 'number' || !Number.isFinite(amount)) {
-    return 'Enter a max CPC bid for manual bidding, or choose Automatic.';
+    return `Enter a ${noun} for manual bidding, or choose Automatic.`;
   }
   if (amount <= 0) {
-    return 'The max CPC bid must be greater than zero.';
+    return `The ${noun} must be greater than zero.`;
   }
   if (amount < rule.minBid) {
-    return `The max CPC bid must be at least ${rule.minBid}.`;
+    return `The ${noun} must be at least ${rule.minBid}.`;
   }
   if (amount > rule.maxBid) {
-    return `The max CPC bid can be at most ${rule.maxBid.toLocaleString('en-US')}.`;
+    return `The ${noun} can be at most ${rule.maxBid.toLocaleString('en-US')}.`;
   }
   if (!isWholeMultiple(amount, rule.scale)) {
     return rule.scale === CAMPAIGN_BIDDING_CENT_SCALE
       ? 'Use at most two decimal places. The bid is never rounded.'
       : 'Use at most six decimal places. The bid is never rounded.';
+  }
+  // A kind other than a max CPC (Reddit's CPM and CPV15, #7562) was chosen for the objective already, and has its own range.
+  if (kind) {
+    return kind.range !== null && (amount < kind.range.min || amount > kind.range.max) ? `The ${noun} must be between ${kind.range.text}.` : null;
   }
   const objectiveError = manualObjectiveError(rule, context.objective);
   if (objectiveError !== null) {
@@ -87,12 +98,17 @@ export function campaignBiddingPayload(
  * The recorded `bidding_strategy` / `max_cpc_bid` of a campaign as one read-only line, or `''` when
  * neither is recorded. Values the contract does not define are ignored rather than echoed, because
  * they arrive from an index this app does not control.
+ *
+ * On LinkedIn the currency is named when the caller has read it (`currency`, the campaign's live
+ * `unit_cost_currency`; lfx-v2-campaign-service#825), and otherwise the line claims none: a bid set
+ * at create, or before #825, is USD, while one set since is the campaign's own currency. Every other
+ * platform bids "in the ad account currency".
  */
-export function campaignBiddingSummary(platform: string, biddingStrategy: unknown, maxCpcBid: unknown): string {
+export function campaignBiddingSummary(platform: string, biddingStrategy: unknown, maxCpcBid: unknown, currency?: unknown): string {
   const strategy = biddingStrategy === 'automatic' || biddingStrategy === 'manual' ? biddingStrategy : null;
   const bid = typeof maxCpcBid === 'number' && Number.isFinite(maxCpcBid) && maxCpcBid > 0 ? maxCpcBid : null;
-  const currency = platform === 'linkedin-ads' ? 'USD' : 'in the ad account currency';
-  const bidText = bid === null ? '' : `max CPC bid ${bid} ${currency}`;
+  const unit = platform === 'linkedin-ads' ? (linkedInCurrencyCode(currency) ?? '(currency not read)') : 'in the ad account currency';
+  const bidText = bid === null ? '' : `max CPC bid ${bid} ${unit}`;
   if (strategy === 'automatic') {
     return bidText === '' ? 'Bidding: automatic' : `Bidding: created automatic · ${bidText}`;
   }

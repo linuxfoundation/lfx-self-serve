@@ -5,7 +5,7 @@
 // which needs the JIT compiler under vitest.
 import '@angular/compiler';
 
-import { MENTORSHIP_MENTEE_NOTE_MAX } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX, MENTORSHIP_ADMIN_STATUS_NOTE_MAX, MENTORSHIP_MENTEE_NOTE_MAX } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ vi.mock('../utils/auth-helper', () => ({
 
 const { MentorshipAdminController } = await import('./mentorship-admin.controller');
 const { MentorshipAdminService } = await import('../services/mentorship-admin.service');
+const { MentorshipActivityService } = await import('../services/mentorship-activity.service');
 const { AuthenticationError } = await import('../errors');
 const { getUsernameFromAuth } = await import('../utils/auth-helper');
 const { logger } = await import('../services/logger.service');
@@ -355,7 +356,9 @@ describe('MentorshipAdminController', () => {
       };
 
     it('sends the CSV as a private, named attachment with a byte order mark', async () => {
-      const read = vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false });
+      const read = vi
+        .spyOn(MentorshipAdminService.prototype, 'exportProgramMentees')
+        .mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false, fileLinksTruncated: false });
       const out = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'current', status: 'accepted' }, { programId: PROGRAM_ID }), out, next);
@@ -369,7 +372,9 @@ describe('MentorshipAdminController', () => {
     });
 
     it('exports every status as <tab>-mentees-all.csv when no status is given', async () => {
-      const read = vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false });
+      const read = vi
+        .spyOn(MentorshipAdminService.prototype, 'exportProgramMentees')
+        .mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false, fileLinksTruncated: false });
       const out = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'current' }, { programId: PROGRAM_ID }), out, next);
@@ -379,7 +384,9 @@ describe('MentorshipAdminController', () => {
     });
 
     it('exports Past Mentees on their wire status as past-mentees-<status>.csv', async () => {
-      const read = vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false });
+      const read = vi
+        .spyOn(MentorshipAdminService.prototype, 'exportProgramMentees')
+        .mockResolvedValue({ csv: 'csv-body', count: 1, truncated: false, fileLinksTruncated: false });
       const out = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'past', status: 'pending' }, { programId: PROGRAM_ID }), out, next);
@@ -390,7 +397,12 @@ describe('MentorshipAdminController', () => {
     });
 
     it('sends a cut-short export with X-Export-Truncated set to its row count, and none when complete', async () => {
-      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({ csv: 'csv-body', count: 2500, truncated: true });
+      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({
+        csv: 'csv-body',
+        count: 2500,
+        truncated: true,
+        fileLinksTruncated: false,
+      });
       const out = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'past' }, { programId: PROGRAM_ID }), out, next);
@@ -398,7 +410,12 @@ describe('MentorshipAdminController', () => {
       expect(out.setHeader).toHaveBeenCalledWith('X-Export-Truncated', '2500');
       expect(out.send).toHaveBeenCalledWith('\ufeffcsv-body');
 
-      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({ csv: 'csv-body', count: 1, truncated: false });
+      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({
+        csv: 'csv-body',
+        count: 1,
+        truncated: false,
+        fileLinksTruncated: false,
+      });
       const complete = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'past' }, { programId: PROGRAM_ID }), complete, next);
@@ -406,8 +423,40 @@ describe('MentorshipAdminController', () => {
       expect(complete.setHeader).not.toHaveBeenCalledWith('X-Export-Truncated', expect.anything());
     });
 
+    it('flags an export whose term task read was cut short with X-Export-File-Links-Truncated, and none otherwise', async () => {
+      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({
+        csv: 'csv-body',
+        count: 3,
+        truncated: false,
+        fileLinksTruncated: true,
+      });
+      const out = exportRes();
+
+      await controller.exportProgramMentees(buildReq({ type: 'current' }, { programId: PROGRAM_ID }), out, next);
+
+      expect(out.setHeader).toHaveBeenCalledWith('X-Export-File-Links-Truncated', 'true');
+      expect(out.setHeader).not.toHaveBeenCalledWith('X-Export-Truncated', expect.anything());
+
+      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValueOnce({
+        csv: 'csv-body',
+        count: 3,
+        truncated: false,
+        fileLinksTruncated: false,
+      });
+      const complete = exportRes();
+
+      await controller.exportProgramMentees(buildReq({ type: 'current' }, { programId: PROGRAM_ID }), complete, next);
+
+      expect(complete.setHeader).not.toHaveBeenCalledWith('X-Export-File-Links-Truncated', expect.anything());
+    });
+
     it('answers 204 with no body when no mentee matches', async () => {
-      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValue({ csv: 'Name', count: 0, truncated: false });
+      vi.spyOn(MentorshipAdminService.prototype, 'exportProgramMentees').mockResolvedValue({
+        csv: 'Name',
+        count: 0,
+        truncated: false,
+        fileLinksTruncated: false,
+      });
       const out = exportRes();
 
       await controller.exportProgramMentees(buildReq({ type: 'past', status: 'graduated' }, { programId: PROGRAM_ID }), out, next);
@@ -708,10 +757,47 @@ describe('MentorshipAdminController', () => {
       expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'pending' });
     });
 
+    it.each(['dropped_out', 'removed', 'admin_withdrawn', 'declined'])(
+      'updateApplicationStatus passes %s with its trimmed note, which ends a mentorship without graduating',
+      async (status) => {
+        const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+        const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status, note: '  Stopped responding.  ' } } as Request;
+
+        await controller.updateApplicationStatus(req, writeRes(), next);
+
+        expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status, note: 'Stopped responding.' });
+        expect(next).not.toHaveBeenCalled();
+      }
+    );
+
+    it('updateApplicationStatus passes the longest reason followed by a full additional note', async () => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+      const note = `We asked the mentee to stop due to poor performance ${'x'.repeat(MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX)}`;
+      const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status: 'removed', note } } as Request;
+
+      await controller.updateApplicationStatus(req, writeRes(), next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'removed', note });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('updateApplicationStatus passes a decline with no note, which a pending application needs none for', async () => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+      const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status: 'declined', note: '  ' } } as Request;
+
+      await controller.updateApplicationStatus(req, writeRes(), next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'declined' });
+    });
+
     it.each([
       ['an accept with an unknown attendance type', { status: 'accepted', attendanceType: 'weekends' }],
       ['an accept with a null attendance type', { status: 'accepted', attendanceType: null }],
       ['a status the admin cannot set', { status: 'withdrawn' }],
+      ['dropped_out without a note', { status: 'dropped_out' }],
+      ['removed with a blank note', { status: 'removed', note: '   ' }],
+      ['admin_withdrawn with a note that is not a string', { status: 'admin_withdrawn', note: 42 }],
+      ['a note over the status note limit', { status: 'dropped_out', note: 'x'.repeat(MENTORSHIP_ADMIN_STATUS_NOTE_MAX + 1) }],
       ['no body', undefined],
     ])('updateApplicationStatus rejects %s with a 400 and no upstream call', async (_label, body) => {
       const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus');
@@ -1051,6 +1137,28 @@ describe('MentorshipAdminController', () => {
       expect(statusCodes()).toEqual([409]);
     });
 
+    it.each([true, false])('setMentorRequests saves accept %s and answers 204', async (accept) => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'setMentorRequests').mockResolvedValue();
+      const out = writeRes();
+
+      await controller.setMentorRequests(termReq({ accept }, { programId: PROGRAM_ID }), out, next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, accept);
+      expect(out.status).toHaveBeenCalledWith(204);
+    });
+
+    it.each([
+      ['a program id that is not a UUID', { accept: true }, { programId: '12' }],
+      ['an accept that is not true or false', { accept: 'yes' }, { programId: PROGRAM_ID }],
+    ])('rejects the mentor requests setting with %s with a 400 and no upstream call', async (_label, body, params) => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'setMentorRequests');
+
+      await controller.setMentorRequests(termReq(body, params), writeRes(), next);
+
+      expect(statusCodes()).toEqual([400]);
+      expect(write).not.toHaveBeenCalled();
+    });
+
     it('logs ids only, never the term name', async () => {
       vi.spyOn(MentorshipAdminService.prototype, 'createTerm').mockResolvedValue(row as never);
 
@@ -1083,6 +1191,7 @@ describe('MentorshipAdminController', () => {
       ['deleteTerm', 'deleteTerm', { programId: PROGRAM_ID, termId: PROGRAM_ID }, {}],
       ['hideProgram', 'setProgramVisibility', { programId: PROGRAM_ID }, {}],
       ['unhideProgram', 'setProgramVisibility', { programId: PROGRAM_ID }, {}],
+      ['setMentorRequests', 'setMentorRequests', { programId: PROGRAM_ID }, {}],
     ] as const)('%s passes an AuthenticationError to next without reading upstream', async (method, serviceMethod, params, query) => {
       vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null as unknown as string);
       const read = vi.spyOn(MentorshipAdminService.prototype, serviceMethod);
@@ -1286,6 +1395,108 @@ describe('MentorshipAdminController', () => {
 
       expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
       expect(write).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('program activity', () => {
+    const PROGRAM_ID = '00000000-0000-4000-8000-000000000001';
+    const activityRes = (): Response => ({ json: vi.fn(), setHeader: vi.fn() }) as unknown as Response;
+
+    it('answers the access check, uncached', async () => {
+      vi.spyOn(MentorshipActivityService.prototype, 'canView').mockResolvedValue(false);
+      const response = activityRes();
+
+      await controller.getProgramActivityAccess(buildReq({}, { programId: PROGRAM_ID }), response, next);
+
+      expect(response.json).toHaveBeenCalledWith({ canView: false });
+      expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('passes the filters on, with the dates normalized to millisecond RFC 3339', async () => {
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity').mockResolvedValue({ data: [] });
+      const response = activityRes();
+
+      await controller.getProgramActivity(
+        buildReq({ action: 'program-approved', from: '2026-12-01T00:00:00+02:00', to: '2026-12-09T21:59:59.999Z' }, { programId: PROGRAM_ID }),
+        response,
+        next
+      );
+
+      expect(read).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, {
+        action: 'program-approved',
+        from: '2026-11-30T22:00:00.000Z',
+        to: '2026-12-09T21:59:59.999Z',
+      });
+      expect(response.json).toHaveBeenCalledWith({ data: [] });
+      expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    });
+
+    it.each<[Record<string, unknown>, string]>([
+      [{ action: 'approved' }, 'an unknown action'],
+      [{ action: 'member-withdrew' }, 'a hidden label'],
+      [{ from: 'yesterday' }, 'a date that is not RFC 3339'],
+      [{ to: '2026-12-09' }, 'a date without a time'],
+      [{ from: '2026-12-01T10:00:00' }, 'a time without an offset'],
+      [{ from: '2026-02-30T00:00:00Z' }, 'a day the month does not have'],
+      [{ from: '2026-13-01T00:00:00Z' }, 'a month out of range'],
+      [{ to: '2026-12-09T24:00:00Z' }, 'hour 24'],
+      [{ to: '2026-12-09T23:60:00Z' }, 'minute 60'],
+      [{ from: '2026-12-01T00:00:00+24:00' }, 'an offset out of range'],
+      [{ from: '2026-12-01T00:00:00.1239Z' }, 'more than millisecond precision'],
+      [{ from: '2026-12-09T00:00:00Z', to: '2026-12-01T00:00:00Z' }, 'from later than to'],
+      [{ action: ['term-closed', 'term-reopened'] }, 'a repeated parameter'],
+    ])('refuses %j (%s) with a validation error, without reading', async (query) => {
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity');
+
+      await controller.getProgramActivity(buildReq(query, { programId: PROGRAM_ID }), activityRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('accepts a leap day and a millisecond fraction', async () => {
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity').mockResolvedValue({ data: [] });
+
+      await controller.getProgramActivity(
+        buildReq({ from: '2028-02-29T00:00:00.5Z', to: '2028-02-29T23:59:59.999-05:00' }, { programId: PROGRAM_ID }),
+        activityRes(),
+        next
+      );
+
+      expect(read).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, { action: undefined, from: '2028-02-29T00:00:00.500Z', to: '2028-03-01T04:59:59.999Z' });
+    });
+
+    it.each(['getProgramActivity', 'getProgramActivityAccess'] as const)('%s refuses a program id that is not a UUID', async (handler) => {
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity');
+      const canView = vi.spyOn(MentorshipActivityService.prototype, 'canView');
+
+      await controller[handler](buildReq({}, { programId: 'not-a-uuid' }), activityRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+      expect(read).not.toHaveBeenCalled();
+      expect(canView).not.toHaveBeenCalled();
+    });
+
+    it('passes a service error to next', async () => {
+      const failure = new Error('history unavailable');
+      vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity').mockRejectedValue(failure);
+
+      await controller.getProgramActivity(buildReq({}, { programId: PROGRAM_ID }), activityRes(), next);
+
+      expect(next).toHaveBeenCalledWith(failure);
+    });
+
+    it.each(['getProgramActivity', 'getProgramActivityAccess'] as const)('%s requires a signed-in user', async (handler) => {
+      vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(undefined as unknown as string);
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity');
+      const canView = vi.spyOn(MentorshipActivityService.prototype, 'canView');
+
+      await controller[handler](buildReq({}, { programId: PROGRAM_ID }), activityRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
+      expect(read).not.toHaveBeenCalled();
+      expect(canView).not.toHaveBeenCalled();
     });
   });
 });

@@ -57,3 +57,15 @@ export function projectSlugValidator(): ValidatorFn {
     return PROJECT_SLUG_REGEX.test(value) ? null : { projectSlug: true };
   };
 }
+
+/**
+ * Mission statement left as only the prefilled opening words. Reports the `required` error so the field reads as
+ * unanswered, the same as an empty value; anything the user wrote after the prefix passes.
+ */
+export function projectApplicationMissionValidator(prefix: string): ValidatorFn {
+  const bare = prefix.trim().toLowerCase();
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = typeof control.value === 'string' ? control.value.trim().toLowerCase() : '';
+    return value === bare ? { required: true } : null;
+  };
+}

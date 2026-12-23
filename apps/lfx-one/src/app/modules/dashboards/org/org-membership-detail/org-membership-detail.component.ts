@@ -89,7 +89,7 @@ export class OrgMembershipDetailComponent {
   protected readonly tabs = [
     { id: 'key-contacts' as const, label: 'Key Contacts', icon: 'fa-light fa-address-card' },
     { id: 'board' as const, label: 'Board & Committee', icon: 'fa-light fa-users-rectangle' },
-    { id: 'docs' as const, label: 'Documentation', icon: 'fa-light fa-file-lines' },
+    { id: 'docs' as const, label: 'Membership Agreements', icon: 'fa-light fa-file-lines' },
     // INFO: Future Epic implementation — the Governance tab is hidden until governance
     // roles/seats are built. Restore the entry below to re-enable it.
     // { id: 'governance' as const, label: 'Governance', icon: 'fa-light fa-layer-group' },
@@ -204,6 +204,7 @@ export class OrgMembershipDetailComponent {
       initials: person.initials,
       avatarUrl: person.avatarUrl,
       username: person.username,
+      keyContactIds: person.awaitingIndex ? [] : [person.personId],
     });
   }
 
@@ -305,7 +306,16 @@ export class OrgMembershipDetailComponent {
   }
 
   private reconcileRow(contact: OrgMembershipKeyContact): void {
-    this.keyContacts.update((rows) => rows.map((r) => (r.contactType === contact.contactType ? contact : r)));
+    this.keyContacts.update((rows) => rows.map((r) => (r.contactType === contact.contactType ? this.markAwaitingIndex(r, contact) : r)));
+  }
+
+  // A person who is new to the row, or whose email changed, may not be in the key-contact index yet.
+  private markAwaitingIndex(previous: OrgMembershipKeyContact, next: OrgMembershipKeyContact): OrgMembershipKeyContact {
+    const people = next.people.map((person) => {
+      const known = previous.people.find((p) => p.personId === person.personId && p.email === person.email);
+      return known && !known.awaitingIndex ? person : { ...person, awaitingIndex: true };
+    });
+    return { ...next, people };
   }
 
   private cleanErrorMessage(err: unknown): string {

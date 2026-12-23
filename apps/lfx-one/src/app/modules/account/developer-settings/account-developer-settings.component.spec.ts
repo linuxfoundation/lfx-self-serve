@@ -45,6 +45,7 @@ describe('AccountDeveloperSettingsComponent', () => {
     const { fixture, query } = await render();
 
     expect(query('account-developer-settings-guidelines')?.textContent).toContain('Never commit this token to version control.');
+    expect(query('account-developer-settings-guidelines-title')?.textContent?.trim()).toBe('Security Guidelines');
     const value = query('account-developer-settings-token-value');
     expect(value?.textContent).not.toContain('signature-abcdef');
     expect(value?.getAttribute('data-dd-privacy')).toBe('mask');

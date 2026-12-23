@@ -9,7 +9,11 @@ import { TagComponent } from '@components/tag/tag.component';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
+import { ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE } from '@lfx-one/shared/constants';
+import type { OrgLensEmptyStateName, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { dropOrgScopeFromUrl } from '@shared/utils/org-scope-url.util';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -36,22 +40,37 @@ export class OrgOverviewComponent {
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
 
+  private readonly overviewCompany = inject(OrgOverviewCompanyService);
+  private readonly rollUp = inject(OrgOverviewRollUpService);
+
   protected readonly selectedAccount = this.accountContextService.selectedAccount;
 
-  protected readonly companyName: Signal<string> = computed(() => this.selectedAccount().accountName || 'Your Company');
+  /** A CDP company's Overview: the CDP shell decides whether the page renders at all, so no company-selection state applies here. */
+  private readonly isCdp: Signal<boolean> = this.overviewCompany.isCdp;
 
-  protected readonly tierLabel: Signal<string | null> = computed(() => this.selectedAccount().membershipTier || null);
+  protected readonly companyName: Signal<string> = computed(() => this.overviewCompany.company().name || 'Your Company');
+
+  protected readonly isRollUp: Signal<boolean> = this.rollUp.isRollUp;
+
+  protected readonly pageTitle: Signal<string> = computed(() => (this.isRollUp() ? `Overview — ${this.companyName()}` : `${this.companyName()} Overview`));
+
+  protected readonly rollUpSections: Signal<OrgOverviewCompany[] | null> = this.rollUp.sections;
+
+  protected readonly sectionsUnavailable = ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE;
+
+  /** The membership tier badge; a company with no linked account has none, as any non-member page. */
+  protected readonly tierLabel: Signal<string | null> = computed(() => (this.isRollUp() ? null : this.overviewCompany.company().membershipTier));
 
   /**
    * Page is "loaded" once the org list has answered and the empty-state classifier has settled (its
    * `settled` covers the role-grants and persona loads). Prevents an FOEC race: before this, the
    * skeleton — never a state, never the legacy invite-status prompt.
    */
-  protected readonly loaded: Signal<boolean> = computed(() => this.emptyState.pageReady());
+  protected readonly loaded: Signal<boolean> = computed(() => this.isCdp() || this.emptyState.pageReady());
 
   /** True ONLY after both dependencies have completed their initial load and the user genuinely has no selectable org. Drives the empty-state render. */
   protected readonly isEmpty: Signal<boolean> = computed(
-    () => this.loaded() && this.orgNavigationService.items().length === 0 && !this.selectedAccount().uid && !this.selectedAccount().accountId
+    () => !this.isCdp() && this.loaded() && this.orgNavigationService.items().length === 0 && !this.selectedAccount().uid && !this.selectedAccount().accountId
   );
 
   /**
@@ -66,8 +85,8 @@ export class OrgOverviewComponent {
    * `no-organization`), or `null` when the page itself renders. Decided by the shared classifier so
    * this gate cannot drift from the other Org Lens pages or from the sidebar org-selector rule.
    */
-  protected readonly pageState = this.emptyState.pageState;
-  protected readonly hasPageState = this.emptyState.hasPageState;
+  protected readonly pageState: Signal<OrgLensEmptyStateName | null> = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly hasPageState: Signal<boolean> = computed(() => this.pageState() !== null);
   protected readonly correlationId: Signal<string | null> = this.orgRoleGrantsService.correlationId;
 
   public constructor() {

@@ -15,6 +15,20 @@
       idPrefix="mentorship-enroll"
       [error]="errors().skills" />
 
+    <div class="flex items-center gap-2" data-testid="mentorship-enroll-accept-mentor-requests">
+      <lfx-toggle
+        [form]="form()"
+        control="acceptMentorRequests"
+        [id]="'mentorship-enroll-accept-mentor-requests'"
+        [label]="mentorRequestsLabel"
+        dataTest="mentorship-enroll-accept-mentor-requests-toggle" />
+      <lfx-mentorship-info-tip
+        [text]="mentorRequestsTooltip"
+        [ariaLabel]="mentorRequestsInfoLabel"
+        descriptionId="mentorship-enroll-accept-mentor-requests-help"
+        testId="mentorship-enroll-accept-mentor-requests-info" />
+    </div>
+
     <div class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700">
       <i class="fa-solid fa-circle-info shrink-0 mt-0.5" aria-hidden="true"></i>
       <p>

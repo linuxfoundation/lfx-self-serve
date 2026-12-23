@@ -238,19 +238,19 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(query('events-registration-forecast-table')).toBeNull();
   });
 
-  it('shows only the closed-period empty state for a completed year, reading nothing and offering no events', async () => {
+  it('renders nothing for a completed year, which the tab hides, reading nothing and offering no events', async () => {
     await render({ events: [event({ goal: 700 })] });
     TestBed.inject(HealthMetricsChromeService).selectedRange.set('COMPLETED_YEAR');
     await settle();
 
-    expect(text('events-registration-forecast-closed')).toContain('is a closed period');
-    expect(text('events-registration-forecast-closed')).not.toContain('Past events');
+    expect(query('events-registration-forecast')?.children.length).toBe(0);
+    expect(query('events-registration-forecast-closed')).toBeNull();
     expect(query('events-registration-forecast-metrics')).toBeNull();
     expect(pickers.at(-1)).toEqual({ options: [], eventId: null });
     expect(getEventsRegistrationForecast).toHaveBeenCalledTimes(1);
     expect(notes.at(-1)).toBe('');
     expect(lifecycle.at(-1)).toBe('settled');
-    // A closed period keeps its own note, so it gives the shell no verdict.
+    // The tab hides the section for a closed period, so it gives the shell no verdict.
     expect(verdicts.at(-1)).toBeNull();
   });
 
@@ -281,7 +281,7 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(query('events-registration-forecast-goal-none')?.querySelector('[data-testid="health-metrics-progress-fill"]')).toBeNull();
   });
 
-  it('opens on the worst pace with the Registrations arrow, and sorts the whole list from page 1 on a picked column', async () => {
+  it('opens on the worst pace with the Registrations arrow, and sorts the whole list on a picked column', async () => {
     const events = Array.from({ length: 12 }, (_, index) =>
       event({ eventId: `evt-${index}`, eventName: `Event ${String(index).padStart(2, '0')}`, registrationsNow: index * 10 })
     );
@@ -289,25 +289,20 @@ describe('EventsRegistrationForecastComponent', () => {
     const header = (key: string): HTMLElement => query(`events-registration-forecast-sort-${key}`) as HTMLElement;
 
     expect(header('registrations').closest('th')?.getAttribute('aria-sort')).toBe('ascending');
-    fixture.componentInstance['page'].set(1);
-    await settle();
 
     (header('event').querySelector('button') as HTMLButtonElement).click();
     await settle();
     (header('event').querySelector('button') as HTMLButtonElement).click();
     await settle();
-    expect(fixture.componentInstance['page']()).toBe(0);
     expect(header('event').closest('th')?.getAttribute('aria-sort')).toBe('descending');
     expect(rowIds()[0]).toContain('evt-11');
   });
 
-  it('pages the table at 10 events', async () => {
+  it('lists every upcoming event, with no pager', async () => {
     const events = Array.from({ length: 12 }, (_, index) => event({ eventId: `evt-${index}`, registrationsNow: index * 10 }));
     await render({ events });
 
-    expect(rowIds()).toHaveLength(10);
-    fixture.componentInstance['page'].set(1);
-    await settle();
-    expect(rowIds()).toHaveLength(2);
+    expect(rowIds()).toHaveLength(12);
+    expect(fixture.nativeElement.querySelector('lfx-ui-pagination')).toBeNull();
   });
 });

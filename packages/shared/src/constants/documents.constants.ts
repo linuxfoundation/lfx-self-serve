@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { TagSeverity } from '../interfaces/components.interface';
-import { MyDocumentSource } from '../interfaces/my-document.interface';
+import { DocumentPrimaryAction, MyDocumentSource } from '../interfaces/my-document.interface';
 import { DocumentKind, DocumentKindTag, ProjectDocumentType } from '../interfaces/project.interface';
 
 /** Label constant for the documents feature — follows the existing COMMITTEE_LABEL, MAILING_LIST_LABEL pattern. */
@@ -11,22 +11,32 @@ export const DOCUMENT_LABEL = { singular: 'Document', plural: 'Documents' };
 /** Group and project document types a writer can delete from the Documents tab. */
 export const DOCUMENT_DELETE_TYPES: readonly ProjectDocumentType[] = ['file', 'link', 'folder'];
 
-/**
- * Group document types a writer can delete. Folders are left out for now: the committee service's folder delete only
- * rejects a folder holding links, and the BFF can't see a just-uploaded file through the query index, so a folder with a
- * file in it could be deleted. Add 'folder' back (use DOCUMENT_DELETE_TYPES) once a committee service release with
- * linuxfoundation/lfx-v2-committee-service#277, which rejects a folder holding documents, is deployed.
- */
-export const COMMITTEE_DOCUMENT_DELETE_TYPES: readonly ProjectDocumentType[] = ['file', 'link'];
-
 /** Group and project document types a writer can rename or move from the Documents tab. */
 export const DOCUMENT_UPDATE_TYPES: readonly ProjectDocumentType[] = ['file', 'link', 'folder'];
+
+/** The folder-picker value for "no folder". A real folder UID is a UUID, so it cannot collide. */
+export const DOCUMENT_ROOT_FOLDER_VALUE = '__root__';
+
+/** Label of the folder-picker entry that moves a document out of every folder. */
+export const DOCUMENT_ROOT_FOLDER_LABEL = 'Documents (root)';
 
 /** Longest name the committee service accepts when a group file, link or folder is updated; a longer one is refused here with a 400. */
 export const COMMITTEE_DOCUMENT_NAME_MAX_LENGTH: Record<ProjectDocumentType, number> = { file: 500, link: 500, folder: 200 };
 
 /** Longest name the project service accepts when a project file, link or folder is updated. */
 export const PROJECT_DOCUMENT_NAME_MAX_LENGTH = 255;
+
+/** Tag the indexer puts on a soft-deleted mailing list artifact. The query service has no negative filter, so the tag is how they are counted. */
+export const DELETED_ARTIFACT_TAG = 'deleted:true';
+
+/** Prefix of the uid a mailing list document row carries: `groupsio_artifact:<artifact id>`. */
+export const MAILING_LIST_ARTIFACT_UID_PREFIX = 'groupsio_artifact:';
+
+/** Message returned when a caller without writer access on a mailing list tries to rename or delete one of its documents. */
+export const MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE = 'You do not have permission to manage documents on this mailing list';
+
+/** Longest display name a mailing list artifact accepts when renamed; a longer one is refused with a 400. */
+export const MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH = 255;
 
 /** Upstream path segment each group/project document type lives under (`/committees/{id}/folders/{uid}`, `/projects/{id}/documents/{uid}`). */
 export const DOCUMENT_UPSTREAM_PATH_SEGMENTS: Record<ProjectDocumentType, string> = {
@@ -82,3 +92,30 @@ export const DOCUMENT_KIND_TAGS: Record<DocumentKind, DocumentKindTag> = {
   transcript: { value: 'Transcript', severity: 'secondary', icon: 'fa-light fa-file-lines' },
   summary: { value: 'Summary', severity: 'secondary', icon: 'fa-light fa-list-check' },
 };
+
+/** Main row action labels and icons; "open" is keyed by what is opened. */
+export const DOCUMENT_PRIMARY_ACTIONS: Record<'folder' | 'link' | 'recording' | 'open' | 'download' | 'preview', Omit<DocumentPrimaryAction, 'disabled'>> = {
+  folder: { kind: 'folder', label: 'Open folder', icon: 'fa-light fa-folder-open' },
+  link: { kind: 'open', label: 'Open link', icon: 'fa-light fa-arrow-up-right-from-square' },
+  recording: { kind: 'open', label: 'Play recording', icon: 'fa-light fa-circle-play' },
+  open: { kind: 'open', label: 'Open', icon: 'fa-light fa-arrow-up-right-from-square' },
+  download: { kind: 'download', label: 'Download', icon: 'fa-light fa-arrow-down-to-line' },
+  preview: { kind: 'preview', label: 'Preview', icon: 'fa-light fa-eye' },
+};
+
+/** Name-column icon colour of a group document, keyed by its icon; other icons stay neutral. */
+export const GROUP_DOCUMENT_ICON_CLASS: Record<string, string> = {
+  'fa-solid fa-folder': 'text-ui-warning-500',
+  'fa-light fa-file-pdf': 'text-ui-danger-600',
+  'fa-light fa-file-excel': 'text-ui-success-600',
+  'fa-light fa-file-word': 'text-ui-accent-600',
+  'fa-light fa-file-lines': 'text-ui-accent-600',
+  'fa-light fa-file-powerpoint': 'text-ui-warning-600',
+  'fa-light fa-image': 'text-ui-warning-600',
+  'fa-light fa-link': 'text-ui-accent-600',
+  'fa-light fa-video': 'text-ui-accent-600',
+  'fa-light fa-list-check': 'text-ui-feature-600',
+};
+
+/** Rows per page of the redesigned group Documents table. */
+export const GROUP_DOCUMENTS_PAGE_SIZE = 10;

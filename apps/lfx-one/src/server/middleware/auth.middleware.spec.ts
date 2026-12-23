@@ -6,6 +6,7 @@
 // so load it before importing the module under test.
 import '@angular/compiler';
 
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,11 +15,11 @@ import { createAuthMiddleware } from './auth.middleware';
 // Minimal Express stand-ins. On the code paths exercised here the middleware only reads
 // req.oidc.isAuthenticated(), req.path, req.method, req.originalUrl, req.cookies, and logs
 // through req.log; the login-redirect path calls res.oidc.login(). Everything else is omitted.
-function buildReq(opts: { path: string; method?: string; authenticated?: boolean }): Request {
+function buildReq(opts: { path: string; method?: string; authenticated?: boolean; originalUrl?: string }): Request {
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   return {
     path: opts.path,
-    originalUrl: opts.path,
+    originalUrl: opts.originalUrl ?? opts.path,
     method: opts.method ?? 'GET',
     cookies: {},
     log,
@@ -32,6 +33,64 @@ function buildRes(): Response {
 
 describe('authMiddleware route classification', () => {
   const middleware = createAuthMiddleware();
+
+  it('extracts the bearer token for the event register page so its gate can call the event service', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBe('tok');
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('extracts the bearer token for a mixed-case register link, which the handler lowercases', async () => {
+    const req = buildReq({ path: '/events/Summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBe('tok');
+  });
+
+  it('does not treat a differently cased register segment as the register page', async () => {
+    const req = buildReq({ path: '/events/summit-2026/Register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBeUndefined();
+  });
+
+  it('leaves other SSR event paths without a bearer token', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register/extra', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBeUndefined();
+  });
+
+  it.each([
+    ['/webhooks/stripe', 'allowed'],
+    ['/webhooks/stripe/', 'allowed'],
+    ['/webhooks/stripe-anything', 'blocked'],
+    ['/webhooks/stripe/extra', 'blocked'],
+  ])('classifies %s as %s for a signed-out request', async (path, outcome) => {
+    const req = buildReq({ path, authenticated: false });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    if (outcome === 'allowed') {
+      expect(next).toHaveBeenCalledWith();
+    } else {
+      expect(next).not.toHaveBeenCalledWith();
+    }
+  });
 
   it('captures impersonation as immutable request state during authentication', async () => {
     const req = buildReq({ path: '/api/rewards/summary', authenticated: true });
@@ -95,6 +154,18 @@ describe('authMiddleware route classification', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it('signs an anonymous Register deep link in and returns to the same URL, query string included', async () => {
+    const originalUrl = '/events/my-event-2027/register?utm_source=x&ref=friend&gclid=G1';
+    const req = buildReq({ path: '/events/my-event-2027/register', originalUrl });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledWith({ returnTo: originalUrl });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('does not treat a nested /u/<username>/<sub> path as public (anchored regex, no fail-open)', async () => {
@@ -457,5 +528,49 @@ describe('authMiddleware route classification', () => {
     await middleware(req, res, next);
 
     expect(res.oidc.login).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('authMiddleware logout after a failed token refresh', () => {
+  // No default route is both SSR and token-required, so the logout path needs a route table that has one.
+  const middleware = createAuthMiddleware({
+    routes: [{ pattern: '/', type: 'ssr', auth: 'required', tokenRequired: true }],
+    defaultAuth: 'required',
+    defaultType: 'ssr',
+  });
+
+  function buildExpiredSessionReq(originalUrl: string): Request {
+    const req = buildReq({ path: '/foundation/overview', originalUrl, authenticated: true });
+    (req.oidc as unknown as Record<string, unknown>)['accessToken'] = {
+      isExpired: () => true,
+      refresh: () => Promise.reject(new Error('refresh failed')),
+    };
+    return req;
+  }
+
+  function loggedOriginalUrl(req: Request): string {
+    const call = vi.mocked(req.log.debug).mock.calls.find(([, message]) => String(message).endsWith('Executing logout due to token refresh failure'));
+    return (call?.[0] as { data: { originalUrl: string } }).data.originalUrl;
+  }
+
+  it('logs the redacted original url and logs the user out', async () => {
+    const req = buildExpiredSessionReq('/meetings/abc?password=secret-value');
+    const res = buildRes();
+
+    await middleware(req, res, vi.fn() as unknown as NextFunction);
+
+    expect(res.oidc.logout).toHaveBeenCalledWith({ returnTo: '/' });
+    expect(loggedOriginalUrl(req)).not.toContain('secret-value');
+  });
+
+  it('cuts a long original url at the logged url limit after redaction', async () => {
+    const req = buildExpiredSessionReq(`/meetings/abc?password=secret-value&pad=${'a'.repeat(LOGGED_URL_MAX_LENGTH * 2)}`);
+    const res = buildRes();
+
+    await middleware(req, res, vi.fn() as unknown as NextFunction);
+
+    const logged = loggedOriginalUrl(req);
+    expect(logged).toHaveLength(LOGGED_URL_MAX_LENGTH);
+    expect(logged).not.toContain('secret-value');
   });
 });

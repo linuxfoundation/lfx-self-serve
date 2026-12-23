@@ -5,6 +5,7 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
+import { MAILING_LIST_STALE_WRITE_MESSAGE, MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, MailingListSyncMode } from '@lfx-one/shared/enums';
 import { Committee, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -62,6 +63,7 @@ describe('CommitteeSettingsTabComponent — Slack webhook (LFXV2-3080)', () => {
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -98,6 +100,34 @@ describe('CommitteeSettingsTabComponent — Slack webhook (LFXV2-3080)', () => {
     (component as unknown as { persistSettings: () => void }).persistSettings();
 
     expect(updateCommittee.mock.calls[0][1].members_can_view_social_listening).toBe(false);
+  });
+
+  it('loads the repository and saves it trimmed, leaving the website out of the payload', async () => {
+    fixture.componentRef.setInput('committee', { ...COMMITTEE, uid: 'committee-2', website: 'https://example.org', repository: 'https://github.com/org/repo' });
+    await fixture.whenStable();
+    expect(component.form.controls.repository.value).toBe('https://github.com/org/repo');
+
+    component.form.controls.repository.setValue('  https://gitlab.com/org/repo  ');
+    component.saveSettings();
+
+    const payload = updateCommittee.mock.calls[0][1];
+    expect(payload.repository).toBe('https://gitlab.com/org/repo');
+    expect(payload).not.toHaveProperty('website');
+  });
+
+  it('saves a cleared repository as null', () => {
+    component.form.controls.repository.setValue('');
+
+    component.saveSettings();
+
+    expect(updateCommittee.mock.calls[0][1].repository).toBeNull();
+  });
+
+  it('marks an invalid repository URL invalid', () => {
+    component.form.controls.repository.setValue('github.com/org/repo');
+
+    expect(component.form.controls.repository.hasError('pattern')).toBe(true);
+    expect(component.form.invalid).toBe(true);
   });
 
   it('omits chat_webhook_url from the save payload when the control is pristine', () => {
@@ -348,6 +378,7 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -493,6 +524,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
             getMailingListsByCommittee: vi.fn(() => of(associatedLists)),
             getMailingListsByProject: vi.fn(() => of(projectLists)),
             getMailingList: vi.fn((uid: string) => of([...projectLists, ...associatedLists].find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: [...projectLists, ...associatedLists].find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -515,7 +547,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
   it('disables Add List and explains why when lists exist but none are writable', async () => {
     await setup([list('ml-1', false)]);
 
-    expect(component.mailingListLinkBlocked()).toBe(true);
+    expect(component.mailingLists.mailingListLinkBlocked()).toBe(true);
     expect(addButton()?.hasAttribute('disabled')).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('You need Manage access to a mailing list');
   });
@@ -523,14 +555,14 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
   it('keeps Add List enabled when at least one list is writable', async () => {
     await setup([list('ml-1', false), list('ml-2', true)]);
 
-    expect(component.mailingListLinkBlocked()).toBe(false);
+    expect(component.mailingLists.mailingListLinkBlocked()).toBe(false);
     expect(addButton()?.hasAttribute('disabled')).toBe(false);
   });
 
   it('keeps Add List enabled when the project has no lists, so Create New List stays reachable', async () => {
     await setup([]);
 
-    expect(component.mailingListLinkBlocked()).toBe(false);
+    expect(component.mailingLists.mailingListLinkBlocked()).toBe(false);
   });
 
   it('disables the remove button on an associated list the user cannot write', async () => {
@@ -545,7 +577,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     updateMailingList.mockImplementation(() => throwError(() => ({ status: 403 })));
 
     (
-      component as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+      component.mailingLists as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
     ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Permission denied' }));
@@ -556,17 +588,50 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     updateMailingList.mockImplementation((uid: string) => throwError(() => ({ status: uid === 'ml-1' ? 403 : 500 })));
 
     (
-      component as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+      component.mailingLists as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
     ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Failed to update mailing list associations' }));
+  });
+
+  it('shows the stale-record message when every association update is refused with 412', async () => {
+    await setup([list('ml-1', true), list('ml-2', true)]);
+    updateMailingList.mockImplementation(() => throwError(() => ({ status: 412 })));
+
+    (
+      component.mailingLists as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+    ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
+  });
+
+  it('keeps the partial-success count and adds wording that does not claim nothing was saved when one update is refused with 412', async () => {
+    await setup([list('ml-1', true), list('ml-2', true)]);
+    updateMailingList.mockImplementation((uid: string) => (uid === 'ml-1' ? of({}) : throwError(() => ({ status: 412 }))));
+
+    (
+      component.mailingLists as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+    ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
+
+    expect(messageAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'Partial Success', detail: `1 updated, 1 failed. ${MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE}` })
+    );
+  });
+
+  it('shows the stale-record message when removing a list is refused with 412', async () => {
+    await setup([list('ml-1', true)], [list('ml-1', true)]);
+    updateMailingList.mockImplementation(() => throwError(() => ({ status: 412 })));
+
+    component.mailingLists.removeMailingList(list('ml-1', true));
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
   });
 
   it('shows the permission message when removing a list is rejected with 403', async () => {
     await setup([list('ml-1', true)], [list('ml-1', true)]);
     updateMailingList.mockImplementation(() => throwError(() => ({ status: 403 })));
 
-    component.removeMailingList(list('ml-1', true));
+    component.mailingLists.removeMailingList(list('ml-1', true));
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('Manage access') }));
   });
@@ -575,7 +640,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     await setup([list('ml-1', true)]);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-    component.openMailingListPicker();
+    component.mailingLists.openMailingListPicker();
 
     expect(navigate).not.toHaveBeenCalled();
     expect(messageAdd).toHaveBeenCalledWith(
@@ -635,6 +700,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
             getMailingListsByCommittee: vi.fn(() => of(projectMailingLists)),
             getMailingListsByProject: vi.fn(() => of(projectMailingLists)),
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -657,7 +723,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
 
     // Re-selecting the same already-associated list: not in originalSelectedUids → treated as
     // "added" by saveMailingListAssociation, which is exactly the re-link-same-committee case.
-    (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
 
     expect(updateMailingList).toHaveBeenCalledOnce();
     const payload = updateMailingList.mock.calls[0][1];
@@ -669,7 +735,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
     const ml = makeMl({ uid: 'ml-1', committees: [{ uid: 'committee-OLD', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }] });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.committee_uid).toBe('committee-1');
@@ -681,7 +747,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
     await createFixture([ml]);
 
     // Not in currentSelection but present in originalSelectedUids → treated as "removed".
-    (component as any).saveMailingListAssociation(new Set(), new Set(['ml-1']), new Map());
+    (component.mailingLists as any).saveMailingListAssociation(new Set(), new Set(['ml-1']), new Map());
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.committee_uid).toBeNull();
@@ -694,7 +760,11 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
     const ml = makeMl({ uid: 'ml-1', committees: [{ uid: 'committee-OLD', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }] });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map([['ml-1', MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE]]));
+    (component.mailingLists as any).saveMailingListAssociation(
+      new Set(['ml-1']),
+      new Set(),
+      new Map([['ml-1', MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE]])
+    );
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.committee_uid).toBe('committee-1');
@@ -706,7 +776,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
     const ml = makeMl({ uid: 'ml-1', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]])
@@ -722,7 +792,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
     const ml = makeMl({ uid: 'ml-1', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }] });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]])
@@ -784,6 +854,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
             getMailingListsByCommittee: vi.fn(() => of(projectMailingLists)),
             getMailingListsByProject: vi.fn(() => of(projectMailingLists)),
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((m) => m.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((m) => m.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -804,7 +875,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     const ml = makeMl({ uid: 'ml-1', committees: [{ uid: 'committee-OLD', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(),
       new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]]),
@@ -833,7 +904,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.committee_filters).toEqual([CommitteeMemberVotingStatus.VOTING_REP]);
@@ -855,7 +926,11 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     await createFixture([ml]);
 
     // No explicit filter maps passed, matching the different-committee re-link path.
-    (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]]));
+    (component.mailingLists as any).saveMailingListAssociation(
+      new Set(['ml-1']),
+      new Set(),
+      new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]])
+    );
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
@@ -877,7 +952,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.MANUAL]]),
@@ -906,7 +981,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(new Set(), new Set(['ml-1']), new Map());
+    (component.mailingLists as any).saveMailingListAssociation(new Set(), new Set(['ml-1']), new Map());
 
     const payload = updateMailingList.mock.calls[0][1];
     expect(payload.committee_uid).toBeNull();
@@ -928,7 +1003,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]]),
@@ -955,7 +1030,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
     });
     await createFixture([ml]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]]),
@@ -1031,6 +1106,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
             // release, so every sequencing test below failed before exercising its intended
             // behavior (#4899 review, Copilot).
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -1052,7 +1128,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     const listB = makeMl({ uid: 'ml-B', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([listA, listB]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1061,19 +1137,19 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
       ])
     );
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-B', expect.anything());
 
     calls['ml-A'].next({});
     calls['ml-A'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
-    expect(component.savingMl()).toBe(true);
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
+    expect(component.mailingLists.savingMl()).toBe(true);
 
     calls['ml-B'].next({});
     calls['ml-B'].complete();
 
-    expect(component.savingMl()).toBe(false);
+    expect(component.mailingLists.savingMl()).toBe(false);
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
   });
 
@@ -1082,7 +1158,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     const listB = makeMl({ uid: 'ml-B', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([listA, listB]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1094,7 +1170,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     calls['ml-A'].error({ status: 500 });
 
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-B', expect.anything());
-    expect(component.savingMl()).toBe(false);
+    expect(component.mailingLists.savingMl()).toBe(false);
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Failed to update mailing list associations' }));
   });
 
@@ -1103,7 +1179,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     const listB = makeMl({ uid: 'ml-B', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([listA, listB]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1125,7 +1201,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
 
     // ml-C is a brand-new Manual link in this same save — it never held the auto-sync slot, so its
     // failure must not block ml-B's activation (the bug reported by Greptile/Cursor/lfx-one/Copilot).
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B', 'ml-C']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1138,7 +1214,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     calls['ml-A'].complete();
     calls['ml-C'].error({ status: 500 });
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
 
     calls['ml-B'].next({});
     calls['ml-B'].complete();
@@ -1153,7 +1229,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     const listB = makeMl({ uid: 'ml-B', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.MANUAL }] });
     await createFixture([listA, listB]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1162,13 +1238,13 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
       ])
     );
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-B', expect.anything());
 
     calls['ml-A'].next({});
     calls['ml-A'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }), null);
   });
 
   it('does not race a list switching from AUTO_COMMITTEE_TO_MAILING_LIST straight to AUTO_MAILING_LIST_TO_COMMITTEE against a sibling releasing to MANUAL in the same save (cursor/greptile/copilot/lfx-one #5790 round 2 review)', async () => {
@@ -1178,7 +1254,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     const listB = makeMl({ uid: 'ml-B', committees: [{ uid: 'committee-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }] });
     await createFixture([listA, listB]);
 
-    (component as any).saveMailingListAssociation(
+    (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-A', 'ml-B']),
       new Set(['ml-A', 'ml-B']),
       new Map([
@@ -1189,13 +1265,13 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
 
     // ml-B's release must go out immediately, but ml-A's activation must wait for it to resolve —
     // if ml-A is wrongly routed into the release phase, it fires here too, before ml-B's release lands.
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-A', expect.anything());
 
     calls['ml-B'].next({});
     calls['ml-B'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }), null);
   });
 });
 
@@ -1245,6 +1321,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of(options.associatedMailingLists ?? [])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1265,36 +1342,36 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
 
   it('hides the Auto Sync button when the feature flag is off', async () => {
     await createFixture({ flagEnabled: false, associatedMailingLists: [makeMl({})] });
-    expect(component.showAutoSyncButton()).toBe(false);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(false);
   });
 
   it('hides the Auto Sync button when the viewer cannot edit the committee', async () => {
     await createFixture({ canEdit: false, associatedMailingLists: [makeMl({})] });
-    expect(component.showAutoSyncButton()).toBe(false);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(false);
   });
 
   it('hides the Auto Sync button when the committee has no linked mailing lists', async () => {
     await createFixture({ associatedMailingLists: [] });
-    expect(component.showAutoSyncButton()).toBe(false);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(false);
   });
 
   it('shows the Auto Sync button when the flag is on, the viewer can edit, and a list is linked', async () => {
     await createFixture({ associatedMailingLists: [makeMl({})] });
-    expect(component.showAutoSyncButton()).toBe(true);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(true);
   });
 
   it('tracks drawerSavingCount across multiple open cards, keyed by mailing list uid', async () => {
     await createFixture({ associatedMailingLists: [makeMl({ uid: 'ml-1' }), makeMl({ uid: 'ml-2' })] });
 
-    component.onSyncSettingsSavingChange('ml-1', true);
-    component.onSyncSettingsSavingChange('ml-2', true);
-    expect(component.drawerSavingCount()).toBe(2);
+    component.mailingLists.onSyncSettingsSavingChange('ml-1', true);
+    component.mailingLists.onSyncSettingsSavingChange('ml-2', true);
+    expect(component.mailingLists.drawerSavingCount()).toBe(2);
 
-    component.onSyncSettingsSavingChange('ml-1', false);
-    expect(component.drawerSavingCount()).toBe(1);
+    component.mailingLists.onSyncSettingsSavingChange('ml-1', false);
+    expect(component.mailingLists.drawerSavingCount()).toBe(1);
 
-    component.onSyncSettingsSavingChange('ml-2', false);
-    expect(component.drawerSavingCount()).toBe(0);
+    component.mailingLists.onSyncSettingsSavingChange('ml-2', false);
+    expect(component.mailingLists.drawerSavingCount()).toBe(0);
   });
 
   it('refreshes associatedMailingLists when a drawer card reports an update, so sibling cards see the change', async () => {
@@ -1302,7 +1379,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     const mlService = TestBed.inject(MailingListService) as unknown as { getMailingListsByCommittee: ReturnType<typeof vi.fn> };
 
     const callsBefore = mlService.getMailingListsByCommittee.mock.calls.length;
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1' }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1' }));
     await fixture.whenStable();
 
     expect(mlService.getMailingListsByCommittee.mock.calls.length).toBeGreaterThan(callsBefore);
@@ -1331,6 +1408,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               return subject.asObservable();
             }),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1353,20 +1431,20 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     requests[0].complete();
     await fixture.whenStable();
 
-    component.onSyncSettingsUpdated(makeMl({}));
-    component.onSyncSettingsUpdated(makeMl({}));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({}));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({}));
     await fixture.whenStable();
 
     // switchMap cancels the first of the two refresh requests in favor of the second — that
     // cancellation must not clear refreshingMl while the second request is still in flight.
     expect(requests.length).toBe(3);
-    expect(component.refreshingMl()).toBe(true);
+    expect(component.mailingLists.refreshingMl()).toBe(true);
 
     requests[2].next([makeMl({})]);
     requests[2].complete();
     await fixture.whenStable();
 
-    expect(component.refreshingMl()).toBe(false);
+    expect(component.mailingLists.refreshingMl()).toBe(false);
   });
 
   it('keeps the Auto Sync button visible and stable during a same-committee refresh, instead of destroying and recreating it (#4899 review)', async () => {
@@ -1392,6 +1470,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               return subject.asObservable();
             }),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1412,25 +1491,25 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     requests[0].complete();
     await fixture.whenStable();
 
-    expect(component.showAutoSyncButton()).toBe(true);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(true);
     const buttonBefore = fixture.nativeElement.querySelector('[data-testid="settings-auto-sync-btn"]');
     expect(buttonBefore).toBeTruthy();
 
     // A drawer save refetches the same committee's lists — this must not flip showAutoSyncButton
     // off while the fetch is pending, which previously destroyed and recreated the button and lost
     // focus (dealako #4899 review: the gate guards against exactly this same-committee refresh).
-    component.onSyncSettingsUpdated(makeMl({ writer: true }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ writer: true }));
     await fixture.whenStable();
 
     expect(requests.length).toBe(2);
-    expect(component.showAutoSyncButton()).toBe(true);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(true);
     expect(fixture.nativeElement.querySelector('[data-testid="settings-auto-sync-btn"]')).toBe(buttonBefore);
 
     requests[1].next([makeMl({ writer: true })]);
     requests[1].complete();
     await fixture.whenStable();
 
-    expect(component.showAutoSyncButton()).toBe(true);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(true);
     expect(fixture.nativeElement.querySelector('[data-testid="settings-auto-sync-btn"]')).toBe(buttonBefore);
   });
 
@@ -1456,6 +1535,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(of([makeMl({})]))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1473,12 +1553,12 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({}));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({}));
     await fixture.whenStable();
 
-    expect(component.refreshingMl()).toBe(true);
+    expect(component.mailingLists.refreshingMl()).toBe(true);
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
-    expect(component.associatedMailingLists().length).toBe(1);
+    expect(component.mailingLists.associatedMailingLists().length).toBe(1);
   });
 
   it('falls back to the last-good project mailing lists on a failed refresh instead of emptying the Add List picker (#4899 review)', async () => {
@@ -1503,6 +1583,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .fn()
               .mockReturnValueOnce(of(PROJECT_LISTS))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1520,17 +1601,17 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect((component as any).projectMailingLists()).toEqual(PROJECT_LISTS);
+    expect((component.mailingLists as any).projectMailingLists()).toEqual(PROJECT_LISTS);
 
     // onSyncSettingsUpdated only fires refreshMl$, not refreshProjectMl$ (see initProjectMailingLists'
     // doc comment), so it would never exercise the mocked second GET here — use removeMailingList
     // instead, which is one of the paths that actually fires refreshProjectMl$ (#4899 review).
     const mlService = TestBed.inject(MailingListService) as unknown as { getMailingListsByProject: ReturnType<typeof vi.fn> };
-    component.removeMailingList(makeMl({ uid: 'other-ml' }));
+    component.mailingLists.removeMailingList(makeMl({ uid: 'other-ml' }));
     await fixture.whenStable();
 
     expect(mlService.getMailingListsByProject).toHaveBeenCalledTimes(2);
-    expect((component as any).projectMailingLists()).toEqual(PROJECT_LISTS);
+    expect((component.mailingLists as any).projectMailingLists()).toEqual(PROJECT_LISTS);
   });
 
   it('keeps showing the override after onSyncSettingsUpdated even when the next refetch still returns the old sync_mode (#4899 review)', async () => {
@@ -1538,10 +1619,10 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     const mlService = TestBed.inject(MailingListService) as unknown as { getMailingListsByCommittee: ReturnType<typeof vi.fn> };
     mlService.getMailingListsByCommittee.mockReturnValue(of([makeMl({ uid: 'ml-1', sync_mode: undefined })]));
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
 
-    const ml = component.associatedMailingLists().find((m) => m.uid === 'ml-1');
+    const ml = component.mailingLists.associatedMailingLists().find((m) => m.uid === 'ml-1');
     expect(ml?.sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
   });
 
@@ -1560,7 +1641,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
         }),
       ])
     );
-    component.onSyncSettingsUpdated(
+    component.mailingLists.onSyncSettingsUpdated(
       makeMl({
         uid: 'ml-1',
         sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST,
@@ -1569,19 +1650,19 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     );
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
   });
 
   it('drops the override once removeMailingList succeeds for that uid (#4899 review)', async () => {
     await createFixture({ associatedMailingLists: [makeMl({ uid: 'ml-1', sync_mode: undefined, writer: true })] });
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
-    component.removeMailingList(makeMl({ uid: 'ml-1', writer: true }));
+    component.mailingLists.removeMailingList(makeMl({ uid: 'ml-1', writer: true }));
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
   });
 
   it('gives a pending add row a committees[] entry for the current committee, so the drawer can resolve its sync controls (#4899 review)', async () => {
@@ -1606,6 +1687,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -1621,10 +1703,10 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.componentRef.setInput('canEdit', true);
     await fixture.whenStable();
 
-    (component as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
     await fixture.whenStable();
 
-    const pendingRow = component.associatedMailingLists().find((m) => m.uid === 'ml-new');
+    const pendingRow = component.mailingLists.associatedMailingLists().find((m) => m.uid === 'ml-new');
     // Before the fix, this pending row carried the raw project snapshot's `committees: []` straight
     // through, so `lfx-mailing-list-sync-settings`' own `committee()` lookup (which scans
     // `committees[]` for the committee uid) resolved to null and the card rendered with no sync
@@ -1635,14 +1717,14 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
   it('resets all overrides when the committee uid changes (#4899 review)', async () => {
     await createFixture({ associatedMailingLists: [makeMl({ uid: 'ml-1', sync_mode: undefined })] });
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     fixture.componentRef.setInput('committee', { ...COMMITTEE, uid: 'committee-2' });
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
   });
 
   it('does not resurface committee A lists when a refresh for committee B fails (#4899 review)', async () => {
@@ -1667,6 +1749,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(of(LISTS_A))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1684,14 +1767,14 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-a']);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-a']);
 
     // Navigate to a different committee — its fetch fails, so committee A's lists must not leak through.
     fixture.componentRef.setInput('committee', { ...COMMITTEE, uid: 'committee-2' });
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.associatedMailingLists()).toEqual([]);
+    expect(component.mailingLists.associatedMailingLists()).toEqual([]);
   });
 
   it('clears mlRefreshFailed once retryMlRefresh succeeds (#4899 review)', async () => {
@@ -1716,6 +1799,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(throwError(() => new Error('network error')))
               .mockReturnValueOnce(of([makeMl({})])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1733,14 +1817,14 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({}));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({}));
     await fixture.whenStable();
-    expect(component.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
 
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
 
-    expect(component.mlRefreshFailed()).toBe(false);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(false);
   });
 
   it('suppresses a removed list from associatedMailingLists until relinked, even if a stale refetch still returns it (#4899 review)', async () => {
@@ -1765,6 +1849,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1782,19 +1867,19 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
 
-    component.removeMailingList(ML);
+    component.mailingLists.removeMailingList(ML);
     await fixture.whenStable();
 
     // Still returned by the (stale) fetch, but suppressed from view.
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual([]);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual([]);
 
     // Relink via the picker's "added" path lifts the suppression.
-    await (component as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
+    await (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-1']), new Set(), new Map());
     await fixture.whenStable();
 
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
   });
 
   it('clears unlinkedMlUids once a real refetch confirms the uid is gone, not only via the picker relink path (#4899 review)', async () => {
@@ -1826,6 +1911,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1841,15 +1927,15 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.componentRef.setInput('canEdit', true);
     await fixture.whenStable();
 
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
 
-    component.removeMailingList(ML);
+    component.mailingLists.removeMailingList(ML);
     await fixture.whenStable();
 
     // The refetch triggered by removeMailingList's refreshMl$.next() now genuinely confirms ml-1
     // is gone, so unlinkedMlUids should have self-cleared instead of suppressing the uid forever.
-    expect((component as any).unlinkedMlUids().size).toBe(0);
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual([]);
+    expect((component.mailingLists as any).unlinkedMlUids().size).toBe(0);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual([]);
   });
 
   it('replaces a pending drawer-set override with the picker dialog direction change for the same list (#4899 review)', async () => {
@@ -1872,6 +1958,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1889,18 +1976,18 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().get('ml-1').sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
+    expect((component.mailingLists as any).associatedMlOverrides().get('ml-1').sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
 
-    await (component as any).saveMailingListAssociation(
+    await (component.mailingLists as any).saveMailingListAssociation(
       new Set(['ml-1']),
       new Set(['ml-1']),
       new Map([['ml-1', MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE]])
     );
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().get('ml-1').sync_mode).toBe(MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE);
+    expect((component.mailingLists as any).associatedMlOverrides().get('ml-1').sync_mode).toBe(MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE);
   });
 
   it('locks the drawer sync controls when the initial committee-driven mailing list fetch fails (#4899 review)', async () => {
@@ -1921,6 +2008,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1938,9 +2026,9 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.refreshingMl()).toBe(true);
-    expect(component.mlRefreshFailed()).toBe(true);
-    expect(component.autoSyncButtonDisabled()).toBe(false);
+    expect(component.mailingLists.refreshingMl()).toBe(true);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.autoSyncButtonDisabled()).toBe(false);
 
     // A failed first load has no last-good snapshot, so the card itself must surface a retry
     // affordance instead of just the (unreachable, since showAutoSyncButton requires a writable
@@ -1973,6 +2061,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -1988,11 +2077,11 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.componentRef.setInput('canEdit', true);
     await fixture.whenStable();
 
-    (component as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
     await fixture.whenStable();
 
-    expect(component.associatedMailingLists().length).toBeGreaterThan(0);
-    expect(component.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.associatedMailingLists().length).toBeGreaterThan(0);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
 
     // Before the fix, the failed-refresh notice only rendered when associatedMailingLists() was
     // empty — the pending row above kept it non-empty, so the Retry button disappeared even though
@@ -2024,6 +2113,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2041,17 +2131,17 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toEqual(['ml-1']);
 
-    component.removeMailingList(ML);
+    component.mailingLists.removeMailingList(ML);
     await fixture.whenStable();
-    expect(component.associatedMailingLists()).toEqual([]);
+    expect(component.mailingLists.associatedMailingLists()).toEqual([]);
 
     // removeMailingList's own refreshMl$.next() is the "next refresh" that fails here — the
     // suppression (pruneLastGoodAssociatedList) must survive it rather than resurrecting ml-1 from
     // whatever stale fallback the failed refresh falls back to.
-    expect(component.mlRefreshFailed()).toBe(true);
-    expect(component.associatedMailingLists()).toEqual([]);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.associatedMailingLists()).toEqual([]);
   });
 
   it("patches this committee's committees[] entry (not just the top-level field) when an override is pending, so the picker dialog resolves the current direction (#4899 review, R3-T case 3)", async () => {
@@ -2079,6 +2169,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2096,10 +2187,10 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
 
-    const projectMl = (component as any).projectMailingLists().find((m: GroupsIOMailingList) => m.uid === 'ml-1');
+    const projectMl = (component.mailingLists as any).projectMailingLists().find((m: GroupsIOMailingList) => m.uid === 'ml-1');
     expect(projectMl.committees.find((c: { uid: string }) => c.uid === 'committee-1').sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
   });
 
@@ -2128,6 +2219,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2145,13 +2237,13 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST, committees: [] }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST, committees: [] }));
     await fixture.whenStable();
 
-    const associatedMl = component.associatedMailingLists().find((m) => m.uid === 'ml-1');
+    const associatedMl = component.mailingLists.associatedMailingLists().find((m) => m.uid === 'ml-1');
     expect(associatedMl?.committees?.find((c) => c.uid === COMMITTEE.uid)?.sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
 
-    const projectMl = (component as any).projectMailingLists().find((m: GroupsIOMailingList) => m.uid === 'ml-1');
+    const projectMl = (component.mailingLists as any).projectMailingLists().find((m: GroupsIOMailingList) => m.uid === 'ml-1');
     expect(projectMl.committees.find((c: { uid: string }) => c.uid === COMMITTEE.uid).sync_mode).toBe(MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST);
   });
 
@@ -2175,6 +2267,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([makeMl({ uid: 'ml-1' })])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2201,23 +2294,23 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
 
     expect(config.canClose()).toBe(true);
 
-    component.onSyncSettingsSavingChange('ml-1', true);
+    component.mailingLists.onSyncSettingsSavingChange('ml-1', true);
     expect(config.canClose()).toBe(false);
 
-    component.onSyncSettingsSavingChange('ml-1', false);
+    component.mailingLists.onSyncSettingsSavingChange('ml-1', false);
     expect(config.canClose()).toBe(true);
 
-    component.onSyncSettingsSavingChange('ml-1', true);
-    expect(component.savingMlUids().size).toBe(1);
+    component.mailingLists.onSyncSettingsSavingChange('ml-1', true);
+    expect(component.mailingLists.savingMlUids().size).toBe(1);
 
     closed.next();
 
-    expect(component.savingMlUids().size).toBe(0);
+    expect(component.mailingLists.savingMlUids().size).toBe(0);
   });
 
   it('evaluates showAutoSyncButton to false when every associated mailing list has writer: false (#4899 review)', async () => {
     await createFixture({ associatedMailingLists: [makeMl({ uid: 'ml-1', writer: false }), makeMl({ uid: 'ml-2', writer: false })] });
-    expect(component.showAutoSyncButton()).toBe(false);
+    expect(component.mailingLists.showAutoSyncButton()).toBe(false);
   });
 
   it('drops a config-only override when its uid disappears from the fetch entirely, not just when sync_mode is confirmed (dealako #4899 review)', async () => {
@@ -2226,27 +2319,27 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
 
     // This override is a config-only change (not a pending add — onSyncSettingsUpdated never calls
     // markPendingAddMl), so it gets no pendingAddMlUids exemption from the prune loop.
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // The next committee refetch comes back without ml-1 at all (unlinked outside this component) —
     // distinct from the "drops the override once a refetch confirms the same sync_mode" case above,
     // which returns the uid with a matching sync_mode rather than omitting it.
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
 
     // A single miss is not enough — the prune loop requires two consecutive misses before deleting a
     // non-pending override, since one absence alone isn't proof of an external unlink rather than a
     // transient index false-negative (dealako #4899 review).
-    expect((component as any).associatedMlOverrides().size).toBe(1);
-    expect(component.associatedMailingLists().map((m) => m.uid)).toContain('ml-1');
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
+    expect(component.mailingLists.associatedMailingLists().map((m) => m.uid)).toContain('ml-1');
 
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().size).toBe(0);
-    expect(component.associatedMailingLists()).toEqual([]);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
+    expect(component.mailingLists.associatedMailingLists()).toEqual([]);
   });
 
   it('exempts a pending-add override from the prune loop while pruning a sibling config-only override missing from the same fetch (dealako #4899 review)', async () => {
@@ -2271,6 +2364,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -2289,24 +2383,24 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.detectChanges();
 
     // ml-config gets a config-only override (no pending-add marking).
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-config', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-config', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
     // ml-new is a genuine pending add, which does mark pendingAddMlUids.
-    (component as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
+    (component.mailingLists as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.MANUAL]]));
     await fixture.whenStable();
 
-    expect((component as any).associatedMlOverrides().size).toBe(2);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(2);
 
     // The next committee refetch omits both uids — index lag for the pending add, external unlink
     // for the config-only override. Only the pending add is exempt from pruning. The config-only
     // override needs a second consecutive miss before it's actually pruned (dealako #4899 review).
     getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
 
-    const uids = component.associatedMailingLists().map((m) => m.uid);
+    const uids = component.mailingLists.associatedMailingLists().map((m) => m.uid);
     expect(uids).toContain('ml-new');
     expect(uids).not.toContain('ml-config');
   });
@@ -2348,33 +2442,33 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     // A config-only override whose sync_mode will never match what the raw fetch reports for ml-1
     // (the mock never returns sync data for it), so it survives every refetch that still contains
     // the uid — isolating the miss-count behavior from the separate "confirmed" deletion path.
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // First miss: absent from the fetch. Not pruned yet (needs two consecutive misses).
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // Reappears: the miss count must reset to zero here, not just pause.
     mlService.getMailingListsByCommittee.mockReturnValue(of([makeMl({ uid: 'ml-1', sync_mode: undefined })]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // If the earlier miss had NOT been reset, this single subsequent miss would already be the
     // second consecutive one and prune the override. It must still survive.
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // A genuine second consecutive miss (count now at 2 from a true zero baseline) prunes it.
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
   });
 
   it('clears a stale miss count on committee switch, instead of letting it leak onto an unrelated list with the same uid on the new committee (dealako #4899 review)', async () => {
@@ -2388,6 +2482,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     const mlService = {
       getMailingListsByCommittee: vi.fn(),
       getMailingListsByProject: vi.fn(() => of([])),
+      getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
       updateMailingList: vi.fn(() => of({})),
     };
     // Present by default so the initial committee-driven fetch, and onSyncSettingsUpdated's own
@@ -2423,12 +2518,12 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.detectChanges();
 
     // Override + one miss against committee-1, leaving a miss count of 1 for uid 'ml-1'.
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // Switch to a different committee — the constructor's committee-switch effect must clear
     // overrideMissCounts (along with the other per-committee maps), not just associatedMlOverrides.
@@ -2443,12 +2538,12 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     // A new override for the SAME uid under the new committee, plus a single miss. If the previous
     // committee's miss count of 1 had leaked, this one additional miss would total 2 and prune it
     // immediately instead of entering the one-miss grace window.
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
   });
 
   it('does not count a failed refresh as a miss toward pruning a config-only override (dealako #4899 review)', async () => {
@@ -2485,28 +2580,28 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     await fixture.whenStable();
     fixture.detectChanges();
 
-    component.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    component.mailingLists.onSyncSettingsUpdated(makeMl({ uid: 'ml-1', sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // First real miss.
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // A refresh that errors outright, rather than succeeding with the uid absent, must not advance
     // the miss count — the catchError path never reaches the tap() that does the miss-counting.
     mlService.getMailingListsByCommittee.mockReturnValue(throwError(() => new Error('network error')));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(1);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(1);
 
     // Second REAL miss (the error above must not have silently counted as the second one already).
     mlService.getMailingListsByCommittee.mockReturnValue(of([]));
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
-    expect((component as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
   });
 
   it("guards a pending add's commit against a committee switch mid-flight, leaving no override or pending marking for the new committee (dealako #4899 review, stillSameCommittee)", async () => {
@@ -2537,6 +2632,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => updateResult$.asObservable()),
           },
         },
@@ -2556,7 +2652,11 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
 
     // Kick off a pending add for ml-new on committee-1. The update PUT is held on updateResult$, so
     // the save's success handler hasn't run yet.
-    (component as any).saveMailingListAssociation(new Set(['ml-new']), new Set(), new Map([['ml-new', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]]));
+    (component.mailingLists as any).saveMailingListAssociation(
+      new Set(['ml-new']),
+      new Set(),
+      new Map([['ml-new', MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST]])
+    );
     await fixture.whenStable();
 
     // Navigate away to a different committee while that PUT is still in flight.
@@ -2572,8 +2672,8 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
 
     // stillSameCommittee must have been false by this point, so the success handler must not have
     // written an override or a pending-add marking for committee-2's state.
-    expect((component as any).associatedMlOverrides().size).toBe(0);
-    expect((component as any).pendingAddMlUids().size).toBe(0);
+    expect((component.mailingLists as any).associatedMlOverrides().size).toBe(0);
+    expect((component.mailingLists as any).pendingAddMlUids().size).toBe(0);
   });
 
   it('renders the stale-data copy (not the no-data copy) when rows still exist during a failed refresh (dealako #4899 review)', async () => {
@@ -2599,6 +2699,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2617,12 +2718,12 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.detectChanges();
 
     // The refresh fails, but rows from the earlier successful fetch (ml-1) are still present.
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.mlRefreshFailed()).toBe(true);
-    expect(component.associatedMailingLists().length).toBeGreaterThan(0);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.associatedMailingLists().length).toBeGreaterThan(0);
     const notice = fixture.nativeElement.querySelector('[data-testid="settings-ml-refresh-failed-notice"]');
     expect(notice.textContent).toContain('may be out of date');
     expect(notice.textContent).not.toContain("Couldn't load mailing lists");
@@ -2650,6 +2751,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2668,12 +2770,12 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     fixture.detectChanges();
 
     // No row has ever existed, so the committee fetch that fails never had anything to keep stale.
-    component.retryMlRefresh();
+    component.mailingLists.retryMlRefresh();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.mlRefreshFailed()).toBe(true);
-    expect(component.associatedMailingLists().length).toBe(0);
+    expect(component.mailingLists.mlRefreshFailed()).toBe(true);
+    expect(component.mailingLists.associatedMailingLists().length).toBe(0);
     const notice = fixture.nativeElement.querySelector('[data-testid="settings-ml-refresh-failed-notice"]');
     expect(notice.textContent).toContain("Couldn't load mailing lists for this group.");
     expect(notice.textContent).not.toContain('may be out of date');

@@ -28,7 +28,7 @@ const SPEC_PATTERN = /\.(spec|test)\.[cm]?[jt]sx?$/;
  *      file that loads cleanly but silently contributes zero tests (including the degenerate case
  *      of `e2e/` itself having no spec files at all).
  *
- * Runs as the `e2e:check-collection` script in the Quality Checks workflow's `static-checks` job;
+ * Runs as the `e2e:check-collection` script in the Quality Checks workflow's `types` job;
  * the full `e2e` job needs a live server + secrets and stays separate.
  */
 

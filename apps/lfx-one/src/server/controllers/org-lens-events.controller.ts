@@ -1,21 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import {
-  DEFAULT_EVENTS_PAGE_SIZE,
-  MAX_EVENTS_PAGE_SIZE,
-  ORG_EVENTS_COMPANY_QUERY_PARAM,
-  SALESFORCE_ACCOUNT_ID_PATTERN,
-  VALID_ORG_EVENT_STATUS_VALUES,
-} from '@lfx-one/shared/constants';
-import type { GetOrgEventsOptions, OrgEventsFamilyScope } from '@lfx-one/shared/interfaces';
+import { ORG_EVENTS_COMPANY_QUERY_PARAM, SALESFORCE_ACCOUNT_ID_PATTERN } from '@lfx-one/shared/constants';
+import type { OrgEventsFamilyScope } from '@lfx-one/shared/interfaces';
 import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ServiceValidationError } from '../errors';
-import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
+import { parseOrgEventsFilters, parseOrgEventsListOptions } from '../helpers/org-events-filters.helper';
 import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
-import { getStringQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
+import { getStringQueryParam } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { OrgLensEventsService } from '../services/org-lens-events.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
@@ -68,32 +62,7 @@ export class OrgLensEventsController {
         throw new AuthenticationError('User authentication required', { operation: 'get_org_lens_events' });
       }
 
-      const { pageSize, offset } = parseOffsetPagination(req, { defaultPageSize: DEFAULT_EVENTS_PAGE_SIZE, maxPageSize: MAX_EVENTS_PAGE_SIZE });
-      const rawSortOrder = String(req.query['sortOrder'] ?? 'ASC').toUpperCase();
-      const rawIsPast = req.query['isPast'];
-      const rawStatus = getStringQueryParam(req, 'status');
-      const rawSortField = getStringQueryParam(req, 'sortField') ?? 'EVENT_START_DATE';
-
-      const sortOrder = rawSortOrder === 'DESC' ? 'DESC' : 'ASC';
-      const isPast = rawIsPast === 'true';
-      const status = rawStatus && VALID_ORG_EVENT_STATUS_VALUES.has(rawStatus) ? rawStatus : null;
-      const sortField = rawSortField;
-
-      const filters = parseOrgEventsFilters(req, 'get_org_lens_events');
-
-      const options: GetOrgEventsOptions = {
-        isPast,
-        searchQuery: getStringQueryParam(req, 'searchQuery'),
-        status,
-        pageSize,
-        offset,
-        sortField,
-        sortOrder,
-        participation: filters.participation,
-        eventScope: filters.scope,
-        foundation: filters.foundation,
-        range: filters.range,
-      };
+      const options = parseOrgEventsListOptions(req, 'get_org_lens_events');
 
       const response = isOrgRollUpSegment(accountId)
         ? await this.service.getFamilyOrgEvents(req, await this.familyScope(req, accountId, 'get_org_lens_events'), options)
@@ -141,7 +110,7 @@ export class OrgLensEventsController {
 
   /** GET /api/orgs/:accountId/lens/events/:eventId/attendees */
   public async getEventAttendees(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const accountId = req.params['accountId'];
+    const accountId = req.params['orgUid'] ?? req.params['accountId'];
     const eventId = req.params['eventId'];
     const startTime = logger.startOperation(req, 'get_event_attendees', { account_id: accountId, event_id: eventId });
 
@@ -173,7 +142,7 @@ export class OrgLensEventsController {
 
   /** GET /api/orgs/:accountId/lens/events/:eventId/speakers */
   public async getEventSpeakers(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const accountId = req.params['accountId'];
+    const accountId = req.params['orgUid'] ?? req.params['accountId'];
     const eventId = req.params['eventId'];
     const startTime = logger.startOperation(req, 'get_event_speakers', { account_id: accountId, event_id: eventId });
 

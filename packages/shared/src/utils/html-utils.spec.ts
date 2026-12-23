@@ -13,6 +13,7 @@ import {
   hasVisibleText,
   htmlClipboardToText,
   htmlTextExcerpt,
+  htmlToPlainText,
   plainTextToHtml,
   stripHtml,
   stripResourceLoadingHtml,
@@ -190,6 +191,36 @@ describe('stripHtml', () => {
     expect(stripHtml(null)).toBe('');
     expect(stripHtml(undefined)).toBe('');
     expect(stripHtml('')).toBe('');
+  });
+
+  it.each([
+    ['<a<b>c>text', 'text'],
+    ['<p<b>x>y', 'y'],
+    ['<<p>x', '<x'],
+    ['<p>x</p>>', 'x>'],
+    ['a < b', 'a < b'],
+    ['a > b', 'a > b'],
+  ])('strips nested and partial tags in %j to %j', (input, expected) => {
+    expect(stripHtml(input)).toBe(expected);
+  });
+
+  // A nested run this long takes far longer than the timeout when each nesting level costs a full
+  // pass over the string; a single pass finishes in milliseconds.
+  it('handles a long run of nested brackets in one pass', { timeout: 5000 }, () => {
+    const depth = 200_000;
+    expect(stripHtml(`${'<'.repeat(depth)}${'>'.repeat(depth)}`)).toBe('');
+    expect(stripHtml(`text${'<'.repeat(depth)}`)).toBe(`text${'<'.repeat(depth)}`);
+  });
+});
+
+describe('htmlToPlainText', () => {
+  it('keeps paragraphs, line breaks and list items on their own lines', () => {
+    expect(htmlToPlainText('<p>First &amp; best.</p><p>Second<br>line</p><ul><li>One</li><li>Two</li></ul>')).toBe('First & best.\nSecond\nline\nOne\nTwo');
+  });
+
+  it('returns an empty string for null, and text unchanged', () => {
+    expect(htmlToPlainText(null)).toBe('');
+    expect(htmlToPlainText('plain')).toBe('plain');
   });
 });
 

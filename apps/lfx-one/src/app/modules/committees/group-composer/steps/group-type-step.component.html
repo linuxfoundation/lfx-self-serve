@@ -1,0 +1,35 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[12px]" data-testid="group-composer-type-step">
+  <span class="text-[14px] font-medium leading-[20px] text-gray-900">Group type <span class="text-red-600" aria-hidden="true">*</span></span>
+  <lfx-ui-search-input placeholder="Search group types..." ariaLabel="Search group types" [(value)]="search" data-testid="group-composer-type-search" />
+
+  @if (options().length) {
+    <lfx-ui-choicebox-group ariaLabel="Group type" [formControl]="control()" data-testid="group-composer-type-list">
+      @for (option of options(); track option.value) {
+        <lfx-ui-choicebox
+          controlPosition="end"
+          iconShape="square"
+          [value]="option.value"
+          [label]="option.label"
+          [description]="option.description"
+          [icon]="option.icon"
+          [checkedIcon]="option.checkedIcon"
+          [iconTone]="option.tone"
+          [attr.data-testid]="'group-composer-type-' + option.value">
+          <span class="text-[11px] leading-[14px] text-gray-400">e.g. {{ option.examples }}</span>
+        </lfx-ui-choicebox>
+      }
+    </lfx-ui-choicebox-group>
+  } @else {
+    <lfx-ui-empty-state
+      size="small"
+      icon="fa-light fa-magnifying-glass"
+      heading="No group types match"
+      description="Try a different search, or pick Other."
+      data-testid="group-composer-type-empty">
+      <lfx-ui-button empty-state-action variant="tertiary-accent" size="small" icon="fa-light fa-xmark" (click)="search.set('')">Clear search</lfx-ui-button>
+    </lfx-ui-empty-state>
+  }
+</div>

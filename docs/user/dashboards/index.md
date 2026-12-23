@@ -4,7 +4,7 @@ description: The LFX Self Serve dashboard provides a lens-based overview of your
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, overview, lens, access, me, foundation, project, org, company, company, employer]
-last_updated: 2026-11-06
+last_updated: 2026-12-09
 intercom_collection: Dashboards
 ---
 
@@ -21,7 +21,7 @@ The LFX dashboard uses a **lens** concept to let you switch between different vi
 | **Projects**   | A specific project's metrics, committees, and activity |
 | **Company**    | Your company's membership and participation            |
 
-Not all users see all lenses.
+Not all users see all lenses. The lens switcher is at the top of the left sidebar, where the Me lens is labelled **Home**.
 
 ## Who can see each lens
 
@@ -40,18 +40,27 @@ Some pages inside a lens have their own access rules. For example, **Health Metr
 
 ## Your personal dashboard
 
-The **Me lens** (route: `/`) is your personal dashboard. It shows your individual contributions, badges, upcoming events, and activity across Linux Foundation projects. This is the default view when you log in.
+The **Me** lens (route: `/`) is your personal dashboard. This is the default view when you log in. In the sidebar it is labelled **Home**.
 
 ### What you see
 
-- Your personal contributions and open-source activity
-- Badges and credentials you have earned
-- Upcoming events relevant to your project affiliations
-- A summary of your committee memberships and roles
+- **Meetings**: your next and last meeting
+- **My Pending Actions**: votes, surveys, meeting RSVPs, join requests and other items waiting for you
+- **Foundation Health** if you are a board member or executive director, or **Recent Progress** (your recent contributions, or your project's activity if you are a maintainer) otherwise
+
+If you hold more than one kind of role, for example a board seat and a maintainer role, the dashboard instead ends with **My Foundations and Projects**: summary tiles and a table of every foundation and project you are involved in, with your role and voting status in each. Select a row to open it.
+
+See [What's on each dashboard](./dashboard-sections/) for every section and card.
 
 ### Navigation
 
-Go to **app.lfx.dev** — the Me lens is the default view on login, or select **Me** from the lens selector at the top of the page.
+Go to **app.lfx.dev**. The Me lens is the default view on login, or select **Home** in the lens switcher at the top of the sidebar.
+
+## Foundation and project dashboards
+
+The **Foundation** and **Projects** lenses each open on a dashboard for the foundation or project selected in the context picker. They show health or progress cards, meetings, pending actions, **Quick links** and the staff who support the foundation or project. See [What's on each dashboard](./dashboard-sections/).
+
+The Foundation lens also has pages such as [Projects](./foundation-projects/), and for executive directors, [Campaign Impact](./campaign-impact/) and [Campaigns](./campaigns/).
 
 ## Your company's activity
 
@@ -82,6 +91,7 @@ If you do not have access, the Company lens shows a message instead of your comp
 
 - **No company linked to your account**: LFX did not find a company you have access to, and could not confirm that your employer is a Linux Foundation member. You can see this even if you have already added an affiliation. The message offers **Add an affiliation**, which links your profile to your employer, but an affiliation does not by itself give you access. You still need a grant from your company's Company Lens administrators.
 - **You do not have access to the Company Lens**: your employer is a Linux Foundation member, but you have not been granted access to it.
+- **We could not find a Linux Foundation membership for your employer**: your profile is linked to an employer, but LFX could not find an active membership for that company in any foundation it hosts. LFX matches your employer by the name on your profile, so this says what the lookup found, not that the company is not a member: a company recorded in LFX under a different name can land here too. The message names the employer it checked. If that company is genuinely not a member, it has no Company Lens and so no administrators to ask. If you work for a different company that is a member, select **Update employer affiliation** to change it on your profile; if you believe the company named is a member, contact LFX support.
 - **You do not have access to this company**: the link you opened is for a company you do not have access to.
 
 For the other messages, such as **Some companies could not be loaded**, see [What do the messages on the Company Overview mean?](../company/company-overview/#what-do-the-messages-on-the-company-overview-mean).
@@ -90,6 +100,8 @@ If you are a CLA Manager or an initial CLA Manager designee, see [Why can't I se
 
 ## Related sections
 
+- [What's on each dashboard](./dashboard-sections/) — the sections and cards on the Home, Foundation and Projects dashboards
+- [Navigate Your Dashboard](./navigate-dashboards/) — switch lenses and change the project or foundation you are viewing
 - [Company involvement in a foundation](./company-involvement/) — one company's membership tier, contributors, maintainers, events and training in the foundation you are viewing
 - [Committees](../committees/) — manage your project governance groups
 - [Meetings](../meetings/) — view upcoming and past meetings

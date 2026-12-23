@@ -12,10 +12,12 @@
     <lfx-org-lens-empty-state
       [state]="pageStateName"
       [testId]="'org-profile-no-access'"
-      [values]="{ correlationId: correlationId() }"
+      [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
-  } @else if (!emptyState.settled() || state() === 'loading') {
+  } @else if (isCdp() && errorState(); as cdpError) {
+    <lfx-org-lens-empty-state [state]="cdpError" [testId]="'org-profile-cdp-error'" (retry)="retry()" />
+  } @else if (loading()) {
     <!-- Skeleton loaders (FR-015) — mirror the loaded card layout so the page doesn't jump. -->
     <section class="rounded-lg border border-gray-200 bg-white p-6" data-testid="org-profile-skeleton">
       <div class="flex items-start gap-6">
@@ -31,7 +33,7 @@
       <p-skeleton width="100%" height="8rem" />
       <p-skeleton width="100%" height="8rem" />
     </div>
-  } @else if (state() === 'error') {
+  } @else if (!isCdp() && state() === 'error') {
     <!-- FR-020 — inline error card with retry. -->
     <section class="flex flex-col items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-8 text-center" data-testid="org-profile-load-error">
       <i class="fa-light fa-triangle-exclamation text-2xl text-red-600"></i>
@@ -39,7 +41,7 @@
       <p class="text-sm text-gray-600">There was a problem reaching the company service.</p>
       <p-button label="Retry" icon="fa-light fa-rotate-right" severity="secondary" data-testid="org-profile-retry-button" (onClick)="retry()" />
     </section>
-  } @else if (editMode() && record(); as r) {
+  } @else if (!isCdp() && editMode() && record(); as r) {
     <lfx-org-profile-edit
       [record]="r"
       (saved)="onProfileSaved($event)"
@@ -52,8 +54,14 @@
       <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div class="flex items-start gap-4">
           <!-- Logo or "No logo" placeholder (FR-003). -->
-          @if (r.logoUrl) {
-            <img [src]="r.logoUrl" [alt]="r.name + ' logo'" class="h-24 w-24 rounded-md object-contain" data-testid="org-profile-logo-image" />
+          @if (logoUrl(); as logo) {
+            <img
+              [src]="logo"
+              [alt]="r.name + ' logo'"
+              class="h-24 w-24 rounded-md object-contain"
+              referrerpolicy="no-referrer"
+              (error)="logoFailed.set(true)"
+              data-testid="org-profile-logo-image" />
           } @else {
             <div
               class="flex h-24 w-24 items-center justify-center rounded-md bg-gray-100 text-sm font-medium text-gray-500"
@@ -62,8 +70,13 @@
             </div>
           }
           <div class="flex flex-col gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-xl font-semibold text-gray-900" data-testid="org-profile-name">{{ r.name }}</h1>
+              @if (isCdp()) {
+                <span class="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600" data-testid="org-profile-no-linked-account-label">
+                  {{ noLinkedAccountLabel }}
+                </span>
+              }
               @if (websiteHref(); as href) {
                 <a
                   [href]="href"
@@ -89,11 +102,13 @@
                 </a>
               }
             </div>
-            <p class="max-w-2xl text-sm text-gray-700" data-testid="org-profile-description">{{ r.description | displayValue }}</p>
+            <p class="max-w-2xl text-sm text-gray-700" data-testid="org-profile-description">{{ accountFieldValues().description | displayValue }}</p>
             <div class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-700">
               <div data-testid="org-profile-meta-website">
                 <span class="font-semibold text-gray-900">Website:</span>
-                @if (websiteHref(); as href) {
+                @if (websiteUnavailable()) {
+                  <span class="ml-1" data-testid="org-profile-meta-website-unavailable">{{ unavailableValue }}</span>
+                } @else if (websiteHref(); as href) {
                   <a [href]="href" target="_blank" rel="noopener noreferrer" class="ml-1 text-blue-600 hover:underline">{{ r.website }}</a>
                 } @else {
                   <span class="ml-1">—</span>
@@ -101,23 +116,42 @@
               </div>
               <div data-testid="org-profile-meta-employees">
                 <span class="font-semibold text-gray-900">Employees:</span>
-                <span class="ml-1">{{ r.numberOfEmployees | displayValue }}</span>
+                <span class="ml-1">{{ accountFieldValues().numberOfEmployees | displayValue }}</span>
               </div>
               <div data-testid="org-profile-meta-industry">
                 <span class="font-semibold text-gray-900">Industry:</span>
-                <span class="ml-1">{{ r.industry | displayValue }}</span>
+                <span class="ml-1">{{ accountFieldValues().industry | displayValue }}</span>
               </div>
               <div data-testid="org-profile-meta-sector">
                 <span class="font-semibold text-gray-900">Sector:</span>
-                <span class="ml-1">{{ r.sector | displayValue }}</span>
+                <span class="ml-1">{{ accountFieldValues().sector | displayValue }}</span>
               </div>
             </div>
+            @if (isCdp()) {
+              <div class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-700" data-testid="org-profile-cdp-facts">
+                <div data-testid="org-profile-cdp-top-project">
+                  <span class="font-semibold text-gray-900">Top project:</span>
+                  <span class="ml-1">{{ cdpTopProject() }}</span>
+                </div>
+                <div data-testid="org-profile-cdp-last-active">
+                  <span class="font-semibold text-gray-900">Last active:</span>
+                  <span class="ml-1">{{ cdpLastActive() }}</span>
+                </div>
+              </div>
+              <p class="text-xs text-gray-500" data-testid="org-profile-no-linked-account-notice">
+                {{ noLinkedAccountLabel }}. Account details are not available; what is shown comes from open source activity.
+              </p>
+            }
           </div>
         </div>
         <div class="flex flex-col items-end gap-2">
           <span class="text-xs text-gray-500" data-testid="org-profile-last-updated">
             <span class="font-semibold text-gray-700">Last Updated:</span>
-            {{ r.updatedAt ? (r.updatedAt | date: 'mediumDate') : '—' }}
+            @if (updatedAtUnavailable()) {
+              <span data-testid="org-profile-last-updated-unavailable">{{ unavailableValue }}</span>
+            } @else {
+              {{ r.updatedAt ? (r.updatedAt | date: 'mediumDate') : '—' }}
+            }
           </span>
           @if (canEdit()) {
             <p-button label="Edit Profile" severity="primary" [outlined]="true" data-testid="org-profile-edit-button" (onClick)="enterEditMode()" />
@@ -130,7 +164,9 @@
     <section class="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="org-profile-addresses">
       <div class="rounded-lg border border-gray-200 bg-white p-6" data-testid="org-profile-billing-address-card">
         <h2 class="text-sm font-semibold text-gray-900">Billing Address</h2>
-        @if (addresses()?.billingAddress; as addr) {
+        @if (billingAddressUnavailable()) {
+          <p class="mt-2 text-sm text-gray-500" data-testid="org-profile-billing-address-unavailable">{{ unavailableValue }}</p>
+        } @else if (addresses()?.billingAddress; as addr) {
           <p class="mt-2 text-sm text-gray-700">{{ addr.line1 }}</p>
           <p class="text-sm text-gray-700">{{ addr.city }}, {{ addr.stateProvince }} {{ addr.postalCode }}</p>
           <p class="text-sm text-gray-700">{{ addr.country }}</p>

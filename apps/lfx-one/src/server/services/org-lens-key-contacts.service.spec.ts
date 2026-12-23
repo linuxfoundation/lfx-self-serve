@@ -5,6 +5,7 @@ import type { KeyContactDoc, KeyContactEmployee, ProjectMembershipIndexedDoc } f
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SYNTHETIC_ORG_ACCOUNT_ID } from '../../../e2e/fixtures/mock-data/synthetic-org.mock';
+import { MicroserviceError } from '../errors';
 
 const { fetchAllQueryResourcesMock, proxyRequestMock, proxyRequestWithResponseMock, invalidatePerUserCache, evictPerUserOrgFetch, getEffectiveUsername } =
   vi.hoisted(() => ({
@@ -309,5 +310,169 @@ describe('OrgLensKeyContactsService — a key-contact write drops the caller’s
 
     expect(invalidatePerUserCache).not.toHaveBeenCalled();
     expect(evictPerUserOrgFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', () => {
+  const body = {
+    contactType: 'representative',
+    email: 'new@lfx-partner.example',
+    firstName: 'New',
+    lastName: 'Person',
+  } as never;
+  const previous = contact({ uid: 'kc-old', role: 'Representative/Voting Contact', first_name: 'Old', last_name: 'Holder', email: 'old@lfx-partner.example' });
+  const OLD = 'create:old@lfx-partner.example';
+  const NEW = 'create:new@lfx-partner.example';
+
+  interface StubOptions {
+    snapshot?: KeyContactDoc;
+    createFails?: boolean;
+    restoreFails?: boolean;
+    // DELETE commits upstream but still reports an error.
+    deleteFailsAfterCommit?: boolean;
+    // DELETE fails and nothing is removed.
+    deleteFailsNoop?: boolean;
+    // The BFF stops waiting on the DELETE (transport timeout) while it is still in flight upstream.
+    deleteTimesOutInFlight?: boolean;
+    // The follow-up read cannot tell whether the contact exists.
+    existenceCheckFails?: boolean;
+  }
+
+  // Records the order of writes; the create is rejected while the old holder is still present, as member-service does.
+  function stubWrites(opts: StubOptions = {}): string[] {
+    const writes: string[] = [];
+    let oldHolderPresent = true;
+    let reads = 0;
+    proxyRequestWithResponseMock.mockImplementation(async () => {
+      reads += 1;
+      // The first read is the snapshot; later reads are the existence check after a failed DELETE.
+      if (reads > 1 && opts.existenceCheckFails) throw new Error('indexer unavailable');
+      if (reads > 1 && !oldHolderPresent) throw new MicroserviceError('not found', 404, 'NOT_FOUND');
+      return { headers: { etag: '"1"' }, data: opts.snapshot ?? previous };
+    });
+    proxyRequestMock.mockImplementation(
+      async (_req: unknown, _service: string, _path: string, method: string, params: { type?: string }, data?: { email?: string }) => {
+        if (method === 'DELETE') {
+          writes.push('delete');
+          if (opts.deleteFailsNoop) throw new Error('upstream unavailable');
+          if (opts.deleteTimesOutInFlight) throw new MicroserviceError('Request timeout after 30000ms', 408, 'TIMEOUT', { transportFailure: true });
+          oldHolderPresent = false;
+          if (opts.deleteFailsAfterCommit) throw new Error('post-commit failure');
+          return undefined;
+        }
+        if (method === 'POST') {
+          writes.push(`create:${data?.email}`);
+          if (oldHolderPresent) throw new Error('Representative/Voting Contact is limited to 1 per membership');
+          if (opts.createFails && data?.email === 'new@lfx-partner.example') throw new Error('upstream unavailable');
+          if (opts.restoreFails && data?.email === 'old@lfx-partner.example') throw new Error('restore failed');
+          return { uid: 'kc-created', role: 'Representative/Voting Contact', status: 'Active', email: data?.email };
+        }
+        return { resources: params?.type === 'project_membership' ? [membership()] : [] };
+      }
+    );
+    return writes;
+  }
+
+  function replace(): Promise<unknown> {
+    return new OrgLensKeyContactsService().replaceKeyContact(req, ORG, 'cncf', 'kc-old', body);
+  }
+
+  function rosterDrops(): number {
+    return invalidatePerUserCache.mock.calls.filter((c) => (c as unknown as string[])[0] === 'org-people-dir:v7:roster').length;
+  }
+
+  beforeEach(() => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: unknown, page: (token?: string) => Promise<{ resources?: unknown[] }>) => {
+      const response = await page(undefined);
+      return response.resources ?? [];
+    });
+  });
+
+  it('removes the old holder before creating the new one so the role cap is not hit', async () => {
+    const writes = stubWrites();
+
+    const row = (await replace()) as { people: { personId: string }[] };
+
+    expect(writes).toEqual(['delete', NEW]);
+    expect(row.people.map((p) => p.personId)).toEqual(['kc-created']);
+  });
+
+  it('drops the cached roster again after the create, the final write', async () => {
+    stubWrites();
+
+    await replace();
+
+    // After the delete and after the create.
+    expect(rosterDrops()).toBeGreaterThanOrEqual(2);
+    const lastDrop = invalidatePerUserCache.mock.invocationCallOrder.at(-1) ?? 0;
+    const createOrder = proxyRequestMock.mock.invocationCallOrder[proxyRequestMock.mock.calls.findIndex((c) => c[3] === 'POST')];
+    expect(lastDrop).toBeGreaterThan(createOrder);
+  });
+
+  it('restores the old holder and asks for a reload when the create fails', async () => {
+    const writes = stubWrites({ createFails: true });
+
+    await expect(replace()).rejects.toThrow(/restored under a new record.*Reload/);
+
+    expect(writes).toEqual(['delete', NEW, OLD]);
+  });
+
+  it('asks for a reload when the create fails and the old holder cannot be restored', async () => {
+    const writes = stubWrites({ createFails: true, restoreFails: true });
+
+    await expect(replace()).rejects.toThrow(/could not be restored.*Reload/);
+
+    expect(writes).toEqual(['delete', NEW, OLD]);
+  });
+
+  it('refuses before deleting when the snapshot is too incomplete to restore', async () => {
+    const writes = stubWrites({ snapshot: contact({ uid: 'kc-old', role: 'Representative/Voting Contact', first_name: 'Old', last_name: '', email: '' }) });
+
+    await expect(replace()).rejects.toThrow(/record is incomplete/);
+
+    expect(writes).toEqual([]);
+  });
+
+  it('restores from the first emails[] entry when the primary email is absent', async () => {
+    const writes = stubWrites({ createFails: true, snapshot: { ...previous, email: undefined, emails: ['old@lfx-partner.example'] } });
+
+    await expect(replace()).rejects.toThrow(/restored under a new record/);
+
+    expect(writes).toEqual(['delete', NEW, OLD]);
+  });
+
+  it('keeps going when the DELETE errors after the old holder was removed', async () => {
+    const writes = stubWrites({ deleteFailsAfterCommit: true });
+
+    await expect(replace()).resolves.toBeDefined();
+
+    expect(writes).toEqual(['delete', NEW]);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('rethrows the DELETE error without creating when the old holder is still there', async () => {
+    const writes = stubWrites({ deleteFailsNoop: true });
+
+    await expect(replace()).rejects.toThrow('upstream unavailable');
+
+    expect(writes).toEqual(['delete']);
+  });
+
+  it('asks for a reload when the DELETE times out, even though the contact still reads as present', async () => {
+    const writes = stubWrites({ deleteTimesOutInFlight: true });
+
+    await expect(replace()).rejects.toThrow(/could not be confirmed/);
+
+    expect(writes).toEqual(['delete']);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('asks for a reload when a failed DELETE cannot be confirmed either way', async () => {
+    const writes = stubWrites({ deleteFailsAfterCommit: true, existenceCheckFails: true });
+
+    await expect(replace()).rejects.toThrow(/could not be confirmed/);
+
+    expect(writes).toEqual(['delete']);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
   });
 });

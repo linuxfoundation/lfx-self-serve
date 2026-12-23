@@ -9,13 +9,14 @@ import { TagComponent } from '@components/tag/tag.component';
 import { HEALTH_METRICS_TRAINING_CERTIFICATION_DEFAULT_SUMMARY } from '@lfx-one/shared/constants';
 import { formatCurrency, formatNumber, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { EducationCategoryRow, MarketingKeyInsight, MarketingRecommendedAction, TrainingCertificationSummaryResponse } from '@lfx-one/shared/interfaces';
 
 @Component({
   selector: 'lfx-education-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, CurrencyPipe, DecimalPipe, DrawerModule, TagComponent],
+  imports: [ButtonComponent, CardComponent, CurrencyPipe, DecimalPipe, DrawerModule, DrawerOverlayDirective, TagComponent],
   templateUrl: './education-drawer.component.html',
 })
 export class EducationDrawerComponent {

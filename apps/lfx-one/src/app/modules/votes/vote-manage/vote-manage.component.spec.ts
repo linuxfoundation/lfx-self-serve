@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { ApplicationRef, ChangeDetectionStrategy, Component, PLATFORM_ID, signal } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { FormArray, FormGroup } from '@angular/forms';
+import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationEnd, Router } from '@angular/router';
+import { VOTE_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import { CommitteeMember, Vote } from '@lfx-one/shared/interfaces';
 import { getDefaultVoteCloseDate, toZonedDateCarrier } from '@lfx-one/shared/utils';
@@ -53,6 +54,7 @@ describe('VoteManageComponent', () => {
     getVote: Mock;
     fetchVote: Mock;
     createVote: Mock;
+    getVoteEtag: Mock;
     updateVote: Mock;
     enableVote: Mock;
     beginSpeculativeCreate: Mock;
@@ -133,6 +135,7 @@ describe('VoteManageComponent', () => {
       getVote: vi.fn().mockImplementation((id: string) => fetchVote(id)),
       fetchVote,
       createVote: vi.fn().mockReturnValue(of(unenrichedVote())),
+      getVoteEtag: vi.fn().mockReturnValue(null),
       updateVote: vi.fn().mockReturnValue(of(unenrichedVote())),
       enableVote: vi.fn().mockReturnValue(of({ uid: VOTE_UID, status: 'active' })),
       beginSpeculativeCreate: vi.fn().mockReturnValue(of(unenrichedVote())),
@@ -433,7 +436,7 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
       expect(voteServiceMock.confirmSpeculativeVote).not.toHaveBeenCalled();
       expect(capturedConfirmation).toBeNull(); // no confirmation dialog in edit mode
-      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }));
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }), null);
       expect(voteServiceMock.enableVote).toHaveBeenCalledWith(VOTE_UID);
       expect(voteServiceMock.markVoteOpened).toHaveBeenCalledWith(VOTE_UID);
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
@@ -915,6 +918,7 @@ describe('VoteManageComponent', () => {
     // re-creation — pin it so a refactor of this subscribe can't silently drop it.
     it.each([
       ['a non-generic poll type', sourceVote({ poll_type: PollType.CONDORCET_IRV })],
+      ['a Meek STV source, now creatable but still a ranked clone (#6630)', sourceVote({ poll_type: PollType.MEEK_STV, num_winners: 3 })],
       ['a pseudo-anonymous source', sourceVote({ pseudo_anonymity: true })],
     ])('refuses to clone %s: warns and leaves the form blank and enabled', async (_label, unsupportedSource) => {
       fetchVote.mockReturnValue(of(unsupportedSource));
@@ -926,21 +930,33 @@ describe('VoteManageComponent', () => {
     });
 
     // #4075: majority is not in isRankedPollType's allowlist, so it's exactly as representable by
-    // this plain (non-ranked, non-anonymous) form as a generic poll — it must remain clonable.
-    it('clones a majority-poll-type source successfully: no warning, form patched', async () => {
-      fetchVote.mockReturnValue(of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID })));
+    // this plain (non-ranked, non-anonymous) form as a generic poll — it must remain clonable. Since #6303
+    // it clones as Majority, keeping its quorum and winning threshold.
+    it('clones a majority-poll-type source as Majority with its rules: no warning, form patched (#6303)', async () => {
+      // A real clone route carries ?clone= in the snapshot too, which keeps initPollTypeFromQuery from re-seeding plurality.
+      routeMock.snapshot.queryParamMap = convertToParamMap({ clone: CLONE_SOURCE_UID });
+      fetchVote.mockReturnValue(
+        of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID, quorum_percentage: 60, winning_threshold_percentage: 75 }))
+      );
       const fixture = await createComponent();
+      const form = fixture.componentInstance.form();
 
       expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot clone' }));
-      expect(fixture.componentInstance.form().get('title')?.value).toBe('Copy of Original board election');
-      expect(fixture.componentInstance.form().disabled).toBe(false);
+      expect(form.get('title')?.value).toBe('Copy of Original board election');
+      expect(form.disabled).toBe(false);
+      expect(form.get('poll_type')?.value).toBe(PollType.MAJORITY);
+      expect(form.get('quorum_percentage')?.value).toBe('custom');
+      expect(form.get('quorum_percentage_custom')?.value).toBe(60);
+      expect(form.get('winning_threshold_percentage')?.value).toBe(75);
     });
 
-    it.each(['save', 'open'])('can %s a majority clone as a new plurality vote', async (action) => {
+    it.each(['save', 'open'])('can %s a majority clone as a new Majority vote with its rules (#6303)', async (action) => {
       routeMock.snapshot.queryParamMap = convertToParamMap({ clone: CLONE_SOURCE_UID });
       activeContext.set({ uid: PROJECT_UID, slug: PROJECT_SLUG });
       getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
-      fetchVote.mockReturnValue(of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID })));
+      fetchVote.mockReturnValue(
+        of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID, quorum_percentage: 60, winning_threshold_percentage: 75 }))
+      );
       const fixture = await createComponent();
       const form = fixture.componentInstance.form();
       form.get('eligible_participants')?.setValue('all');
@@ -949,16 +965,17 @@ describe('VoteManageComponent', () => {
       (question.get('options') as FormArray).at(0).setValue('Yes');
       (question.get('options') as FormArray).at(1).setValue('No');
       await TestBed.inject(ApplicationRef).whenStable();
+      const majorityRequest = { poll_type: PollType.MAJORITY, quorum_percentage: 60, winning_threshold_percentage: 75 };
 
       if (action === 'save') {
         fixture.componentInstance.onSaveAsDraft();
-        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.GENERIC }));
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining(majorityRequest));
       } else {
         const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
         fixture.componentInstance.onSubmit();
         expect(confirm).toHaveBeenCalled();
         confirm.mock.calls.at(-1)?.[0].accept?.();
-        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.GENERIC }));
+        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining(majorityRequest));
       }
       expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Voting method unavailable' }));
     });
@@ -1470,8 +1487,10 @@ describe('VoteManageComponent', () => {
 
     it.each([
       ['condorcet_irv', PollType.CONDORCET_IRV],
+      ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
+      ['majority', PollType.MAJORITY],
       ['generic', PollType.GENERIC],
-      ['meek_stv', PollType.GENERIC],
+      ['meek_stv', PollType.MEEK_STV],
       ['bogus', PollType.GENERIC],
     ])('seeds only enabled methods from ?poll_type=%s on create', async (param, expected) => {
       setQueryParams({ poll_type: param });
@@ -1501,6 +1520,19 @@ describe('VoteManageComponent', () => {
       expect(control.disabled).toBe(true);
     });
 
+    it('keeps an existing Instant Runoff vote’s method and ranked questions in edit mode, locked (#2936)', async () => {
+      setRouteMode(VOTE_UID);
+      setQueryParams({ poll_type: 'condorcet_irv' });
+      fetchVote.mockReturnValue(of({ ...rankedVote(), poll_type: PollType.INSTANT_RUNOFF_VOTE } as Vote));
+      const fixture = await createComponent();
+      const form = fixture.componentInstance.form();
+      const options = ((form.get('questions') as FormArray).at(0) as FormGroup).get('options') as FormArray;
+
+      expect(form.get('poll_type')?.value).toBe(PollType.INSTANT_RUNOFF_VOTE);
+      expect(form.get('poll_type')?.disabled).toBe(true);
+      expect(options.value).toEqual(['Alice', 'Bob']);
+    });
+
     it('saves a new Condorcet draft with ranked questions', async () => {
       const fixture = await createFilled();
       fixture.componentInstance.onSaveAsDraft();
@@ -1527,8 +1559,45 @@ describe('VoteManageComponent', () => {
       expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Voting method unavailable' }));
     });
 
+    it('saves a new Instant Runoff draft with ranked questions (#2936)', async () => {
+      const fixture = await createFilled(PollType.INSTANT_RUNOFF_VOTE);
+      fixture.componentInstance.onSaveAsDraft();
+
+      expect(voteServiceMock.createVote).toHaveBeenCalledWith(
+        expect.objectContaining({ poll_type: PollType.INSTANT_RUNOFF_VOTE, poll_questions: [expect.objectContaining({ type: 'multiple_choice' })] })
+      );
+      expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Voting method unavailable' }));
+    });
+
+    it('opens a new Instant Runoff vote with ranked questions after confirmation (#2936)', async () => {
+      const fixture = await createFilled(PollType.INSTANT_RUNOFF_VOTE);
+      fixture.componentInstance.onSubmit();
+
+      const request = expect.objectContaining({
+        poll_type: PollType.INSTANT_RUNOFF_VOTE,
+        poll_questions: [expect.objectContaining({ type: 'multiple_choice' })],
+      });
+      expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledWith(request);
+      expect(capturedConfirmation).not.toBeNull();
+      capturedConfirmation!.accept!();
+      expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(request);
+      expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Voting method unavailable' }));
+    });
+
+    it('opens a new Instant Runoff vote with a two-member group without counting eligible voters (#2936)', async () => {
+      getCommitteeMembers.mockReturnValue(of(members(2)));
+      const fixture = await createFilled(PollType.INSTANT_RUNOFF_VOTE);
+
+      expect(getCommitteeMembers).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.eligibleVoterCountState().status).toBe('idle');
+      expect(fixture.componentInstance.canGoNext()).toBe(true);
+
+      fixture.componentInstance.onSubmit();
+      expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.INSTANT_RUNOFF_VOTE }));
+    });
+
     it.each(['onSubmit', 'onSaveAsDraft'] as const)('blocks unsupported methods at %s even if the form is set programmatically', async (action) => {
-      const fixture = await createFilled(PollType.MEEK_STV);
+      const fixture = await createFilled('ranked_pairs' as PollType);
 
       fixture.componentInstance[action]();
 
@@ -1545,7 +1614,10 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledTimes(1);
       expect(capturedConfirmation).not.toBeNull();
 
-      fixture.componentInstance.form().get('poll_type')?.setValue(PollType.MEEK_STV);
+      fixture.componentInstance
+        .form()
+        .get('poll_type')
+        ?.setValue('ranked_pairs' as PollType);
       capturedConfirmation!.accept!();
 
       expect(voteServiceMock.confirmSpeculativeVote).not.toHaveBeenCalled();
@@ -1564,6 +1636,34 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.updateVote.mock.calls[0][1].poll_questions.map((question: { type: string }) => question.type)).toEqual(['multiple_choice']);
       expect(voteServiceMock.enableVote).toHaveBeenCalledWith(VOTE_UID);
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
+    });
+
+    it.each(['onSaveAsDraft', 'onSubmit'] as const)('tells the user the vote changed, and saves nothing, when %s is refused as stale (412)', async (action) => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.updateVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+      const fixture = await createComponent();
+
+      fixture.componentInstance[action]();
+
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: VOTE_STALE_WRITE_MESSAGE }));
+      expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.submitting()).toBe(false);
+    });
+
+    it('sends the ETag the vote was loaded with as If-Match, 0 included, even if the vote is read again before saving', async () => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.getVoteEtag.mockReturnValue('0');
+      const fixture = await createComponent();
+      voteServiceMock.getVoteEtag.mockReturnValue('9'); // a later read of the same vote must not change what this form sends
+
+      fixture.componentInstance.onSaveAsDraft();
+
+      expect(voteServiceMock.getVoteEtag).toHaveBeenCalledWith(VOTE_UID);
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.anything(), '0');
     });
 
     it('requires a complete roster before counting eligible voters for an existing Condorcet draft', async () => {
@@ -1610,7 +1710,7 @@ describe('VoteManageComponent', () => {
 
       expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'error', count: null });
       expect(consoleError).toHaveBeenCalledWith(
-        'Failed to count eligible voters for a Condorcet IRV group',
+        "Failed to count eligible voters for a vote's group",
         expect.objectContaining({ committeeUid: COMMITTEE_UID, message: '503' })
       );
       consoleError.mockRestore();
@@ -1641,6 +1741,53 @@ describe('VoteManageComponent', () => {
       expect(fixture.componentInstance.canGoNext()).toBe(true);
     });
 
+    it('counts eligible voters for a Majority vote (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(of(members(3)));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
+    });
+
+    it('keeps Next enabled while a Majority count loads (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(new Subject<CommitteeMember[]>().asObservable());
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState().status).toBe('loading');
+      expect(fixture.componentInstance.canGoNext()).toBe(true);
+    });
+
+    it('keeps Next enabled when a Majority count fails (#6488)', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      getCommitteeMembers.mockReturnValue(throwError(() => new Error('503')));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'error', count: null });
+      expect(fixture.componentInstance.canGoNext()).toBe(true);
+      consoleError.mockRestore();
+    });
+
+    it('opens a Majority vote with fewer than three eligible voters (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(of(members(2)));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.meetsVoterMinimum()).toBe(true);
+      fixture.componentInstance.onSubmit();
+
+      expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY }));
+      expect(capturedConfirmation).not.toBeNull();
+    });
+
+    it('keeps one fetch when switching Condorcet to Majority on the same group (#6488)', async () => {
+      const fixture = await createFilled();
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
+
+      fixture.componentInstance.form().get('poll_type')?.setValue(PollType.MAJORITY);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
+    });
+
     it('refuses to open a new Condorcet vote below the minimum but still saves a draft', async () => {
       getCommitteeMembers.mockReturnValue(of(members(2)));
       const fixture = await createFilled();
@@ -1668,6 +1815,419 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.updateVote).toHaveBeenCalledTimes(1);
       expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
       expect(voteServiceMock.createVote).not.toHaveBeenCalled();
+    });
+
+    describe('Majority rules (#6303)', () => {
+      const majorityVote = (rules: Partial<Vote> = {}) =>
+        ({
+          ...rankedVote(),
+          name: 'Majority draft',
+          poll_type: PollType.MAJORITY,
+          poll_questions: [
+            {
+              question_id: 'q1',
+              prompt: 'Who should chair the board?',
+              type: 'multiple_choice',
+              choices: [
+                { choice_id: 'c1', choice_text: 'Alice' },
+                { choice_id: 'c2', choice_text: 'Bob' },
+              ],
+            },
+          ],
+          ...rules,
+        }) as Vote;
+
+      it('starts a new Majority vote at no quorum and a 50% threshold', async () => {
+        setQueryParams({ poll_type: 'majority' });
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('poll_type')?.value).toBe(PollType.MAJORITY);
+        expect(form.get('quorum_percentage')?.value).toBeNull();
+        expect(form.get('winning_threshold_percentage')?.value).toBe(50);
+      });
+
+      it('saves a new Majority draft with its rules and single-choice questions', async () => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        const form = fixture.componentInstance.form();
+        form.get('quorum_percentage')?.setValue('custom');
+        form.get('quorum_percentage_custom')?.setValue(60);
+        form.get('winning_threshold_percentage')?.setValue('custom');
+        form.get('winning_threshold_percentage_custom')?.setValue(66);
+        fixture.componentInstance.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(
+          expect.objectContaining({
+            poll_type: PollType.MAJORITY,
+            quorum_percentage: 60,
+            winning_threshold_percentage: 66,
+            poll_questions: [expect.objectContaining({ type: 'single_choice' })],
+          })
+        );
+      });
+
+      it('opens a new Majority vote with its rules after confirmation, omitting a rule set to None', async () => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        fixture.componentInstance.form().get('winning_threshold_percentage')?.setValue(75);
+        fixture.componentInstance.onSubmit();
+        capturedConfirmation!.accept!();
+
+        const request = voteServiceMock.confirmSpeculativeVote.mock.calls[0][0];
+        expect(request).toMatchObject({ poll_type: PollType.MAJORITY, winning_threshold_percentage: 75 });
+        expect('quorum_percentage' in request).toBe(false);
+        // The Majority count is advisory (#6488): fetched for the quorum hint, never a gate on opening.
+        expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([0, null, 150, 50.5])('blocks Next and Save as Draft on an invalid custom value (%j)', async (custom) => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        const form = fixture.componentInstance.form();
+        expect(fixture.componentInstance.canGoNext()).toBe(true);
+
+        form.get('quorum_percentage')?.setValue('custom');
+        form.get('quorum_percentage_custom')?.setValue(custom);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(form.errors?.['majorityRules']).toEqual({ quorum: true });
+        expect(fixture.componentInstance.canGoNext()).toBe(false);
+        fixture.componentInstance.onSaveAsDraft();
+        expect(voteServiceMock.createVote).not.toHaveBeenCalled();
+        expect(form.get('quorum_percentage_custom')?.touched).toBe(true);
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(false);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot save draft' }));
+
+        form.get('quorum_percentage_custom')?.setValue(60);
+        fixture.componentInstance.onSaveAsDraft();
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY, quorum_percentage: 60 }));
+
+        form.get('poll_type')?.setValue(PollType.GENERIC);
+        await TestBed.inject(ApplicationRef).whenStable();
+        expect(fixture.componentInstance.canGoNext()).toBe(true);
+      });
+
+      it('hydrates a custom 60% quorum in edit mode and resends both rules on update, never poll_type', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 60, winning_threshold_percentage: 50 })));
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('poll_type')?.disabled).toBe(true);
+        expect(form.get('quorum_percentage')?.value).toBe('custom');
+        expect(form.get('quorum_percentage_custom')?.value).toBe(60);
+        expect(form.get('winning_threshold_percentage')?.value).toBe(50);
+
+        fixture.componentInstance.onSaveAsDraft();
+        const draftRequest = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(draftRequest).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 50 });
+        expect('poll_type' in draftRequest).toBe(false);
+        expect(draftRequest.poll_questions.map((question: { type: string }) => question.type)).toEqual(['single_choice']);
+      });
+
+      it('keeps a stored threshold by refusing to save a draft whose Custom threshold becomes invalid', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+        expect(form.get('winning_threshold_percentage')?.value).toBe('custom');
+
+        form.get('winning_threshold_percentage_custom')?.setValue(null);
+        fixture.componentInstance.onSaveAsDraft();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot save draft' }));
+      });
+
+      it.each(['quorum_percentage', 'winning_threshold_percentage'])('returns an edited draft to Basics when %s is invalid on Open', async (control) => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 60, winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const component = fixture.componentInstance;
+        const form = component.form();
+        component.goToStep(3);
+        vi.mocked(TestBed.inject(Router).navigate).mockClear();
+        form.get(`${control}_custom`)?.setValue(null);
+
+        component.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get(`${control}_custom`)?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot open vote' }));
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step: 1 }, queryParamsHandling: 'merge' });
+      });
+
+      it('resends the rules when an existing Majority draft is opened', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 25 })));
+        const fixture = await createComponent();
+
+        fixture.componentInstance.onSubmit();
+
+        expect(voteServiceMock.updateVote).toHaveBeenCalledTimes(1);
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request.quorum_percentage).toBe(25);
+        expect('winning_threshold_percentage' in request).toBe(false);
+        expect('poll_type' in request).toBe(false);
+      });
+    });
+
+    describe('Meek STV seats (#6630)', () => {
+      const createMeekStateOnly = async (options: string[] = ['Alice', 'Bob', 'Carol', 'Dan']) => {
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const component = fixture.componentInstance;
+        fillValidForm(component, PollType.MEEK_STV);
+        const optionsArray = ((component.form().get('questions') as FormArray).at(0) as FormGroup).get('options') as FormArray;
+        optionsArray.clear();
+        options.forEach((option) => optionsArray.push(new FormControl(option, { nonNullable: true })));
+        component.form().updateValueAndValidity();
+        await TestBed.inject(ApplicationRef).whenStable();
+        return component;
+      };
+      const setSeats = async (component: VoteManageComponent, seats: number | null) => {
+        component.form().get('num_winners')?.setValue(seats);
+        await TestBed.inject(ApplicationRef).whenStable();
+      };
+      const meekVote = (overrides: Partial<Vote> = {}) =>
+        ({
+          ...rankedVote(),
+          name: 'Board election',
+          poll_type: PollType.MEEK_STV,
+          num_winners: 3,
+          poll_questions: [
+            {
+              question_id: 'q1',
+              prompt: 'Who should join the board?',
+              type: 'multiple_choice',
+              choices: ['Alice', 'Bob', 'Carol', 'Dan'].map((text, index) => ({ choice_id: `c${index}`, choice_text: text })),
+            },
+          ],
+          ...overrides,
+        }) as Vote;
+
+      beforeEach(() => getCommitteeMembers.mockReturnValue(of(members(5))));
+
+      it('defaults Seats to fill to 2 and keeps an entered count across a method switch', async () => {
+        const component = await createMeekStateOnly();
+        const form = component.form();
+        expect(form.get('num_winners')?.value).toBe(2);
+
+        await setSeats(component, 3);
+        form.get('poll_type')?.setValue(PollType.GENERIC);
+        form.get('poll_type')?.setValue(PollType.MEEK_STV);
+
+        expect(form.get('num_winners')?.value).toBe(3);
+      });
+
+      it('saves a Meek STV draft with its seat count', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+      });
+
+      it('opens a Meek STV vote with its seat count after confirmation', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.onSubmit();
+        capturedConfirmation!.accept!();
+
+        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+      });
+
+      it('never sends a seat count after switching to another method', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.form().get('poll_type')?.setValue(PollType.CONDORCET_IRV);
+        component.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledTimes(1);
+        expect(voteServiceMock.createVote.mock.calls[0][0]).not.toHaveProperty('num_winners');
+      });
+
+      it('hydrates an edited draft and resends its seat count on update', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('num_winners')?.value).toBe(3);
+        form.get('num_winners')?.setValue(2);
+        fixture.componentInstance.onSaveAsDraft();
+
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request.num_winners).toBe(2);
+        expect('poll_type' in request).toBe(false);
+      });
+
+      it('pads an edited draft to its stored seat count when Seats to fill is invalid', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote({ num_winners: 5 })));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        fixture.componentInstance.form().get('num_winners')?.setValue(null);
+        fixture.componentInstance.onSaveAsDraft();
+
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request).not.toHaveProperty('num_winners');
+        expect(request.poll_questions[0].choices.map((choice: { choice_text: string }) => choice.choice_text)).toEqual([
+          'Alice',
+          'Bob',
+          'Carol',
+          'Dan',
+          'Option 1',
+        ]);
+      });
+
+      it.each([1, 51, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
+        const component = await createMeekStateOnly();
+        expect(component.canGoNext()).toBe(true);
+
+        await setSeats(component, seats);
+        expect(component.form().errors?.['meekStvSeats']).toEqual({ range: true });
+        expect(component.canGoNext()).toBe(false);
+
+        component.onSaveAsDraft();
+        expect(voteServiceMock.createVote).toHaveBeenCalledTimes(1);
+        expect(voteServiceMock.createVote.mock.calls[0][0]).toMatchObject({ poll_type: PollType.MEEK_STV });
+        expect(voteServiceMock.createVote.mock.calls[0][0]).not.toHaveProperty('num_winners');
+      });
+
+      it.each([
+        ['as many eligible voters as seats', () => of(members(3)), 'loaded', false],
+        ['one more eligible voter than seats', () => of(members(4)), 'loaded', true],
+        ['a failed member fetch', () => throwError(() => new Error('503')), 'error', true],
+        ['a pending member fetch', () => new Subject<CommitteeMember[]>().asObservable(), 'loading', false],
+      ])('Step 1 with 3 seats and %s', async (_label, response, status, valid) => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        getCommitteeMembers.mockImplementation(response);
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+
+        expect(component.eligibleVoterCountState().status).toBe(status);
+        expect(component.meetsVoterMinimum()).toBe(valid);
+        expect(component.canGoNext()).toBe(valid);
+        consoleError.mockRestore();
+      });
+
+      it('blocks step 2 and explains it when a question has no more options than seats', async () => {
+        const component = await createMeekStateOnly(['Alice', 'Bob', 'Carol']);
+        await setSeats(component, 3);
+        component.goToStep(2);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(component.form().errors?.['meekStvSeats']).toEqual({ options: [1] });
+        expect(component.seatsOptionsMessage()).toBe(
+          'Seats to fill is 3, so every question needs at least 4 options. Add options to question 1 or lower Seats to fill.'
+        );
+        expect(component.canGoNext()).toBe(false);
+
+        component.form().get('poll_type')?.setValue(PollType.CONDORCET_IRV);
+        await TestBed.inject(ApplicationRef).whenStable();
+        expect(component.seatsOptionsMessage()).toBeNull();
+      });
+
+      it.each([
+        ['an out-of-range seat count', { num_winners: 51 }, 'Seats to fill must be a whole number from 2 to 50.', 1],
+        [
+          'a question with too few options',
+          { num_winners: 4 },
+          'Seats to fill is 4, so every question needs at least 5 options. Add options to question 1 or lower Seats to fill.',
+          2,
+        ],
+      ])('refuses to open an edited draft with %s and returns to the step to fix', async (_label, change, detail, step) => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const component = fixture.componentInstance;
+        component.goToStep(3);
+        vi.mocked(TestBed.inject(Router).navigate).mockClear();
+        component.form().patchValue(change);
+
+        component.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot open vote', detail }));
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step }, queryParamsHandling: 'merge' });
+      });
+
+      it.each([
+        [3, 3, 'Lower Seats to fill or choose a group with more voters.'],
+        [2, 2, 'Choose a group with more voters.'],
+      ])('explains a voter shortfall from the Review button with %s seats and %s voters', async (seats, count, action) => {
+        const eligibleMembers$ = new Subject<CommitteeMember[]>();
+        getCommitteeMembers.mockReturnValue(eligibleMembers$);
+        setRouteMode(VOTE_UID);
+        setQueryParams({ step: '3' });
+        fetchVote.mockReturnValue(of(meekVote({ num_winners: seats })));
+        const fixture = TestBed.createComponent(VoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        fixture.detectChanges();
+        const component = fixture.componentInstance;
+        const button = fixture.nativeElement.querySelector('[data-testid="vote-manage-submit-btn"] button') as HTMLButtonElement;
+
+        expect(button).not.toBeNull();
+        expect(component.eligibleVoterCountState().status).toBe('loading');
+        expect(button.disabled).toBe(true);
+        button.click();
+        expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot open vote' }));
+
+        eligibleMembers$.next(members(count));
+        eligibleMembers$.complete();
+        await TestBed.inject(ApplicationRef).whenStable();
+        fixture.detectChanges();
+        expect(component.meetsVoterMinimum()).toBe(false);
+        expect(button.disabled).toBe(false);
+
+        component.confirmingOpenVote.set(true);
+        fixture.detectChanges();
+        expect(button.disabled).toBe(true);
+        component.confirmingOpenVote.set(false);
+        component.submitting.set(true);
+        fixture.detectChanges();
+        expect(button.disabled).toBe(true);
+        component.submitting.set(false);
+        fixture.detectChanges();
+        button.click();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step: 1 }, queryParamsHandling: 'merge' });
+        expect(messageAdd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            summary: 'Cannot open vote',
+            detail: `Seats to fill must be lower than the ${count} eligible voters in this group. ${action}`,
+          })
+        );
+      });
+
+      it('keeps the Condorcet IRV minimum at 3 whatever the seat count', async () => {
+        getCommitteeMembers.mockReturnValue(of(members(3)));
+        const fixture = await createFilled(PollType.CONDORCET_IRV);
+        fixture.componentInstance.form().get('num_winners')?.setValue(9);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(fixture.componentInstance.meetsVoterMinimum()).toBe(true);
+        expect(fixture.componentInstance.form().errors?.['meekStvSeats']).toBeUndefined();
+      });
+
+      it('shows no seat toast when an edited Condorcet IRV draft below its minimum is opened', async () => {
+        getCommitteeMembers.mockReturnValue(of(members(2)));
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(rankedVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(fixture.componentInstance.meetsVoterMinimum()).toBe(false);
+        expect(fixture.componentInstance.blocksOpenForVoterMinimum()).toBe(true);
+        fixture.componentInstance.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot open vote' }));
+      });
     });
   });
 });

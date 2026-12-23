@@ -1,0 +1,115 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-tile-panel-shell
+  heading="Projects"
+  [subtitle]="data.companyName + ' participates in'"
+  icon="fa-light fa-code"
+  iconClass="bg-blue-100 text-blue-700"
+  [total]="total"
+  [definition]="definition"
+  [chips]="chips"
+  footerLabel="View all on Projects page"
+  [footerLink]="data.footerLink">
+  <lfx-ui-search-input placeholder="Search projects or foundations" ariaLabel="Search projects" [value]="search()" (valueChange)="setSearch($event)" />
+  <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+    <span>Influence</span>
+    @for (chip of chips; track chip.label) {
+      <button
+        type="button"
+        class="rounded-full border px-2 py-0.5 hover:bg-gray-100"
+        [class.border-blue-600]="influenceFilter() === chip.label"
+        [class.border-gray-200]="influenceFilter() !== chip.label"
+        [attr.aria-pressed]="influenceFilter() === chip.label"
+        (click)="toggleInfluence(chip.label)">
+        {{ chip.label }}
+      </button>
+    }
+    <span class="ml-auto">Sort by</span>
+    <button
+      type="button"
+      class="rounded px-2 py-1 hover:bg-gray-100"
+      [class.font-semibold]="sort() === 'commits'"
+      [attr.aria-pressed]="sort() === 'commits'"
+      (click)="setSort('commits')">
+      Commits
+    </button>
+    <button
+      type="button"
+      class="rounded px-2 py-1 hover:bg-gray-100"
+      [class.font-semibold]="sort() === 'contributors'"
+      [attr.aria-pressed]="sort() === 'contributors'"
+      (click)="setSort('contributors')">
+      Contributors
+    </button>
+    <button
+      type="button"
+      class="rounded px-2 py-1 hover:bg-gray-100"
+      [class.font-semibold]="sort() === 'name'"
+      [attr.aria-pressed]="sort() === 'name'"
+      (click)="setSort('name')">
+      Name
+    </button>
+  </div>
+  @if (allRows.length === 0) {
+    <lfx-ui-empty-state heading="No projects" [description]="data.companyName + ' has no projects on its foundations yet.'" size="small" />
+  } @else if (filtered().length === 0) {
+    <lfx-ui-empty-state heading="No projects match" description="Try a different search or influence." size="small" />
+  } @else {
+    <table class="w-full text-sm" data-testid="projects-panel-table">
+      <thead>
+        <tr class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">
+          <th class="py-2 font-medium">Project</th>
+          <th class="py-2 text-right font-medium">
+            Maint.
+            <button
+              type="button"
+              class="ml-1 inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+              [lfxUiTooltip]="maintainersDefinition"
+              aria-label="How maintainers are counted">
+              <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+            </button>
+          </th>
+          <th class="py-2 text-right font-medium">Contrib.</th>
+          <th class="py-2 text-right font-medium">
+            Commits (12 mo)
+            <button
+              type="button"
+              class="ml-1 inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+              [lfxUiTooltip]="commitsDefinition"
+              aria-label="How commits are counted">
+              <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+            </button>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of pageRows(); track row.key) {
+          <tr class="border-b border-gray-100" [attr.data-testid]="'projects-panel-row-' + (row.projectSlug || row.projectId)">
+            <td class="py-2">
+              <span class="inline-flex items-start gap-2">
+                <span
+                  class="mt-1.5 inline-block h-2 w-2 flex-shrink-0 rounded-full"
+                  [class]="dot[row.influence]"
+                  role="img"
+                  [attr.aria-label]="row.influence + ' influence'"></span>
+                <span class="flex flex-col">
+                  @if (row.link; as link) {
+                    <a [routerLink]="link" (click)="closeForNavigation()" class="text-gray-900 hover:text-blue-700 hover:underline">{{ row.projectName }}</a>
+                  } @else {
+                    <span class="text-gray-900">{{ row.projectName }}</span>
+                  }
+                  <span class="text-xs text-gray-500">{{ row.foundationName }}</span>
+                </span>
+              </span>
+            </td>
+            <td class="py-2 text-right text-gray-700">{{ row.maintainers === null ? '—' : (row.maintainers | number) }}</td>
+            <td class="py-2 text-right text-gray-700">{{ row.contributors | number }}</td>
+            <td class="py-2 text-right text-gray-700">{{ row.commits | number }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <lfx-ui-pagination [pageSize]="pageSize" [total]="filtered().length" [page]="page()" (pageChange)="page.set($event)" />
+  }
+</lfx-tile-panel-shell>

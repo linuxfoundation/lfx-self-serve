@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 
-import { getFormationPipeline } from '../controllers/formation-pipeline.controller';
+import { getFormationPipeline, getFormationPipelineSummary } from '../controllers/formation-pipeline.controller';
 
 const router = Router();
 
@@ -12,5 +12,7 @@ const router = Router();
 // `team:formation` or `team:lf-staff` membership is the guard, enforced in the service before any upstream
 // read — deliberately not `requireAuditor`.
 router.get('/', getFormationPipeline);
+// One project's expected launch and Formation Lead, by uid, for the per-project formation page. Same guard as above.
+router.get('/:projectUid/summary', getFormationPipelineSummary);
 
 export default router;

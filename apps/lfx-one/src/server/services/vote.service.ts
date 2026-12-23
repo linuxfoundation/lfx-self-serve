@@ -5,6 +5,8 @@ import {
   MIN_VIABLE_REQUEST_BUDGET_MS,
   VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT,
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
+  VOTE_GROUP_FILTER_MAX,
+  HTTP_HEADERS,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -13,12 +15,17 @@ import {
   VOTE_SUMMARY_PRECHECK_FAILED,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_READ_BUDGET_MS,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_SUMMARY_SEND_FAILED,
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
+  ApiRequestOptions,
   CreateVoteRequest,
   CreateVoteResponseRequest,
   EnableVoteResponse,
@@ -40,10 +47,14 @@ import {
   VoteLinkBallot,
   VoteLinkBallotRequest,
   VoteLinkResponseRequest,
+  VoteListOutcomeEntry,
+  VoteListOutcomesResponse,
   VoteListResponse,
   VoteReminderRecipient,
   VoteResponseDetail,
-  VoteStatusCounts,
+  VoteAwaitingVotesSummary,
+  VoteBelowQuorumSummary,
+  VoteStatusCountsResponse,
   VoteSummary,
   VoteParticipationVoter,
   VoteSummaryEmailContext,
@@ -55,15 +66,27 @@ import {
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildVoteGroupFilterClauses,
+  buildVoteListOutcome,
+  countVoteListOutcomeStates,
   compareVotesByRecency,
+  sortVotesBySort,
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
+  collectVoteSummaryAttention,
+  collectVoteSummaryFollowUps,
+  getVoteQuorumProgress,
+  isVoteBelowQuorumClosingSoon,
   isVoteClosingSoon,
+  isVoteSort,
+  matchesVotePollTypeFilter,
   normalizePollStatus,
+  normalizeVotePollType,
   partitionVoteSummaryRecipients,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
+  toVoteAwaitingVotesSummary,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import { VOTE_SUMMARY_EMAIL_CONCURRENCY } from '../constants';
@@ -72,10 +95,11 @@ import { AuthorizationError, BaseApiError, ConflictError, MicroserviceError, Res
 import { fetchEntityProject, toEntityProjectFields } from '../helpers/entity-project-enrichment.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { settleInBatches } from '../helpers/settle-in-batches.helper';
+import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
+import { settleWithConcurrency } from '../helpers/settle-with-concurrency.helper';
 import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-response.helper';
 import { renderVoteSummaryEmail } from '../helpers/vote-summary-email.helper';
-import { assertVoteWrite } from '../helpers/vote-write-access.helper';
+import { assertVoteWrite, getVoteWriteAccess } from '../helpers/vote-write-access.helper';
 import { isImpersonating } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { EmailService } from './email.service';
@@ -208,28 +232,48 @@ export class VoteService {
    * Client `page_size`/`page_token`/`order` never go upstream: `page_token` is the BFF's own opaque
    * `offset:<n>` cursor (clients already treat the token as opaque) and `order` is the legacy param
    * the query-service ignores. `filters`/`filters_or`/`parent`/`tags`/`name` still narrow the
-   * drained set upstream, except a recognized `status:<PollStatus>` filter: that predicate runs
-   * locally with the same status normalization as the summary and the status-tab counts (#3687). Ordering holds across pagination and filters.
+   * drained set upstream, except a recognized `status:<PollStatus>` or `poll_type:<PollType>` filter:
+   * those predicates run locally with the same status normalization as the summary and the status-tab
+   * counts (#3687) and the same Voting Type normalization as the table (#6361), so a legacy vote with
+   * no `poll_type` still matches Plurality. Ordering holds across pagination and filters.
    * Recently-opened interplay (GH-2730/GH-1558 review): a vote opened inside
-   * the index-lag window still reads `disabled` in the drained set, so the status tier places it after
-   * the active block and the client's `mergeRecentlyOpenedVotes` rebadge can't reposition it (or
-   * surface it on page 1 when more than a page of active votes exists). Accepted: tier-2's
-   * `creation_time`-desc puts a just-created vote first within its tier, the carrier TTL (30 s) bounds
-   * the window, and reconciling client carrier state pre-sort would bleed optimistic UI state into
-   * this endpoint's contract. `includeProject` (default true) enriches the returned slice with
+   * the index-lag window can still read `disabled` in the drained set. In recency order the status
+   * tier places it after the active block; tier-2's `creation_time`-desc puts a just-created vote
+   * first within its tier. Client overlays cannot surface an indexed row assigned to another page.
+   * The carrier TTL (30 s) bounds the window; reconciling client carrier state pre-sort would bleed
+   * optimistic UI state into this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568)
+   * replaces recency with `compareVotesBySort` over the same drained set before pagination; it never
+   * goes upstream, and an unrecognized value is a 400. `recently_closed` (#6939) reads the request's single `nowMs` to
+   * decide whether a past `end_time` is a trusted closure time. Callers that omit it (group feed, committee
+   * activity) keep recency order. The client's `mergeRecentlyCreatedVotes` inserts missing live
+   * carriers on page 1 only. Management dashboards reapply their selected sort after both carrier
+   * overlays, without changing indexed page membership/cursors or globally re-paginating extras.
+   * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
+   * Multi-group lists (#6971) send one `filters_or=committee_name:<name>` clause per group (up to
+   * `VOTE_GROUP_FILTER_MAX`); the query service ORs those clauses and ANDs them with every other
+   * filter, so status and Voting Type stripping still apply. `filters_or` must be one clause or a list
+   * of nonblank `field:value` clauses: an object-shaped value (bracketed keys such as `filters_or[a]=`)
+   * is a 400 rather than an `[object Object]` term upstream.
    */
   public async getVotes(req: Request, query: Record<string, unknown> = {}, options: { includeProject?: boolean } = {}): Promise<VoteListResponse> {
     const { includeProject = true } = options;
     logger.debug(req, 'get_votes', 'Starting vote fetch', {
       query_params: Object.keys(query),
     });
+    this.assertFilterClauseList(query, 'filters_or', 'get_votes');
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, ...upstreamParams } = query;
+    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, sort, ...upstreamParams } = query;
     if (closingSoon !== undefined && closingSoon !== 'true' && closingSoon !== 'false') {
       throw ServiceValidationError.forField('closing_soon', 'Expected a single true or false value', { operation: 'get_votes', service: 'vote_service' });
+    }
+    if (sort !== undefined && !isVoteSort(sort)) {
+      throw ServiceValidationError.forField('sort', `Expected a single value of ${Object.values(VoteSort).join(', ')}`, {
+        operation: 'get_votes',
+        service: 'vote_service',
+      });
     }
 
     // Unscoped calls drain the entire vote index and re-sort per request (GH-1558 review) — every
@@ -241,7 +285,8 @@ export class VoteService {
 
     const scoped = await this.fetchScopedIndexedVotes(req, upstreamParams);
     const nowMs = Date.now();
-    const sorted = (closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped).sort(compareVotesByRecency);
+    const filtered = closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped;
+    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : sortVotesBySort(filtered, sort, nowMs);
 
     const pageSize = this.parseVoteListPageSize(rawPageSize);
     const offset = this.parseVoteListOffset(rawPageToken);
@@ -263,29 +308,134 @@ export class VoteService {
       has_more_pages: !!pageToken,
     });
 
-    return { data: votes, page_token: pageToken, ...(closingSoon === 'true' && { total_records: sorted.length }) };
+    return { data: votes, page_token: pageToken, sort_as_of: nowMs, ...(closingSoon === 'true' && { total_records: sorted.length }) };
   }
 
-  /** Complete management scope; no personal participation lookup or project enrichment. */
-  public async getVotesSummary(req: Request, parent: string, group?: string): Promise<VoteSummary> {
-    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(group && { filters: [`committee_name:${group}`] }) });
+  /**
+   * Complete management scope; no personal participation lookup or project enrichment. `groups` narrow it with the same
+   * `buildVoteGroupFilterClauses` clauses as status-counts (one group: `filters`; several: `filters_or`), so the summary can
+   * cover the redesigned list's multi-group scope.
+   * @description `below_quorum_closing_soon` (#6781) lists the open votes below quorum that close within `VOTE_DEADLINE_SOON_DAYS` of
+   * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). `closing_soon_awaiting_votes` (#6223) lists open
+   * votes of every type that close within that window and still miss voters (`collectVoteSummaryAttention`). Only votes the caller can
+   * manage are named: one batched writer check runs on the union of every list's candidates, skipped when there are none; a failed check
+   * counts as no access. `draft_votes` and `recently_closed_votes` (#7445, `collectVoteSummaryFollowUps`) list the drafts, oldest save
+   * first, and the votes closed within `VOTE_RESULTS_READY_DAYS`, newest first, from that same check. `closing_soon_unmanaged` counts
+   * the closing-soon candidates that check dropped, so a partial manager is never told all is quiet about votes they cannot act on. It, `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous
+   * aggregates over every open vote in scope.
+   */
+  public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
+    const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
+    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(filters && { filters }), ...(filtersOr && { filters_or: filtersOr }) });
     const nowMs = Date.now();
+    const attention = collectVoteSummaryAttention(votes, nowMs);
+    const followUps = collectVoteSummaryFollowUps(votes, nowMs);
+    // One writer check over every vote a list could name (#6223): below quorum (#6781), closing soon and missing voters, drafts or recent closes (#7445).
+    const candidateUids = new Set(
+      [
+        ...votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs)),
+        ...attention.closingSoonCandidates,
+        ...followUps.drafts,
+        ...followUps.recentlyClosed,
+      ].map((vote) => vote.uid)
+    );
+    const candidates = votes.filter((vote) => candidateUids.has(vote.uid));
+    const managed = candidates.length
+      ? (await this.accessCheckService.addAccessToResources(req, candidates, 'vote')).filter((vote) => vote.writer === true)
+      : [];
+    const managedUids = new Set(managed.map((vote) => vote.uid));
+    const belowQuorum = managed
+      .filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs))
+      .flatMap((vote): VoteBelowQuorumSummary[] => {
+        const progress = getVoteQuorumProgress(vote, nowMs);
+        if (!progress) return [];
+        return [
+          {
+            uid: vote.uid,
+            name: vote.name,
+            end_time: vote.end_time,
+            quorum_percentage: progress.required,
+            votes_needed: progress.votersNeeded,
+            not_responded: progress.notResponded,
+          },
+        ];
+      })
+      .sort((a, b) => Date.parse(a.end_time) - Date.parse(b.end_time) || (a.uid < b.uid ? -1 : Number(a.uid > b.uid)));
+
+    const closingSoonAwaiting = attention.closingSoonCandidates.flatMap((vote): VoteAwaitingVotesSummary[] => {
+      const entry = managedUids.has(vote.uid) ? toVoteAwaitingVotesSummary(vote, nowMs) : null;
+      return entry ? [entry] : [];
+    });
+    const closingSoonUnmanaged = attention.closingSoonCandidates.filter((vote) => !managedUids.has(vote.uid)).length;
+    const draftVotes = followUps.drafts.filter((vote) => managedUids.has(vote.uid));
+    const recentlyClosedVotes = followUps.recentlyClosed.filter((vote) => managedUids.has(vote.uid));
+
+    logger.debug(req, 'get_votes_summary', 'Collected the votes the next-step banner can name', {
+      candidate_count: candidates.length,
+      managed_count: belowQuorum.length,
+      closing_soon_awaiting_count: closingSoonAwaiting.length,
+      closing_soon_unmanaged_count: closingSoonUnmanaged,
+      draft_count: draftVotes.length,
+      recently_closed_count: recentlyClosedVotes.length,
+    });
+
     return {
       active_votes: votes.filter((vote) => normalizePollStatus(vote.status) === PollStatus.ACTIVE).length,
       closing_soon: votes.filter((vote) => isVoteClosingSoon(vote, nowMs)).length,
       as_of: new Date(nowMs).toISOString(),
+      below_quorum_closing_soon: belowQuorum,
+      closing_soon_awaiting_votes: closingSoonAwaiting,
+      closing_soon_unknown_counts: attention.closingSoonUnknownCounts,
+      closing_soon_unmanaged: closingSoonUnmanaged,
+      open_turnout: attention.openTurnout,
+      next_close_time: attention.nextCloseTime,
+      draft_votes: draftVotes,
+      recently_closed_votes: recentlyClosedVotes,
     };
   }
 
   /**
    * Per-status totals for the votes table's status tabs (#3687) over the complete management scope,
-   * narrowed by the same `name` search and Group filter the list sends. One drain replaces a count
+   * narrowed by the same `name` search, Group filter and Voting Type (#6361) the list sends. One drain replaces a count
    * request per tab, and bucketing with `countVotesByStatus` keeps each count equal to its tab's
-   * normalized list total. No project enrichment: only `status` is read.
+   * normalized list total. No project enrichment: only `status` is read. `groups` come from
+   * `buildVoteGroupFilterClauses` (#6971): one group sends the same `filters` clause as before, two or
+   * more send `filters_or` — the clauses a multi-group list/count request sends.
    */
-  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string): Promise<VoteStatusCounts> {
-    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(name && { name }), ...(group && { filters: [`committee_name:${group}`] }) });
-    return countVotesByStatus(votes);
+  public async getVoteStatusCounts(
+    req: Request,
+    parent: string,
+    name?: string,
+    groups: readonly string[] = [],
+    pollType?: PollType,
+    closedVoteUids: readonly string[] = []
+  ): Promise<VoteStatusCountsResponse> {
+    const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
+    const votes = await this.fetchScopedIndexedVotes(req, {
+      parent,
+      ...(name && { name }),
+      ...(filters && { filters }),
+      ...(filtersOr && { filters_or: filtersOr }),
+    });
+    const scopedVotes = votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType));
+    const counts = countVotesByStatus(scopedVotes);
+    if (closedVoteUids.length === 0) return counts;
+    // Keep totals search-filtered, but a search-excluded close still needs authoritative index evidence.
+    // Reuse the snapshot when it contains every tracked ID; otherwise drain the same authorized membership without name search.
+    let reconciliationVotes = scopedVotes;
+    if (name && closedVoteUids.some((uid) => !scopedVotes.some((vote) => vote.uid === uid))) {
+      const membershipVotes = await this.fetchScopedIndexedVotes(req, {
+        parent,
+        ...(filters && { filters }),
+        ...(filtersOr && { filters_or: filtersOr }),
+      });
+      // Counts and statuses for matching IDs must describe the same snapshot; supplement only missing IDs.
+      const searchedUids = new Set(scopedVotes.map((vote) => vote.uid));
+      reconciliationVotes = [...scopedVotes, ...membershipVotes.filter((vote) => !searchedUids.has(vote.uid) && matchesVotePollTypeFilter(vote, pollType))];
+    }
+    // Caller-supplied IDs never modify totals or expose votes outside this authorized membership.
+    const indexedStatuses = new Map(reconciliationVotes.map((vote) => [vote.uid, normalizePollStatus(vote.status)]));
+    return { ...counts, indexed_statuses: Object.fromEntries(closedVoteUids.map((uid) => [uid, indexedStatuses.get(uid) ?? null])) };
   }
 
   /**
@@ -332,16 +482,18 @@ export class VoteService {
   }
 
   /**
-   * Fetches the count of votes based on query parameters
+   * Fetches the count of votes based on query parameters. Accepts the same multi-group
+   * `filters_or` clauses and shape guard as `getVotes` (#6971).
    */
   public async getVotesCount(req: Request, query: Record<string, unknown> = {}): Promise<number> {
     logger.debug(req, 'get_votes_count', 'Fetching vote count', {
       query_params: Object.keys(query),
     });
+    this.assertFilterClauseList(query, 'filters_or', 'get_votes_count');
 
-    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do);
-    // an exact upstream count would miss them.
-    if (this.getRecognizedStatusFilter(query)) {
+    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do) and
+    // Voting Type filters count legacy missing-type votes as Plurality; an exact upstream count would miss both.
+    if (this.getRecognizedStatusFilter(query) || this.getRecognizedPollTypeFilter(query)) {
       // Count is scope-wide even if a caller supplies list pagination parameters.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { page_size: _pageSize, page_token: _pageToken, ...scope } = query;
@@ -362,14 +514,31 @@ export class VoteService {
   /**
    * Fetches a single vote by UID. `includeProject` enriches the payload with the vote's project fields
    * (slug/name/is_foundation) so clients can reconcile project context from the vote itself.
+   * `onEtag` receives the vote's ETag (its revision) when upstream sends one; response headers are read only then.
+   * `requestOptions` (e.g. a shared `deadlineAt`, #7344) applies to the plain vote read; no caller combines it with the other options.
    */
-  public async getVoteById(req: Request, voteUid: string, options: { includeProject?: boolean; includeWriter?: boolean } = {}): Promise<Vote> {
-    const { includeProject = false, includeWriter = false } = options;
+  public async getVoteById(
+    req: Request,
+    voteUid: string,
+    options: { includeProject?: boolean; includeWriter?: boolean; onEtag?: (etag: string) => void; requestOptions?: ApiRequestOptions } = {}
+  ): Promise<Vote> {
+    const { includeProject = false, includeWriter = false, onEtag, requestOptions } = options;
     logger.debug(req, 'get_vote_by_id', 'Fetching vote by ID', {
       vote_uid: voteUid,
     });
 
-    const vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'GET');
+    const votePath = `/votes/${this.encodeVoteUid(voteUid)}`;
+    let vote: Vote;
+    if (onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<Vote>(req, 'LFX_V2_SERVICE', votePath, 'GET');
+      vote = upstream.data;
+      const etag = this.readEtag(upstream.headers);
+      if (etag !== undefined) {
+        onEtag(etag);
+      }
+    } else {
+      vote = await this.getUpstream<Vote>(req, votePath, requestOptions);
+    }
 
     if (!vote || !vote.uid) {
       throw new ResourceNotFoundError('Vote', voteUid, {
@@ -422,13 +591,23 @@ export class VoteService {
   }
 
   /**
-   * Updates a vote directly via microservice proxy
+   * Updates a vote directly via microservice proxy.
+   * @description `ifMatch` is the ETag the caller's edit form was built from; upstream refuses the write with 412 if the
+   * vote changed since. Without one the update stays unconditional, which is also what happens before ITX serves ETags.
    */
-  public async updateVote(req: Request, voteUid: string, voteData: UpdateVoteRequest): Promise<Vote> {
+  public async updateVote(req: Request, voteUid: string, voteData: UpdateVoteRequest, ifMatch?: string): Promise<Vote> {
     const sanitizedPayload = logger.sanitize({ voteData });
     logger.debug(req, 'update_vote', 'Updating vote payload', sanitizedPayload);
 
-    const vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'PUT', undefined, voteData);
+    const vote = await this.microserviceProxy.proxyRequest<Vote>(
+      req,
+      'LFX_V2_SERVICE',
+      `/votes/${this.encodeVoteUid(voteUid)}`,
+      'PUT',
+      undefined,
+      voteData,
+      this.ifMatchHeaders(ifMatch)
+    );
 
     return vote;
   }
@@ -557,87 +736,69 @@ export class VoteService {
    * results are fetched — and always gets comments as text only, in text order.
    */
   public async getVoteResults(req: Request, voteUid: string, options: { canWrite: boolean }): Promise<VoteResultsResponse> {
-    logger.debug(req, 'get_vote_results', 'Fetching vote results', { vote_uid: voteUid, can_write: options.canWrite });
+    return (await this.readVoteResults(req, voteUid, options)).results;
+  }
 
-    const path = `/votes/${this.encodeVoteUid(voteUid)}/results`;
-    let vote: Vote;
-    let results: VoteResultsResponse;
-    if (options.canWrite) {
-      [vote, results] = await Promise.all([
-        this.getVoteById(req, voteUid),
-        this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET'),
-      ]);
-    } else {
-      vote = await this.getVoteById(req, voteUid);
-      await this.assertVoterCanReadResults(req, voteUid, vote);
-      results = await this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET');
-    }
+  /**
+   * Compact outcomes of closed votes for the redesigned votes list (#6221), one entry per uid in request order.
+   * @description One strict `vote#writer` lookup covers every uid (a failed lookup is the same 503 `ACCESS_CHECK_UNAVAILABLE` as
+   * the results route); each vote then goes through the exact results path and gate of {@link getVoteResults},
+   * `VOTE_LIST_OUTCOMES_CONCURRENCY` at a time, and is reduced by the shared `buildVoteListOutcome`, so neither comments nor raw
+   * tallies leave the server. A vote that has not ended, that the gate refuses (403/404) or whose read fails is `unavailable`
+   * without failing the batch.
+   *
+   * The whole request, access check included, shares one `VOTE_LIST_OUTCOMES_BUDGET_MS` deadline and each vote gets at most
+   * `VOTE_LIST_OUTCOME_READ_BUDGET_MS` of it (#7344). Upstream calls past either limit are aborted; votes not read in time are
+   * `unavailable`, and an access check that runs out of time is the 503 above.
+   * @param voteUids - Unique, validated vote uids
+   */
+  public async getVoteOutcomes(req: Request, voteUids: readonly string[]): Promise<VoteListOutcomesResponse> {
+    const deadlineAt = Date.now() + VOTE_LIST_OUTCOMES_BUDGET_MS;
+    const writerAccess = await getVoteWriteAccess(req, voteUids, 'get_vote_outcomes', { deadlineAt });
 
-    // The API client maps an empty response body to null; a 200 with no payload is anomalous
-    // (the upstream results contract always returns a body), so fail loudly — passing null
-    // through would emit a 200 that the vote detail page renders as a genuine zero-response vote
-    // ("No responses yet") instead of its error state.
-    if (!results) {
-      throw new MicroserviceError('Vote results response body was empty', 502, 'VOTE_RESULTS_EMPTY', {
-        operation: 'get_vote_results',
-        service: 'vote_service',
-        path,
+    const settled = await settleWithConcurrency(
+      voteUids,
+      VOTE_LIST_OUTCOMES_CONCURRENCY,
+      async (uid): Promise<VoteListOutcomeEntry> => {
+        const requestOptions: ApiRequestOptions = { deadlineAt: Math.min(deadlineAt, Date.now() + VOTE_LIST_OUTCOME_READ_BUDGET_MS) };
+        const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(uid) === true, requestOptions });
+        if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
+        return { uid, ...buildVoteListOutcome(vote, results) };
+      },
+      { deadlineAt }
+    );
+
+    let skippedCount = 0;
+
+    const outcomes = settled.map((result, index): VoteListOutcomeEntry => {
+      if (result.status === 'fulfilled') return result.value;
+      const uid = voteUids[index];
+      const reason: unknown = result.reason;
+      if (reason instanceof BatchDeadlineExceededError) {
+        // Never started: counted here and logged once below rather than once per vote.
+        skippedCount += 1;
+      } else if (reason instanceof BaseApiError && (reason.statusCode === 403 || reason.statusCode === 404)) {
+        logger.debug(req, 'get_vote_outcomes', 'Vote results not readable by this viewer', { vote_uid: uid, status_code: reason.statusCode });
+      } else {
+        logger.warning(req, 'get_vote_outcomes', 'Failed to read vote results for the list outcome', { vote_uid: uid, err: reason });
+      }
+      return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
+    });
+
+    if (skippedCount > 0) {
+      logger.warning(req, 'get_vote_outcomes', 'Ran out of time before reading every vote; the rest are unavailable', {
+        budget_ms: VOTE_LIST_OUTCOMES_BUDGET_MS,
+        vote_count: voteUids.length,
+        skipped_count: skippedCount,
       });
     }
 
-    // Fail closed: upstream always serializes the flag, so a missing value is treated as pseudo-anonymous (#3911).
-    const pseudoAnonymous = vote.pseudo_anonymity !== false;
-    if (pseudoAnonymous) {
-      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
-        return this.toHeldVoteResults(req, voteUid, results);
-      }
-
-      // Never infer "not held" from upstream: an ended vote with questions but no per-question
-      // results means upstream is still holding, and must not render as a zero-response vote.
-      if (results.results_held === true || (!results.poll_results?.length && (vote.poll_questions?.length ?? 0) > 0)) {
-        logger.warning(req, 'get_vote_results', 'Upstream is still holding results for an ended pseudo-anonymous vote', {
-          vote_uid: voteUid,
-          upstream_results_held: results.results_held === true,
-        });
-        return this.toHeldVoteResults(req, voteUid, results);
-      }
-    }
-
-    // Aggregate bound: the upstream results contract has no pagination, so cap each prompt's responses
-    // at N to keep the payload linear in prompt count rather than electorate size (defense against multi-MB
-    // payloads). Named votes keep the most recent N; pseudo-anonymous votes keep the first N in comment-text
-    // order. The pre-cap count is reported via total_responses so the UI can disclose truncation.
-    for (const commentResult of results?.comment_results ?? []) {
-      // Normalize to an array before touching length — this loop is the single aggregation point for
-      // comment results, so it is the cheapest place to stay robust if `responses` is ever missing (deploy-order skew).
-      const responses = commentResult.responses ?? [];
-      commentResult.total_responses = responses.length;
-      // A non-writer gets the same text-only payload on a named vote too (#4330): only vote managers
-      // may see who wrote each comment, so the identity is stripped here rather than in the browser.
-      if (pseudoAnonymous || !options.canWrite) {
-        // Text only: `vote_id` equals the vote_response uid other endpoints expose, and
-        // `vote_creation_time` / `abstained` (or recency order) could re-link a comment to its author.
-        commentResult.responses = sortCommentResponsesByText(responses.map((response) => ({ comment_text: response.comment_text }))).slice(
-          0,
-          VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
-        );
-        continue;
-      }
-      commentResult.responses =
-        responses.length > VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
-          ? sortCommentResponsesByRecency(responses).slice(0, VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT)
-          : responses;
-    }
-
-    logger.debug(req, 'get_vote_results', 'Completed vote results fetch', {
-      vote_uid: voteUid,
-      can_write: options.canWrite,
-      num_poll_results: results?.poll_results?.length ?? 0,
-      num_votes_cast: results?.num_votes_cast,
-      results_held: false,
+    logger.debug(req, 'get_vote_outcomes', 'Built vote list outcomes', {
+      vote_count: outcomes.length,
+      state_counts: countVoteListOutcomeStates(outcomes),
     });
 
-    return results;
+    return { outcomes };
   }
 
   /**
@@ -689,7 +850,7 @@ export class VoteService {
    * removed voter row carries `code: VOTE_VOTER_REMOVED_ERROR_CODE`; a missing row or one that is not RESPONDED
    * keeps the generic `NOT_FOUND`, since an index miss alone does not prove removal.
    */
-  public async updateMyVoteResponse(req: Request, voteUid: string, payload: UpdateMyVoteResponseRequest): Promise<void> {
+  public async updateMyVoteResponse(req: Request, voteUid: string, payload: UpdateMyVoteResponseRequest, ifMatch?: string): Promise<void> {
     const row = await this.getMyVoteResponse(req, voteUid);
     if (row?.voter_removed) {
       throw new ResourceNotFoundError('Vote ballot', voteUid, {
@@ -713,7 +874,7 @@ export class VoteService {
       answer_count: payload.user_vote_content?.length ?? 0,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', path, 'PUT', undefined, payload);
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', path, 'PUT', undefined, payload, this.ifMatchHeaders(ifMatch));
 
     logger.debug(req, 'update_my_vote_response', 'Ballot update accepted by upstream voting service', {
       vote_uid: voteUid,
@@ -1156,22 +1317,39 @@ export class VoteService {
    * Queries vote_response records by user_email and username using filters_or.
    */
   public async getMyVotes(req: Request): Promise<MyVotesResponse> {
-    let complete = true;
+    let responsesComplete = true;
     // Keep usable rows after a later-page failure, but never present them as exact counts.
     const responses = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, {
       onPartial: () => {
-        complete = false;
+        responsesComplete = false;
       },
     });
+    let complete = responsesComplete;
     const eligibleResponses = responses.filter((response) => !response.voter_removed);
 
     // Parent-vote keying mirrors fetchPendingVotes via the shared getParentVoteId rule (GH #2985):
     // `vote_uid` with its v1 alias `poll_id` as fallback. Without the fallback a poll_id-only
     // legacy row would appear in Pending Actions but vanish here.
-    const respondedVoteUids = new Set<string>();
+    // Tri-state per vote (#6940): any submitted row wins, then a row confirming an uncast ballot; with neither the response
+    // is unknown and stays undecorated, so an unexpected status never presents a possibly cast ballot as Not Voted.
+    const responseStatusByVote = new Map<string, VoteResponseStatus>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
-      if (id && r.vote_status === IndexedVoteResponseStatus.RESPONDED) respondedVoteUids.add(id);
+      if (!id || responseStatusByVote.get(id) === VoteResponseStatus.RESPONDED) continue;
+      const status = this.toMyVoteResponseStatus(r);
+      // An unread page may contain a submitted duplicate; only positive submission evidence survives a partial scan.
+      if (!responsesComplete && status === VoteResponseStatus.AWAITING_RESPONSE) continue;
+      if (status) responseStatusByVote.set(id, status);
+    }
+
+    // Viewer's latest ballot time per vote (#6220), from the identity-checked rows only. A partial scan may hide a later change,
+    // and Admin Mode never exposes submission times (mirrors getMyVoteResponse), so neither returns one.
+    const exposeSubmittedAt = responsesComplete && !isImpersonating(req);
+    const responseSubmittedAtByVote = new Map<string, number>();
+    for (const r of eligibleResponses) {
+      const id = getParentVoteId(r);
+      const submittedAt = this.latestSubmittedAt(r, id ? responseSubmittedAtByVote.get(id) : undefined);
+      if (id && submittedAt !== undefined) responseSubmittedAtByVote.set(id, submittedAt);
     }
 
     // Extract unique vote UIDs
@@ -1181,13 +1359,17 @@ export class VoteService {
       return { votes: [], complete };
     }
 
+    const respondedCount = [...responseStatusByVote.values()].filter((status) => status === VoteResponseStatus.RESPONDED).length;
     logger.debug(req, 'get_my_votes', 'Found user vote responses', {
       response_count: responses.length,
       unique_vote_count: voteUids.length,
-      responded_count: respondedVoteUids.size,
+      responded_count: respondedCount,
+      awaiting_count: responseStatusByVote.size - respondedCount,
+      unknown_response_count: voteUids.length - responseStatusByVote.size,
+      submitted_at_count: exposeSubmittedAt ? responseSubmittedAtByVote.size : 0,
     });
 
-    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view.
+    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view; an unknown response stays absent.
     const votes = await Promise.all(
       voteUids.map(async (uid): Promise<Vote | null> => {
         try {
@@ -1196,10 +1378,12 @@ export class VoteService {
             complete = false;
             return null;
           }
-          const decorated: Vote = {
-            ...vote,
-            response_status: respondedVoteUids.has(uid) ? VoteResponseStatus.RESPONDED : VoteResponseStatus.AWAITING_RESPONSE,
-          };
+          const responseStatus = responseStatusByVote.get(uid);
+          const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : vote;
+          const submittedAt = responseSubmittedAtByVote.get(uid);
+          if (exposeSubmittedAt && responseStatus === VoteResponseStatus.RESPONDED && submittedAt !== undefined) {
+            decorated.response_submitted_at = new Date(submittedAt).toISOString();
+          }
           return decorated;
         } catch (error) {
           // Stale invitations for deleted or inaccessible votes do not belong to the readable feed.
@@ -1222,30 +1406,40 @@ export class VoteService {
     return { votes: await this.enrichWithProjectMetadata(req, sorted), complete };
   }
 
-  /** POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream. */
-  public async getMyVoteResponse(req: Request, voteUid: string): Promise<MyVoteResponse | null> {
-    // Apply the shared parent-key rule and require a usable row id. A re-invitation's current
-    // row wins over historical removed rows, regardless of query-service ordering.
+  /**
+   * POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream.
+   * `requestOptions` (e.g. a shared `deadlineAt`, #7344) applies to every index read.
+   */
+  public async getMyVoteResponse(req: Request, voteUid: string, requestOptions?: ApiRequestOptions): Promise<MyVoteResponse | null> {
+    // Apply the shared parent-key rule and require a usable row id. Prefer a submitted current
+    // owned row, matching My Votes; any current invitation still wins over historical removed rows.
     const findMatch = (rows: IndexedVoteResponse[]): IndexedVoteResponse | undefined => {
       const matches = rows.filter((r) => getParentVoteId(r) === voteUid && (!!r?.uid || !!r?.vote_id));
-      return matches.find((r) => !r.voter_removed) ?? matches[0];
+      const current = matches.filter((r) => !r.voter_removed);
+      return current.find((r) => this.toMyVoteResponseStatus(r) === VoteResponseStatus.RESPONDED) ?? current[0] ?? matches[0];
     };
 
     // `filters` narrows on vote_uid at the index, avoiding a full-history scan per drawer open;
     // the helper's identity `filters_or` then disjuncts the user match. Both AND together.
     // Never classify a partial prefix as missing/removed: a current re-invitation may be on an unread page.
-    let match = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`], failOnPartial: true }));
+    let match = findMatch(
+      await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`], failOnPartial: true, requestOptions })
+    );
 
     // Legacy poll_id-only rows carry no `vote_uid` (GH #2985): fall back to a poll_id-scoped
     // query so a vote that surfaces in My Votes via the `getParentVoteId` fallback also resolves
     // here — otherwise the list/drawer divergence GH #2985 closed just moves one level down.
     // The query service supports a single `filters_or` group (spent on identity), so the two
-    // scoped queries run sequentially. Fall through when no current match exists: an owned
-    // foreign-vote row or a historical removed invitation must not hide a current legacy row.
-    if (!match || match.voter_removed) {
-      const legacyMatch = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true }));
-      if (!legacyMatch?.voter_removed) match = legacyMatch ?? match;
-      else match ??= legacyMatch;
+    // scoped queries run sequentially. An unsubmitted canonical invitation must not hide a
+    // submitted legacy ballot. Apply the same current/submitted precedence across both scopes,
+    // retaining the canonical match on ties and never preferring a removed submission.
+    if (!match || match.voter_removed || this.toMyVoteResponseStatus(match) !== VoteResponseStatus.RESPONDED) {
+      const legacyRows = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, {
+        filters: [`poll_id:${voteUid}`],
+        failOnPartial: true,
+        requestOptions,
+      });
+      match = findMatch(match ? [match, ...legacyRows] : legacyRows);
     }
 
     if (!match) return null;
@@ -1263,6 +1457,11 @@ export class VoteService {
       logger.warning(req, 'get_my_vote_response', 'vote_response row missing uid; falling back to vote_id', { vote_uid: voteUid, vote_id: match.vote_id });
       response.uid = match.vote_id;
     }
+    // Share My Votes' submitted-state contract before the Admin Mode projection drops submission timestamps.
+    // Only the identity-matched current row is normalized; ballot ownership and privacy guards still apply.
+    if (this.toMyVoteResponseStatus(match) === VoteResponseStatus.RESPONDED) {
+      response.vote_status = IndexedVoteResponseStatus.RESPONDED;
+    }
     // Admin Mode needs participation metadata, never a legacy index row's ballot content.
     // Named ballot inspection uses the privacy-checked my-ballot path instead.
     if (isImpersonating(req)) {
@@ -1277,7 +1476,7 @@ export class VoteService {
    * client, so on a pseudo-anonymous vote the caller still sees only their own ballot. The ballot is read from the
    * voting service rather than the query-service index, which omits ballot content on pseudo-anonymous votes.
    */
-  public async getMyVoteBallot(req: Request, voteUid: string): Promise<MyVoteBallot | null> {
+  public async getMyVoteBallot(req: Request, voteUid: string, options: { onEtag?: (etag: string) => void } = {}): Promise<MyVoteBallot | null> {
     const row = await this.getMyVoteResponse(req, voteUid);
     if (!row || row.voter_removed || row.vote_status !== IndexedVoteResponseStatus.RESPONDED) return null;
 
@@ -1292,12 +1491,16 @@ export class VoteService {
       }
     }
 
-    const detail = await this.microserviceProxy.proxyRequest<VoteResponseDetail>(
-      req,
-      'LFX_V2_SERVICE',
-      `/vote_responses/${encodeURIComponent(row.uid)}`,
-      'GET'
-    );
+    const ballotPath = `/vote_responses/${encodeURIComponent(row.uid)}`;
+    let detail: VoteResponseDetail;
+    let etag: string | undefined;
+    if (options.onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<VoteResponseDetail>(req, 'LFX_V2_SERVICE', ballotPath, 'GET');
+      detail = upstream.data;
+      etag = this.readEtag(upstream.headers);
+    } else {
+      detail = await this.microserviceProxy.proxyRequest<VoteResponseDetail>(req, 'LFX_V2_SERVICE', ballotPath, 'GET');
+    }
 
     if (!detail) {
       throw new MicroserviceError('Vote ballot response body was empty', 502, 'VOTE_BALLOT_EMPTY', {
@@ -1313,6 +1516,11 @@ export class VoteService {
         vote_response_uid: row.uid,
       });
       return null;
+    }
+
+    // Handed over only once the row is known to be this vote's own ballot, so a mismatched row never leaks its ETag.
+    if (etag !== undefined) {
+      options.onEtag?.(etag);
     }
 
     return {
@@ -1420,13 +1628,110 @@ export class VoteService {
     };
   }
 
+  /** GETs a voting-service path, passing request options only when the caller set them. */
+  private getUpstream<T>(req: Request, path: string, requestOptions?: ApiRequestOptions): Promise<T> {
+    return requestOptions
+      ? this.microserviceProxy.proxyRequest<T>(req, 'LFX_V2_SERVICE', path, 'GET', undefined, undefined, undefined, requestOptions)
+      : this.microserviceProxy.proxyRequest<T>(req, 'LFX_V2_SERVICE', path, 'GET');
+  }
+
+  /** Reads a vote and its results through the results gate described on {@link getVoteResults}. */
+  private async readVoteResults(
+    req: Request,
+    voteUid: string,
+    options: { canWrite: boolean; requestOptions?: ApiRequestOptions }
+  ): Promise<{ vote: Vote; results: VoteResultsResponse }> {
+    const { requestOptions } = options;
+    logger.debug(req, 'get_vote_results', 'Fetching vote results', { vote_uid: voteUid, can_write: options.canWrite });
+
+    const path = `/votes/${this.encodeVoteUid(voteUid)}/results`;
+    let vote: Vote;
+    let results: VoteResultsResponse;
+    if (options.canWrite) {
+      [vote, results] = await Promise.all([
+        this.getVoteById(req, voteUid, { requestOptions }),
+        this.getUpstream<VoteResultsResponse>(req, path, requestOptions),
+      ]);
+    } else {
+      vote = await this.getVoteById(req, voteUid, { requestOptions });
+      await this.assertVoterCanReadResults(req, voteUid, vote, requestOptions);
+      results = await this.getUpstream<VoteResultsResponse>(req, path, requestOptions);
+    }
+
+    // The API client maps an empty response body to null; a 200 with no payload is anomalous
+    // (the upstream results contract always returns a body), so fail loudly — passing null
+    // through would emit a 200 that the vote detail page renders as a genuine zero-response vote
+    // ("No responses yet") instead of its error state.
+    if (!results) {
+      throw new MicroserviceError('Vote results response body was empty', 502, 'VOTE_RESULTS_EMPTY', {
+        operation: 'get_vote_results',
+        service: 'vote_service',
+        path,
+      });
+    }
+
+    // Fail closed: upstream always serializes the flag, so a missing value is treated as pseudo-anonymous (#3911).
+    const pseudoAnonymous = vote.pseudo_anonymity !== false;
+    if (pseudoAnonymous) {
+      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
+        return { vote, results: this.toHeldVoteResults(req, voteUid, results) };
+      }
+
+      // Never infer "not held" from upstream: an ended vote with questions but no per-question
+      // results means upstream is still holding, and must not render as a zero-response vote.
+      if (results.results_held === true || (!results.poll_results?.length && (vote.poll_questions?.length ?? 0) > 0)) {
+        logger.warning(req, 'get_vote_results', 'Upstream is still holding results for an ended pseudo-anonymous vote', {
+          vote_uid: voteUid,
+          upstream_results_held: results.results_held === true,
+        });
+        return { vote, results: this.toHeldVoteResults(req, voteUid, results) };
+      }
+    }
+
+    // Aggregate bound: the upstream results contract has no pagination, so cap each prompt's responses
+    // at N to keep the payload linear in prompt count rather than electorate size (defense against multi-MB
+    // payloads). Named votes keep the most recent N; pseudo-anonymous votes keep the first N in comment-text
+    // order. The pre-cap count is reported via total_responses so the UI can disclose truncation.
+    for (const commentResult of results?.comment_results ?? []) {
+      // Normalize to an array before touching length — this loop is the single aggregation point for
+      // comment results, so it is the cheapest place to stay robust if `responses` is ever missing (deploy-order skew).
+      const responses = commentResult.responses ?? [];
+      commentResult.total_responses = responses.length;
+      // A non-writer gets the same text-only payload on a named vote too (#4330): only vote managers
+      // may see who wrote each comment, so the identity is stripped here rather than in the browser.
+      if (pseudoAnonymous || !options.canWrite) {
+        // Text only: `vote_id` equals the vote_response uid other endpoints expose, and
+        // `vote_creation_time` / `abstained` (or recency order) could re-link a comment to its author.
+        commentResult.responses = sortCommentResponsesByText(responses.map((response) => ({ comment_text: response.comment_text }))).slice(
+          0,
+          VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
+        );
+        continue;
+      }
+      commentResult.responses =
+        responses.length > VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
+          ? sortCommentResponsesByRecency(responses).slice(0, VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT)
+          : responses;
+    }
+
+    logger.debug(req, 'get_vote_results', 'Completed vote results fetch', {
+      vote_uid: voteUid,
+      can_write: options.canWrite,
+      num_poll_results: results?.poll_results?.length ?? 0,
+      num_votes_cast: results?.num_votes_cast,
+      results_held: false,
+    });
+
+    return { vote, results };
+  }
+
   /**
    * Non-writer results gate (#4330): the vote has ended, and the caller holds a `vote_response` row
    * for it that was not removed. Runs before upstream results are fetched, so a caller who fails it
    * never reaches the data. Mirrors the browser's `canVoterFetchVoteResults`, which never asks for
    * results outside these conditions, so a 403 here is only visible to direct API callers.
    */
-  private async assertVoterCanReadResults(req: Request, voteUid: string, vote: Vote): Promise<void> {
+  private async assertVoterCanReadResults(req: Request, voteUid: string, vote: Vote, requestOptions?: ApiRequestOptions): Promise<void> {
     if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
       throw new MicroserviceError('Results are available after the vote closes.', 403, 'FORBIDDEN', {
         operation: 'get_vote_results',
@@ -1435,7 +1740,7 @@ export class VoteService {
       });
     }
 
-    const mine = await this.getMyVoteResponse(req, voteUid);
+    const mine = await this.getMyVoteResponse(req, voteUid, requestOptions);
     if (!mine || mine.voter_removed) {
       throw new MicroserviceError("You do not have access to this vote's results.", 403, 'FORBIDDEN', {
         operation: 'get_vote_results',
@@ -1589,15 +1894,55 @@ export class VoteService {
     return typeof clause === 'string' && clause.startsWith('status:') ? normalizePollStatus(clause.slice('status:'.length)) : undefined;
   }
 
+  /** The first `poll_type:<x>` filter clause whose nonblank value normalizes to a known `PollType`, or null. */
+  private getRecognizedPollTypeFilter(query: Record<string, unknown>): PollType | null {
+    const rawFilters = query['filters'];
+    const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
+    for (const clause of filters) {
+      const pollType = this.parsePollTypeFilterClause(clause);
+      if (pollType) return pollType;
+    }
+    return null;
+  }
+
+  // A blank clause value stays an upstream term: only an explicit method selects the local predicate.
+  private parsePollTypeFilterClause(clause: unknown): PollType | undefined {
+    if (typeof clause !== 'string' || !clause.startsWith('poll_type:')) return undefined;
+    const value = clause.slice('poll_type:'.length);
+    return value.trim() ? normalizeVotePollType(value) : undefined;
+  }
+
+  /**
+   * Rejects a pass-through clause list that is neither one clause nor a list of nonblank `field:value`
+   * clauses (#6971). Express parses bracketed keys (`filters_or[a]=`) as an object, and the upstream
+   * client would serialize that as `[object Object]`, so it must fail loudly instead.
+   */
+  private assertFilterClauseList(query: Record<string, unknown>, key: 'filters_or', operation: string): void {
+    const value = query[key];
+    if (value === undefined) return;
+    const clauses: unknown[] = Array.isArray(value) ? value : [value];
+    const isClause = (clause: unknown): boolean => {
+      if (typeof clause !== 'string') return false;
+      const separator = clause.indexOf(':');
+      return separator > 0 && !!clause.slice(0, separator).trim() && !!clause.slice(separator + 1).trim();
+    };
+    if (clauses.length === 0 || !clauses.every(isClause)) {
+      throw ServiceValidationError.forField(key, `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonblank field:value clauses`, { operation, service: 'vote_service' });
+    }
+  }
+
   /** Offset pages and totals must reject incomplete scans rather than silently undercount. */
   private async fetchScopedIndexedVotes(req: Request, upstreamParams: Record<string, unknown>): Promise<Vote[]> {
     const status = this.getRecognizedStatusFilter(upstreamParams);
+    const pollType = this.getRecognizedPollTypeFilter(upstreamParams);
     const params = { ...upstreamParams };
-    if (status) {
-      // Preserve every other upstream filter, but do not discard mixed-case rows before normalization.
+    if (status || pollType) {
+      // Preserve every other upstream filter, but do not discard mixed-case or missing-type rows before normalization.
       const rawFilters = params['filters'];
       const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
-      const remaining = filters.filter((clause) => this.parseStatusFilterClause(clause) !== status);
+      const remaining = filters.filter(
+        (clause) => (!status || this.parseStatusFilterClause(clause) !== status) && (!pollType || this.parsePollTypeFilterClause(clause) !== pollType)
+      );
       if (remaining.length) params['filters'] = remaining;
       else delete params['filters'];
     }
@@ -1613,7 +1958,9 @@ export class VoteService {
       { failOnPartial: true }
     );
     const votes = drained.map((vote) => this.normalizeIndexedVote(req, vote));
-    return status ? votes.filter((vote) => normalizePollStatus(vote.status) === status) : votes;
+    return status || pollType
+      ? votes.filter((vote) => (!status || normalizePollStatus(vote.status) === status) && matchesVotePollTypeFilter(vote, pollType))
+      : votes;
   }
 
   /**
@@ -1700,11 +2047,34 @@ export class VoteService {
   }
 
   /**
-   * A row with a submission time, or marked `responded`, has been submitted — either one alone is
-   * enough, so a mismatch between them can't hide a ballot. ITX rewrites `vote_creation_time` on every ballot change.
+   * A row with a submission time, or marked `responded` or ITX's `ended`, has been submitted.
+   * An `ended` response is a ballot submitted before closure, even without a timestamp.
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
-    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED;
+    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED || row.vote_status === IndexedVoteResponseStatus.ENDED;
+  }
+
+  /**
+   * The later of `current` and this row's known indexed ballot time (#6220): a submitted row's parseable `vote_creation_time`.
+   * This does not independently verify the latest ballot edit. A row that is not submitted, or has no parseable time, leaves `current` unchanged.
+   */
+  private latestSubmittedAt(row: IndexedVoteResponse, current: number | undefined): number | undefined {
+    const submittedAt = this.isVoteResponseSubmitted(row) ? Date.parse(row.vote_creation_time ?? '') : Number.NaN;
+    if (!Number.isFinite(submittedAt)) return current;
+    return current === undefined ? submittedAt : Math.max(current, submittedAt);
+  }
+
+  /**
+   * The viewer's response on one of their own `vote_response` rows, for My Votes (#6940).
+   * @description Submitted rows, and ITX's `ended` (a ballot submitted before the vote closed), are RESPONDED.
+   * `awaiting_response` and `awaiting_response_but_poll_ended` confirm an uncast ballot. Anything else is unknown.
+   */
+  private toMyVoteResponseStatus(row: IndexedVoteResponse): VoteResponseStatus | undefined {
+    if (this.isVoteResponseSubmitted(row)) return VoteResponseStatus.RESPONDED;
+    if (row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE || row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED) {
+      return VoteResponseStatus.AWAITING_RESPONSE;
+    }
+    return undefined;
   }
 
   /**
@@ -1732,6 +2102,23 @@ export class VoteService {
       throw ServiceValidationError.forField('uid', 'Invalid vote UID', { operation: 'encode_vote_uid', service: 'vote_service' });
     }
     return encodeURIComponent(uid);
+  }
+
+  /**
+   * Reads the ETag off an upstream response's headers.
+   * @description The value is the record's revision, passed on exactly as upstream sent it. `0` is a real revision
+   * (a record nobody has written since revisions began), so it is only ever compared against `undefined`. Upstream
+   * sends none until its ITX revision change is deployed, which is how callers know to leave the write unconditional.
+   */
+  private readEtag(headers: Record<string, string> | undefined): string | undefined {
+    const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
+    return etag === undefined || etag === '' ? undefined : etag;
+  }
+
+  /** The `If-Match` header for an update. A weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private ifMatchHeaders(ifMatch: string | undefined): Record<string, string> | undefined {
+    const etag = ifMatch?.trim();
+    return etag && !etag.startsWith('W/') ? { [HTTP_HEADERS.IF_MATCH]: etag } : undefined;
   }
 
   /** Client-requested page size for getVotes' internal slicing — first value wins; missing/invalid → the default; capped at the upstream max so a client can't pull an unbounded slice in one response. */

@@ -1,0 +1,13 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-modal size="sm" [heading]="copy.header" data-testid="meeting-artifact-delete-modal">
+  <p class="copy-14 text-ui-neutral-600" data-testid="meeting-artifact-delete-message">{{ copy.message }}</p>
+
+  <ng-container modalActions>
+    <lfx-ui-button data-autofocus variant="secondary" [disabled]="busy()" (click)="cancel()" data-testid="meeting-artifact-delete-cancel">Cancel</lfx-ui-button>
+    <lfx-ui-button variant="danger" icon="fa-light fa-trash" [loading]="busy()" (click)="confirm()" data-testid="meeting-artifact-delete-confirm">{{
+      copy.acceptLabel
+    }}</lfx-ui-button>
+  </ng-container>
+</lfx-ui-modal>

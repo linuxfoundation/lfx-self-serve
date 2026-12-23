@@ -12,7 +12,7 @@ import { AccountContextService } from '../services/account-context.service';
  * Keeps a page that is single-organization *by definition* off a family roll-up, sending it to
  * that roll-up's home page, Memberships, instead (#4125, #4133).
  *
- * Three pages qualify. Organization Profile edits one `b2b_org` record, EasyCLA is about a
+ * Organization Profile edits one `b2b_org` record, EasyCLA is about a
  * corporate CLA, which belongs to one company, and Crowdfunding Donations reads
  * `/api/crowdfunding/org-donations`, which takes one `orgUid` — none has anything for a combined
  * view to render, and none ever will.
@@ -61,7 +61,7 @@ export const orgRollUpSingleOrgPageGuard: CanActivateFn = (route: ActivatedRoute
  * A corporate-signing return on the leftover mount: the EasyCLA page, reached at `/org/easycla/…`
  * with no `:orgSegment` above it, carrying a non-empty organization to adopt.
  */
-function isLegacyEasyclaReturn(route: ActivatedRouteSnapshot): boolean {
+export function isLegacyEasyclaReturn(route: ActivatedRouteSnapshot): boolean {
   if (!easyclaReturnOrgParam((name) => route.queryParamMap.get(name))?.trim()) {
     return false;
   }

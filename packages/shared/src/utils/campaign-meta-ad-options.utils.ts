@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS } from '../constants/campaign.constants';
+import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS, META_ATTRIBUTION_SETTING_CHOICES, META_EVENT_CONVERSION_EVENT } from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
   CampaignCapabilityReadState,
@@ -9,13 +9,16 @@ import type {
   MetaAdOptionKey,
   MetaAdOptions,
   MetaAdOptionsEnabled,
+  MetaAttributionSetting,
   MetaConfigRefusal,
+  MetaTargeting,
 } from '../interfaces/campaign.interface';
 
 /**
- * The Meta call to action, conversion event and optimization goal (#5934): `metaConfig.callToAction`,
- * `conversionEvent` and `optimizationGoal`. One set of rules for the Implement tab (which holds Create on
- * a refusal) and the create route (which answers it with a 400), mirroring campaign-service v1.0.38.
+ * The Meta call to action, conversion event and optimization goal (#5934), and the attribution setting (#7590):
+ * `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` and `attributionSetting`. One set of rules for the
+ * Implement tab (which holds Create on a refusal) and the create route (which answers it with a 400), mirroring
+ * campaign-service v1.0.38 (the attribution setting: lfx-v2-campaign-service#964).
  */
 
 /** Whether `field` applies to a Meta create with this objective; matched ignoring case; an absent or blank objective is `traffic`, as upstream. */
@@ -40,13 +43,40 @@ const META_CONFIG_EXACT_KEYS = [
   'frequencyCap',
   'callToAction',
   'conversionEvent',
+  'attributionSetting',
   'optimizationGoal',
   'bidding',
   'budget',
   'budgetUsd',
+  'format',
+  'variants',
+  'spendCap',
+  'brandSafety',
+  'advantageCreative',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */
 const META_PLACEMENT_KEYS = ['facebookFeed', 'instagramFeed', 'stories', 'reels', 'audienceNetwork', 'messengerInbox'] as const;
+/**
+ * Every `metaConfig.targeting` key, audience and detailed, which the targeting gates and rules read by their exact
+ * spelling. A record over `keyof MetaTargeting`, so a key added to the interface fails the type-check until it is listed.
+ */
+const META_TARGETING_KEY_SET: Record<keyof MetaTargeting, true> = {
+  ageMin: true,
+  ageMax: true,
+  genders: true,
+  customAudiences: true,
+  excludedCustomAudiences: true,
+  advantageAudience: true,
+  interests: true,
+  behaviors: true,
+  workPositions: true,
+  locales: true,
+  devicePlatforms: true,
+  userOs: true,
+  regions: true,
+  cities: true,
+};
+const META_TARGETING_KEYS = Object.keys(META_TARGETING_KEY_SET);
 
 /** A key as Go's `encoding/json` matches it: Unicode case folding, which upper-casing first catches (`ſ` is `s`). */
 function foldKey(key: string): string {
@@ -66,8 +96,9 @@ function keyVariantIn(record: Record<string, unknown>, known: readonly string[])
  * The `metaConfig` field `raw` sends under another spelling of its key, or `null` (#5904 row 6 review). campaign-service
  * decodes keys ignoring case (Unicode folding), but the create route reads and rebuilds each by its exact spelling and
  * forwards the rest untouched, so `Targeting` would reach campaign-service past every targeting gate here, and a
- * differently cased `objective` or `placements.audienceNetwork` past the rules that read them. The route refuses any
- * such key whatever the flags, naming the field it folds to.
+ * differently cased `objective`, `placements.audienceNetwork` or `targeting.regions` past the rules and flag gates
+ * that read them (`targeting: { Regions: [...] }` would otherwise reach Meta with no region flag). The route refuses
+ * any such key whatever the flags, naming the field it folds to.
  */
 export function metaConfigKeyVariant(raw: unknown): string | null {
   const record = metaConfigRecord(raw);
@@ -76,7 +107,10 @@ export function metaConfigKeyVariant(raw: unknown): string | null {
   if (top !== null) return `metaConfig.${top}`;
   const placements = metaConfigRecord(record['placements']);
   const placement = placements ? keyVariantIn(placements, META_PLACEMENT_KEYS) : null;
-  return placement === null ? null : `metaConfig.placements.${placement}`;
+  if (placement !== null) return `metaConfig.placements.${placement}`;
+  const targeting = metaConfigRecord(record['targeting']);
+  const target = targeting ? keyVariantIn(targeting, META_TARGETING_KEYS) : null;
+  return target === null ? null : `metaConfig.targeting.${target}`;
 }
 
 /**
@@ -95,7 +129,9 @@ export function metaAdOptionsRefusal(raw: unknown, objective: unknown, manualBid
     const token = value.trim().toUpperCase();
     if (token === '') continue;
     if (!field.values.includes(token)) {
-      return { field: name, message: `${field.label} must be one of ${field.values.map(metaAdOptionLabel).join(', ')}.` };
+      // Own labels may hold commas ("7-day click, 1-day view"), so those are listed with semicolons.
+      const separator = field.optionLabels ? '; ' : ', ';
+      return { field: name, message: `${field.label} must be one of ${field.values.map((v) => metaAdOptionValueLabel(field, v)).join(separator)}.` };
     }
     if (!metaAdOptionApplies(field, objective)) {
       return { field: name, message: `${field.label} applies only to the ${field.objectives?.join(' or ')} objective.` };
@@ -129,9 +165,38 @@ export function metaAdOptionLabel(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A value as `field`'s dropdown shows it: its own label where the field names one, else {@link metaAdOptionLabel}. */
+export function metaAdOptionValueLabel(field: MetaAdOptionField, value: string): string {
+  return field.optionLabels?.[value] ?? metaAdOptionLabel(value);
+}
+
+/** The `metaConfig.attributionSetting` campaign-service takes for a dropdown value (#7590), or `null` for an unknown one. */
+export function metaAttributionSettingFor(value: string): MetaAttributionSetting | null {
+  const choice = META_ATTRIBUTION_SETTING_CHOICES.find((c) => c.value === value.trim().toUpperCase());
+  return choice ? { ...choice.setting } : null;
+}
+
+/**
+ * The ACCEPTED Meta ad choices ({@link compactMetaAdOptions}) as campaign-service takes them: each as its value, except
+ * the attribution setting, sent as its windows object (campaign-service #964).
+ */
+export function metaAdOptionsToSend(options: MetaAdOptions): Record<string, unknown> {
+  const { attributionSetting, ...rest } = options;
+  const setting = attributionSetting === undefined ? null : metaAttributionSettingFor(attributionSetting);
+  return setting === null ? rest : { ...rest, attributionSetting: setting };
+}
+
 /** The Meta ad choices a create sends: compacted, and each only on an explicit yes. "Not set" is never sent. */
 export function metaAdOptionsForCreate(options: MetaAdOptions, enabled: MetaAdOptionsEnabled): MetaAdOptions {
   return Object.fromEntries(Object.entries(compactMetaAdOptions(options)).filter(([key]) => enabled[key as MetaAdOptionKey] === true));
+}
+
+/**
+ * Whether choosing this Meta ad option is the operator's own answer to the objective (#6976, #7590): each of these is
+ * cleared when the objective moves off Conversions, so once the operator picks one the events objective seed stands down.
+ */
+export function metaAdOptionStandsDownObjectiveSeed(key: MetaAdOptionKey): boolean {
+  return key === 'conversionEvent' || key === 'optimizationGoal' || key === 'attributionSetting';
 }
 
 /** The choices after one dropdown change: an empty value ("Not set") removes the key. */
@@ -145,6 +210,17 @@ export function metaAdOptionsWithChoice(options: MetaAdOptions, key: MetaAdOptio
 /** The choices the objective still takes; the rest are cleared when the objective changes or a draft is restored. */
 export function metaAdOptionsForObjective(options: MetaAdOptions, objective: string): MetaAdOptions {
   return Object.fromEntries(Object.entries(options).filter(([key]) => META_AD_OPTION_FIELDS.some((f) => f.key === key && metaAdOptionApplies(f, objective))));
+}
+
+/**
+ * The choices after the objective changes (#6879): those the new objective does not take cleared, as
+ * {@link metaAdOptionsForObjective}, and a switch to `conversions` with no event chosen started on
+ * `META_EVENT_CONVERSION_EVENT` while this deployment sends one. A chosen event is kept, and "Not set" stays choosable.
+ */
+export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, objective: string, enabled: MetaAdOptionsEnabled): MetaAdOptions {
+  const kept = metaAdOptionsForObjective(options, objective);
+  if (objective !== 'conversions' || enabled.conversionEvent !== true || kept.conversionEvent) return kept;
+  return { ...kept, conversionEvent: META_EVENT_CONVERSION_EVENT };
 }
 
 /** The choices without those this deployment answered no to: the way past an `unsupported` {@link metaAdOptionsBlock}. */

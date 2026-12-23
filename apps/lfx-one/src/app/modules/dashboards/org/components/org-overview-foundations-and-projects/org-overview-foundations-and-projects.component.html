@@ -7,25 +7,27 @@
       <i class="fa-light fa-layer-group text-sm text-gray-500" aria-hidden="true"></i>
       <span>{{ companyName() }}'s Foundations and Projects</span>
     </h2>
-    <a
-      [routerLink]="membershipsLink()"
-      class="text-sm text-blue-600 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none rounded"
-      data-testid="org-overview-foundations-and-projects-view-all-link"
-      >View all on Memberships page ›</a
-    >
+    @if (showMembershipsLink()) {
+      <a
+        [routerLink]="membershipsLink()"
+        class="text-sm text-blue-600 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none rounded"
+        data-testid="org-overview-foundations-and-projects-view-all-link"
+        >View all on Memberships page ›</a
+      >
+    }
   </header>
+
+  <lfx-foundations-stat-strip
+    [strip]="statStrip()"
+    [governanceOnly]="loading() || error()"
+    [membershipAvailable]="membershipAvailable()"
+    [openable]="openableTiles()"
+    [governance]="governanceState()"
+    (governanceRetry)="retryGovernance()"
+    (tileOpen)="openTilePanel($event)" />
 
   @if (loading()) {
     <div class="flex flex-col gap-4" data-testid="org-overview-foundations-and-projects-loading-skeleton">
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        @for (i of [1, 2, 3, 4]; track i) {
-          <div class="p-4 bg-white border border-gray-200 rounded-lg flex flex-col gap-2">
-            <p-skeleton width="2rem" height="2rem" borderRadius="9999px" />
-            <p-skeleton width="3rem" height="1.75rem" />
-            <p-skeleton width="80%" height="0.75rem" />
-          </div>
-        }
-      </div>
       <div class="flex flex-col gap-2 bg-white border border-gray-200 rounded-lg p-4">
         @for (i of [1, 2, 3, 4, 5, 6]; track i) {
           <p-skeleton width="100%" height="3rem" />
@@ -44,19 +46,53 @@
       </button>
     </div>
   } @else {
-    <lfx-foundations-stat-strip [strip]="statStrip()" />
-
     @if (isEmpty()) {
       <p class="italic text-gray-500 text-sm" data-testid="org-overview-foundations-and-projects-empty">No foundations or projects yet.</p>
     } @else {
       <div class="bg-white border border-gray-200 rounded-lg overflow-hidden" data-testid="org-overview-foundations-and-projects-table">
         <table class="w-full text-sm">
+          @if (employeeView()) {
+            <caption class="px-4 py-2 text-left text-xs text-gray-600" data-testid="org-overview-foundations-and-projects-employee-note">
+              Board Member and Committee Member show Yes or No for each active foundation’s own committees, excluding subprojects.
+            </caption>
+          }
           <thead class="bg-gray-50">
             <tr class="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
               <th class="px-4 py-2 font-medium">Foundation</th>
-              <th class="px-4 py-2 font-medium">Company Role</th>
-              <th class="px-4 py-2 font-medium">Voting Status</th>
-              <th class="px-4 py-2 font-medium">Governance Participation</th>
+              @if (employeeView()) {
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-board-member-header">Board Member</th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-committee-member-header">Committee Member</th>
+              } @else {
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-company-role-header">
+                  <span class="inline-flex items-center gap-2">
+                    Company Role
+                    @if (!membershipAvailable()) {
+                      <lfx-tag
+                        [value]="membershipUnavailableTag"
+                        [tooltip]="membershipUnavailableTooltip"
+                        [outlined]="true"
+                        [rounded]="true"
+                        styleClass="normal-case tracking-normal"
+                        data-testid="org-overview-foundations-and-projects-company-role-not-available" />
+                    }
+                  </span>
+                </th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-voting-status-header">
+                  <span class="inline-flex items-center gap-2">
+                    Voting Status
+                    @if (!membershipAvailable()) {
+                      <lfx-tag
+                        [value]="membershipUnavailableTag"
+                        [tooltip]="membershipUnavailableTooltip"
+                        [outlined]="true"
+                        [rounded]="true"
+                        styleClass="normal-case tracking-normal"
+                        data-testid="org-overview-foundations-and-projects-voting-status-not-available" />
+                    }
+                  </span>
+                </th>
+                <th class="px-4 py-2 font-medium">Governance Participation</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -65,12 +101,15 @@
                 [row]="row"
                 [expanded]="!!expansionMap()[row.foundationId]"
                 [index]="i"
+                [navigable]="showMembershipsLink()"
+                [membershipsLink]="membershipsLink()"
+                [employeeView]="employeeView()"
                 (toggle)="toggleExpansion(row.foundationId)"
                 (rowClick)="onRowClick($event)"
                 (caretToggle)="onCaretToggle($event)" />
               @if (expansionMap()[row.foundationId]) {
                 <tr class="bg-gray-50" [attr.data-testid]="'org-overview-foundations-and-projects-row-' + (row.foundationSlug || row.foundationId) + '-detail'">
-                  <td colspan="4" class="px-12 py-4">
+                  <td [attr.colspan]="columnCount()" class="px-12 py-4">
                     @if (row.projects.length === 0) {
                       <p class="italic text-gray-500 text-sm">No projects from this foundation are currently active for your company.</p>
                     } @else {
@@ -121,10 +160,10 @@
                           @for (project of row.projects; track project.projectId) {
                             <tr
                               class="border-b border-gray-100"
-                              [class.cursor-pointer]="project.isLfProject"
-                              [attr.role]="project.isLfProject ? 'button' : null"
-                              [attr.tabindex]="project.isLfProject ? 0 : null"
-                              [attr.aria-label]="project.isLfProject ? 'View project details for ' + project.projectName : null"
+                              [class.cursor-pointer]="project.isLfProject && !isCdp()"
+                              [attr.role]="project.isLfProject && !isCdp() ? 'button' : null"
+                              [attr.tabindex]="project.isLfProject && !isCdp() ? 0 : null"
+                              [attr.aria-label]="project.isLfProject && !isCdp() ? 'View project details for ' + project.projectName : null"
                               (click)="onProjectRowClick(project)"
                               (keydown)="onProjectRowKeydown($event, project)"
                               [attr.data-testid]="

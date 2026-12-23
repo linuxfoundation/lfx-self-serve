@@ -9,9 +9,8 @@ import { MicroserviceError } from '../errors';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it reaches the global error handler,
- * which keeps the real statusCode only for BaseApiError instances and would otherwise flatten it into a 500. Mirrors
- * `orgs.route.ts`'s `handleLogoUploadParseError`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this route's limit; the
+ * global error handler would answer it with a generic 413. Mirrors `orgs.route.ts`'s `handleLogoUploadParseError`.
  */
 function handleMentorshipLogoParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -40,6 +39,8 @@ router.get('/programs/:programId/mentors', (req, res, next) => adminController.g
 // A read, so open while impersonating; POST only so the search, which can be an email, stays out of the logged URL.
 router.post('/programs/:programId/mentor-candidates', (req, res, next) => adminController.getMentorCandidates(req, res, next));
 router.get('/programs/:programId/terms', (req, res, next) => adminController.getProgramTerms(req, res, next));
+router.get('/programs/:programId/activity/access', (req, res, next) => adminController.getProgramActivityAccess(req, res, next));
+router.get('/programs/:programId/activity', (req, res, next) => adminController.getProgramActivity(req, res, next));
 router.get('/applications/:applicationId/tasks', (req, res, next) => adminController.getApplicationTasks(req, res, next));
 router.patch('/applications/:applicationId/status', blockDuringImpersonation, (req, res, next) => adminController.updateApplicationStatus(req, res, next));
 router.put('/applications/:applicationId/note', blockDuringImpersonation, (req, res, next) => adminController.updateApplicationNote(req, res, next));
@@ -53,6 +54,7 @@ router.post('/programs', blockDuringImpersonation, (req, res, next) => adminCont
 router.patch('/programs/:programId', blockDuringImpersonation, (req, res, next) => adminController.updateProgram(req, res, next));
 router.post('/programs/:programId/hide', blockDuringImpersonation, (req, res, next) => adminController.hideProgram(req, res, next));
 router.post('/programs/:programId/unhide', blockDuringImpersonation, (req, res, next) => adminController.unhideProgram(req, res, next));
+router.put('/programs/:programId/mentor-requests', blockDuringImpersonation, (req, res, next) => adminController.setMentorRequests(req, res, next));
 router.post(
   '/programs/:programId/logo',
   blockDuringImpersonation,

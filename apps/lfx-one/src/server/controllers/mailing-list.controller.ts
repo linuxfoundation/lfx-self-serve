@@ -12,9 +12,12 @@ import {
   UpdateGroupsIOServiceRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
+import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH, MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER } from '@lfx-one/shared/constants';
+import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
+import { DocumentService } from '../services/document.service';
 import { logger } from '../services/logger.service';
 import { MailingListService } from '../services/mailing-list.service';
 
@@ -23,6 +26,7 @@ import { MailingListService } from '../services/mailing-list.service';
  */
 export class MailingListController {
   private mailingListService: MailingListService = new MailingListService();
+  private documentService: DocumentService = new DocumentService();
 
   // ============================================
   // Groups.io Service Endpoints
@@ -277,13 +281,16 @@ export class MailingListController {
     const startTime = logger.startOperation(req, 'get_my_mailing_lists');
 
     try {
-      const myMailingLists = await this.mailingListService.getMyMailingLists(req);
+      const { mailingLists, enrichmentFailed } = await this.mailingListService.getMyMailingLists(req);
 
       logger.success(req, 'get_my_mailing_lists', startTime, {
-        mailing_list_count: myMailingLists.length,
+        mailing_list_count: mailingLists.length,
       });
 
-      res.json(myMailingLists);
+      if (enrichmentFailed) {
+        res.setHeader(MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, 'true');
+      }
+      res.json(mailingLists);
     } catch (error) {
       next(error);
     }
@@ -310,13 +317,29 @@ export class MailingListController {
         return;
       }
 
-      const mailingList = await this.mailingListService.getMailingListById(req, id);
+      // The ETag is an extra upstream read, so only an editing client asks for it (`include_etag=true`). It reads the source record by
+      // this id, so the id is checked first.
+      const wantsEtag = req.query['include_etag'] === 'true';
+      if (wantsEtag && !isMailingListId(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Mailing List ID is invalid', {
+            operation: 'get_mailing_list_by_id',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      let etag: string | undefined;
+      const mailingList = await this.mailingListService.getMailingListById(req, id, wantsEtag ? { onEtag: (value) => (etag = value) } : undefined);
 
       logger.success(req, 'get_mailing_list_by_id', startTime, {
         mailing_list_id: id,
         mailing_list_type: mailingList.type,
       });
 
+      this.setEtagHeaders(res, etag);
       res.json(mailingList);
     } catch (error) {
       next(error);
@@ -369,7 +392,7 @@ export class MailingListController {
       }
 
       const updateData: Partial<CreateMailingListRequest> = req.body;
-      const updatedMailingList = await this.mailingListService.updateMailingList(req, id, updateData);
+      const updatedMailingList = await this.mailingListService.updateMailingList(req, id, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_mailing_list', startTime, {
         mailing_list_id: id,
@@ -746,13 +769,15 @@ export class MailingListController {
         return;
       }
 
-      const member = await this.mailingListService.getMemberById(req, id, memberId);
+      let etag: string | undefined;
+      const member = await this.mailingListService.getMemberById(req, id, memberId, { onEtag: (value) => (etag = value) });
 
       logger.success(req, 'get_mailing_list_member_by_id', startTime, {
         mailing_list_id: id,
         member_id: memberId,
       });
 
+      this.setEtagHeaders(res, etag);
       res.json(member);
     } catch (error) {
       next(error);
@@ -786,7 +811,7 @@ export class MailingListController {
 
       logger.success(req, 'create_mailing_list_member', startTime, {
         mailing_list_id: id,
-        member_id: newMember.uid,
+        member_id: newMember.id,
       });
 
       res.status(201).json(newMember);
@@ -830,7 +855,7 @@ export class MailingListController {
       }
 
       const updateData: UpdateMailingListMemberRequest = req.body;
-      const updatedMember = await this.mailingListService.updateMember(req, id, memberId, updateData);
+      const updatedMember = await this.mailingListService.updateMember(req, id, memberId, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_mailing_list_member', startTime, {
         mailing_list_id: id,
@@ -887,6 +912,138 @@ export class MailingListController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * GET /mailing-lists/:id/artifacts
+   * Lists the documents (files and links) shared on the list. Reading the list first means a user who cannot view it gets the
+   * same 404 as the list itself, and supplies the list's group id and writer flag.
+   */
+  public async getArtifacts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'get_mailing_list_artifacts', { mailing_list_id: id });
+
+    try {
+      if (!id || !isMailingListId(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Mailing List ID must be a UUID or a numeric group id', {
+            operation: 'get_mailing_list_artifacts',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const mailingList = await this.mailingListService.getMailingListById(req, id);
+      const documents = await this.documentService.getMailingListDocuments(req, mailingList);
+
+      logger.success(req, 'get_mailing_list_artifacts', startTime, { mailing_list_id: id, document_count: documents.length });
+
+      res.json(documents);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * PUT /mailing-lists/:id/artifacts/:artifactId
+   * Body: `{ name }`. Sets the display name of a document shared on the list; the Groups.io filename or link is never changed.
+   */
+  public async updateArtifact(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id, artifactId } = req.params;
+    const startTime = logger.startOperation(req, 'update_mailing_list_artifact', { mailing_list_id: id, artifact_id: artifactId });
+
+    try {
+      if (!this.validateArtifactIds(req, next, 'update_mailing_list_artifact')) {
+        return;
+      }
+
+      const body: unknown = req.body;
+      const name = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>)['name'] : undefined;
+      const unknownKeys = typeof body === 'object' && body !== null ? Object.keys(body).filter((key) => key !== 'name') : [];
+      if (typeof name !== 'string' || !name.trim()) {
+        next(
+          ServiceValidationError.forField('name', 'Name is required', {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+      if (unknownKeys.length > 0) {
+        next(
+          ServiceValidationError.forField(unknownKeys[0], 'This field cannot be edited', {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+      if (name.trim().length > MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH) {
+        next(
+          ServiceValidationError.forField('name', `Name must be ${MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH} characters or fewer`, {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const updated = await this.mailingListService.updateArtifactName(req, id, artifactId, { name: name.trim() });
+
+      logger.success(req, 'update_mailing_list_artifact', startTime, { mailing_list_id: id, artifact_id: artifactId });
+
+      res.status(200).json(updated);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /mailing-lists/:id/artifacts/:artifactId
+   * Removes a document shared on the list from LFX. The message in Groups.io is untouched.
+   */
+  public async deleteArtifact(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id, artifactId } = req.params;
+    const startTime = logger.startOperation(req, 'delete_mailing_list_artifact', { mailing_list_id: id, artifact_id: artifactId });
+
+    try {
+      if (!this.validateArtifactIds(req, next, 'delete_mailing_list_artifact')) {
+        return;
+      }
+
+      await this.mailingListService.deleteArtifact(req, id, artifactId);
+
+      logger.success(req, 'delete_mailing_list_artifact', startTime, { mailing_list_id: id, artifact_id: artifactId });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Both ids are interpolated directly into the upstream request path, so anything that isn't an id is refused before it
+   * reaches the proxy layer. The artifact id is a UUID; the mailing list id is a UUID or, for a list synced from v1, the numeric
+   * group id. Calls `next(validationError)` and returns `false` when one is not.
+   */
+  private validateArtifactIds(req: Request, next: NextFunction, operation: string): boolean {
+    const { id, artifactId } = req.params;
+    const fields: [string, string, string, (value: string) => boolean][] = [
+      ['id', id, 'Mailing List ID must be a UUID or a numeric group id', isMailingListId],
+      ['artifactId', artifactId, 'Artifact ID must be a valid UUID', isUuid],
+    ];
+    for (const [field, value, message, isValid] of fields) {
+      if (!value || !isValid(value)) {
+        next(ServiceValidationError.forField(field, message, { operation, service: 'mailing_list_controller', path: req.path }));
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -987,5 +1144,12 @@ export class MailingListController {
     }
 
     return raw as MailingListSyncDirection;
+  }
+
+  /** Hands the record's ETag to an editing client; the response is per-user and revision-bound, so it is never cached. */
+  private setEtagHeaders(res: Response, etag: string | undefined): void {
+    if (etag === undefined) return;
+    res.set(HTTP_HEADERS.ETAG, etag);
+    res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
   }
 }

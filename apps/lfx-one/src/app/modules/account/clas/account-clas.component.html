@@ -68,8 +68,8 @@
       </lfx-ui-button>
     </lfx-ui-empty-state>
   } @else {
-    <!-- Narrow screens scroll the table sideways from 640px. -->
-    <lfx-ui-table class="[&_table]:min-w-[640px]" label="CLAs" rowKey="id" [columns]="columns" [rows]="tableRows()" data-testid="account-clas-table">
+    <!-- Narrow screens scroll the table sideways from 560px. -->
+    <lfx-ui-table class="[&_table]:min-w-[560px]" label="CLAs" rowKey="id" [columns]="columns" [rows]="tableRows()" data-testid="account-clas-table">
       <ng-template lfxUiTableCell="project" let-row>
         @if (row.cla; as cla) {
           <span class="flex min-w-0 flex-row items-center gap-[12px]" [attr.data-testid]="'account-clas-project-' + cla.row.id">

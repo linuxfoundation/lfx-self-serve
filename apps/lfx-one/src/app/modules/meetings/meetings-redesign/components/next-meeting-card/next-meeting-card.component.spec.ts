@@ -67,7 +67,7 @@ describe('NextMeetingCardComponent', () => {
 
   const render = async (
     row: MeetingHomeRow | null,
-    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null } = {}
+    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null; hostKey?: string | null; folded?: boolean; hideAttendance?: boolean } = {}
   ): Promise<ComponentFixture<NextMeetingCardComponent>> => {
     const fixture = TestBed.createComponent(NextMeetingCardComponent);
     fixture.componentRef.setInput('row', row);
@@ -169,6 +169,9 @@ describe('NextMeetingCardComponent', () => {
     expect(text(organized, 'meetings-home-attendance-label')).toBe('4 of 10 attending · 40%');
     expect(query(organized, 'meetings-home-attendance-legend')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Yes 4 Maybe 3 No 1 No response 2');
     expect(query(other, 'meetings-home-next-card-attendance')).toBeNull();
+
+    const hidden = await render(buildRow(series, undefined, { occurrence, occurrenceId: 'o-1' }), { hideAttendance: true });
+    expect(query(hidden, 'meetings-home-next-card-attendance')).toBeNull();
   });
 
   it('badges only Private and Restricted meetings on the tile', async () => {
@@ -247,6 +250,45 @@ describe('NextMeetingCardComponent', () => {
 
       expect(open).not.toHaveBeenCalled();
       expect(navigate).toHaveBeenCalledWith(['/meetings', '123'], { queryParams: { password: 'secret' } });
+    });
+  });
+
+  describe('host key', () => {
+    const joinable = { joinable: true, joinUrl: 'https://zoom.example.test/j/123', hostKey: '482193' };
+
+    it('shows the full section under Join in the right column, and copying does not open the card', async () => {
+      const fixture = await render(buildRow(buildMeeting()), joinable);
+
+      expect(query(fixture, 'meetings-home-next-card-host-key')).not.toBeNull();
+      expect(query(fixture, 'meetings-home-next-card-host-key-button')).toBeNull();
+      query(fixture, 'meeting-host-key-copy')?.querySelector('button')?.click();
+      expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('in the folded copy, swaps the full section for a Host key button after Join only at the side-by-side breakpoint', async () => {
+      const fixture = await render(buildRow(buildMeeting()), { ...joinable, folded: true });
+      const row = query(fixture, 'meetings-home-next-card-join')?.parentElement;
+      const button = query(fixture, 'meetings-home-next-card-host-key-button');
+
+      expect(row?.lastElementChild).toBe(button);
+      // The folded grid goes two-column at a 621px container; stacked below that, the full section stays.
+      expect(Array.from(button?.classList ?? [])).toEqual(expect.arrayContaining(['hidden', '@[621px]:inline-flex']));
+      expect(query(fixture, 'meetings-home-next-card-host-key-section')?.classList).toContain('@[621px]:hidden');
+      expect(query(fixture, 'meetings-home-next-card-host-key')).not.toBeNull();
+    });
+
+    it('in the right column, keeps the full section at every width', async () => {
+      const fixture = await render(buildRow(buildMeeting()), joinable);
+
+      expect(query(fixture, 'meetings-home-next-card-host-key-section')?.classList).not.toContain('@[621px]:hidden');
+    });
+
+    it('shows no host key outside the join window or without a key', async () => {
+      const early = await render(buildRow(buildMeeting()), { ...joinable, joinable: false });
+      const keyless = await render(buildRow(buildMeeting()), { ...joinable, hostKey: null, folded: true });
+
+      expect(early.nativeElement.querySelector('lfx-meeting-host-key')).toBeNull();
+      expect(keyless.nativeElement.querySelector('lfx-meeting-host-key')).toBeNull();
     });
   });
 

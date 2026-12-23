@@ -3,9 +3,12 @@
 
 import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { MeetingVisibility, RecurrenceType } from '@lfx-one/shared/enums';
 import { Meeting, MeetingHomeRow, MeetingOccurrence, PastMeeting, PastOccurrenceSummary, PublicMeetingOccurrencesResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -111,6 +114,15 @@ describe('MeetingDetailsOccurrenceNavComponent', () => {
     expect(query(fixture, 'meeting-details-occurrence-menu-button')?.textContent?.trim()).toBe('Occurrence 2 of 3');
   });
 
+  it('uses the supplied series timeline without fetching it again', async () => {
+    meeting.update((current) => ({ ...current, series_timeline: series }));
+    const fixture = await render();
+    expect(getPublicMeetingOccurrences).not.toHaveBeenCalled();
+    expect(query(fixture, 'meeting-details-occurrence-menu-button')?.textContent?.trim()).toBe('Occurrence 2 of 3');
+    await click(fixture, 'meeting-details-occurrence-next');
+    expect(occurrence()?.start_time).toBe(date(26).start_time);
+  });
+
   it('steps to the next and previous dates, and stops at the ends', async () => {
     const fixture = await render();
 
@@ -142,6 +154,39 @@ describe('MeetingDetailsOccurrenceNavComponent', () => {
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('November 5, 2026')]);
     options()[0].click();
     expect(occurrence()?.start_time).toBe(new Date(Date.UTC(2026, 10, 5, 17)).toISOString());
+  });
+
+  it('fades the dates under the tabs once scrolled, and at the bottom while more follow', async () => {
+    const fixture = await render();
+    await click(fixture, 'meeting-details-occurrence-menu-button');
+    const list = document.querySelector('[data-testid="meeting-details-occurrence-list"]') as HTMLElement;
+    Object.defineProperties(list, { clientHeight: { value: 300 }, scrollHeight: { value: 600 } });
+    const fadesAt = async (scrollTop: number): Promise<boolean[]> => {
+      list.scrollTop = scrollTop;
+      list.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
+      return ['top', 'bottom'].map(
+        (edge) => !document.querySelector(`[data-testid="meeting-details-occurrence-fade-${edge}"]`)?.classList.contains('opacity-0')
+      );
+    };
+
+    expect(await fadesAt(0)).toEqual([false, true]);
+    expect(await fadesAt(100)).toEqual([true, true]);
+    expect(await fadesAt(300)).toEqual([true, false]);
+  });
+
+  it.each([
+    ['the drawer', true, 380],
+    ['the meeting page', false, 340],
+  ])('centres the menu under its trigger in %s, %ipx wide', async (_, inDrawer, width) => {
+    if (inDrawer) TestBed.configureTestingModule({ providers: [{ provide: UiDrawerContext, useValue: new UiDrawerContext() }] });
+    const fixture = await render();
+    const trigger = fixture.debugElement
+      .queryAll(By.directive(UiButtonComponent))
+      .find((button) => button.attributes['data-testid'] === 'meeting-details-occurrence-menu-button')?.componentInstance as UiButtonComponent;
+
+    expect(trigger.popoverAlign()).toBe('center');
+    expect(trigger.popoverWidth()).toBe(width);
   });
 
   it('stays hidden for a one-time meeting with a single date', async () => {

@@ -6,12 +6,12 @@ import { afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, Elem
 
 import { OpenIntercomDirective } from '../../directives/open-intercom.directive';
 import { ChunkLoadRecoveryService } from '../../services/chunk-load-recovery.service';
-import { UiButtonComponent } from '../../uikit/button/button.component';
+import { UiSpinnerComponent } from '../../uikit/spinner/spinner.component';
 
 /** Eager root-level recovery UI: never replaces the current route or destroys unsaved forms. */
 @Component({
   selector: 'lfx-chunk-load-recovery',
-  imports: [UiButtonComponent, OpenIntercomDirective],
+  imports: [UiSpinnerComponent, OpenIntercomDirective],
   templateUrl: './chunk-load-recovery.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -4,17 +4,19 @@
 import { describe, expect, it } from 'vitest';
 
 import { META_DEFAULT_PLACEMENTS, META_OBJECTIVE_LABELS } from '../constants/campaign.constants';
-import type { MetaCreateRefusalInput, MetaPlacement } from '../interfaces/campaign.interface';
+import type { MetaCreateRefusalInput, MetaInstagramDsaBlockInput, MetaPlacement } from '../interfaces/campaign.interface';
 import {
   metaAcceptedGeos,
   metaBasicsRefusal,
   metaBriefSeed,
+  metaBudgetFlight,
   metaCreateRefusal,
   metaDsaCountries,
   metaDsaFieldError,
   metaEffectiveGeoTargets,
   metaGeoIsIneligible,
   metaHasPlacement,
+  metaInstagramDsaBlock,
   metaInstagramDsaFields,
   metaInstagramUserIdError,
   metaObjectiveIsUnavailable,
@@ -90,6 +92,16 @@ describe('metaEffectiveGeoTargets', () => {
   ])('chips %j with country %j send %j', (chips, countryCode, expected) => {
     expect(metaEffectiveGeoTargets(chips, countryCode)).toEqual(expected);
   });
+
+  it.each([
+    // Sent region or city picks replace the country-code fallback (#5904)...
+    [[], 'US', []],
+    [['IR'], 'US', []],
+    // ...but explicit chips are still sent beside them.
+    [['DE'], 'US', ['DE']],
+  ])('chips %j with country %j and sent locations send %j', (chips, countryCode, expected) => {
+    expect(metaEffectiveGeoTargets(chips, countryCode, true)).toEqual(expected);
+  });
 });
 
 describe('metaDsaCountries', () => {
@@ -103,6 +115,10 @@ describe('metaDsaCountries', () => {
     [['US', 'GB', 'CH'], []],
   ])('%j require the DSA disclosures for %j', (geos, expected) => {
     expect(metaDsaCountries(geos)).toEqual(expected);
+  });
+
+  it('counts the countries of sent locations, once each', () => {
+    expect(metaDsaCountries(['US', 'DE'], ['DE', 'FR', 'US'])).toEqual(['DE', 'FR']);
   });
 });
 
@@ -260,6 +276,68 @@ describe('metaInstagramDsaFields', () => {
   });
 });
 
+describe('metaInstagramDsaBlock', () => {
+  const empty = { instagramUserId: '', dsaBeneficiary: '', dsaPayor: '' };
+  const base: MetaInstagramDsaBlockInput = {
+    draft: { instagramUserId: '17841400000000000', dsaBeneficiary: 'CNCF', dsaPayor: 'The Linux Foundation' },
+    usesInstagram: true,
+    enabled: null,
+    createCapabilityRead: 'pending',
+    briefId: 'brief-1',
+  };
+  const both = 'Meta Instagram account and EU DSA disclosures';
+
+  it.each<[string, Partial<MetaInstagramDsaBlockInput>, { kind: string; message: string } | null]>([
+    ['an explicit yes sends them', { enabled: true }, null],
+    ['an empty draft has nothing to drop', { draft: empty }, null],
+    ['blank values have nothing to drop', { draft: { instagramUserId: '  ', dsaBeneficiary: ' ', dsaPayor: '' } }, null],
+    ['an Instagram id without an Instagram placement is not sent anyway', { draft: { ...empty, instagramUserId: '1784' }, usesInstagram: false }, null],
+    ['pending', {}, { kind: 'pending', message: `Checking whether the ${both} can be sent. Create waits so they are not dropped.` }],
+    [
+      'pending, Instagram id only',
+      { draft: { ...empty, instagramUserId: '1784' } },
+      { kind: 'pending', message: 'Checking whether the Meta Instagram account can be sent. Create waits so it is not dropped.' },
+    ],
+    [
+      'pending, one DSA field only',
+      { draft: { ...empty, dsaPayor: 'LF' }, usesInstagram: false },
+      { kind: 'pending', message: 'Checking whether the Meta EU DSA disclosures can be sent. Create waits so they are not dropped.' },
+    ],
+    [
+      'an explicit no, Instagram id only',
+      { draft: { ...empty, instagramUserId: '1784' }, enabled: false },
+      { kind: 'unsupported', message: 'This deployment cannot send the Meta Instagram account on this brief. Clear it to create the campaign.' },
+    ],
+    [
+      'unsaved',
+      { createCapabilityRead: 'unknown', briefId: null },
+      { kind: 'unsaved', message: `The ${both} can't be checked until this brief is saved. Save the brief.` },
+    ],
+    [
+      'failed',
+      { createCapabilityRead: 'failed' },
+      { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },
+    ],
+    [
+      'no read out yet, with a brief to read against',
+      { createCapabilityRead: 'unknown' },
+      { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },
+    ],
+    [
+      'answered but not yes, with a brief to read against',
+      { createCapabilityRead: 'ready' },
+      { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },
+    ],
+    [
+      'an explicit no',
+      { enabled: false, createCapabilityRead: 'ready' },
+      { kind: 'unsupported', message: `This deployment cannot send the ${both} on this brief. Clear them to create the campaign.` },
+    ],
+  ])('%s', (_name, overrides, expected) => {
+    expect(metaInstagramDsaBlock({ ...base, ...overrides })).toEqual(expected);
+  });
+});
+
 describe('objective', () => {
   /** The label stays defined though the option is hidden: the server names campaigns from it. */
   it('keeps a label for the hidden leads objective', () => {
@@ -327,6 +405,31 @@ describe('metaBriefSeed', () => {
   });
 });
 
+describe('metaBudgetFlight', () => {
+  it('multiplies a daily budget by the flight, start and end days included', () => {
+    expect(metaBudgetFlight(25.5, false, '2027-03-01', '2027-03-10')).toEqual({ days: 10, total: 255, perDay: 25.5 });
+  });
+
+  it('spreads a lifetime budget over the flight, rounded down to the cent', () => {
+    expect(metaBudgetFlight(1000, true, '2027-03-01', '2027-03-03')).toEqual({ days: 3, total: 1000, perDay: 333.33 });
+  });
+
+  it('counts a same-day flight as one day', () => {
+    expect(metaBudgetFlight(40, false, '2027-03-01', '2027-03-01')).toEqual({ days: 1, total: 40, perDay: 40 });
+  });
+
+  it.each<[unknown, string, string]>([
+    [0, '2027-03-01', '2027-03-10'],
+    [Number.NaN, '2027-03-01', '2027-03-10'],
+    ['500', '2027-03-01', '2027-03-10'],
+    [500, '', '2027-03-10'],
+    [500, '2027-03-10', '2027-03-01'],
+  ])('is null for budget %j from %j to %j', (budget, start, end) => {
+    expect(metaBudgetFlight(budget, false, start, end)).toBeNull();
+    expect(metaBudgetFlight(budget, true, start, end)).toBeNull();
+  });
+});
+
 describe('metaBasicsRefusal', () => {
   it.each([
     [0, ['US'], 'Meta Ads: set a budget of at least $1.'],
@@ -336,6 +439,11 @@ describe('metaBasicsRefusal', () => {
   ])('budget %s with geos %j: %j', (budget, geos, expected) => {
     expect(metaBasicsRefusal(budget, geos)).toBe(expected);
   });
+
+  it('passes with no country when region or city picks are sent, but still checks the budget', () => {
+    expect(metaBasicsRefusal(1, [], true)).toBeNull();
+    expect(metaBasicsRefusal(0, [], true)).toBe('Meta Ads: set a budget of at least $1.');
+  });
 });
 
 describe('metaCreateRefusal', () => {
@@ -344,6 +452,7 @@ describe('metaCreateRefusal', () => {
     hasPlacement: true,
     pixelValid: true,
     instagramDsaInvalid: false,
+    instagramDsaBlock: null,
     audienceTargetingBlock: null,
     audienceTargetingError: null,
     detailedTargetingBlock: null,
@@ -375,6 +484,7 @@ describe('metaCreateRefusal', () => {
     [{ hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
     [{ pixelValid: false }, 'Meta Ads: fix the pixel.'],
     [{ instagramDsaInvalid: true }, 'Meta Ads: fix the Instagram account or the EU disclosure fields.'],
+    [{ instagramDsaBlock: 'the EU DSA disclosures are loading.', audienceTargetingBlock: 'x' }, 'Meta Ads: the EU DSA disclosures are loading.'],
     [{ audienceTargetingBlock: 'targeting is loading.' }, 'Meta Ads: targeting is loading.'],
     [{ audienceTargetingError: 'fix the ages.' }, 'Meta Ads: fix the ages.'],
     [{ detailedTargetingBlock: 'clear the interests.' }, 'Meta Ads: clear the interests.'],
@@ -386,6 +496,15 @@ describe('metaCreateRefusal', () => {
     [{ adOptionsBlock: 'ad options are loading.' }, 'Meta Ads: ad options are loading.'],
     [{ adOptionsError: 'fix the CTA.' }, 'Meta Ads: fix the CTA.'],
     [{ leadFormError: 'choose a lead form.' }, 'Meta Ads: choose a lead form.'],
+    // The spend cap, brand safety and Advantage+ creative (#7418), after every other Meta field.
+    [{ createControlsError: 'fix the spend cap.' }, 'Meta Ads: fix the spend cap.'],
+    // A carousel (#6331): held rather than sent as single ads, and its cards replace the variant check.
+    [{ carouselUnavailable: true }, 'Meta Ads: carousel ads are not available right now. Choose single image ads as the ad format.'],
+    [{ carousel: { refusal: 'Meta Ads: card 2 needs an image.' } }, 'Meta Ads: card 2 needs an image.'],
+    [{ carousel: { refusal: null }, variants: [], pixelValid: false }, 'Meta Ads: fix the pixel.'],
+    // The variants' videos (#6332): after the copy check, before the placements; a carousel's cards replace them.
+    [{ video: 'Meta Ads: a video ad cannot use a lead form.', hasPlacement: false }, 'Meta Ads: a video ad cannot use a lead form.'],
+    [{ video: 'Meta Ads: x', carousel: { refusal: null }, pixelValid: false }, 'Meta Ads: fix the pixel.'],
   ] as [Partial<MetaCreateRefusalInput>, string][])('refuses %j with %j', (overrides, expected) => {
     expect(metaCreateRefusal({ ...clear, ...overrides })).toBe(expected);
   });

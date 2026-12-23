@@ -23,6 +23,7 @@ const HOST_TEMPLATE = `
     [lfxUiTooltipShortcut]="shortcut()"
     [lfxUiTooltipItems]="items()"
     [lfxUiTooltipSide]="side()"
+    [lfxUiTooltipNoWrap]="noWrap()"
     [lfxUiTooltipDelay]="delay"
     [lfxUiTooltipDisabled]="disabled()">
     Trigger
@@ -37,6 +38,7 @@ class TestHostComponent {
   public readonly shortcut = signal<string[]>([]);
   public readonly items = signal<UiTooltipItem[]>([]);
   public readonly side = signal<UiTooltipSide>('top');
+  public readonly noWrap = signal(false);
   public readonly disabled = signal(false);
   public readonly label = signal<string | null>(null);
   public readonly delay = 40;
@@ -417,6 +419,38 @@ describe('UiTooltipDirective', () => {
       expect(container.querySelectorAll('kbd').length).toBe(2);
       expect(tooltip()?.className).toContain('flex-col');
       expect(container.querySelector('[data-testid="ui-tooltip-icon"]')).toBeNull();
+    });
+
+    it('renders line breaks in the text as separate lines', async () => {
+      await setup();
+      fixture.componentInstance.text.set('Line one\nLine two');
+      await flush();
+      await hover();
+
+      const text = container.querySelector('[data-testid="ui-tooltip-text"]') as HTMLElement;
+      expect(text.textContent).toBe('Line one\nLine two');
+      expect(text.classList).toContain('whitespace-pre-line');
+    });
+
+    it('renders line breaks in the description of the rich layout', async () => {
+      await setup();
+      fixture.componentInstance.heading.set('Members');
+      fixture.componentInstance.text.set('Ana\nBo');
+      await flush();
+      await hover();
+
+      expect(container.querySelector('[data-testid="ui-tooltip-text"]')?.classList).toContain('whitespace-pre-line');
+    });
+
+    it('keeps a no-wrap tooltip on one line', async () => {
+      await setup();
+      fixture.componentInstance.noWrap.set(true);
+      fixture.componentInstance.text.set('Line one\nLine two');
+      await flush();
+      await hover();
+
+      expect(container.querySelector('[data-testid="ui-tooltip-text"]')?.classList).not.toContain('whitespace-pre-line');
+      expect(tooltip()?.className).toContain('whitespace-nowrap');
     });
 
     it('renders the icon before the title', async () => {

@@ -57,8 +57,13 @@
       data-testid="implementation-google-excluded-geos">
       <legend class="float-left mb-1 text-xs font-medium text-gray-700">Excluded locations ({{ excludedGeoTargets().length }}/{{ maxExcludedGeos }})</legend>
       <p id="google-excluded-geos-hint" class="text-xs text-gray-500">
-        The campaign does not serve in these places. Pick countries from the list, or add a city, region, metro or postal code by its numeric Google geo target
-        id. A place cannot be both targeted and excluded.
+        @if (geoSearchAvailable()) {
+          The campaign does not serve in these places. Pick countries from the list, or search a city, region, metro or postal code by name and pick it. A place
+          cannot be both targeted and excluded.
+        } @else {
+          The campaign does not serve in these places. Pick countries from the list, or add a city, region, metro or postal code by its numeric Google geo
+          target id. A place cannot be both targeted and excluded.
+        }
       </p>
       <div class="flex flex-wrap items-end gap-2">
         <lfx-ui-multi-select
@@ -72,32 +77,100 @@
             <lfx-ui-option [value]="code" [label]="code" />
           }
         </lfx-ui-multi-select>
-        <lfx-ui-input
-          #geoIdInput
-          class="w-48"
-          label="Geo target id"
-          size="small"
-          inputmode="numeric"
-          placeholder="e.g. 1023191"
-          [value]="geoIdDraft()"
-          (valueChange)="geoIdDraft.set($event)"
-          data-testid="implementation-google-excluded-geo-id" />
-        <lfx-button
-          label="Exclude"
-          icon="fa-light fa-plus"
-          size="small"
-          severity="secondary"
-          [outlined]="true"
-          [disabled]="geoIdDraftBlank()"
-          (onClick)="addGeoId()"
-          data-testid="implementation-google-excluded-geo-add" />
+        @if (geoSearchAvailable() && excludedGeosFull()) {
+          <span class="text-xs text-gray-500" tabindex="-1" data-testid="implementation-google-excluded-geo-full">
+            Maximum of {{ maxExcludedGeos }} excluded places reached. Remove one to add another.
+          </span>
+        } @else if (geoSearchAvailable()) {
+          <!--
+            The location search (#6554), the targeted-locations picker's pattern: `[delay]="0"` because the
+            search is debounced in createGoogleGeoSearchState, and a place already excluded is listed but disabled.
+          -->
+          <div class="flex flex-col gap-1">
+            <label for="google-excluded-geo-search" class="text-xs text-gray-700">Place or postal code</label>
+            <lfx-autocomplete
+              [form]="geoSearchForm"
+              control="location"
+              inputId="google-excluded-geo-search"
+              [suggestions]="geoSearchOptions()"
+              optionLabel="canonicalName"
+              optionDisabled="disabled"
+              placeholder="Search a place or postal code"
+              [delay]="0"
+              [forceSelection]="true"
+              [invalid]="geoSearchFailed()"
+              describedBy="google-excluded-geos-hint"
+              styleClass="w-72"
+              dataTestId="implementation-google-excluded-geo-search-input"
+              (completeMethod)="onGeoSearch($event)"
+              (onSelect)="onGeoSearchSelect($event)"
+              (onClear)="onGeoSearchClear()"
+              class="block"
+              data-testid="implementation-google-excluded-geo-search">
+              <ng-template #item let-option>
+                <div class="flex flex-col" [attr.data-testid]="'implementation-google-excluded-geo-search-option-' + option.id">
+                  <span class="text-xs font-medium text-gray-900">{{ option.name }}</span>
+                  <span class="text-[10px] text-gray-500"
+                    >{{ option.canonicalName }} · {{ option.targetType }}
+                    @if (option.disabled) {
+                      · already excluded
+                    }
+                  </span>
+                </div>
+              </ng-template>
+              <ng-template #empty>
+                <span class="text-xs text-gray-500">{{ geoSearchEmptyMessage() }}</span>
+              </ng-template>
+            </lfx-autocomplete>
+          </div>
+        } @else {
+          <lfx-ui-input
+            #geoIdInput
+            class="w-48"
+            label="Geo target id"
+            size="small"
+            inputmode="numeric"
+            placeholder="e.g. 1023191"
+            [value]="geoIdDraft()"
+            (valueChange)="geoIdDraft.set($event)"
+            data-testid="implementation-google-excluded-geo-id" />
+          <lfx-button
+            label="Exclude"
+            icon="fa-light fa-plus"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="geoIdDraftBlank()"
+            (onClick)="addGeoId()"
+            data-testid="implementation-google-excluded-geo-add" />
+        }
       </div>
       @if (excludedGeoTargets().length > 0) {
         <lfx-ui-chip-group ariaLabel="Excluded locations" [fallbackFocus]="geoIdFocus" data-testid="implementation-google-excluded-geo-chips">
-          @for (entry of excludedGeoTargets(); track entry) {
-            <lfx-ui-chip [label]="entry" (dismissed)="removeExcludedGeo(entry)" [attr.data-testid]="'implementation-google-excluded-geo-chip-' + entry" />
+          @for (chip of geoChips(); track chip.id) {
+            <lfx-ui-chip
+              [label]="chip.label"
+              (dismissed)="removeExcludedGeo(chip.id)"
+              [attr.data-testid]="'implementation-google-excluded-geo-chip-' + chip.id" />
           }
         </lfx-ui-chip-group>
+      }
+      @if (geoSearchAvailable()) {
+        <!-- Always mounted, so "Searching…" is announced as it appears. -->
+        <span role="status" aria-live="polite" class="sr-only" data-testid="implementation-google-excluded-geo-search-status">
+          @if (geoSearchPending()) {
+            Searching…
+          }
+        </span>
+        @if (geoSearchFailed()) {
+          <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-excluded-geo-search-failed">
+            The location search did not come back. Try again in a moment.
+          </p>
+        } @else if (geoSearchTruncated()) {
+          <span class="text-xs text-gray-500" data-testid="implementation-google-excluded-geo-search-truncated">
+            More places match than are listed. Add a region or postal code to narrow the search.
+          </span>
+        }
       }
       @if (excludedGeosError(); as message) {
         <p id="google-excluded-geos-error" class="text-xs text-red-600" data-testid="implementation-google-excluded-geos-error">{{ message }}</p>

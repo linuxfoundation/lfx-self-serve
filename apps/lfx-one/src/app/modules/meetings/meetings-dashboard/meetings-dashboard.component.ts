@@ -36,6 +36,7 @@ import {
   MeLensMeetingFilters,
   Meeting,
   PageResult,
+  PaginatedResponse,
   PastMeeting,
   ProjectContext,
   ViewMode,
@@ -48,12 +49,13 @@ import {
   getPastMeetingResourceId,
   getPastMeetingStartTimeMs,
   getPublicProjectCalendarPath,
-  hasMeetingEnded,
+  getUpcomingMeetingStartTime,
   isMeetingAccepted,
   isMeetingHiddenAsDeclined,
   isMeetingInviteResponsesEnabled,
   isMeetingOrganizedByViewer,
   isMeetingPendingRsvp,
+  isMeetingStillUpcoming,
   meetingToCalendarEvents,
   resolveMeetingCalendarClickRoute,
   sortPastMeetingsDescending,
@@ -179,8 +181,8 @@ export class MeetingsDashboardComponent {
   public foundationOptions: Signal<{ label: string; value: string | null }[]>;
   public projectOptions: Signal<{ label: string; value: string | null }[]>;
   // Roll-up filters (foundation/project lens, GH-5566), seeded from the URL so a filtered view can be shared.
-  // The project selection starts on the root alone (its own meetings) unless a link names projects; the
-  // user's saved choice is applied once known (see seedRollupProjects).
+  // The project selection starts empty (the whole tree, like "all projects") unless a link names projects;
+  // the user's saved choice is applied once known (see seedRollupProjects).
   private readonly urlRollupProjects: string[] | null = this.readRollupProjectsQueryParam();
   public readonly rollupProjectsFilter = signal<string[]>(this.initialRollupProjects());
   public readonly groupFilter = signal<string | null>(this.route.snapshot.queryParamMap.get('group'));
@@ -191,10 +193,11 @@ export class MeetingsDashboardComponent {
   private scopedGroups: Signal<MeetingRollupGroupOption[]>;
   public groupTypeOptions: Signal<{ label: string; value: string }[]>;
   // What every foundation/project fetch sends: the roll-up plus the filters above.
-  // What the project selection means: nothing checked is the default (the root's own meetings), every
-  // project checked is the whole roll-up (no subset sent, which also keeps a large tree's "select all"
-  // under the server's project_uids cap), anything else is that subset. The picker keeps showing exactly
-  // what the user checked.
+  // What the project selection means: nothing checked is the default, which rolls up the whole tree just
+  // like every project checked (no subset sent, which also keeps a large tree's "select all" under the
+  // server's project_uids cap); anything else is that subset. The picker keeps showing exactly what the
+  // user checked — the default still shows an empty picker, distinct from "all projects" checking every
+  // box, even though both send the same query.
   // "All projects" chosen by a link or a saved choice before the options (and so the checkboxes) are known:
   // the requests already cover every project, even if the options never load.
   private readonly rollupAllProjects = signal<boolean>(this.urlRollupProjects?.includes(MEETING_ROLLUP_ALL_PROJECTS) ?? false);
@@ -208,13 +211,12 @@ export class MeetingsDashboardComponent {
     const wholeTree = this.rollupFilterOptions().complete;
     return wholeTree && all.length > 0 && all.every((option) => selected.includes(option.value)) ? 'all' : 'subset';
   });
-  // The project picker's label while nothing is checked: the default view, the root's own meetings.
-  protected readonly rollupProjectsPlaceholder: Signal<string> = computed(() => `${this.project()?.name ?? 'This project'} only`);
-  // The default view of a tree with sub-projects: an empty list there points to the project filter.
+  // An explicit choice of only the root project narrows the view to its own meetings; the empty-state
+  // hint then points back to the project filter. The default (nothing checked) rolls up the whole tree,
+  // like "all projects", so it doesn't need this hint.
   protected readonly showRootOnlyHint: Signal<boolean> = computed(() => {
     const selected = this.rollupProjectsFilter();
-    // Checking only the root is the same view as the default.
-    const rootOnly = this.rollupProjectsMode() === 'default' || (selected.length === 1 && selected[0] === this.project()?.uid);
+    const rootOnly = selected.length === 1 && selected[0] === this.project()?.uid;
     return this.activeLens() !== 'me' && rootOnly && this.rollupProjectOptions().length > 1;
   });
   protected readonly rootOnlyEmptyTitle: Signal<string> = computed(
@@ -231,7 +233,7 @@ export class MeetingsDashboardComponent {
       const oversized = mode === 'subset' && projectUids.length > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
       return {
         includeSubProjects: true,
-        ...((mode === 'default' || oversized) && { rootOnly: true }),
+        ...(oversized && { rootOnly: true }),
         ...(mode === 'subset' && !oversized && { projectUids }),
         ...(committeeUid && { committeeUid }),
         ...(groupType && { groupType }),
@@ -489,7 +491,7 @@ export class MeetingsDashboardComponent {
     this.rollupProjectsTouched = true;
     const rootUid = this.project()?.uid;
     if (rootUid) {
-      this.rollupPreference.save(rootUid, this.savedRollupProjects(rootUid));
+      this.rollupPreference.save(rootUid, this.savedRollupProjects());
     }
     this.reconcileGroupFilters();
   }
@@ -660,13 +662,37 @@ export class MeetingsDashboardComponent {
 
         this.meetingsLoading.set(true);
         const filters = this.buildMeetingTypeFilters(meetingType);
-        return this.meetingService
-          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, this.rollupQueryOptions())
-          .pipe(
-            map((r): PageResult<Meeting> => ({ ...r, reset: true })),
-            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
-            finalize(() => this.meetingsLoading.set(false))
-          );
+        // Load every page up front (matching initializeRawFpUpcomingMeetings): the query-service has
+        // no date sort, so a project with >1 page of meetings can have today's meetings sorted past
+        // page 1 and invisible until "Load More" fetched further pages. (#7179, #6770)
+        const fetchPage = (pageToken?: string) =>
+          this.meetingService
+            .getMeetingsByProjectPaginated(project.uid, undefined, pageToken, searchQuery || undefined, filters, {
+              ...this.rollupQueryOptions(),
+              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+            })
+            .pipe(
+              map((r) => ({ ...r, failed: false })),
+              // Per-page, so one failed page can't wipe out pages already fetched, and the cursor it
+              // was fetched with survives for loadMore() to retry instead of being lost in toArray().
+              // `failed` stops expand from immediately re-requesting the same failing page in a loop.
+              catchError(() => of({ data: [] as Meeting[], page_token: pageToken, failed: true }))
+            );
+        return fetchPage().pipe(
+          expand((response) => (response.page_token && !response.failed ? fetchPage(response.page_token) : EMPTY)),
+          take(10),
+          toArray(),
+          map(
+            (responses): PageResult<Meeting> => ({
+              data: responses.flatMap((r) => r.data),
+              // Preserve the last page's cursor: if the 10-page cap was hit, this keeps hasMore()
+              // truthy and loadMore() able to fetch the remaining pages instead of stranding them.
+              page_token: responses.at(-1)?.page_token,
+              reset: true,
+            })
+          ),
+          finalize(() => this.meetingsLoading.set(false))
+        );
       })
     );
 
@@ -681,23 +707,32 @@ export class MeetingsDashboardComponent {
         this.loadingMore.set(true);
         const searchName = this.debouncedSearchQuery() || undefined;
         const filters = this.buildMeetingTypeFilters(this.meetingTypeFilter());
-        return this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, this.rollupQueryOptions()).pipe(
-          map((r): PageResult<Meeting> => ({ ...r, reset: false })),
-          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
-          // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
-          filter(() => version === this.upcomingQueryVersion),
-          finalize(() => this.loadingMore.set(false))
-        );
+        return this.meetingService
+          .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, {
+            ...this.rollupQueryOptions(),
+            pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+          })
+          .pipe(
+            map((r): PageResult<Meeting> => ({ ...r, reset: false })),
+            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
+            // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
+            filter(() => version === this.upcomingQueryVersion),
+            finalize(() => this.loadingMore.set(false))
+          );
       })
     );
 
     return toSignal(
       merge(meLens$, firstPage$, nextPage$).pipe(
         tap((response) => this.upcomingPageToken.set(response.page_token)),
-        scan((acc: Meeting[], response: PageResult<Meeting>) => {
-          const filtered = this.filterAndSortUpcomingMeetings(response.data);
-          return response.reset ? filtered : [...acc, ...filtered];
-        }, [])
+        // Sort the full accumulator (not just the incoming page): the upstream query-service has no
+        // start_time sort (only name_asc/desc, updated_asc/desc, best_match — see lfx-v2-query-service's
+        // `Sortable` design type), so pages come back alphabetical by title. Re-sorting the merged list by
+        // next occurrence keeps the rendered order chronological across "Load More". (#6770)
+        scan(
+          (acc: Meeting[], response: PageResult<Meeting>) => this.filterAndSortUpcomingMeetings(response.reset ? response.data : [...acc, ...response.data]),
+          []
+        )
       ),
       { initialValue: [] }
     );
@@ -894,20 +929,24 @@ export class MeetingsDashboardComponent {
   }
 
   private filterAndSortUpcomingMeetings(meetings: Meeting[]): Meeting[] {
-    // Server filters past meetings before sending, but HTTP SWR cache can serve responses up to
-    // ~150s old. Re-apply the filter here as a safety net for meetings that ended after caching.
-    const activeMeetings = meetings.filter((meeting) => {
-      if (meeting.occurrences && meeting.occurrences.length > 0) {
-        return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
-      }
-      return !hasMeetingEnded(meeting);
-    });
+    // The project/foundation lens query has no server-side upcoming filter (query-service has no indexed
+    // field that is occurrence-aware for a recurring series — see upcomingDateFilterParams()'s doc comment
+    // and linuxfoundation/lfx-self-serve-ops#1471), so this client-side, occurrence-aware check is the only
+    // filter: it excludes a meeting once every occurrence (or the meeting itself, if non-recurring) has
+    // ended, and keeps a recurring series whose root start_time is in the past but that still has future
+    // occurrences (#6770). isMeetingStillUpcoming honors both of the list endpoint's cancellation signals
+    // (meeting.cancelled_occurrences and a per-occurrence status: 'cancel' — see LFXV2-2057), so a cancelled
+    // occurrence can't masquerade as the meeting's only active one and sink the whole series.
+    const activeMeetings = meetings.filter((meeting) => isMeetingStillUpcoming(meeting));
 
     return activeMeetings.sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);
       const occurrenceB = getCurrentOrNextOccurrence(b);
-      const timeA = occurrenceA ? new Date(occurrenceA.start_time).getTime() : new Date(a.start_time).getTime();
-      const timeB = occurrenceB ? new Date(occurrenceB.start_time).getTime() : new Date(b.start_time).getTime();
+      // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series' own
+      // start_time, which can be months in the past for a long-running recurring meeting (GH-2907) — sorting
+      // on the raw start_time here would sink such a series to the top of the list instead of its true place.
+      const timeA = new Date(getUpcomingMeetingStartTime(a, occurrenceA) ?? a.start_time).getTime();
+      const timeB = new Date(getUpcomingMeetingStartTime(b, occurrenceB) ?? b.start_time).getTime();
       return timeA - timeB;
     });
   }
@@ -1191,17 +1230,19 @@ export class MeetingsDashboardComponent {
           this.fpUpcomingLoading.set(true);
           // Max-size pages keep a rolled-up foundation (every sub-project's meetings) well inside the
           // 10-page cap, so the calendar and stat tiles are not cut short.
+          // Per-page, so one failed page can't wipe out pages already fetched.
           const fetchPage = (pageToken?: string) =>
-            this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, undefined, undefined, {
-              ...this.rollupQueryOptions(),
-              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
-            });
+            this.meetingService
+              .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, undefined, undefined, {
+                ...this.rollupQueryOptions(),
+                pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+              })
+              .pipe(catchError(() => of<PaginatedResponse<Meeting>>({ data: [], page_token: undefined })));
           return fetchPage().pipe(
             expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
             take(10),
             toArray(),
             map((responses) => this.filterAndSortUpcomingMeetings(responses.flatMap((r) => r.data))),
-            catchError(() => of([] as Meeting[])),
             finalize(() => this.fpUpcomingLoading.set(false))
           );
         })
@@ -1228,11 +1269,14 @@ export class MeetingsDashboardComponent {
           }
           const projectUid = project.uid;
           this.fpPastLoading.set(true);
+          // Per-page, so one failed page can't wipe out pages already fetched.
           const fetchPage = (pageToken?: string) =>
-            this.meetingService.getPastMeetingsByProjectPaginated(projectUid, pageToken, undefined, undefined, false, {
-              ...this.rollupQueryOptions(),
-              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
-            });
+            this.meetingService
+              .getPastMeetingsByProjectPaginated(projectUid, pageToken, undefined, undefined, false, {
+                ...this.rollupQueryOptions(),
+                pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+              })
+              .pipe(catchError(() => of<PaginatedResponse<PastMeeting>>({ data: [], page_token: undefined })));
           return fetchPage().pipe(
             expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
             take(10),
@@ -1241,10 +1285,6 @@ export class MeetingsDashboardComponent {
             tap((meetings) => {
               const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
               this.fpRecordingsCountLoading.set(this.filterRecentPastMeetings(meetings, cutoff).length > 0);
-            }),
-            catchError(() => {
-              this.fpRecordingsCountLoading.set(false);
-              return of([] as PastMeeting[]);
             }),
             finalize(() => this.fpPastLoading.set(false))
           );
@@ -1283,16 +1323,16 @@ export class MeetingsDashboardComponent {
     );
   }
 
-  /** Groups of the selected projects: the root's own by default, every project's when all are selected. */
+  /** Groups of the selected projects: every project's by default or when all are selected, otherwise a subset. */
   private initScopedGroups(): Signal<MeetingRollupGroupOption[]> {
     return computed(() => {
       const { groups, projects } = this.rollupFilterOptions();
       const mode = this.rollupProjectsMode();
       // More projects than one query takes fall back to the root's own meetings (here and on the server),
-      // so, like the default, only the root's own groups can match.
-      const selectedCount = mode === 'all' ? projects.length : this.rollupProjectsFilter().length;
-      const rootOnly = mode === 'default' || selectedCount > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
-      if (mode === 'all' && !rootOnly) return groups;
+      // so only the root's own groups can match, for the whole-tree default and an explicit "all" alike.
+      const selectedCount = mode === 'subset' ? this.rollupProjectsFilter().length : projects.length;
+      const rootOnly = selectedCount > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
+      if (mode !== 'subset' && !rootOnly) return groups;
       const selected = new Set(rootOnly ? [this.project()?.uid] : this.rollupProjectsFilter());
       return groups.filter((group) => selected.has(group.project_uid));
     });
@@ -1405,10 +1445,12 @@ export class MeetingsDashboardComponent {
 
   /**
    * Seeds the project selection each time the page lands on a foundation or project (GH-5566): a link's
-   * `projects` param on the first one, else the root alone (its own meetings) straight away, then the
+   * `projects` param on the first one, else the default (empty picker, whole tree) straight away, then the
    * user's saved choice once it and the options are known. A saved or linked "all" checks every project;
-   * saved projects no longer in the tree are dropped, falling back to the root. A change the user makes
-   * meanwhile wins over a late saved choice.
+   * saved projects no longer in the tree are dropped, falling back to the default. A change the user makes
+   * meanwhile wins over a late saved choice. A root-only choice (#7245) is kept as the genuine subset it is,
+   * not collapsed into the default: unlike the default (whole tree), it narrows the request to the root
+   * project alone, which changes which groups/group types show.
    */
   private seedRollupProjects(): void {
     if (!isPlatformBrowser(this.platformId)) {
@@ -1458,7 +1500,7 @@ export class MeetingsDashboardComponent {
         }),
         takeUntilDestroyed()
       )
-      .subscribe(({ rootUid, choice, options }) => {
+      .subscribe(({ choice, options }) => {
         if (this.rollupProjectsTouched) {
           return;
         }
@@ -1469,8 +1511,7 @@ export class MeetingsDashboardComponent {
           // Drop projects the options do not list only when they list the whole tree: from an incomplete list a
           // missing project may just be in a branch that failed to load, and the server checks the scope anyway.
           const kept = options.complete ? choice.filter((uid) => all.includes(uid)) : choice;
-          // The root alone is the default, shown as an empty picker; otherwise keep the root if it was chosen.
-          this.rollupProjectsFilter.set(kept.some((uid) => uid !== rootUid) ? kept : []);
+          this.rollupProjectsFilter.set(kept);
         }
         // A group or group type from a link may sit outside the seeded scope; drop it rather than match nothing.
         // Only a complete list can say so: from an incomplete one (a missed branch) the linked filter stays.
@@ -1494,31 +1535,30 @@ export class MeetingsDashboardComponent {
     this.clearGroupOutsideOptions();
   }
 
-  /** "Reset filters" returns the selection to the default (the root alone), and saves that as the user's choice. */
+  /** "Reset filters" returns the selection to the default (empty picker, whole tree), and saves that as the user's choice. */
   private resetRollupProjectsToDefault(): void {
     this.rollupAllProjects.set(false);
     this.rollupProjectsFilter.set([]);
     const rootUid = this.project()?.uid;
     if (rootUid && this.activeLens() !== 'me') {
       this.rollupProjectsTouched = true;
-      this.rollupPreference.save(rootUid, [rootUid]);
+      this.rollupPreference.save(rootUid, []);
     }
   }
 
-  /** The choice to save for a root: the root alone for the default, empty for all projects, else the subset. */
-  private savedRollupProjects(rootUid: string): string[] {
+  /** The choice to save for a root: empty represents both the default (an empty picker) and all projects (every box checked), else the subset. */
+  private savedRollupProjects(): string[] {
     const mode = this.rollupProjectsMode();
-    if (mode === 'default') return [rootUid];
-    return mode === 'all' ? [] : this.rollupProjectsFilter();
+    if (mode === 'default' || mode === 'all') return [];
+    return this.rollupProjectsFilter();
   }
 
-  /** The `projects` URL param: absent for the default (the root alone), `all` for every project, else the UIDs. */
+  /** The `projects` URL param: absent for the default (empty picker), `all` for every project, else the UIDs. */
   private rollupProjectsQueryParam(): string | null {
     const mode = this.rollupProjectsMode();
     if (mode === 'default') return null;
     if (mode === 'all') return MEETING_ROLLUP_ALL_PROJECTS;
-    const selected = this.rollupProjectsFilter();
-    return selected.length === 1 && selected[0] === this.project()?.uid ? null : selected.join(',');
+    return this.rollupProjectsFilter().join(',');
   }
 
   /** The link's `projects` selection: `null` when the link names none, `['all']` for every project. */
@@ -1540,7 +1580,7 @@ export class MeetingsDashboardComponent {
     return value && Object.values(MEETING_TYPE_CONFIGS).some((config) => config.label === value) ? value : null;
   }
 
-  /** Whether the project selection is a subset other than the root alone (the default) or all projects. */
+  /** Whether the project selection is a subset other than just the root alone (treated like the default) or all projects. */
   private isRollupProjectsNarrowed(): boolean {
     const selected = this.rollupProjectsFilter();
     return this.rollupProjectsMode() === 'subset' && !(selected.length === 1 && selected[0] === this.project()?.uid);

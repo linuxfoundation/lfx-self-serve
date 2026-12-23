@@ -17,6 +17,7 @@ import { buildLensAwareInsightsUrl, hexToRgba } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, forkJoin, of, skip, switchMap, tap } from 'rxjs';
 
@@ -31,7 +32,7 @@ import type {
 
 @Component({
   selector: 'lfx-active-contributors-drawer',
-  imports: [DrawerModule, ChartComponent, SelectComponent, ReactiveFormsModule, InsightsHandoffSectionComponent, TooltipModule],
+  imports: [DrawerModule, DrawerOverlayDirective, ChartComponent, SelectComponent, ReactiveFormsModule, InsightsHandoffSectionComponent, TooltipModule],
   templateUrl: './active-contributors-drawer.component.html',
 })
 export class ActiveContributorsDrawerComponent {

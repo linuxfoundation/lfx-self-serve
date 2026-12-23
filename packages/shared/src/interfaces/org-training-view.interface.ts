@@ -30,6 +30,9 @@ export interface OrgTrainingViewState extends OrgTrainingFilters {
 /** Query of the one stats call: range plus the five filters. */
 export type OrgTrainingStatsQuery = Pick<OrgTrainingViewState, 'range'> & OrgTrainingFilters;
 
+/** The page a CDP company's training read comes from: People → Trainees (`people`) or Training & Certification (`training`). */
+export type OrgTrainingCdpView = 'people' | 'training';
+
 /**
  * Learner and enrollment numbers for one range and filter set, over person-course pairs of the org's people list.
  * Courses taken = certifications + trainingsCompleted + coursesInProgress. `asOf` is an ISO-8601 UTC timestamp
@@ -60,6 +63,22 @@ export interface OrgTrainingStats {
   organizations?: OrgLensRowOrganization[];
   /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;
+}
+
+/**
+ * Monthly trend behind the Overview's three Education charts: the same people-list pairs as {@link OrgTrainingStats}, grouped by
+ * the month of the pair's activity. Every array has one entry per label, oldest first, zero-filled for months with no activity.
+ * Points are distinct per month, so they do not add up to the headline's distinct total.
+ */
+export interface OrgTrainingMonthly {
+  /** `Jan 2025`-style labels of the 24 calendar months ending with the current one (to date). */
+  monthlyLabels: string[];
+  /** Distinct people with training activity in the month. */
+  peopleMonthly: number[];
+  /** Distinct people with a certified pair whose activity falls in the month. */
+  certifiedPeopleMonthly: number[];
+  /** Distinct person-course pairs with activity in the month. */
+  coursesMonthly: number[];
 }
 
 /**

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthConfig, AuthDecision, AuthMiddlewareResult, RouteAuthConfig, TokenExtractionResult } from '@lfx-one/shared/interfaces';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import { NextFunction, Request, Response } from 'express';
@@ -20,6 +21,9 @@ const DEFAULT_ROUTE_CONFIG: RouteAuthConfig[] = [
   // Liveness and readiness probes - completely public
   { pattern: '/livez', type: 'api', auth: 'public' },
   { pattern: '/readyz', type: 'api', auth: 'public' },
+
+  // Stripe payments webhook (#7025): Stripe has no session, so it is public here and authenticated by the signature check on the raw body.
+  { pattern: /^\/webhooks\/stripe\/?$/, type: 'api', auth: 'public' },
 
   // Public API routes - optional authentication with token benefits
   { pattern: '/public/api', type: 'api', auth: 'optional', tokenRequired: false },
@@ -80,6 +84,11 @@ const DEFAULT_ROUTE_CONFIG: RouteAuthConfig[] = [
   // in-shell `/events` dashboard stay `required`. The slug class is the content slug alphabet (lowercase
   // letters, digits, hyphens), so an encoded `%2F` or any other escape in the segment fails closed.
   { pattern: /^\/events\/[a-z0-9-]+\/share-kit\/?$/, type: 'ssr', auth: 'optional' },
+
+  // Native event registration deep link (`/events/:eventSlug/register`) — signed-in only, and the SSR handler's gate calls
+  // lfx-v2-event-service with the user's token, so bearer extraction must run here (the catch-all `required` row skips it).
+  // Same slug alphabet and exact shape as the share-kit row so a nested path stays on the catch-all.
+  { pattern: /^\/events\/[A-Za-z0-9-]+\/register\/?$/, type: 'ssr', auth: 'required', tokenRequired: true },
 
   // Flow C callback via /passwordless/callback — needs session auth but no bearer token
   { pattern: '/passwordless/callback', type: 'ssr', auth: 'required', tokenRequired: false },
@@ -480,7 +489,7 @@ async function executeAuthDecision(decision: AuthDecision, req: Request, res: Re
       // Log user out due to token refresh failure
       logger.debug(req, 'auth_logout_execution', 'Executing logout due to token refresh failure', {
         path: req.path,
-        originalUrl: redactLoggedUrl(req.originalUrl, 'http://localhost'),
+        originalUrl: redactLoggedUrl(req.originalUrl, 'http://localhost').slice(0, LOGGED_URL_MAX_LENGTH),
       });
       // Redirect to home page after logout to avoid redirect loops
       res.oidc.logout({ returnTo: '/' });

@@ -4,7 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS, AUDIENCE_SPEAKER_SCOPES } from '@lfx-one/shared/constants';
+import { AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS } from '@lfx-one/shared/constants';
 import type { AudienceListSearchResult, AudienceSignal } from '@lfx-one/shared/interfaces';
 
 import { AudienceMissingSignalsComponent } from './audience-missing-signals.component';
@@ -60,14 +60,10 @@ describe('AudienceMissingSignalsComponent', () => {
     expect((host().textContent ?? '').length).toBeGreaterThan(0);
   });
 
-  it('offers every speaker scope', () => {
-    // Picking the wrong scope changes who gets the email -- a "thanks for speaking" note sent to
-    // current speakers instead of past ones -- so all three are shown rather than one default.
+  it('names no speaker scopes of its own: the builder is where a scope is chosen', () => {
     render({ missingSignals: ['event_speakers'] });
 
-    for (const scope of AUDIENCE_SPEAKER_SCOPES) {
-      expect(host().querySelector(`[data-testid="audience-missing-signals-scope-${scope.key}"]`), `${scope.key} was not offered`).not.toBeNull();
-    }
+    expect(host().querySelector('[data-testid="audience-missing-signals-speaker-scopes"]')).toBeNull();
   });
 
   it('debounces the typeahead into one query per pause, not one per keystroke', () => {

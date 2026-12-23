@@ -3,6 +3,7 @@
 
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { ORG_PEOPLE_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import { Observable } from 'rxjs';
 
 import type {
@@ -24,10 +25,11 @@ export class AllEmployeesService {
     range: OrgLensTimeRange,
     filters: OrgCommitFilters,
     teamMembers: OrgTeamMembersFilter,
-    orgScope: OrgScopeFilter
+    orgScope: OrgScopeFilter,
+    company = ''
   ): Observable<OrgAllEmployeesResponse> {
     return this.http.get<OrgAllEmployeesResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/people/all`, {
-      params: { range, ...filters, teamMembers, orgScope },
+      params: { range, ...filters, teamMembers, orgScope, ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) },
     });
   }
 
@@ -36,10 +38,11 @@ export class AllEmployeesService {
     range: OrgLensTimeRange,
     filters: OrgCommitFilters,
     teamMembers: OrgTeamMembersFilter,
-    orgScope: OrgScopeFilter
+    orgScope: OrgScopeFilter,
+    company = ''
   ): Observable<OrgAllEmployeesResponse> {
     return this.http.get<OrgAllEmployeesResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/people/former`, {
-      params: { range, ...filters, teamMembers, orgScope },
+      params: { range, ...filters, teamMembers, orgScope, ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) },
     });
   }
 

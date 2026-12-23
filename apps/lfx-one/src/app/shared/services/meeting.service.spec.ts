@@ -1,16 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type {
   BatchRegistrantOperationResponse,
   CreateMeetingRegistrantRequest,
+  Meeting,
   MeetingRegistrant,
   MeetingRegistrantWithState,
+  UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
+  UpdateMeetingRequest,
 } from '@lfx-one/shared/interfaces';
-import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
+import { defer, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingService } from './meeting.service';
@@ -162,6 +165,18 @@ describe('MeetingService registrant payload mapping', () => {
     });
   });
 
+  describe('attendance', () => {
+    it('sends optional on create and leaves a required guest without the field', () => {
+      expect(service.stripMetadata(MEETING_UID, registrant({ attendance: 'optional' }))).toHaveProperty('attendance', 'optional');
+      expect(service.stripMetadata(MEETING_UID, registrant())).not.toHaveProperty('attendance');
+    });
+
+    it('sends a set value on update and omits it when never set, so the stored value stays', () => {
+      expect(service.getChangedFields(registrant({ state: 'modified', attendance: 'required' }))).toHaveProperty('attendance', 'required');
+      expect(service.getChangedFields(registrant({ state: 'modified' }))).not.toHaveProperty('attendance');
+    });
+  });
+
   describe('getChangedFields', () => {
     // The mirror image of `stripMetadata`: an update body says `null` to erase a stored value, so
     // these fields must be present-and-null instead of omitted. Pinning both halves keeps the
@@ -228,6 +243,14 @@ describe('MeetingService public meeting passcode transport', () => {
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
   });
 
+  it.each(['join_page', 'guest_facts'] as const)('opts into %s enrichment only when requested, preserving passcode header transport', (include) => {
+    service.getPublicMeeting(MEETING_UID, 'SUPER_SECRET', include).subscribe();
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe(`/public/api/meetings/${MEETING_UID}`);
+    expect(options.params).toEqual({ include });
+    expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
+  });
+
   it('sends the getPublicMeetingJoinUrl passcode in the header, not the URL', () => {
     service.getPublicMeetingJoinUrl(MEETING_UID, 'SUPER_SECRET', { email: 'dana.reyes@acme-motors.example' }).subscribe();
 
@@ -241,6 +264,32 @@ describe('MeetingService public meeting passcode transport', () => {
     service.getPublicMeeting(MEETING_UID, null).subscribe();
 
     expect(get.mock.calls[0][1].headers).toBeUndefined();
+  });
+});
+
+describe('MeetingService.getPublicPastMeeting include (#6979)', () => {
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn(() => of({}));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('sends no include by default', () => {
+    service.getPublicPastMeeting('past-1').subscribe();
+
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('/public/api/meetings/past/past-1');
+    expect(options.params).toBeUndefined();
+  });
+
+  it('asks for the hosts alone when requested', () => {
+    service.getPublicPastMeeting('past-1', 'hosts').subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual({ include: 'hosts' });
   });
 });
 
@@ -379,6 +428,20 @@ describe('MeetingService removed-registration state', () => {
 
     service.clearRemovalIfReinvited('mtg-1', ['reg-new']);
     expect(service.removedRegistrationMeetingIds().has('mtg-1')).toBe(true);
+  });
+
+  // A drawer reopened on a reconciled date must not trust its list row's cached counts (#6979).
+  it('records past meetings whose participants changed, for the rest of the session', () => {
+    const before = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+    const after = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+
+    expect(before.size).toBe(0);
+    expect(after.has('mtg-1-1700000000000')).toBe(true);
+    expect(after.has('mtg-2-1700000000000')).toBe(false);
+    // Marking again keeps the same set, so readers do not re-run.
+    expect(service.changedPastMeetingIds()).toBe(after);
   });
 });
 
@@ -672,6 +735,10 @@ describe('MeetingService registrant batch chunking', () => {
 // client just created (via createMeeting), the cache, and that a terminal failure logs exactly once
 // (not once per attempt). A plain read of an id nobody just created still fails on the first 403/404
 // — see 'does not retry a 403 for a meeting id nobody just created'.
+/** What `http.get(..., { observe: 'response' })` emits for the meeting detail fetch, with the ETag header when given. */
+const detailResponse = <T>(body: T, etag?: string): HttpResponse<T> =>
+  new HttpResponse({ body, headers: new HttpHeaders(etag === undefined ? {} : { ETag: etag }) });
+
 describe('MeetingService.getMeetingDetail propagation-lag retry (#501)', () => {
   let get: ReturnType<typeof vi.fn>;
   let post: ReturnType<typeof vi.fn>;
@@ -703,7 +770,7 @@ describe('MeetingService.getMeetingDetail propagation-lag retry (#501)', () => {
         subscriber.error(new HttpErrorResponse({ status }));
         return;
       }
-      subscriber.next(value);
+      subscriber.next(detailResponse(value));
       subscriber.complete();
     });
   }
@@ -752,7 +819,7 @@ describe('MeetingService.getMeetingDetail propagation-lag retry (#501)', () => {
 
     // The cache was evicted on the terminal failure, so a later call issues a fresh request
     // rather than replaying the same rejected observable.
-    get.mockReturnValue(of({ id: MEETING_UID, project_uid: 'project-1' }));
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID, project_uid: 'project-1' })));
     await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual({ id: MEETING_UID, project_uid: 'project-1' });
 
     consoleError.mockRestore();
@@ -862,6 +929,15 @@ describe('MeetingService project-lens meeting fetchers (#4964)', () => {
       expect(params().get('project_uids')).toBe('root');
     });
 
+    it('sends orderBy as sort, not order — the only sort param query-service reads', async () => {
+      get.mockReturnValue(of({ data: [], page_token: undefined }));
+
+      await firstValueFrom(service.getMeetingsByProjectPaginated('root', 'name_asc'));
+
+      expect(params().get('sort')).toBe('name_asc');
+      expect(params().has('order')).toBe(false);
+    });
+
     it('reads the saved project selection for a root, and treats a failed read as nothing saved', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       get.mockReturnValueOnce(of({ project_uids: ['a'] }));
@@ -919,8 +995,17 @@ describe('MeetingService project meetings home fetchers', () => {
     expect(get.mock.calls[0][0]).toBe('/api/meetings');
     expect(params().get('tags')).toBe('project_uid:project-1');
     expect(params().get('page_size')).toBe('1000');
-    expect(params().get('include')).toBe('viewer_rsvp,attendance');
+    expect(params().get('include')).toBe('viewer_rsvp');
     expect(params(1).get('page_token')).toBe('next');
+  });
+
+  it('reads organizer counts for the listed meetings in one request', async () => {
+    const data = { 'm-1': { occurrences: {} } };
+    get.mockReturnValueOnce(of({ data }));
+
+    await expect(firstValueFrom(service.getMeetingRsvpSummaries(['m-1', 'm-2']))).resolves.toBe(data);
+    expect(get.mock.calls[0][0]).toBe('/api/meetings/rsvp-summaries');
+    expect(params().get('meeting_ids')).toBe('m-1,m-2');
   });
 
   it('propagates a failed upcoming page so the page can show its error', async () => {
@@ -983,5 +1068,356 @@ describe('MeetingService project meetings home fetchers', () => {
     expect(params().get('committee_uid')).toBe('c-1');
     expect(params().get('group_type')).toBe('Working Group');
     expect(params().getAll('filters')).toEqual(['meeting_type:Board']);
+  });
+});
+
+/**
+ * Covers LFXV2-3393's follow-up review finding: updateMeeting/updateOccurrence only evicted the
+ * meeting detail cache on a successful write, so a rejected save (a 409, or anything else) left the
+ * pre-write payload cached for the rest of its short TTL. The composer's conflict banner reopens
+ * through this same cache right after that kind of failure (reloadAfterConflict -> initialize ->
+ * getMeeting -> getMeetingDetail), so without evicting on error too, Reload served the organizer
+ * their own stale draft back instead of fetching the version that actually won.
+ */
+describe('MeetingService cache eviction on a failed write', () => {
+  let get: ReturnType<typeof vi.fn>;
+  let put: ReturnType<typeof vi.fn>;
+  let service: MeetingService;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    get = vi.fn();
+    put = vi.fn();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, put } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('evicts the cache when updateMeeting is rejected, not just when it succeeds', async () => {
+    const stale = { id: MEETING_UID, title: 'Stale' } as Meeting;
+    const fresh = { id: MEETING_UID, title: 'Fresh' } as Meeting;
+    get.mockReturnValueOnce(of(detailResponse(stale))).mockReturnValueOnce(of(detailResponse(fresh)));
+    put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID)); // populates the cache with `stale`
+
+    await expect(firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest))).rejects.toBeInstanceOf(HttpErrorResponse);
+
+    // Without the fix this resolves to the cached `stale` observable instead of fetching again.
+    await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual(fresh);
+    expect(get).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
+  });
+
+  it('evicts the cache when updateOccurrence is rejected', async () => {
+    const stale = { id: MEETING_UID, title: 'Stale' } as Meeting;
+    const fresh = { id: MEETING_UID, title: 'Fresh' } as Meeting;
+    get.mockReturnValueOnce(of(detailResponse(stale))).mockReturnValueOnce(of(detailResponse(fresh)));
+    put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+
+    await expect(firstValueFrom(service.updateOccurrence(MEETING_UID, 'occ-1', {} as UpdateMeetingOccurrenceRequest))).rejects.toBeInstanceOf(
+      HttpErrorResponse
+    );
+
+    await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual(fresh);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * The meeting's ETag is its revision. It is kept from the detail fetch and sent as `If-Match` on the
+ * meeting and occurrence PUTs, so a save made after someone else saved is refused. The PUT answers with
+ * no new ETag, so it is dropped on every write attempt and the next edit reads the meeting again.
+ */
+describe('MeetingService sends the meeting ETag as If-Match', () => {
+  let get: ReturnType<typeof vi.fn>;
+  let put: ReturnType<typeof vi.fn>;
+  let service: MeetingService;
+
+  const sentIfMatch = (call: number): string | null | undefined => (put.mock.calls[call][2] as { headers?: HttpHeaders } | undefined)?.headers?.get('If-Match');
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    get = vi.fn();
+    put = vi.fn().mockReturnValue(of(undefined));
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, put } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('sends the ETag of the detail fetch on a meeting update', async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '3')));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+
+    expect(sentIfMatch(0)).toBe('3');
+  });
+
+  it('keeps an ETag of 0, because 0 is a real revision', async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '0')));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+
+    expect(sentIfMatch(0)).toBe('0');
+  });
+
+  it("guards an occurrence edit with the meeting's ETag", async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '8')));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await firstValueFrom(service.updateOccurrence(MEETING_UID, 'occ-1', { start_time: '2030-01-08T15:00:00.000Z', duration: 30 }));
+
+    expect(sentIfMatch(0)).toBe('8');
+  });
+
+  it('sends no If-Match when the fetch carried no ETag, which is how a write stays unconditional before upstream sends one', async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID })));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+
+    expect(sentIfMatch(0)).toBeUndefined();
+  });
+
+  it('drops the ETag after a write, so a second write has to read the meeting again', async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '3')));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+
+    expect(sentIfMatch(0)).toBe('3');
+    expect(sentIfMatch(1)).toBeUndefined();
+  });
+
+  it('keeps the ETag when the write is refused as stale, so a retry of the stale draft is refused again', async () => {
+    get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '3')));
+    put.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+    await expect(firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest))).rejects.toBeInstanceOf(HttpErrorResponse);
+    await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
+
+    expect(sentIfMatch(0)).toBe('3');
+    expect(sentIfMatch(1)).toBe('3');
+    consoleError.mockRestore();
+  });
+
+  describe('meeting attachment', () => {
+    it('reads the attachment with its ETag when an edit starts, and null when the server sent none or a weak one', async () => {
+      get
+        .mockReturnValueOnce(of(detailResponse({ uid: 'att-1' }, '4')))
+        .mockReturnValueOnce(of(detailResponse({})))
+        .mockReturnValueOnce(of(detailResponse({}, 'W/"abc"')));
+
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toEqual({ attachment: { uid: 'att-1' }, etag: '4' });
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toMatchObject({ etag: null });
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toMatchObject({ etag: null });
+      expect(get.mock.calls[0][0]).toBe('/api/meetings/m-1/attachments/att-1');
+    });
+
+    it('sends the ETag it was given as If-Match, and none when it has none', async () => {
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never, '0'));
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never, null));
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never));
+
+      expect(sentIfMatch(0)).toBe('0');
+      expect(sentIfMatch(1)).toBeUndefined();
+      expect(sentIfMatch(2)).toBeUndefined();
+    });
+  });
+
+  describe('past meeting summary', () => {
+    it('reads the summary with its ETag when an edit starts, and null when the server sent none or a weak one', async () => {
+      get
+        .mockReturnValueOnce(of(detailResponse({ uid: 'sum-1' }, '6')))
+        .mockReturnValueOnce(of(detailResponse({})))
+        .mockReturnValueOnce(of(detailResponse({}, 'W/"abc"')));
+
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toEqual({ summary: { uid: 'sum-1' }, etag: '6' });
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toMatchObject({ etag: null });
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toMatchObject({ etag: null });
+      expect(get.mock.calls[0][0]).toBe('/api/past-meetings/pm-1/summary/sum-1');
+    });
+
+    it('sends the ETag it was given as If-Match, and none when it has none', async () => {
+      await firstValueFrom(service.updatePastMeetingSummary('pm-1', 'sum-1', { edited_content: 'x' }, '0'));
+      await firstValueFrom(service.updatePastMeetingSummary('pm-1', 'sum-1', { edited_content: 'x' }, null));
+
+      expect(sentIfMatch(0)).toBe('0');
+      expect(sentIfMatch(1)).toBeUndefined();
+    });
+  });
+});
+
+describe('MeetingService.downloadPastMeetingExport', () => {
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('requests the blob with the meta line and returns the server file name', async () => {
+    const blob = new Blob(['%PDF']);
+    const headers = new HttpHeaders({ 'Content-Disposition': `attachment; filename="2026-09-25_sync_summary.pdf"` });
+    get.mockReturnValue(of({ body: blob, headers }));
+
+    const file = await firstValueFrom(service.downloadPastMeetingExport('m-1', 'summary', 'pdf', 'Sep 25 · TSC'));
+
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('/api/past-meetings/m-1/summary/export/pdf');
+    expect(options).toMatchObject({ responseType: 'blob', observe: 'response' });
+    expect((options.params as HttpParams).get('meta')).toBe('Sep 25 · TSC');
+    expect(file).toEqual({ blob, fileName: '2026-09-25_sync_summary.pdf' });
+  });
+
+  it('falls back to the kind and format when the header has no file name', async () => {
+    get.mockReturnValue(of({ body: new Blob(), headers: new HttpHeaders() }));
+
+    const file = await firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'docx', ''));
+
+    expect(file.fileName).toBe('transcript.docx');
+  });
+
+  it('errors when the response has no body', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    get.mockReturnValue(of({ body: null, headers: new HttpHeaders() }));
+
+    await expect(firstValueFrom(service.downloadPastMeetingExport('m-1', 'summary', 'pdf', ''))).rejects.toThrow('Empty summary export');
+  });
+
+  it('logs a failed download and passes the error on', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('synthetic 404');
+    get.mockReturnValue(throwError(() => failure));
+
+    await expect(firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'pdf', ''))).rejects.toBe(failure);
+    expect(consoleError).toHaveBeenCalledWith('Failed to export past meeting transcript:', failure);
+  });
+});
+
+describe('MeetingService restored recording link', () => {
+  const tombstone = { deleted_at: '2026-12-07T12:00:00Z', sessions: [] };
+  const live = { sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] };
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+  let requests: number;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    requests = 0;
+    get = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, post: vi.fn(() => of(undefined)) } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('asks again until the search index returns the link of a recording restored this session', async () => {
+    const answers = [tombstone, tombstone, live];
+    // Like HttpClient, each subscription is its own request.
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return of(answers.shift() ?? live);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await result).toEqual(live);
+    expect(requests).toBe(3);
+  });
+
+  it('reports a restored recording as pending until its link is back', async () => {
+    const answers = [tombstone, live];
+    get.mockImplementation(() => defer(() => of(answers.shift() ?? live)));
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
+
+    service.restorePastMeetingRecording('pm-1').subscribe();
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(true);
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await result;
+
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
+  });
+
+  it('gives the last answer instead of an error when the index never catches up', async () => {
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return of(tombstone);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(await result).toEqual(tombstone);
+    expect(requests).toBe(7);
+    // The retries gave up, but the link is still missing, so a page opened now keeps explaining the wait.
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(true);
+  });
+
+  it('passes a real failure on at once, without asking again', async () => {
+    const failure = new HttpErrorResponse({ status: 403 });
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return throwError(() => failure);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true })).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(await result).toBe(failure);
+    expect(requests).toBe(1);
+  });
+
+  it('does not hold up a caller that does not ask to wait', async () => {
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1'))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a link once the recording is deleted again', async () => {
+    const del = vi.fn(() => of(undefined));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, post: vi.fn(() => of(undefined)), delete: del } }] });
+    service = TestBed.inject(MeetingService);
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+    service.deletePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
+  });
+
+  it('fetches once, as before, for a recording that was not restored', async () => {
+    get.mockReturnValue(of(tombstone));
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-2'))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

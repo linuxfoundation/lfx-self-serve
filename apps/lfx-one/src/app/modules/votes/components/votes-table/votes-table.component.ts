@@ -4,7 +4,22 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT, formatDate, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
+import {
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  model,
+  output,
+  PLATFORM_ID,
+  signal,
+  Signal,
+  untracked,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -19,8 +34,22 @@ import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { PollStatus, VOTE_LABEL, VoteResponseStatus } from '@lfx-one/shared';
-import { VOTE_CANCEL_CONFIRMATION, VOTE_CLOSE_CONFIRMATION, VOTE_DELETE_ENDED, VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
-import { VoteRowParticipationState } from '@lfx-one/shared/enums';
+import {
+  MY_VOTES_RESPONSE_TAB,
+  VOTE_CANCEL_CONFIRMATION,
+  VOTE_CLOSE_CONFIRMATION,
+  VOTE_DELETE_ENDED,
+  VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY,
+  VOTE_LIST_OUTCOMES_MAX,
+  VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROWS_PER_PAGE_OPTIONS,
+  VOTE_POLL_TYPE_FILTER_OPTIONS,
+  VOTE_SORT_DEFAULT_BY_TAB,
+  VOTE_SORT_OPTIONS,
+} from '@lfx-one/shared/constants';
+import { PollType, VoteRowParticipationState, VoteSort } from '@lfx-one/shared/enums';
 import {
   FilterPillOption,
   GroupLinkState,
@@ -28,22 +57,47 @@ import {
   MyVotesQuickFilter,
   Vote,
   VoteFilterState,
+  VoteListFooter,
+  VoteListOutcomeEntry,
+  VoteListOutcomesResponse,
+  VoteListRowView,
+  VoteListSection,
   VoteMailingListReminderDialogData,
+  VotesListTab,
+  VoteSortMenuRow,
   VoteStatusCounts,
+  VotesTableChrome,
   VoteTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
+  sortVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
+  formatVoteListDeadlineDate,
   getEntityCommands,
   getMailingListEmail,
+  getTimezoneAbbreviation,
   getUserTimezone,
+  getVoteDeadlineLabel,
   getVoteEndedEarlyDetailTooltip,
+  getVoteListDeadlineMs,
+  getVoteListRowAction,
+  getVoteListRowMiddle,
+  getVoteListRowOutcome,
+  getVoteListRowRemindCount,
+  groupVotesForList,
   isMailtoSafeEmail,
-  isVoteEndedEarly,
+  isMyVotesResponseTab,
+  isVoteAwaitingMyBallot,
+  isVoteNew,
+  parseVoteClosureTime,
   matchesMyVotesQuickFilter,
+  matchesMyVotesResponseTab,
+  matchesVoteGroupFilter,
+  matchesVotePollTypeFilter,
+  normalizePollStatus,
   toAbsoluteUrl,
   votePermalinkPath,
   votePresenterPath,
@@ -56,16 +110,19 @@ import { PollStatusSeverityPipe } from '@pipes/poll-status-severity.pipe';
 import { VoteDeadlinePipe } from '@pipes/vote-deadline.pipe';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteService } from '@services/vote.service';
+import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { ConfirmationService, MenuItem, MessageService, type ToastMessageOptions } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { combineLatest, debounceTime, distinctUntilChanged, finalize, map, startWith, take } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, EMPTY, finalize, map, merge, Observable, startWith, switchMap, take } from 'rxjs';
 
+import { VoteListRowComponent } from '../vote-list-row/vote-list-row.component';
 import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
 import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
 import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-dialog.component';
@@ -93,6 +150,8 @@ import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-
     EmptyStateComponent,
     NgTemplateOutlet,
     UiSpinnerComponent,
+    UiPaginationComponent,
+    VoteListRowComponent,
     RouterLink,
   ],
   // ExtendVoteDeadlineDialogComponent is deliberately not here — it's opened dynamically via DialogService.
@@ -105,6 +164,7 @@ export class VotesTableComponent {
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
   private readonly voteService = inject(VoteService);
+  private readonly userService = inject(UserService);
   private readonly summarySendService = inject(VoteSummarySendService);
   private readonly clipboardShare = inject(ClipboardShareService);
   private readonly dialogService = inject(DialogService);
@@ -120,6 +180,10 @@ export class VotesTableComponent {
   protected readonly PollStatus = PollStatus;
   protected readonly VoteResponseStatus = VoteResponseStatus;
   protected readonly VoteRowParticipationState = VoteRowParticipationState;
+  /** `rows` chrome (#7201): the persona action kinds the `#listRowActions` template switches on. */
+  protected readonly rowAction = VOTE_LIST_ROW_ACTION;
+  // Every recognized method, not only those offered for new votes (#6361).
+  protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
 
   // === Inputs ===
   public readonly votes = input.required<Vote[]>();
@@ -132,6 +196,10 @@ export class VotesTableComponent {
   public readonly rowsPerPage = input<number>(10);
   public readonly first = input<number>(0);
   public readonly lazy = input<boolean>(false);
+  /** Server cutoff for page-local Recently closed overlays; absent on locally sorted feeds. */
+  public readonly sortNowMs = input<number | null>(null);
+  /** Host-selected order, including a server compatibility fallback; local-only tables use tab defaults. */
+  public readonly sortSelection = input<VoteSort>();
   public readonly serverFiltersActive = input<boolean>(false);
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([{ label: 'All Groups', value: null }]);
   public readonly foundationOptions = input<{ label: string; value: string | null }[]>([]);
@@ -140,6 +208,8 @@ export class VotesTableComponent {
   public readonly showProjectFilter = input<boolean>(false);
   // Draft tab is only meaningful in management contexts (project/committee lens); hide it in the Me lens.
   public readonly showDraftTab = input<boolean>(true);
+  // Voted / Not Voted personal-response tabs after Ended (#6940). Only the Me lens opts in; its feed carries each row's response_status.
+  public readonly showResponseTabs = input<boolean>(false);
   // Management contexts (project/foundation lens, committee tab) show "N of M responded" progress; the Me lens shows the user's voting status.
   public readonly showParticipationProgress = input<boolean>(false);
   // Merged UNDER each row's own derived params — the committee tab passes its committee_uid here so a
@@ -152,10 +222,18 @@ export class VotesTableComponent {
   public readonly quickFilter = input<MyVotesQuickFilter | null>(null);
   public readonly quickFilterNowMs = input<number>(0);
   public readonly scopeActive = input<boolean>(false);
-  // Opt-in status-tab counts (#3687): when on, a tab label carries its count only when it is 1 or more.
-  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain label (#3936).
+  // Opt-in status-tab counts (#3687): when on, a tab shows a count badge only when the count is 1 or more.
+  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
+  /** `rows` (#6219 redesign) renders only the rows: the host renders the tabs, toolbar, loading and empty states. Committees and the existing page keep `full`. */
+  public readonly chrome = input<VotesTableChrome>('full');
+  /** In `rows` chrome, the filters the host owns (search, groups, Voting Type, sort); they replace the table's own form. */
+  public readonly externalFilters = input<VoteFilterState | null>(null);
+  /** In `rows` chrome, the host's redesign tab (#7101), which decides how the rows group; `statusTab` can't tell Needs your vote from Open. */
+  public readonly listTab = input<VotesListTab | null>(null);
+  /** In `rows` chrome, the host's ticking clock (#7101), so groups and deadline labels move on without a reload. */
+  public readonly listNowMs = input<number | null>(null);
 
   // === Outputs ===
   public readonly viewVote = output<string>();
@@ -166,6 +244,8 @@ export class VotesTableComponent {
   public readonly foundationFilterChange = output<string | null>();
   public readonly projectFilterChange = output<string | null>();
   public readonly statusTabSelected = output<string>();
+  /** Delivers user intent before the signal-to-observable filter subscription runs. */
+  public readonly sortSelected = output<VoteSort>();
   public readonly filtersReset = output<void>();
   /**
    * Fires immediately with the confirmed vote once extendVote() succeeds (GH-3823 review, @greptile-apps) —
@@ -181,6 +261,7 @@ export class VotesTableComponent {
   public searchForm = new FormGroup({
     search: new FormControl<string>(''),
     group: new FormControl<string | null>(null),
+    pollType: new FormControl<PollType | null>(null),
     foundationFilter: new FormControl<string | null>(null),
     projectFilter: new FormControl<string | null>(null),
   });
@@ -188,12 +269,25 @@ export class VotesTableComponent {
   public readonly statusTab = model<string>('all');
 
   // === Writable Signals ===
+  /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
+  protected readonly sort = linkedSignal({
+    source: () => ({ tab: this.statusTab(), selection: this.sortSelection() }),
+    computation: ({ tab, selection }, previous): VoteSort => {
+      const tabDefault = VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST;
+      // A tab click must not inherit the previous tab's host selection before filtersChange emits.
+      if (previous && tab !== previous.source.tab) return tabDefault;
+      return selection ?? tabDefault;
+    },
+  });
+  protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
+  // Retain a focused bell until focus can move to View, rather than removing it mid-tab sequence.
+  protected readonly focusedReminder = signal<{ uid: string; count: number; button: HTMLElement; group: HTMLElement } | null>(null);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
   protected readonly rowActionMenuItems = signal<MenuItem[]>([]);
   protected readonly rowActionMenuVoteUid = signal<string | null>(null);
   protected readonly rowActionMenuOpen = signal(false);
-  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null });
+  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null, pollType: null });
   private readonly isResolvingMailingList = signal(false);
   /** Session-owned sends drive row progress, including when a manager returns after navigation (#4830, #4831). */
   protected readonly sendingSummaryUids = computed<ReadonlySet<string>>(
@@ -220,31 +314,52 @@ export class VotesTableComponent {
    * Self-healing: an effect below evicts an entry once the incoming `votes()` row shows the same value.
    */
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
+  /**
+   * `rows` chrome (#6221): closed votes' list outcomes by uid, loaded in the browser for the rendered ended rows. `final` entries are kept for
+   * the table's lifetime; `held` and `unavailable` ones are asked for again whenever the rendered set of ended rows changes.
+   */
+  private readonly outcomesByUid = signal<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
 
   // === Computed Signals ===
+  protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
+  /** The filters the rows follow: the host's in `rows` chrome, else the table's own form. */
+  private readonly effectiveFilters: Signal<VoteFilterState> = computed(() => (this.rowsChrome() ? this.externalFilters() : null) ?? this.filterState());
+  /** The order the rows follow: the host's sort in `rows` chrome, else the table's Sort menu. */
+  private readonly effectiveSort: Signal<VoteSort> = computed(() => (this.rowsChrome() ? this.externalFilters()?.sort : undefined) ?? this.sort());
+  protected readonly sortLabel: Signal<string> = computed(() => this.sortOptionLabel(this.sort()));
+  protected readonly sortMenuItems: Signal<(MenuItem & VoteSortMenuRow)[]> = this.initSortMenuItems();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
   protected readonly displayedVotes: Signal<VoteTableRow[]> = this.initDisplayedVotes();
   protected readonly groupLinkState: Signal<GroupLinkState> = this.initGroupLinkState();
+  /** `rows` chrome (#7101): the displayed rows as grouped sections, or one unlabeled section for a flat list. */
+  protected readonly listSections: Signal<VoteListSection<VoteTableRow>[]> = this.initListSections();
+  protected readonly listFooter: Signal<VoteListFooter> = this.initListFooter();
+  /** Zero-based page of a server-paged `rows` chrome list. */
+  protected readonly listPage: Signal<number> = computed(() => (this.rowsPerPage() > 0 ? Math.floor(this.first() / this.rowsPerPage()) : 0));
+  /** The `rows` chrome pager shows (more than one server page), and its own "Showing x to y of M" line replaces the footer count. */
+  protected readonly listPaged: Signal<boolean> = computed(() => this.lazy() && this.rowsPerPage() > 0 && this.totalRecords() > this.rowsPerPage());
   // Phone layout (cards) below the sm breakpoint; false through the first render so it matches the SSR table, then swaps.
   protected readonly isMobile: Signal<boolean> = injectIsMobileViewport();
   // 44px is an exact [44px]: the 14px html root makes min-h-11 render ~38px (drawer-pattern.md § Phone sheet and touch targets).
-  protected readonly actionButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'whitespace-nowrap min-h-[44px]' : 'whitespace-nowrap'));
+  protected readonly actionButtonClass: Signal<string> = computed(() =>
+    this.isMobile() ? 'whitespace-nowrap min-w-[44px] min-h-[44px]' : 'whitespace-nowrap'
+  );
   protected readonly moreButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'min-w-[44px] min-h-[44px]' : ''));
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
-    const f = this.filterState();
-    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!this.quickFilter() || this.scopeActive();
+    const f = this.effectiveFilters();
+    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.groups?.length || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
-    const f = this.filterState();
-    return !!f.search || !!f.group || !!this.quickFilter() || this.scopeActive();
+    const f = this.effectiveFilters();
+    return !!f.search || !!f.group || !!f.groups?.length || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
 
   protected readonly rppOptions = computed<number[] | undefined>(() => {
     const count = this.lazy() ? this.totalRecords() : this.displayedVotes().length;
-    return count > 10 ? [10, 25, 50] : undefined;
+    return count > 10 ? VOTE_LIST_ROWS_PER_PAGE_OPTIONS : undefined;
   });
 
   // Resolved once per browser session — SSR has no `Intl` zone to resolve, so
@@ -254,6 +369,7 @@ export class VotesTableComponent {
   // === Constructor ===
   public constructor() {
     this.initFormSubscriptions();
+    afterRenderEffect({ write: () => this.moveFocusFromUnavailableReminder() });
     let previousSending: ReadonlySet<string> = new Set();
     toObservable(this.sendingSummaryUids)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -278,6 +394,12 @@ export class VotesTableComponent {
         untracked(() => this.statusTab.set('all'));
       }
     });
+    const hiddenResponseTabSelected = computed(() => !this.showResponseTabs() && isMyVotesResponseTab(this.statusTab()));
+    toObservable(hiddenResponseTabSelected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((hidden) => {
+        if (hidden) this.statusTab.set('all');
+      });
     // toObservable().subscribe() rather than effect() — effect() side-effect writes are disallowed in this
     // codebase (per @cursor), matching the drawer's initVote() fix.
     toObservable(this.votes)
@@ -312,6 +434,72 @@ export class VotesTableComponent {
           this.searchForm.controls.group.setValue(null);
         }
       });
+    this.initListOutcomes();
+  }
+
+  // === Public Methods ===
+  /**
+   * Opens the reminder dialog for an active vote's eligible non-voters (#3769).
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, which names a vote that may not be on this page.
+   */
+  public openReminderDialog(vote: Pick<Vote, 'uid'>): void {
+    this.dialogService.open(VoteReminderDialogComponent, {
+      header: 'Send vote reminder',
+      width: 'min(960px, 96vw)',
+      modal: true,
+      closable: true,
+      draggable: false,
+      data: { vote },
+    });
+  }
+
+  /**
+   * Opens the extend dialog and, on success, applies the new deadline to the row and emits `voteExtended`.
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, so the row overlay and toasts stay here.
+   */
+  public onExtendDeadline(vote: Pick<Vote, 'uid' | 'name' | 'end_time' | 'end_time_timezone'>): void {
+    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
+      header: 'Extend Deadline',
+      width: '480px',
+      modal: true,
+      data: {
+        voteName: vote.name,
+        currentEndTime: vote.end_time,
+        currentEndTimeTimezone: vote.end_time_timezone,
+      },
+    });
+
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+      if (!result) return;
+
+      this.voteService
+        .extendVote(vote.uid, result)
+        .pipe(take(1))
+        .subscribe({
+          next: (updatedVote) => {
+            this.extendedDeadlines.update((map) =>
+              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
+            );
+            this.voteExtended.emit(updatedVote);
+            this.messageService.add({
+              severity: 'success',
+              summary: 'Success',
+              detail: `${this.voteLabel.singular} deadline extended successfully`,
+            });
+            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
+            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
+            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
+            // reload for a change the table has already reflected.
+          },
+          error: (error) => {
+            this.messageService.add({
+              severity: 'error',
+              summary: 'Error',
+              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
+            });
+          },
+        });
+    });
   }
 
   // === Protected Methods ===
@@ -328,6 +516,13 @@ export class VotesTableComponent {
     this.statusTab.set(tab);
   }
 
+  protected onSortSelect(value: VoteSort): void {
+    this.sort.set(value);
+    this.sortSelected.emit(value);
+    // The menu closes on select, so the trigger's updated label alone may never be read out.
+    void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
+  }
+
   protected onFoundationFilterChange(value: string | null): void {
     this.foundationFilterChange.emit(value);
     this.searchForm.get('projectFilter')?.setValue(null, { emitEvent: false });
@@ -338,12 +533,33 @@ export class VotesTableComponent {
     this.pageChange.emit({ first: event.first, rows: event.rows });
   }
 
+  /** `rows` chrome pager: the same page event the table's own paginator emits. */
+  protected onListPageChange(page: number, pager: UiPaginationComponent): void {
+    if (this.loading() || this.paginationLoading()) {
+      pager.page.set(this.listPage());
+      return;
+    }
+    this.pageChange.emit({ first: page * this.rowsPerPage(), rows: this.rowsPerPage() });
+  }
+
   protected onRowSelect(event: { data: VoteTableRow }): void {
     const vote = event.data;
     if (vote.status === PollStatus.ENDED) {
       this.viewResults.emit(vote.uid);
     } else {
       this.viewVote.emit(vote.uid);
+    }
+  }
+
+  /**
+   * `rows` chrome (#7201): a click on a row outside its controls opens it like a table row click, an ended vote on its results.
+   * Normalizes the status like the row's Results button (`getVoteListRowAction`), so a mixed-case `Ended` opens the same tab from both.
+   */
+  protected openListRow(row: VoteTableRow): void {
+    if (normalizePollStatus(row.status) === PollStatus.ENDED) {
+      this.viewResults.emit(row.uid);
+    } else {
+      this.viewVote.emit(row.uid);
     }
   }
 
@@ -408,16 +624,19 @@ export class VotesTableComponent {
     this.document.defaultView?.open(votePresenterPath(voteUid), '_blank', 'noopener,noreferrer');
   }
 
-  /** Opens the reminder dialog for an active vote's eligible non-voters (#3769). */
-  protected openReminderDialog(vote: VoteTableRow): void {
-    this.dialogService.open(VoteReminderDialogComponent, {
-      header: 'Send vote reminder',
-      width: 'min(960px, 96vw)',
-      modal: true,
-      closable: true,
-      draggable: false,
-      data: { vote },
-    });
+  protected onReminderBellFocus(event: FocusEvent, uid: string, count: number, group: HTMLElement): void {
+    if (!isPlatformBrowser(this.platformId) || !(event.target instanceof HTMLElement)) return;
+    this.focusedReminder.set({ uid, count, button: event.target, group });
+  }
+
+  /** The bell can still be visible between a vote's deadline and the next list clock tick. */
+  protected onReminderBellClick(vote: VoteTableRow): void {
+    const deadline = Date.parse(vote.end_time);
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) {
+      this.messageService.add({ severity: 'warn', summary: 'Reminders unavailable', detail: 'The vote deadline has passed.' });
+      return;
+    }
+    this.openReminderDialog(vote);
   }
 
   /**
@@ -464,8 +683,10 @@ export class VotesTableComponent {
   }
 
   protected resetFilters(): void {
-    this.searchForm.reset({ search: '', group: null, foundationFilter: null, projectFilter: null });
+    this.searchForm.reset({ search: '', group: null, pollType: null, foundationFilter: null, projectFilter: null });
     this.statusTab.set('all');
+    // Explicit: the linked signal does not recompute when the tab was already All.
+    this.sort.set(VOTE_SORT_DEFAULT_BY_TAB['all']);
     this.foundationFilterChange.emit(null);
     this.projectFilterChange.emit(null);
     this.filtersReset.emit();
@@ -519,51 +740,6 @@ export class VotesTableComponent {
     });
   }
 
-  protected onExtendDeadline(vote: Vote): void {
-    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
-      header: 'Extend Deadline',
-      width: '480px',
-      modal: true,
-      data: {
-        voteName: vote.name,
-        currentEndTime: vote.end_time,
-        currentEndTimeTimezone: vote.end_time_timezone,
-      },
-    });
-
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
-      if (!result) return;
-
-      this.voteService
-        .extendVote(vote.uid, result)
-        .pipe(take(1))
-        .subscribe({
-          next: (updatedVote) => {
-            this.extendedDeadlines.update((map) =>
-              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
-            );
-            this.voteExtended.emit(updatedVote);
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Success',
-              detail: `${this.voteLabel.singular} deadline extended successfully`,
-            });
-            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
-            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
-            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
-            // reload for a change the table has already reflected.
-          },
-          error: (error) => {
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Error',
-              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
-            });
-          },
-        });
-    });
-  }
-
   /** Close from the row menu: asks first, and an accept for a row that has left the list is ignored. */
   protected onCloseVote(vote: Vote): void {
     const uid = vote.uid;
@@ -571,8 +747,9 @@ export class VotesTableComponent {
       ...VOTE_CLOSE_CONFIRMATION,
       accept: () => {
         // Still listed, still open, and not already being closed: a second accept would only earn an upstream rejection.
+        // Normalized, since the redesigned rows offer Close on a mixed-case `Active` status (#7201).
         const row = this.displayedVotes().find((r) => r.uid === uid);
-        if (row?.status !== PollStatus.ACTIVE || this.closingUids().has(uid)) return;
+        if (normalizePollStatus(row?.status) !== PollStatus.ACTIVE || this.closingUids().has(uid)) return;
         this.endVote(uid);
       },
     });
@@ -590,7 +767,7 @@ export class VotesTableComponent {
         if (this.cancellingUids().has(uid)) return;
         // Status filters can hide a newly ended row; inspect current input and the confirmed Close overlay first.
         const current = this.votes().find((r) => r.uid === uid);
-        const status = this.closedVotes().get(uid)?.status ?? current?.status;
+        const status = normalizePollStatus(this.closedVotes().get(uid)?.status ?? current?.status);
         if (status === PollStatus.ENDED) {
           this.voteService.markVoteEnded(uid);
           this.messageService.add({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE, life: 8000 });
@@ -598,7 +775,7 @@ export class VotesTableComponent {
           return;
         }
         const row = this.displayedVotes().find((r) => r.uid === uid);
-        if (row?.status !== PollStatus.ACTIVE) return;
+        if (normalizePollStatus(row?.status) !== PollStatus.ACTIVE) return;
         this.cancelVote(uid);
       },
     });
@@ -619,13 +796,38 @@ export class VotesTableComponent {
         base.push({ id: PollStatus.DISABLED, label: 'Draft' });
       }
       base.push({ id: PollStatus.ENDED, label: 'Ended' });
+      if (this.showResponseTabs()) {
+        base.push({ id: MY_VOTES_RESPONSE_TAB.VOTED, label: 'Voted' }, { id: MY_VOTES_RESPONSE_TAB.NOT_VOTED, label: 'Not Voted' });
+      }
       if (!this.showStatusCounts()) return base;
 
       const counts = this.statusCounts();
       if (!counts) return base;
       return base.map((option) => {
-        const count = counts[option.id as keyof VoteStatusCounts];
-        return count > 0 ? { ...option, label: `${option.label} (${count})` } : option;
+        // Response counts are optional (Me lens only), so an absent count renders the plain tab like a zero.
+        const count = counts[option.id as keyof VoteStatusCounts] ?? 0;
+        if (count > 0) {
+          const noun = count === 1 ? 'vote' : 'votes';
+          return { ...option, count, ariaLabel: `${option.label}, ${count} ${noun}` };
+        }
+        return option;
+      });
+    });
+  }
+
+  private initSortMenuItems(): Signal<(MenuItem & VoteSortMenuRow)[]> {
+    return computed(() => {
+      const current = this.sort();
+      return VOTE_SORT_OPTIONS.map((option) => {
+        const selected = option.value === current;
+        return {
+          // PrimeNG renders `label` as the item's aria-label, so it carries the selected state for screen readers.
+          label: selected ? `${option.label}, selected` : option.label,
+          optionLabel: option.label,
+          testId: `votes-sort-option-${option.value}`,
+          selected,
+          command: () => this.onSortSelect(option.value),
+        };
       });
     });
   }
@@ -637,17 +839,23 @@ export class VotesTableComponent {
         debounceTime(300),
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
       ),
-      toObservable(this.statusTab),
+      // One snapshot of tab and sort: a tab change also resets the sort, and two separate streams would emit the new tab with the old sort first.
+      toObservable(computed(() => ({ statusTab: this.statusTab(), sort: this.sort() }))),
     ])
       .pipe(
         // Trim the effective search (the control keeps the typed text) so whitespace-only input neither hides rows nor counts as a filter.
-        map(([formValue, statusTab]) => ({
-          search: (formValue.search ?? '').trim(),
-          status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
-          group: formValue.group ?? null,
-        })),
+        map(
+          ([formValue, { statusTab, sort }]): VoteFilterState => ({
+            search: (formValue.search ?? '').trim(),
+            // Response tabs are not lifecycle statuses (#6940), so they never reach a status filter.
+            status: statusTab === 'all' || isMyVotesResponseTab(statusTab) ? null : (statusTab as PollStatus),
+            group: formValue.group ?? null,
+            pollType: formValue.pollType ?? null,
+            sort,
+          })
+        ),
         // Padding-only search edits now map to the same filters; don't re-emit them and reset the parent's pagination.
-        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group),
+        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group && a.pollType === b.pollType && a.sort === b.sort),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((filters) => {
@@ -669,6 +877,10 @@ export class VotesTableComponent {
             return { title: 'No draft votes', subtitle: 'Votes saved as drafts will appear here before they are opened for voting.' };
           case PollStatus.ENDED:
             return { title: 'No ended votes yet', subtitle: 'Votes will appear here after voting ends.' };
+          case MY_VOTES_RESPONSE_TAB.VOTED:
+            return { title: "No votes you've voted on", subtitle: 'Votes you have voted on, including abstentions, will appear here.' };
+          case MY_VOTES_RESPONSE_TAB.NOT_VOTED:
+            return { title: 'No votes without your vote', subtitle: "Votes you haven't voted on will appear here." };
         }
       }
       return { title: 'No votes match your filters', subtitle: 'Try changing your search or filters, or reset filters to see all votes.' };
@@ -677,24 +889,35 @@ export class VotesTableComponent {
 
   private initDisplayedVotes(): Signal<VoteTableRow[]> {
     return computed(() => {
+      // One clock read per evaluation so Recently closed trusts the same past end_times throughout a sort (#6939).
+      const nowMs = Date.now();
       const overrides = this.extendedDeadlines();
       const closed = this.closedVotes();
-      const allVotes =
-        overrides.size === 0 && closed.size === 0
-          ? this.votes()
-          : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
+      const page = this.votes();
+      const hasPageOverlay = page.some((vote) => overrides.has(vote.uid) || closed.has(vote.uid));
+      const allVotes = hasPageOverlay ? page.map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) })) : page;
 
-      // For lazy (server-side paginated) mode, the server handles all filtering via filtersChange
+      // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
-        return allVotes.map((vote) => this.toVoteTableRow(vote));
+        // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
+        // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
+        if (!hasPageOverlay) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        const sort = this.effectiveSort();
+        const cutoff = this.sortNowMs();
+        // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
+        if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        return sortVotesBySort(allVotes, sort, cutoff ?? nowMs).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
-      const filters = this.filterState();
+      const filters = this.effectiveFilters();
       let filtered = allVotes;
 
       const tab = this.statusTab();
-      if (tab !== 'all') {
+      if (isMyVotesResponseTab(tab)) {
+        // Personal-response tabs keep every lifecycle status; each row still shows its own Active/Ended status (#6940).
+        filtered = filtered.filter((v) => matchesMyVotesResponseTab(v, tab));
+      } else if (tab !== 'all') {
         filtered = filtered.filter((v) => (v.status as string).toLowerCase() === tab);
       }
 
@@ -703,17 +926,149 @@ export class VotesTableComponent {
         filtered = filtered.filter((v) => v.name.toLowerCase().includes(term));
       }
 
-      if (filters.group) {
+      // Several redesign groups match any of them (#6219); the existing single Group keeps its exact match.
+      const groups = filters.groups;
+      if (groups?.length) {
+        filtered = filtered.filter((v) => matchesVoteGroupFilter(v, groups));
+      } else if (filters.group) {
         filtered = filtered.filter((v) => v.committee_name === filters.group);
+      }
+
+      if (filters.pollType) {
+        const pollType = filters.pollType;
+        filtered = filtered.filter((v) => matchesVotePollTypeFilter(v, pollType));
       }
 
       const quickFilter = this.quickFilter();
       if (quickFilter) {
-        const nowMs = this.quickFilterNowMs();
-        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
+        const quickFilterNowMs = this.quickFilterNowMs();
+        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, quickFilterNowMs));
       }
 
-      return filtered.map((vote) => this.toVoteTableRow(vote));
+      // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
+      const sort = this.effectiveSort();
+      return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
+    });
+  }
+
+  /** Browser-only render callback: the View button is in the DOM before we release the focused bell. */
+  private moveFocusFromUnavailableReminder(): void {
+    const focused = this.focusedReminder();
+    if (!focused || !isPlatformBrowser(this.platformId)) return;
+    const hasReminder = this.listSections().some(({ rows }) => rows.some(({ row, remindCount }) => row.uid === focused.uid && remindCount !== null));
+    if (hasReminder && focused.button.isConnected) return;
+    if (this.document.activeElement === focused.button) {
+      focused.group.querySelector<HTMLButtonElement>('[data-reminder-focus-fallback] button')?.focus();
+    }
+    this.focusedReminder.set(null);
+  }
+
+  private initListSections(): Signal<VoteListSection<VoteTableRow>[]> {
+    return computed(() => {
+      if (!this.rowsChrome()) return [];
+      const nowMs = this.listNowMs() ?? Date.now();
+      const meLens = this.isMeLens();
+      const outcomes = this.outcomesByUid();
+      const manager = this.hasPMOAccess();
+      // Admin Mode impersonation reads the viewer's ballot without being able to change it.
+      const ballotReadOnly = meLens && this.userService.impersonating();
+      const timeZone = this.viewerTimezone;
+      const toView = (source: VoteTableRow): VoteListRowView<VoteTableRow> => {
+        // Normalize the status once (#7201) so the template's ⋮ gate and the row menu's Send reminder agree with the shared action rules,
+        // which already normalize: a mixed-case `Disabled` or `Active` row then gets the same controls as a lowercase one.
+        const status = normalizePollStatus(source.status) ?? source.status;
+        const row = status === source.status ? source : { ...source, status };
+        // An early-closed vote shows its closure, which can sit on the other side of a DST change from `end_time`.
+        const deadlineMs = getVoteListDeadlineMs(row, nowMs);
+        return {
+          row,
+          isNew: isVoteNew(row, nowMs),
+          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, ballotReadOnly, nowMs),
+          deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
+          deadlineDate: formatVoteListDeadlineDate(deadlineMs, timeZone),
+          deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),
+          // Persona actions, the reminder bell and the Needs-your-vote accent (#7201).
+          action: getVoteListRowAction(row, { manager, meLens, ballotReadOnly }),
+          remindCount: getVoteListRowRemindCount(row, row.participation, manager, nowMs),
+          needsBallot: meLens && isVoteAwaitingMyBallot(row),
+          // A closed vote's outcome replaces the middle column once loaded (#6221); until then, or without access, the middle stays.
+          outcome: getVoteListRowOutcome(row, row.participation, meLens, outcomes.get(row.uid)),
+        };
+      };
+      const rows = this.displayedVotes();
+      const groups = groupVotesForList(rows, {
+        tab: this.listTab() ?? 'all',
+        sort: this.effectiveSort(),
+        search: this.effectiveFilters().search,
+        meLens,
+        nowMs,
+        timeZone,
+      });
+      if (!groups) return rows.length ? [{ key: null, label: null, urgent: false, rows: rows.map(toView) }] : [];
+      return groups.map((group) => ({ key: group.key, label: group.label, urgent: group.urgent, rows: group.votes.map(toView) }));
+    });
+  }
+
+  /**
+   * `rows` chrome (#6221): asks `GET /api/votes/outcomes` for the rendered ended rows without a `final` entry, in the browser only, so SSR
+   * and the first paint keep the turnout line. Rows render every displayed vote (a lazy list is one server page), so a long Me-lens list
+   * is split into `VOTE_LIST_OUTCOMES_MAX` batches, at most `VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY` in flight at once. A failed request
+   * adds nothing: those rows keep their turnout line, with no toast.
+   */
+  private initListOutcomes(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    // Keyed on the source votes of the rendered ended rows, in uid order, never on the outcomes, so a held or unavailable answer can't
+    // trigger its own re-request. A list reload hands in new vote objects, so it re-asks non-final entries even when the uids are unchanged;
+    // a clock tick or a local filter keeps the same objects and asks nothing.
+    const endedVotes = computed((): Vote[] => {
+      if (!this.rowsChrome()) return [];
+      const uids = [
+        ...new Set(
+          this.displayedVotes()
+            .filter((row) => normalizePollStatus(row.status) === PollStatus.ENDED)
+            .map((row) => row.uid)
+        ),
+      ].sort();
+      const sources = new Map(this.votes().map((vote) => [vote.uid, vote]));
+      return uids.flatMap((uid) => sources.get(uid) ?? []);
+    });
+    toObservable(endedVotes)
+      .pipe(
+        distinctUntilChanged((a, b) => a.length === b.length && a.every((vote, index) => vote === b[index])),
+        switchMap((votes) => {
+          const cached = this.outcomesByUid();
+          const missing = votes.map((vote) => vote.uid).filter((uid) => cached.get(uid)?.state !== VOTE_LIST_OUTCOME_STATE.FINAL);
+          const requests: Observable<VoteListOutcomesResponse>[] = [];
+          for (let start = 0; start < missing.length; start += VOTE_LIST_OUTCOMES_MAX) {
+            requests.push(this.voteService.getVoteOutcomes(missing.slice(start, start + VOTE_LIST_OUTCOMES_MAX)).pipe(catchError(() => EMPTY)));
+          }
+          return requests.length ? merge(...requests, VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY) : EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ outcomes }) =>
+        this.outcomesByUid.update((previous) => {
+          const next = new Map(previous);
+          for (const entry of outcomes) next.set(entry.uid, entry);
+          return next;
+        })
+      );
+  }
+
+  /**
+   * "Showing N of M votes": N counts the displayed rows; M is the server total when lazy, else the supplied tab rows after dashboard filters,
+   * before any table-local filters. Hidden for incomplete results or while the pager shows its own count line (`listPaged`).
+   */
+  private initListFooter(): Signal<VoteListFooter> {
+    return computed(() => {
+      const total = this.lazy() ? this.totalRecords() : this.votes().length;
+      const nowMs = this.listNowMs() ?? Date.now();
+      return {
+        shown: this.displayedVotes().length,
+        total,
+        noun: total === 1 ? 'vote' : 'votes',
+        zone: getTimezoneAbbreviation(new Date(nowMs).toISOString(), this.viewerTimezone),
+      };
     });
   }
 
@@ -795,7 +1150,7 @@ export class VotesTableComponent {
     if (closed.size === 0) return;
     const next = new Map(closed);
     for (const vote of votes) {
-      if (next.has(vote.uid) && vote.status !== PollStatus.ACTIVE) next.delete(vote.uid);
+      if (next.has(vote.uid) && normalizePollStatus(vote.status) !== PollStatus.ACTIVE) next.delete(vote.uid);
     }
     if (next.size !== closed.size) this.closedVotes.set(next);
   }
@@ -847,6 +1202,10 @@ export class VotesTableComponent {
     }
   }
 
+  private sortOptionLabel(value: VoteSort): string {
+    return (VOTE_SORT_OPTIONS.find((option) => option.value === value) ?? VOTE_SORT_OPTIONS[0]).label;
+  }
+
   /** CDK coalesces calls before its live-region write; carry every pending message into that write. */
   private announceSummaryState(message: string): void {
     const pending = [...this.pendingSummaryAnnouncements, message];
@@ -874,8 +1233,9 @@ export class VotesTableComponent {
   private toVoteTableRow(vote: Vote): VoteTableRow {
     let endedEarlyTooltip: string | null = null;
 
-    if (isVoteEndedEarly(vote)) {
-      const formattedEarlyClose = formatDate(vote.early_end_time!, 'MMM d, y', 'en-US');
+    const earlyCloseMs = parseVoteClosureTime(vote.early_end_time);
+    if (earlyCloseMs !== null) {
+      const formattedEarlyClose = formatDate(earlyCloseMs, 'MMM d, y', 'en-US');
       endedEarlyTooltip = getVoteEndedEarlyDetailTooltip(formattedEarlyClose);
     }
 
@@ -897,7 +1257,8 @@ export class VotesTableComponent {
     return {
       ...vote,
       endedEarlyTooltip,
-      groupName: vote.committee_name?.trim() || null,
+      // The rows' meta line drops the group it is listed under; the v1 Group column keeps it.
+      groupName: this.rowsChrome() && !!groupUid && groupUid === viewedCommitteeUid ? null : vote.committee_name?.trim() || null,
       groupCommands: showGroupLink ? (getEntityCommands('groups', groupUid, vote.is_foundation) ?? ['/groups', groupUid]) : null,
       groupQueryParams: vote.project_slug ? { project: vote.project_slug } : null,
       participation: computeVoteRowParticipation(vote, this.voteService.isAwaitingInvitationCount(vote.uid)),

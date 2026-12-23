@@ -4,7 +4,7 @@
 <div class="container mx-auto flex flex-col gap-6 px-4 sm:px-6 lg:px-8" data-testid="org-meetings-page">
   <lfx-page-header
     title="Meetings"
-    description="How your company's employees engage across Linux Foundation projects."
+    [description]="description()"
     titleTestId="org-meetings-title"
     descriptionTestId="org-meetings-subtitle"
     data-testid="org-meetings-header">
@@ -15,7 +15,7 @@
     <lfx-org-lens-empty-state
       [state]="state"
       [testId]="'org-meetings-no-access'"
-      [values]="{ correlationId: correlationId() }"
+      [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
   } @else if (!loaded()) {
@@ -33,6 +33,9 @@
         }
       </div>
     </section>
+  } @else if (!engagementMeasured()) {
+    <!-- A company the credit layer never credits records to has no meeting figures at all: that is not "no meetings". -->
+    <lfx-empty-state icon="fa-light fa-circle-info" [title]="notAvailableLabel" [subtitle]="notMeasuredReason" data-testid="org-meetings-not-available-state" />
   } @else if (!hasCompany()) {
     <lfx-empty-state icon="fa-light fa-building" title="Select a company to view meeting insights." data-testid="org-meetings-no-company-empty-state" />
   } @else if (!hasAnalyticsId()) {
@@ -43,6 +46,9 @@
       title="Meeting insights aren't available for this company right now. Please try again."
       data-testid="org-meetings-no-analytics-id-state" />
   } @else {
+    @if (isCdp()) {
+      <p class="text-xs text-gray-500" data-testid="org-meetings-cdp-estimate-note">{{ estimateNote }}</p>
+    }
     <lfx-org-meetings-kpi-cards [timeRange]="servedTimeRange()" (resetFilters)="resetTimeRange()" />
 
     <lfx-org-meetings-spend-breakdown [timeRange]="servedTimeRange()" (resetFilters)="resetTimeRange()" />

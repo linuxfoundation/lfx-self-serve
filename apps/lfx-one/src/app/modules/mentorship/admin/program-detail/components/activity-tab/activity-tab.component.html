@@ -1,0 +1,266 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- data-dd-privacy="mask": the history names people, membership decisions and old field values, which stay out of Session
+     Replay. data-dd-action-name on the controls: RUM names click actions from element text regardless of the mask. -->
+<div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="mentorship-activity-tab">
+  <div class="flex flex-wrap items-end gap-3" data-testid="mentorship-activity-tab-filters">
+    <!-- An active filter gets a blue border, per the approved design. -->
+    <div class="w-64 rounded-md" [class.ring-1]="actionFiltered()" [class.ring-blue-500]="actionFiltered()">
+      <lfx-ui-select
+        size="small"
+        prefixIcon="fa-light fa-filter"
+        [ariaLabel]="copy.ACTION_FILTER_LABEL"
+        [value]="action()"
+        (valueChange)="onActionChange($event)"
+        data-testid="mentorship-activity-tab-action-filter"
+        data-dd-action-name="Activity action filter">
+        <ng-template lfxUiSelectValue>{{ actionLabel() }}</ng-template>
+        <lfx-ui-option [value]="allActions" [label]="copy.ALL_ACTIONS" />
+        @for (group of actionFilters; track group.group) {
+          <lfx-ui-option-group [label]="group.group">
+            @for (option of group.options; track option.value) {
+              <lfx-ui-option [value]="option.value" [label]="option.label" />
+            }
+          </lfx-ui-option-group>
+        }
+      </lfx-ui-select>
+    </div>
+    <div class="w-48 rounded-md" [class.ring-1]="dateFiltered()" [class.ring-blue-500]="dateFiltered()">
+      <lfx-ui-select
+        size="small"
+        prefixIcon="fa-light fa-calendar"
+        [ariaLabel]="copy.DATE_FILTER_LABEL"
+        [value]="datePreset()"
+        (valueChange)="onDatePresetChange($event)"
+        data-testid="mentorship-activity-tab-date-filter"
+        data-dd-action-name="Activity date filter">
+        @for (preset of datePresets; track preset.value) {
+          <lfx-ui-option [value]="preset.value" [label]="preset.label" />
+        }
+      </lfx-ui-select>
+    </div>
+    @if (datePreset() === 'custom') {
+      <div class="flex flex-col gap-1 text-xs text-gray-600" data-testid="mentorship-activity-tab-custom-from">
+        <label for="mentorship-activity-custom-from">{{ copy.FROM }}</label>
+        <lfx-calendar
+          [form]="customRange"
+          control="from"
+          inputId="mentorship-activity-custom-from"
+          placeholder="YYYY-MM-DD"
+          dateFormat="yy-mm-dd"
+          [maxDate]="customRange.controls.to.value"
+          appendTo="body"
+          styleClass="w-40" />
+      </div>
+      <div class="flex flex-col gap-1 text-xs text-gray-600" data-testid="mentorship-activity-tab-custom-to">
+        <label for="mentorship-activity-custom-to">{{ copy.TO }}</label>
+        <lfx-calendar
+          [form]="customRange"
+          control="to"
+          inputId="mentorship-activity-custom-to"
+          placeholder="YYYY-MM-DD"
+          dateFormat="yy-mm-dd"
+          [minDate]="customRange.controls.from.value"
+          appendTo="body"
+          styleClass="w-40" />
+      </div>
+    }
+    @if (filtered()) {
+      <button
+        type="button"
+        class="self-center text-sm font-medium text-blue-600 hover:text-blue-700"
+        (click)="onClearFilters()"
+        data-testid="mentorship-activity-tab-clear-filters-bar"
+        data-dd-action-name="Activity clear filters">
+        {{ copy.CLEAR_FILTERS }}
+      </button>
+    }
+  </div>
+
+  @switch (load().status) {
+    @case ('loading') {
+      <div class="flex flex-col gap-3" aria-busy="true" data-testid="mentorship-activity-tab-loading">
+        <lfx-ui-skeleton width="64px" height="10px" />
+        @for (placeholder of [1, 2, 3, 4]; track placeholder) {
+          <div class="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-4">
+            <lfx-ui-skeleton shape="circle" width="32px" height="32px" />
+            <div class="flex flex-1 flex-col gap-2">
+              <lfx-ui-skeleton width="45%" height="14px" />
+              <lfx-ui-skeleton width="25%" height="12px" />
+            </div>
+            <lfx-ui-skeleton width="64px" height="12px" />
+          </div>
+        }
+      </div>
+    }
+    @case ('error') {
+      <div
+        class="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        role="alert"
+        data-testid="mentorship-activity-tab-unavailable">
+        <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
+        <span>{{ copy.UNAVAILABLE }}</span>
+        <button
+          type="button"
+          class="font-medium text-blue-600 hover:text-blue-700"
+          (click)="onRetry()"
+          data-testid="mentorship-activity-tab-retry"
+          data-dd-action-name="Activity retry">
+          {{ copy.RETRY }}
+        </button>
+      </div>
+    }
+    @default {
+      @if (truncated()) {
+        <p
+          class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          role="status"
+          data-testid="mentorship-activity-tab-truncated">
+          {{ copy.TRUNCATED }}
+        </p>
+      }
+      @if (days().length === 0 && !truncated()) {
+        @if (filtered()) {
+          <div
+            class="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white px-6 py-16 text-center"
+            data-testid="mentorship-activity-tab-no-match">
+            <p class="text-sm font-semibold text-gray-900">{{ copy.NO_MATCH }}</p>
+            <p class="text-sm text-gray-600">{{ copy.NO_MATCH_HINT }}</p>
+            <lfx-button
+              [label]="copy.CLEAR_FILTERS"
+              size="small"
+              [outlined]="true"
+              (onClick)="onClearFilters()"
+              data-testid="mentorship-activity-tab-clear-filters"
+              data-dd-action-name="Activity clear filters" />
+          </div>
+        } @else {
+          <lfx-empty-state data-testid="mentorship-activity-tab-empty" icon="fa-light fa-clock" [title]="copy.EMPTY_TITLE" [subtitle]="copy.EMPTY_SUBTITLE" />
+        }
+      } @else {
+        @for (day of days(); track day.key) {
+          <section class="flex flex-col gap-3" [attr.aria-label]="day.label" data-testid="mentorship-activity-tab-day">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ day.label }}</h3>
+            <ol class="flex flex-col gap-3">
+              @for (row of day.rows; track row.id) {
+                <li class="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-4" data-testid="mentorship-activity-tab-row">
+                  <div class="flex items-start gap-3">
+                    <lfx-avatar
+                      [image]="row.actorAvatarUrl ?? ''"
+                      [label]="row.actorInitials"
+                      [icon]="row.actorIcon"
+                      shape="circle"
+                      size="normal"
+                      [styleClass]="row.actorAvatarClass"
+                      [ariaLabel]="row.actorName" />
+                    <p class="min-w-0 flex-1 pt-1 text-sm text-gray-700">
+                      <span class="font-semibold text-gray-900">{{ row.actorName }}</span>
+                      {{ row.phrase }}
+                      @if (row.objectName) {
+                        @if (row.isEmailInvitation) {
+                          <i class="fa-light fa-envelope text-gray-500" aria-hidden="true"></i>
+                        }
+                        <span class="font-semibold text-gray-900">{{ row.objectName }}</span>
+                      }
+                    </p>
+                    <time class="shrink-0 pt-1 text-xs text-gray-500" [attr.datetime]="row.occurredAt" [attr.title]="row.timeTitle"
+                      >{{ row.timeLabel }}<span class="sr-only"> ({{ row.timeTitle }})</span></time
+                    >
+                  </div>
+
+                  @if (row.changes.length > 0) {
+                    <div class="flex flex-col gap-2 pl-11">
+                      <button
+                        type="button"
+                        class="flex items-center gap-1 self-start text-sm font-medium text-blue-600 hover:text-blue-700"
+                        [attr.aria-expanded]="expanded().has(row.id)"
+                        (click)="onToggleChanges(row.id)"
+                        data-testid="mentorship-activity-tab-toggle-changes"
+                        data-dd-action-name="Activity toggle changes">
+                        <i class="fa-light text-xs" [class]="expanded().has(row.id) ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
+                        {{ expanded().has(row.id) ? copy.HIDE_CHANGES : row.showChangesLabel }}
+                      </button>
+
+                      @if (expanded().has(row.id)) {
+                        <ul class="flex flex-col gap-2 rounded-md bg-gray-50 p-3 text-sm" data-testid="mentorship-activity-tab-changes">
+                          @for (change of row.changes; track change.field) {
+                            <li class="flex flex-col gap-2">
+                              @switch (change.kind) {
+                                @case ('text') {
+                                  <span class="text-gray-500">{{ change.label }}:</span>
+                                  <div class="grid gap-3 md:grid-cols-2">
+                                    <div class="flex flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-3">
+                                      <span class="text-xs font-semibold uppercase text-red-700">{{ copy.BEFORE }}</span>
+                                      <p class="whitespace-pre-line text-gray-700" [class.line-clamp-4]="!fullText().has(row.id)">{{ change.beforeText }}</p>
+                                    </div>
+                                    <div class="flex flex-col gap-1 rounded-md border border-emerald-200 bg-emerald-50 p-3">
+                                      <span class="text-xs font-semibold uppercase text-emerald-700">{{ copy.AFTER }}</span>
+                                      <p class="whitespace-pre-line text-gray-700" [class.line-clamp-4]="!fullText().has(row.id)">{{ change.afterText }}</p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="self-start text-sm font-medium text-blue-600 hover:text-blue-700"
+                                    (click)="onToggleFullText(row.id)"
+                                    data-testid="mentorship-activity-tab-full-text"
+                                    data-dd-action-name="Activity toggle full text">
+                                    {{ fullText().has(row.id) ? copy.SHOW_LESS_TEXT : copy.SHOW_FULL_TEXT }}
+                                  </button>
+                                }
+                                @case ('set') {
+                                  <span class="flex flex-wrap items-center gap-2">
+                                    <span class="text-gray-500">{{ change.label }}:</span>
+                                    @for (item of change.added; track item) {
+                                      <span class="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
+                                        >+ {{ item }}</span
+                                      >
+                                    }
+                                    @for (item of change.removed; track item) {
+                                      <span class="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 line-through"
+                                        >− {{ item }}</span
+                                      >
+                                    }
+                                  </span>
+                                }
+                                @case ('changed-only') {
+                                  <span class="flex items-center gap-2 text-gray-700">
+                                    <i class="fa-light fa-pen text-xs text-gray-400" aria-hidden="true"></i>
+                                    {{ change.label }} {{ copy.CHANGED }}
+                                  </span>
+                                }
+                                @default {
+                                  <span class="flex flex-wrap items-center gap-2">
+                                    <span class="text-gray-500">{{ change.label }}:</span>
+                                    <span class="text-gray-500">{{ change.beforeText }}</span>
+                                    <i class="fa-light fa-arrow-right text-xs text-gray-400" aria-hidden="true"></i>
+                                    <span class="sr-only">{{ copy.CHANGED_TO }}</span>
+                                    <span class="font-medium text-gray-900">{{ change.afterText }}</span>
+                                  </span>
+                                }
+                              }
+                            </li>
+                          }
+                        </ul>
+                      }
+                    </div>
+                  }
+                </li>
+              }
+            </ol>
+          </section>
+        }
+        @if (hasMore()) {
+          <lfx-button
+            [label]="copy.LOAD_MORE"
+            size="small"
+            [outlined]="true"
+            styleClass="self-center"
+            (onClick)="onLoadMore()"
+            data-testid="mentorship-activity-tab-load-more"
+            data-dd-action-name="Activity load more" />
+        }
+      }
+    }
+  }
+</div>

@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { CAMPAIGN_RESUME_REFUSED_ADOPTED_CODE, CAMPAIGN_RESUME_REFUSED_CODE } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { classifyCampaignWriteFailure, isBffErrorEnvelope, isCampaignResumeRefusal } from './campaign-write-error.utils';
+import { classifyCampaignWriteFailure, isBffErrorEnvelope, isCampaignResumeRefusal, isImpersonationReadOnlyRefusal } from './campaign-write-error.utils';
 
 const httpError = (status: number, error: unknown): HttpErrorResponse => new HttpErrorResponse({ status, statusText: 'x', error });
 
@@ -110,5 +110,16 @@ describe('isCampaignResumeRefusal', () => {
     ['a non-HTTP error', new Error(CAMPAIGN_RESUME_REFUSED_CODE), false],
   ])('%s → %s', (_label, error, expected) => {
     expect(isCampaignResumeRefusal(error)).toBe(expected);
+  });
+});
+
+describe('isImpersonationReadOnlyRefusal (#7508)', () => {
+  it.each([
+    ['a BFF 403 coded IMPERSONATION_READ_ONLY', httpError(403, { error: 'not while impersonating', code: 'IMPERSONATION_READ_ONLY' }), true],
+    ['a BFF 403 with another code', httpError(403, { error: 'forbidden', code: 'FORBIDDEN' }), false],
+    ['the code on another status', httpError(409, { error: 'refused', code: 'IMPERSONATION_READ_ONLY' }), false],
+    ["a proxy's plain-text 403", httpError(403, 'Forbidden'), false],
+  ])('%s → %s', (_label, error, expected) => {
+    expect(isImpersonationReadOnlyRefusal(error)).toBe(expected);
   });
 });

@@ -3,9 +3,9 @@ title: Mentorship FAQ
 description: Common questions about LFX Mentorship for mentees, mentors and Program Admins in LFX Self Serve.
 audience: [all]
 product_area: Mentorship
-tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks]
+tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks, contact]
 last_generated: 2026-10-26
-last_updated: 2026-11-24
+last_updated: 2026-12-21
 intercom_collection: Mentorship
 ---
 
@@ -19,13 +19,23 @@ You can have up to three applications open at a time. Withdrawing an application
 
 The program declined it for that term. You can apply to a different program, or to the same program in a later term.
 
+### My mentorship ended without graduating — what does my status mean?
+
+A Program Admin ends a mentorship that you did not finish with one of these statuses, which you see on your own applications:
+
+- **Dropped out** — you left or stopped responding. You can't apply to another mentorship.
+- **Removed** — the program asked you to stop due to poor performance. You can't apply to another mentorship.
+- **Withdrawn by admin** — the mentorship ended for a reason outside your control. You can apply again in another term.
+
+These statuses are not public. If one was set by mistake, ask the program's Program Admin to undo it.
+
 ### Why can't I mark my task as Submitted?
 
 A task cannot be submitted for one of four reasons:
 
 - **The task is still in To Do.** Move it to **In Progress** first.
 - **It needs a file you have not uploaded.** The row says "This task needs a file before it can be submitted. Upload one first." Upload it — that submits the task for you, so there is no separate step.
-- **The due date has passed.** "The due date has passed, so this task can no longer be submitted."
+- **The due date has passed.** "The due date has passed, so this task can no longer be submitted." A due date lasts until the end of that day wherever you are, so this appears only once the date is over on your clock.
 - **Your mentor already marked it complete.** "Completed tasks can only be changed by your mentor."
 
 ### What is the difference between Prerequisite Tasks and Tasks?
@@ -40,6 +50,10 @@ Not yourself. Ask a Program Admin of the program: they can re-open the applicati
 
 Find the program at [mentorship.linuxfoundation.org](https://mentorship.linuxfoundation.org) and select **Apply to This Program**. That brings you back into LFX Self Serve with the program and term already set.
 
+### How do I contact my mentors or Program Admin?
+
+Once you are accepted, and after you graduate, choose **Contact Mentors/Admin** on the program's card in your mentee overview. Pick **Program Admin**, your mentors, or both, and send your message. They get it by email and reply to your email address directly; no email address is shown to you. See [Contact your mentors or Program Admin](../mentee-overview/#contact-your-mentors-or-program-admin).
+
 ## For mentors
 
 ### How do I join a program?
@@ -51,17 +65,25 @@ There are two ways onto a program, and they do not work the same:
 
 You cannot request a program from **My Programs** — that tab only lists the programs you already mentor.
 
+### Why can't I find a program to request?
+
+You can ask to join a program only while it accepts mentor requests. Its Program Admin chooses this with the **Accept mentor requests** setting, and requests stop by themselves once every term of the program has ended. Programs that do not accept requests are not listed under **Select LFX Mentorship**. Ask one of the program's Program Admins to invite you instead.
+
 ### Why doesn't my invitation link work?
 
 Invitation links can only be used once, and only by the account the email was sent to. If the page says the invitation is for a different account, sign in with that one. Otherwise, ask the Program Admin to invite you again.
 
 ### Can I decide on an application?
 
-No, mentors cannot accept or decline applications. Mentors review applicants, set and review tasks, and leave reviewer notes. Accepting, declining, withdrawing and graduating are Program Admin actions.
+No, mentors cannot accept or decline applications. Mentors review applicants, set and review tasks, and leave reviewer notes. Accepting, declining, withdrawing, graduating and ending a mentorship without graduating are Program Admin actions.
 
 ### How do I contact my mentees?
 
 Select the envelope icon on the mentee's row, on **Applicants** or **Mentees**, to open an email to them in your mail app (see [Contact a mentee](../mentor-program-detail/#contact-a-mentee)). Program Admins use **Contact Mentee** in the row's actions menu, or **Download By Status** for many mentees' email addresses at once (see [Export Mentees](../export-mentees/)).
+
+### How do I answer a message from a mentee?
+
+An accepted or graduated mentee can message their mentors and Program Admin from LFX Self Serve, and you get it by email. That email can't be replied to: email the mentee at the address it shows. See [Messages from mentees](../mentor-program-detail/#messages-from-mentees) for mentors, and the same section of [Review Applications and Decide](../review-applications/#messages-from-mentees) for Program Admins.
 
 ### Who can see my reviewer note?
 
@@ -84,6 +106,10 @@ It declines every **pending** application in the term you pick. Accepted mentees
 ### What happens if I graduate a mentee with unfinished tasks?
 
 You can graduate a mentee who still has unfinished tasks. The confirmation tells you how many are not Submitted or Completed before you go ahead.
+
+### What if an accepted mentee won't finish the term?
+
+Pick **End without graduating** on their row, say why, and add a note if you want to. The reason sets their status: **Dropped out**, **Removed**, **Withdrawn by admin**, or **Declined** for a mentee accepted by mistake. See [Ending a mentorship without graduating](../review-applications/#ending-a-mentorship-without-graduating).
 
 ### Why did my decision fail and the list refresh?
 
@@ -111,11 +137,11 @@ Open the program and select **Hide Program** from the **⋯** menu. Only an appr
 
 ### How do I contact support?
 
-Use the support chat button at the bottom right of any LFX Self Serve page. You can also email [mentorship@linuxfoundation.org](mailto:mentorship@linuxfoundation.org).
+Use the support chat button at the bottom right of LFX Self Serve pages. It steps aside while a side panel is open and comes back when you close it.
 
 ### How do I report a problem with someone's behavior?
 
-Email a breach of the [Standards of Excellence](https://mentorship.linuxfoundation.org/docs/getting-started/standards-of-excellence) to [mentorship@linuxfoundation.org](mailto:mentorship@linuxfoundation.org), with any evidence such as screenshots. Report harassment through the reporting process in the project's own Code of Conduct.
+Report a breach of the [Standards of Excellence](https://mentorship.linuxfoundation.org/docs/getting-started/standards-of-excellence) through the support chat, with any evidence such as screenshots. Report harassment through the reporting process in the project's own Code of Conduct.
 
 ## Related sections
 

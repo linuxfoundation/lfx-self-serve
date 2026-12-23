@@ -25,7 +25,6 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_UNDO_MS } from '@lfx-one/shared/constants';
 import { GroupInvitationItem, GroupsHomeUndo, PendingInvitation, UiFocusable, UiToastRef } from '@lfx-one/shared/interfaces';
 import { formatInviteExpiry, getGroupBehavioralClass, invitationRequiresOrganization } from '@lfx-one/shared/utils';
-import { CommitteeService } from '@services/committee.service';
 import { InvitationAcceptFlowService } from '@services/invitation-accept-flow.service';
 import { InvitationService } from '@services/invitation.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -34,7 +33,7 @@ import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { defaultIfEmpty, exhaustMap, filter, finalize, Observable, pairwise, switchMap, take, timer } from 'rxjs';
+import { finalize, Observable, pairwise, switchMap, take } from 'rxjs';
 
 import { MeetingProjectLogoComponent } from '../../../../meetings/meetings-redesign/components/meeting-project-logo/meeting-project-logo.component';
 import { MeetingsHomeResizeService } from '../../../../meetings/meetings-redesign/services/meetings-home-resize.service';
@@ -61,7 +60,6 @@ export class GroupInvitationsComponent {
   private readonly resize = inject(MeetingsHomeResizeService);
   private readonly invitationService = inject(InvitationService);
   private readonly acceptFlow = inject(InvitationAcceptFlowService);
-  private readonly committeeService = inject(CommitteeService);
   private readonly store = inject(GroupsHomeStore);
   private readonly drawerTemplate = viewChild.required<TemplateRef<unknown>>('drawer');
   private readonly rowElements = viewChildren<ElementRef<HTMLElement>>('rowElement');
@@ -225,7 +223,7 @@ export class GroupInvitationsComponent {
           if (requiresOrganization) this.removeRow(invitation.uid);
           this.invitationService.forgetResolved(invitation.uid);
           this.toast.show({ message: `You've joined ${invitation.committee_name}` });
-          this.refreshGroupsWith(invitation.committee_uid);
+          this.store.refreshAfterJoin(invitation.committee_uid);
         },
         error: () => {
           if (!requiresOrganization) this.invitationService.unmarkResolved(invitation.uid);
@@ -289,21 +287,6 @@ export class GroupInvitationsComponent {
     this.undoUid = null;
     if (this.undoButton()?.nativeElement.contains(this.document.activeElement)) this.focusRow(0);
     this.undo.set(null);
-  }
-
-  /** The membership index lags the accept, so poll until the group is listed, then refresh the page's groups in place. */
-  private refreshGroupsWith(committeeUid: string): void {
-    this.store.restoreGroup(committeeUid);
-    timer(400, 400)
-      .pipe(
-        take(6),
-        exhaustMap(() => this.committeeService.getMyCommitteeUids()),
-        filter((uids) => uids.includes(committeeUid)),
-        take(1),
-        defaultIfEmpty(null),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(() => this.store.refresh());
   }
 
   private setAccepting(uid: string, accepting: boolean): void {

@@ -9,7 +9,7 @@
       <button
         #statusTrigger
         type="button"
-        class="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:cursor-wait"
+        class="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 enabled:hover:brightness-[.96] disabled:cursor-wait"
         [class.w-full]="fullWidth()"
         [cdkMenuTriggerFor]="busy() ? null : rsvpMenu"
         [cdkMenuPosition]="menuPositions()"

@@ -1,16 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationStart, Router } from '@angular/router';
 import { ImportMembersDialogComponent } from '@app/modules/committees/components/import-members-dialog/import-members-dialog.component';
-import { MemberImportAccessCheck, MemberImportAccessState, MemberImportDialogData } from '@lfx-one/shared/interfaces';
+import { Committee, MemberImportAccessCheck, MemberImportAccessState, MemberImportDialogData, MemberImportPastePrefill } from '@lfx-one/shared/interfaces';
 import { canManageCommitteeMembers } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, defer, EMPTY, filter, finalize, ignoreElements, map, merge, Observable, of, share, Subscription, take, tap } from 'rxjs';
+import { catchError, defer, EMPTY, filter, finalize, forkJoin, ignoreElements, map, merge, Observable, of, share, Subscription, take, tap } from 'rxjs';
 
 import { CommitteeMemberImportService } from './committee-member-import.service';
 import { CommitteeService } from './committee.service';
@@ -68,6 +68,27 @@ export class CommitteeMemberImportDialogService {
     }
     if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return;
     this.open({ ...data, attach: false });
+  }
+
+  /**
+   * Opens the paste tab, filled and previewed, for a list Add Member hands over (#7154). Reads complete member and
+   * invitation snapshots first; a failed read errors. Emits false, opening nothing, when the group already has a run or
+   * an import view, which would drop the list.
+   */
+  public openWithPastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<boolean> {
+    const committeeUid = committee.uid;
+    const params = new HttpParams().set('require_complete', 'true');
+    return forkJoin({
+      members: this.committeeService.getCommitteeMembers(committeeUid, params),
+      invites: this.committeeService.getCommitteeInvites(committeeUid, params),
+    }).pipe(
+      take(1),
+      map(({ members, invites }) => {
+        if (this.importService.getRun(committeeUid) || this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
+        this.openNew({ committee, existingMembers: members, existingInvites: invites, inputMode: 'paste', paste });
+        return true;
+      })
+    );
   }
 
   /** Reattaches to the retained run after a fresh access check, without a file, snapshot or write. */
@@ -181,7 +202,7 @@ export class CommitteeMemberImportDialogService {
   private open(data: MemberImportDialogData): void {
     const committeeUid = data.committee.uid;
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members from CSV',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

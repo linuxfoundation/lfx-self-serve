@@ -87,7 +87,8 @@ describe('MenteeTaskRowComponent', () => {
   // Fixed clocks either side of the fixtures' due date (Sep 30, 2026), so a fixture never turns past due with the calendar.
   // The row judges `pastDue` against its own clock, so each test also pins `Date` (to `beforeDue` unless it says otherwise).
   const beforeDue = Date.parse('2026-09-15T00:00:00Z');
-  const afterDue = Date.parse('2026-10-01T00:00:00Z');
+  // A task due 2026-09-30 closes once that date has ended in UTC−12, at 12:00 UTC the next day.
+  const afterDue = Date.parse('2026-10-01T12:00:00Z');
 
   const uploadNeededTask = (nowMs: number = beforeDue): MentorshipMenteeTaskView =>
     buildMentorshipMenteeTaskView(
@@ -650,7 +651,7 @@ describe('MenteeTaskRowComponent', () => {
     });
 
     it('locks Submitted and Upload when the due date closes while the row is open', async () => {
-      const lastSecond = Date.parse('2026-09-30T23:59:59Z');
+      const lastSecond = Date.parse('2026-10-01T11:59:59Z');
       fakeClock(lastSecond);
       // Built before the cutoff, like a cached view: its own `pastDue` stays false.
       await buildRow(pastDueInProgress(lastSecond));
@@ -681,7 +682,7 @@ describe('MenteeTaskRowComponent', () => {
       await buildRow(pastDueInProgress(beforeDue));
 
       // One second before the new due date's cutoff; a timer armed from the build time would not fire for weeks.
-      vi.setSystemTime(Date.parse('2026-10-05T23:59:59Z'));
+      vi.setSystemTime(Date.parse('2026-10-06T11:59:59Z'));
       fixture.componentRef.setInput('task', { ...pastDueInProgress(beforeDue), dueDate: '2026-10-05T00:00:00Z' });
       fixture.detectChanges();
       expect(optionState()).toEqual({ pending: true, in_progress: false, submitted: false });

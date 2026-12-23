@@ -27,4 +27,6 @@ export class CheckboxComponent {
   public readonly disabled = input<boolean>(false);
   public readonly styleClass = input<string>('');
   public readonly labelClass = input<string>('');
+  /** Lines the control up with the first line of a label that wraps, instead of centring it on the whole label. */
+  public readonly alignTop = input<boolean>(false);
 }

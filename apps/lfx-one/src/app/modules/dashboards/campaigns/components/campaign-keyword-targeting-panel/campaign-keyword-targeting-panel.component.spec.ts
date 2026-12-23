@@ -20,12 +20,14 @@ import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 import { CampaignKeywordTargetingPanelComponent } from './campaign-keyword-targeting-panel.component';
 
 describe('CampaignKeywordTargetingPanelComponent', () => {
   let fixture: ComponentFixture<CampaignKeywordTargetingPanelComponent>;
   let getKeywordTargeting: ReturnType<typeof vi.fn>;
   let removeKeywordTargeting: ReturnType<typeof vi.fn>;
+  let addRedditKeywordTargeting: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
   /** Confirmations raised, read off the REAL service (the template renders `p-confirmDialog`, which subscribes to it). */
   let confirmations: Confirmation[];
@@ -59,6 +61,7 @@ describe('CampaignKeywordTargetingPanelComponent', () => {
   ): Promise<void> {
     getKeywordTargeting = vi.fn().mockReturnValue(read instanceof Subject ? read : of(read));
     removeKeywordTargeting = vi.fn();
+    addRedditKeywordTargeting = vi.fn();
     messageAdd = vi.fn();
     await TestBed.configureTestingModule({
       imports: [CampaignKeywordTargetingPanelComponent],
@@ -66,7 +69,7 @@ describe('CampaignKeywordTargetingPanelComponent', () => {
         provideNoopAnimations(),
         // A page-wide instance, which the panel must NOT use: its dialog has its own.
         ConfirmationService,
-        { provide: CampaignService, useValue: { getKeywordTargeting, removeKeywordTargeting } },
+        { provide: CampaignService, useValue: { getKeywordTargeting, removeKeywordTargeting, addRedditKeywordTargeting } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -511,6 +514,53 @@ describe('CampaignKeywordTargetingPanelComponent', () => {
 
       mount('reddit-ads');
       expect(q('optimization-campaign-targeting-unconfirmed-c-1')!.textContent).toContain('kubernetes');
+    });
+  });
+  // #7495: wiring only. The add's rules are `campaign-reddit-keyword-add.utils.spec.ts`'s.
+  describe('adding (Reddit, behind its flag)', () => {
+    const addSection = (): HTMLElement | null => q('reddit-keyword-add-c-1');
+
+    it('offers Add keywords only with the flag on, on a Reddit campaign that already targets keywords', async () => {
+      await create('reddit-ads', reddit());
+      expect(addSection()).toBeNull();
+
+      fixture.componentRef.setInput('addEnabled', true);
+      fixture.detectChanges();
+      expect(addSection()).not.toBeNull();
+
+      getKeywordTargeting.mockReturnValue(of(reddit({ keywords: [] })));
+      (q('optimization-campaign-targeting-reload-c-1')!.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(addSection()).toBeNull();
+    });
+
+    it('sends the staged keywords once confirmed, shows the outcomes and reads the targeting again', async () => {
+      await create('reddit-ads', reddit());
+      fixture.componentRef.setInput('addEnabled', true);
+      fixture.detectChanges();
+      addRedditKeywordTargeting.mockReturnValue(
+        of({
+          campaign_id: 'c-1',
+          applied_count: 2,
+          results: [
+            { keyword: 'ebpf', outcome: 'APPLIED' },
+            { keyword: 'Kubernetes', outcome: 'ALREADY_PRESENT' },
+          ],
+        })
+      );
+      fixture.debugElement.query((de) => de.componentInstance instanceof RedditKeywordsComponent).componentInstance.keywords.set(['ebpf', 'Kubernetes']);
+      fixture.detectChanges();
+      const readsBefore = getKeywordTargeting.mock.calls.length;
+
+      (q('reddit-keyword-add-submit-c-1')!.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
+      accept();
+
+      expect(addRedditKeywordTargeting).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', keywords: ['ebpf', 'Kubernetes'] });
+      expect(q('reddit-keyword-add-results-c-1')!.textContent).toContain('1 added, 1 already targeted.');
+      expect(getKeywordTargeting.mock.calls.length).toBe(readsBefore + 1);
+      expect(pageConfirmations).toBe(0);
     });
   });
 });

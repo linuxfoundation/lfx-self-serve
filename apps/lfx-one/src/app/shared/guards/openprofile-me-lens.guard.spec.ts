@@ -18,16 +18,19 @@ describe('openprofileMeLensGuard', () => {
   };
 
   it('forces the me lens for an old openprofile.dev link', () => {
-    const { result, setLens } = runGuard({ from: 'openprofile' });
+    const { result, setLens } = runGuard({ utm_source: 'openprofile' });
 
     expect(result).toBe(true);
     expect(setLens).toHaveBeenCalledWith('me');
   });
 
-  it.each<Record<string, string>>([{}, { from: 'elsewhere' }])('leaves the lens alone without the openprofile marker (%o)', (queryParams) => {
-    const { result, setLens } = runGuard(queryParams);
+  it.each<Record<string, string>>([{}, { utm_source: 'newsletter' }, { from: 'openprofile' }])(
+    'leaves the lens alone without the openprofile marker (%o)',
+    (queryParams) => {
+      const { result, setLens } = runGuard(queryParams);
 
-    expect(result).toBe(true);
-    expect(setLens).not.toHaveBeenCalled();
-  });
+      expect(result).toBe(true);
+      expect(setLens).not.toHaveBeenCalled();
+    }
+  );
 });

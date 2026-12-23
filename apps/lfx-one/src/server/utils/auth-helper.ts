@@ -255,10 +255,7 @@ export function hasActiveImpersonationSession(req: Request): boolean {
   return hasActiveImpersonation(req.appSession);
 }
 
-/**
- * The same check on session data alone, for code that holds a stored session rather than a request,
- * e.g. the Gatewaze Realtime socket re-checking its LFX session before each token refresh.
- */
+/** The same check on session data alone, for code that holds a stored session rather than a request. */
 export function hasActiveImpersonation(appSession: Record<string, unknown> | undefined | null): boolean {
   const token = appSession?.['impersonationToken'];
   const expiresAt = appSession?.['impersonationExpiresAt'];

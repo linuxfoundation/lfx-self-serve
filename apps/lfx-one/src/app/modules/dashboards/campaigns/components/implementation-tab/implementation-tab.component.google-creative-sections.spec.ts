@@ -14,9 +14,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -27,12 +28,10 @@ trackStateOnlyTests();
 /**
  * The Search-copy gate.
  *
- * Headlines and descriptions are required for the two channels whose ad IS that copy, and for no
- * others — a Performance Max or Display campaign carries its copy in its own creative object, and
- * an unconditional `Validators.required` here once made those campaigns unsubmittable.
- *
- * `demand-gen` is in the gate alongside `search` because the LEGACY in-process creator builds a
- * DEMAND GEN campaign for an unknown type, so that pair reaches the same ad-copy requirement.
+ * Headlines and descriptions are required only for Search, the one ad that IS that copy (#6543) —
+ * Demand Gen, Performance Max and Display carry their copy in their own creative objects, and an
+ * unconditional `Validators.required` here once made those campaigns unsubmittable. The rule
+ * itself is tested in the shared `googleSharedAdCopyApplies`; these tests check the wiring.
  */
 describe('ImplementationTabComponent google search-copy gate', () => {
   let fixture: ComponentFixture<ImplementationTabComponent>;
@@ -44,8 +43,8 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     await fixture.whenStable();
   });
 
-  it.each([['includeSearch'], ['includeDemandGen']])('asks for the ad copy on %s', STATE_ONLY, (control) => {
-    const c = seedChannel(fixture, { [control]: true });
+  it('asks for the ad copy on includeSearch', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
 
     expect(c['searchCopyApplies']()).toBe(true);
 
@@ -59,10 +58,11 @@ describe('ImplementationTabComponent google search-copy gate', () => {
    * The other direction, which is the regression this gate exists for. The same empty copy must
    * leave a Display campaign submittable — its ad lives in `displayCreative`.
    */
-  it.each([['includePerformanceMax'], ['includeDisplay']])('does not ask for the ad copy on %s', STATE_ONLY, (control) => {
+  it.each([['includeDemandGen'], ['includePerformanceMax'], ['includeDisplay']])('does not ask for the ad copy on %s', STATE_ONLY, (control) => {
     const c = seedChannel(fixture, { [control]: true });
     c['campaignForm'].controls.headlines.at(0).setValue('');
     c['campaignForm'].controls.descriptions.at(0).setValue('');
+    giveDemandGenAudience(c);
 
     expect(c['searchCopyApplies']()).toBe(false);
     expect(c['campaignForm'].controls.headlines.valid).toBe(true);
@@ -87,6 +87,18 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     fixture.detectChanges();
 
     expect(c['campaignForm'].controls.headlines.invalid).toBe(true);
+  });
+
+  // #6541, #6543: the copy shows only once Search, its one reader, is ticked, and its headings name the Search ad.
+  it('shows the shared copy with Search ad headings only once Search is ticked', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
+    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement | null)?.textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBeUndefined();
+
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    expect(heading('implementation-headlines-heading')).toBe('Search ad headlines');
+    expect(heading('implementation-descriptions-heading')).toBe('Search ad descriptions');
   });
 
   /**
@@ -194,14 +206,13 @@ describe('ImplementationTabComponent google creative sections', () => {
   });
 
   /**
-   * Search and Demand Gen are one campaign on the wire: `buildGoogleAdsConfig`'s Search branch
-   * sends no `googleCreative` at all. Leaving the Demand Gen section up alongside Search would
-   * collect creative the request then drops, so Search takes the section down.
+   * Each ticked type is its own create (`dispatchMultiChannelCreate`), so Demand Gen ticked beside
+   * Search keeps its section: its creative goes out with its own campaign.
    */
-  it('drops the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
+  it('keeps the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true, includeDisplay: true });
 
-    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['display', 'search']);
+    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['demand-gen', 'display', 'search']);
   });
 
   /**
@@ -264,13 +275,14 @@ describe('ImplementationTabComponent google creative sections', () => {
     const headlines = c['campaignForm'].controls.displayCreative.controls.headlines;
     const spec = GOOGLE_CREATIVE_FIELD_SPECS.display[0];
 
-    headlines.setValue(Array.from({ length: spec.max }, () => 'a'.repeat(spec.width)).join('\n'));
+    // Distinct lines: a repeat is refused on its own (#7376).
+    headlines.setValue(Array.from({ length: spec.max }, (_, i) => String(i).padEnd(spec.width, 'a')).join('\n'));
     expect(headlines.valid).toBe(true);
 
     headlines.setValue('a'.repeat(spec.width + 1));
     expect(headlines.errors?.['creativeListWidth']).toEqual({ label: spec.label, width: spec.width });
 
-    headlines.setValue(Array.from({ length: spec.max + 1 }, () => 'ok').join('\n'));
+    headlines.setValue(Array.from({ length: spec.max + 1 }, (_, i) => `ok ${i}`).join('\n'));
     expect(headlines.errors?.['creativeListMax']).toEqual({ label: spec.label, max: spec.max, actual: spec.max + 1 });
   });
 
@@ -468,7 +480,7 @@ describe('ImplementationTabComponent google creative sections', () => {
     const c = seedChannel(fixture, { includeDisplay: true });
     const spec = GOOGLE_CREATIVE_FIELD_SPECS.display[0];
     const headlines = c['campaignForm'].controls.displayCreative.controls.headlines;
-    headlines.setValue(Array.from({ length: spec.max + 1 }, () => 'ok').join('\n'));
+    headlines.setValue(Array.from({ length: spec.max + 1 }, (_, i) => `ok ${i}`).join('\n'));
 
     expect(c['creativeFieldErrors']()[`displayCreative.${spec.control}`]).toBeUndefined();
 

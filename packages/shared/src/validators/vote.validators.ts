@@ -3,8 +3,11 @@
 
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
+import { PollType } from '../enums/poll.enum';
 import type { CommitteeReference } from '../interfaces/committee.interface';
 import { combineDateTime, wallTimeExistsInTimezone } from '../utils/date-time.utils';
+import { parseMajorityPercent } from '../utils/vote-majority.utils';
+import { meekStvSeatsOptionsShortfall, parseMeekStvSeats } from '../utils/vote-meek-stv.utils';
 
 /**
  * Validator that checks if a string value is non-empty after trimming whitespace.
@@ -120,6 +123,49 @@ export function voteDeadlineValidator(): ValidatorFn {
     }
 
     return null;
+  };
+}
+
+/**
+ * Group validator for a Majority vote's rules (#6303): a rule set to Custom needs a whole number from 1 to 100.
+ * Presets and None always pass, and non-Majority votes are never checked, so a hidden custom value never blocks them.
+ * @returns ValidatorFn that returns `{ majorityRules: { quorum?: true, threshold?: true } }` if invalid
+ */
+export function majorityRulesValidator(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    if (control.get('poll_type')?.value !== PollType.MAJORITY) {
+      return null;
+    }
+
+    const isInvalidCustom = (choiceName: string, customName: string): boolean =>
+      control.get(choiceName)?.value === 'custom' && parseMajorityPercent(control.get(customName)?.value) === null;
+
+    const errors: { quorum?: true; threshold?: true } = {};
+    if (isInvalidCustom('quorum_percentage', 'quorum_percentage_custom')) errors.quorum = true;
+    if (isInvalidCustom('winning_threshold_percentage', 'winning_threshold_percentage_custom')) errors.threshold = true;
+
+    return errors.quorum || errors.threshold ? { majorityRules: errors } : null;
+  };
+}
+
+/**
+ * Group validator for a Meek STV vote's Seats to fill (#6630): a whole number from 2 to 50, lower than the option count of every question.
+ * Non-Meek STV votes are never checked, so a hidden seat value never blocks them. The options rule is skipped while the range is invalid.
+ * @returns ValidatorFn that returns `{ meekStvSeats: { range?: true, options?: number[] } }` (one-based question numbers) if invalid
+ */
+export function meekStvSeatsValidator(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    if (control.get('poll_type')?.value !== PollType.MEEK_STV) {
+      return null;
+    }
+
+    const seats = control.get('num_winners')?.value;
+    if (parseMeekStvSeats(seats) === null) {
+      return { meekStvSeats: { range: true } };
+    }
+
+    const options = meekStvSeatsOptionsShortfall(control.get('questions')?.value, seats);
+    return options.length > 0 ? { meekStvSeats: { options } } : null;
   };
 }
 

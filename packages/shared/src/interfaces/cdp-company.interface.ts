@@ -1,0 +1,93 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// Company Lens — CDP companies (lfx-self-serve#2092): the wire shapes of `/api/companies/*`.
+// Counts and labels only: no person-level field.
+
+import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '../constants/cdp-company.constants';
+
+/** A CDP company page section. */
+export type CdpSectionKey = (typeof CDP_COMPANY_SECTION_KEYS)[number];
+
+/** Whether the server serves a section for this company. */
+export type CdpSectionState = 'on' | 'off-by-design';
+
+/** `ok`: a listed company with counts (searchable, or a published small group); the other two: addressable but not listed, shown with no counts. */
+export type CdpCompanyPageState = 'ok' | 'no-activity' | 'not-enough-activity';
+
+/** A refusal code of the CDP company BFF. */
+export type CdpCompanyErrorCode = (typeof CDP_COMPANY_ERROR_CODES)[keyof typeof CDP_COMPANY_ERROR_CODES];
+
+/** `GET /api/companies/availability`: the browser's only CDP audience signal. */
+export interface CdpCompanyAvailability {
+  available: boolean;
+}
+
+/** The browser's reading of `/availability`: `unverifiable` when the server could not decide (503), so pages show "could not verify". */
+export type CdpCompanyAudienceSignal = 'available' | 'unavailable' | 'unverifiable';
+
+/** One CDP row of the org selector: name and logo only, never a top project, domain or count. */
+export interface CdpCompanyItem {
+  cdpId: string;
+  name: string;
+  logoUrl?: string;
+}
+
+/**
+ * A CDP company search answer, from two entry points of `CdpCompanySearchService`:
+ * - `search`: the body of `GET /api/companies/search?name=` (LF staff).
+ * - `searchTypeahead`: internal only; `GET /api/organizations/search` merges its rows into the work-history
+ *   suggestions when `cdp_partial=true`.
+ */
+export interface CdpCompanySearchResponse {
+  /** At most `CDP_COMPANY_SEARCH_MAX_ROWS` from `search`, `CDP_COMPANY_TYPEAHEAD_MAX_ROWS` from `searchTypeahead`. */
+  items: CdpCompanyItem[];
+  /** True when the read missed its deadline, failed, or the list was built more than 48 hours ago. */
+  unavailable?: boolean;
+}
+
+/** Company-level facts of a CDP page; the top project only behind the caller's `project#viewer`. */
+export interface CdpCompanySummary {
+  cdpId: string;
+  name: string;
+  logoUrl?: string;
+  topProjectName?: string;
+  /** `YYYY-MM` of the latest counted activity; null when none is on record. */
+  lastActiveMonth: string | null;
+  /**
+   * True when the company is one the engagement credit layer can credit records to. Only then is an empty Meetings or
+   * Groups page a measured zero; for any other company those two pages are "Not available", never an empty state.
+   */
+  creditEligible: boolean;
+}
+
+export interface CdpCompanySection {
+  key: CdpSectionKey;
+  state: CdpSectionState;
+}
+
+/** `GET /api/companies/:cdpId` for an addressable company. Non-`ok` states carry no counts and no sections are served for them. */
+export interface CdpCompanyPage {
+  state: CdpCompanyPageState;
+  company: CdpCompanySummary;
+  sections: CdpCompanySection[];
+}
+
+/** Where an old or B2B-linked CDP id now lives: another CDP id, or a company's Company Lens segment. */
+export interface CdpCompanyRedirectTarget {
+  kind: 'cdp' | 'b2b';
+  /** `cdp`: a CDP id. `b2b`: the company's Company Lens address segment (slug, or SFID when it has none). */
+  target: string;
+}
+
+/** `GET /api/companies/:cdpId` for a merged or B2B-linked id whose target the caller can read. */
+export interface CdpCompanyRedirect {
+  redirect: CdpCompanyRedirectTarget;
+}
+
+export type CdpCompanyResponse = CdpCompanyPage | CdpCompanyRedirect;
+
+/** Every refusal body of `/api/companies/*`. Never echoes the id. */
+export interface CdpCompanyErrorBody {
+  code: CdpCompanyErrorCode;
+}

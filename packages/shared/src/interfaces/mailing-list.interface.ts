@@ -180,6 +180,18 @@ export interface MyMailingList extends GroupsIOMailingList {
 }
 
 /**
+ * A self-service Join or Leave the client applies while the query-service index catches up.
+ * @description `change` is the joined row, or the exact member UID a Leave removed; `at` is when
+ * the write was confirmed, so an unconfirmable write can stop applying instead of lasting the session.
+ */
+export interface PendingSelfMembership {
+  /** The row for a confirmed Join, or the exact member UID removed by Leave */
+  change: MyMailingList | string;
+  /** Epoch milliseconds when the write was recorded */
+  at: number;
+}
+
+/**
  * Request payload for creating a new mailing list
  * @description Maps to Groups.io API create endpoint
  */
@@ -313,7 +325,7 @@ export interface MailingListMember {
 }
 
 /**
- * Upstream single-member GET response (`GroupsioMember`)
+ * Upstream single-member response (`GroupsioMember`), returned by GET and by create (POST)
  * @description Carries `id` instead of the index document's `uid`, and no `mailing_list_uid` —
  * list membership must be verified against the query-service index instead
  */
@@ -631,4 +643,23 @@ export interface MailingListCommitteeSync {
   syncMode: MailingListSyncMode | undefined;
   committeeFilters: CommitteeMemberVotingStatus[];
   committeeRoleFilters: string[];
+}
+
+/**
+ * A mailing list artifact (a file or link shared on the list) as the mailing list service returns it after a rename.
+ * `filename` and `link_url` mirror Groups.io and are never edited; `name` is the display name set in LFX.
+ */
+export interface GroupsIOArtifact {
+  artifact_id: string;
+  /** Display name set in LFX, if any. */
+  name?: string;
+  filename?: string;
+  link_url?: string;
+  /** When the artifact last changed; a rename returns the new value. */
+  updated_at?: string;
+}
+
+/** Body of a mailing list artifact rename. */
+export interface UpdateMailingListArtifactRequest {
+  name: string;
 }

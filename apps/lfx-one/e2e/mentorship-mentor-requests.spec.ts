@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Mentor program requests — request, withdraw, and the 404 and 409 refusals (linuxfoundation/lfx-mentorship#209).
+ * Mentor program requests — request, withdraw, and the 404, 409 and 422 refusals (linuxfoundation/lfx-mentorship#209, #505).
  *
  * Runs in the mentor profile edit drawer, which sends a picked program's request and a confirmed
  * withdraw right away. Every mentor request route is stubbed via `page.route` with synthetic
@@ -173,6 +173,23 @@ test.describe('Mentor program requests — request', () => {
 
     await openPicker(page);
     await expect(page.getByTestId(`mentorship-mentor-program-option-note-${BETA.id}`)).toHaveText(MENTORSHIP_MENTOR_PICKER_UNAVAILABLE_NOTE);
+    const beta = page.getByRole('option').filter({ has: page.getByTestId(`mentorship-mentor-program-option-${BETA.id}`) });
+    await expect(beta).toHaveAttribute('data-p-disabled', 'true');
+  });
+
+  test('a program no longer taking mentor requests (422) toasts that copy and is listed disabled', async ({ page }) => {
+    await stubMentorRequests(page, {
+      requestStatus: 422,
+      requestBody: { error: 'eligibility criteria not met: this program is not accepting mentor requests' },
+    });
+    await openEditDrawer(page);
+
+    await pickProgram(page, BETA);
+
+    await expect(page.locator('p-toast .p-toast-message-error')).toContainText(`${BETA.name}: ${MENTORSHIP_MENTOR_REQUEST_ERROR_MESSAGES[422]}`);
+    await expect(page.locator('[data-testid^="mentorship-mentor-request-row-"]')).toHaveCount(0);
+
+    await openPicker(page);
     const beta = page.getByRole('option').filter({ has: page.getByTestId(`mentorship-mentor-program-option-${BETA.id}`) });
     await expect(beta).toHaveAttribute('data-p-disabled', 'true');
   });

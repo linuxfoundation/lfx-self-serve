@@ -7,12 +7,15 @@ import type { CampaignCapabilityReadState, MetaAdOptionsEnabled } from '../inter
 import {
   compactMetaAdOptions,
   metaAdOptionLabel,
+  metaAdOptionsAfterObjectiveChange,
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
   metaAdOptionsForObjective,
   metaAdOptionsRefusal,
+  metaAdOptionsToSend,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
+  metaAdOptionStandsDownObjectiveSeed,
   metaConfigRecord,
   metaConfigKeyVariant,
 } from './campaign-meta-ad-options.utils';
@@ -29,6 +32,7 @@ describe('metaAdOptionsRefusal', () => {
     // The objective is matched ignoring case, as campaign-service does.
     [{ conversionEvent: 'LEAD' }, ' CONVERSIONS ', false],
     [{ optimizationGoal: 'LINK_CLICKS' }, 'Traffic', false],
+    [{ conversionEvent: 'LEAD', attributionSetting: '7d_click_1d_view' }, 'conversions', false],
   ])('accepts %j under %s (manual bidding %s)', (raw, objective, manual) => {
     expect(metaAdOptionsRefusal(raw, objective, manual)).toBeNull();
   });
@@ -40,8 +44,28 @@ describe('metaAdOptionsRefusal', () => {
     ['a conversion event off conversions', { conversionEvent: 'LEAD' }, 'traffic', false, 'metaConfig.conversionEvent'],
     ['an optimization goal off traffic', { optimizationGoal: 'LINK_CLICKS' }, 'leads', false, 'metaConfig.optimizationGoal'],
     ['landing page views with manual bidding', { optimizationGoal: 'landing_page_views' }, 'traffic', true, 'metaConfig.optimizationGoal'],
+    ['an attribution setting outside the list', { attributionSetting: '28D_CLICK' }, 'conversions', false, 'metaConfig.attributionSetting'],
+    ['an attribution setting off conversions', { attributionSetting: '7D_CLICK' }, 'leads', false, 'metaConfig.attributionSetting'],
   ])('refuses %s', (_label, raw, objective, manual, field) => {
     expect(metaAdOptionsRefusal(raw, objective, manual)?.field).toBe(field);
+  });
+});
+
+describe('metaAdOptionsToSend', () => {
+  it.each([
+    ['1D_CLICK', { clickThroughDays: 1 }],
+    ['7D_CLICK_1D_VIEW', { clickThroughDays: 7, viewThroughDays: 1 }],
+    ['1D_CLICK_1D_VIEW_1D_ENGAGED_VIEW', { clickThroughDays: 1, viewThroughDays: 1, engagedViewDays: 1 }],
+  ])("sends the attribution setting %s as campaign-service's windows object (#7590)", (value, setting) => {
+    expect(metaAdOptionsToSend({ conversionEvent: 'LEAD', attributionSetting: value })).toEqual({ conversionEvent: 'LEAD', attributionSetting: setting });
+  });
+
+  it('sends the other choices as they are, and no attribution setting when none is chosen', () => {
+    expect(metaAdOptionsToSend({ callToAction: 'SIGN_UP' })).toEqual({ callToAction: 'SIGN_UP' });
+  });
+
+  it('names the attribution choices in a refusal with semicolons, since their labels hold commas', () => {
+    expect(metaAdOptionsRefusal({ attributionSetting: 'X' }, 'conversions', false)?.message).toContain('1-day click; 7-day click; 1-day click, 1-day view;');
   });
 });
 
@@ -110,6 +134,34 @@ describe('metaAdOptionsForObjective', () => {
   });
 });
 
+describe('metaAdOptionsAfterObjectiveChange', () => {
+  const on: MetaAdOptionsEnabled = { conversionEvent: true };
+
+  it('starts a switch to conversions on Complete registration, keeping the other choices', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', optimizationGoal: 'LINK_CLICKS' }, 'conversions', on)).toEqual({
+      callToAction: 'SIGN_UP',
+      conversionEvent: 'COMPLETE_REGISTRATION',
+    });
+  });
+
+  it('keeps an event already chosen', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'PURCHASE' }, 'conversions', on)).toEqual({ conversionEvent: 'PURCHASE' });
+  });
+
+  it.each<[string, MetaAdOptionsEnabled]>([
+    ['traffic', on],
+    ['conversions', { conversionEvent: false }],
+    ['conversions', { conversionEvent: null }],
+    ['conversions', {}],
+  ])('adds no event under %j with %j', (objective, enabled) => {
+    expect(metaAdOptionsAfterObjectiveChange({}, objective, enabled)).toEqual({});
+  });
+
+  it('clears an event the new objective does not take', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', on)).toEqual({});
+  });
+});
+
 describe('metaAdOptionsWithoutUnsupported', () => {
   it('drops only the choices answered no; unanswered ones stay held', () => {
     expect(
@@ -160,9 +212,28 @@ describe('metaConfigKeyVariant', () => {
     // Go folds U+017F (long s) to s, which lower-casing alone misses.
     [{ ['adſchedule']: {} }, 'metaConfig.adSchedule'],
     [{ placements: { AudienceNetwork: true } }, 'metaConfig.placements.audienceNetwork'],
+    // Every targeting key too, so a differently cased list never slips past its flag gate.
+    [{ targeting: { Regions: ['3847'] } }, 'metaConfig.targeting.regions'],
+    [{ targeting: { CITIES: ['2420379'] } }, 'metaConfig.targeting.cities'],
+    [{ targeting: { Interests: ['6003'] } }, 'metaConfig.targeting.interests'],
+    [{ targeting: { ageMin: 30, locales: [6], regions: ['3847'] } }, null],
+    // The carousel format and its cards (#6331), so a differently cased one never slips past the carousel gate.
+    [{ Format: 'carousel' }, 'metaConfig.format'],
+    [{ VARIANTS: [] }, 'metaConfig.variants'],
     [{ variants: [], geoTargets: [] }, null],
     [null, null],
   ])('finds the field %j sends under another spelling: %s', (raw, field) => {
     expect(metaConfigKeyVariant(raw)).toBe(field);
+  });
+});
+
+describe('metaAdOptionStandsDownObjectiveSeed', () => {
+  it.each([
+    ['conversionEvent', true],
+    ['optimizationGoal', true],
+    ['attributionSetting', true],
+    ['callToAction', false],
+  ] as const)('%s → %s', (key, expected) => {
+    expect(metaAdOptionStandsDownObjectiveSeed(key)).toBe(expected);
   });
 });

@@ -3,11 +3,12 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Meeting, MeetingHomeRow, MeetingTranscriptDialogData, PastMeetingTranscriptContent } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingHomeRow, MeetingTranscriptDialogData, PastMeetingParticipant, PastMeetingTranscriptContent } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
 import { MeetingTranscriptDialogComponent } from './meeting-transcript-dialog.component';
 
 const ROW = {
@@ -33,17 +34,24 @@ const VTT = [
 
 describe('MeetingTranscriptDialogComponent', () => {
   let getContent: ReturnType<typeof vi.fn>;
+  let download: ReturnType<typeof vi.fn>;
 
   const render = async (
     content$: Observable<PastMeetingTranscriptContent>,
-    data: Partial<MeetingTranscriptDialogData> = {}
+    data: Partial<MeetingTranscriptDialogData> = {},
+    participants$: Observable<PastMeetingParticipant[]> = of([])
   ): Promise<ComponentFixture<MeetingTranscriptDialogComponent>> => {
     getContent = vi.fn().mockReturnValue(content$);
+    download = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         { provide: DIALOG_DATA, useValue: { row: ROW, pastMeetingId: 'synthetic-past-meeting', ...data } },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close: vi.fn() } },
-        { provide: MeetingService, useValue: { getPastMeetingTranscriptContent: getContent } },
+        {
+          provide: MeetingService,
+          useValue: { getPastMeetingTranscriptContent: getContent, getPastMeetingParticipants: vi.fn().mockReturnValue(participants$) },
+        },
+        { provide: MeetingsHomeExportService, useValue: { download } },
       ],
     });
     const fixture = TestBed.createComponent(MeetingTranscriptDialogComponent);
@@ -81,12 +89,47 @@ describe('MeetingTranscriptDialogComponent', () => {
     expect(query(fixture, 'ui-modal-actions')?.children).toHaveLength(0);
   });
 
+  it("shows a speaker's photo from the participants, and initials when the load fails", async () => {
+    const alpha = { first_name: 'Alpha', last_name: 'Tester', avatar_url: 'https://example.com/alpha.png' } as PastMeetingParticipant;
+    const withPhoto = await render(of({ content: VTT }), {}, of([alpha]));
+    expect(query(withPhoto, 'ui-avatar-image')?.getAttribute('src')).toBe('https://example.com/alpha.png');
+    expect(withPhoto.componentInstance['cueRows']()).toEqual([
+      expect.objectContaining({ speaker: 'Alpha Tester', photo: 'https://example.com/alpha.png' }),
+      expect.objectContaining({ speaker: '', photo: '' }),
+    ]);
+
+    TestBed.resetTestingModule();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failed = await render(
+      of({ content: VTT }),
+      {},
+      throwError(() => new Error('synthetic failure'))
+    );
+    expect(query(failed, 'ui-avatar-image')).toBeNull();
+    expect(query(failed, 'ui-avatar')?.textContent?.trim()).toBe('AT');
+    consoleError.mockRestore();
+  });
+
+  it('downloads the loaded transcript as text, one cue per line under the title and date line', async () => {
+    const fixture = await render(of({ content: VTT }));
+
+    (query(fixture, 'meeting-download-menu-trigger')?.querySelector('button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (document.querySelector('[data-testid="meeting-download-menu-txt"]') as HTMLElement).click();
+
+    expect(download).toHaveBeenCalledWith(ROW, 'transcript', expect.objectContaining({ format: 'txt' }), expect.any(Function));
+    const lines = (download.mock.calls[0][3] as () => string)().split('\n');
+    expect(lines[0]).toBe('SYNTHETIC SYNC — TRANSCRIPT');
+    expect(lines.slice(2)).toEqual(['', '[00:00:05] Alpha Tester: Hello everyone.', '[00:01:02] No speaker here.', '']);
+  });
+
   it('shows the loading line until the transcript arrives', async () => {
     const content$ = new Subject<PastMeetingTranscriptContent>();
     const fixture = await render(content$);
 
     expect(query(fixture, 'meeting-transcript-dialog-loading')?.textContent).toContain('Loading transcript…');
     expect(query(fixture, 'ui-spinner')).not.toBeNull();
+    expect(query(fixture, 'meeting-transcript-dialog-actions')).toBeNull();
 
     content$.next({ content: VTT });
     await fixture.whenStable();
@@ -98,6 +141,7 @@ describe('MeetingTranscriptDialogComponent', () => {
 
     expect(query(fixture, 'meeting-transcript-dialog-empty')?.textContent?.trim()).toBe('No transcript content available.');
     expect(query(fixture, 'meeting-transcript-dialog-error')).toBeNull();
+    expect(query(fixture, 'meeting-transcript-dialog-actions')).toBeNull();
   });
 
   it('shows an error with Retry for a failed load, and Retry fetches again', async () => {

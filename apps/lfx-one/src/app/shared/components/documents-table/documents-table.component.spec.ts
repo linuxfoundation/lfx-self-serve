@@ -119,6 +119,50 @@ describe('DocumentsTableComponent actions', () => {
       expect(fixture.debugElement.query(By.css('[data-testid="documents-source-link-doc-1"]')).injector.get(RouterLink).state).toBeUndefined();
     });
   });
+
+  describe('the origin columns (Group / Meeting / List and Source)', () => {
+    const headers = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('th')).map((th) => th.textContent?.trim() ?? '');
+    const mailingListDoc = () => doc({ source: 'mailing_list', groupOrMeetingName: 'Maintainers', groupOrMeetingUid: 'list-1', mailingListUid: 'list-1' });
+
+    it('names the column for groups, meetings and mailing lists, and shows it with the Source column by default', async () => {
+      const el = await render(mailingListDoc());
+
+      expect(headers(el)).toContain('Group / Meeting / List');
+      expect(headers(el)).toContain('Source');
+      expect(el.querySelector('[data-testid="documents-source-link-doc-1"]')).toBeTruthy();
+      expect(el.querySelector('[data-testid="documents-source-tag-doc-1"]')).toBeTruthy();
+    });
+
+    it('hides both columns, header and cells, when the page says where every row comes from', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      const el = await render(mailingListDoc());
+
+      expect(headers(el)).not.toContain('Group / Meeting / List');
+      expect(headers(el)).not.toContain('Source');
+      expect(headers(el)).toEqual(expect.arrayContaining(['Name', 'Shared By', 'Date']));
+      expect(el.querySelector('[data-testid="documents-source-link-doc-1"]')).toBeNull();
+      expect(el.querySelector('[data-testid="documents-source-tag-doc-1"]')).toBeNull();
+    });
+
+    it('gives the freed width to Name', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      const el = await render(mailingListDoc());
+
+      expect(el.querySelector('th')?.className).toContain('w-[70%]');
+    });
+
+    it('spans the empty message across the columns that remain', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      fixture.componentRef.setInput('documents', []);
+      fixture.componentRef.setInput('showFoundation', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const el: HTMLElement = fixture.nativeElement;
+
+      // Name, Shared By, Date and Actions.
+      expect(el.querySelector('td[colspan]')?.getAttribute('colspan')).toBe('4');
+    });
+  });
 });
 
 describe('DocumentsTableComponent row actions menu', () => {
@@ -138,16 +182,21 @@ describe('DocumentsTableComponent row actions menu', () => {
     await fixture.whenStable();
   }
 
-  /** Opens the row's menu and clicks Delete. */
-  async function clickDelete(): Promise<void> {
+  const menuLabels = (): string[] =>
+    Array.from(body().querySelectorAll<HTMLElement>('.p-menu-item-link, [role="menuitem"] a')).map((el) => (el.textContent ?? '').trim());
+
+  /** Opens the row's menu and clicks the item with this label. */
+  async function clickMenuItem(label: string): Promise<void> {
     actionsButton()?.click();
     fixture.detectChanges();
     await fixture.whenStable();
-    const item = Array.from(body().querySelectorAll<HTMLElement>('.p-menu-item-link, [role="menuitem"] a')).find((el) => el.textContent?.includes('Delete'));
+    const item = Array.from(body().querySelectorAll<HTMLElement>('.p-menu-item-link, [role="menuitem"] a')).find((el) => el.textContent?.includes(label));
     item?.click();
     fixture.detectChanges();
     await fixture.whenStable();
   }
+
+  const clickDelete = (): Promise<void> => clickMenuItem('Delete');
 
   const confirmButton = (kind: 'accept' | 'reject'): HTMLElement | null =>
     body().querySelector(
@@ -232,6 +281,73 @@ describe('DocumentsTableComponent row actions menu', () => {
 
     expect(messageService.add).not.toHaveBeenCalled();
     expect(deleted.map((row) => row.id)).toEqual(['doc-1']);
+  });
+
+  it('emits the row when Rename is picked', async () => {
+    const renamed: MyDocumentItem[] = [];
+    fixture.componentInstance.documentRename.subscribe((item) => renamed.push(item));
+    await render(doc({ manageableType: 'link', name: 'Roadmap', url: 'https://example.com' }));
+
+    await clickMenuItem('Rename');
+
+    expect(renamed.map((row) => row.id)).toEqual(['doc-1']);
+  });
+
+  it('emits the row when Move to is picked on a file or link, if there is a folder to move to', async () => {
+    const moved: MyDocumentItem[] = [];
+    fixture.componentInstance.documentMove.subscribe((item) => moved.push(item));
+    fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
+    await render(doc({ manageableType: 'link', url: 'https://example.com' }));
+
+    await clickMenuItem('Move to');
+
+    expect(moved.map((row) => row.id)).toEqual(['doc-1']);
+  });
+
+  it('offers no Move to when there is no folder', async () => {
+    await render(doc({ manageableType: 'link', url: 'https://example.com' }));
+    actionsButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
+    expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+  });
+
+  it('shows a mailing list row its actions even when the page cannot manage, since they follow the viewer’s access to that list', async () => {
+    await render(doc({ source: 'mailing_list', manageableType: 'file', mailingListUid: 'list-1', mailingListWritable: true }), false);
+
+    expect(actionsButton()).toBeTruthy();
+  });
+
+  it('shows no actions on a mailing list row the page marked unmanageable, such as one the viewer cannot write to', async () => {
+    await render(doc({ source: 'mailing_list', mailingListUid: 'list-1', mailingListWritable: false }), false);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-actions-doc-1"]')).toBeNull();
+  });
+
+  it('offers a mailing list document Rename and Delete but no Move to, even when there is a folder', async () => {
+    fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
+    await render(doc({ source: 'mailing_list', manageableType: 'link', mailingListUid: 'list-1', mailingListWritable: true }));
+    actionsButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
+    expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+    expect(menuLabels().some((label) => label.includes('Delete'))).toBe(true);
+  });
+
+  it('offers a folder Rename and Delete but no Move to', async () => {
+    fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
+    await render(doc({ manageableType: 'folder', isFolder: true, childCount: 0, name: 'Archive' }));
+    actionsButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
+    expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+    expect(menuLabels().some((label) => label.includes('Delete'))).toBe(true);
   });
 
   describe('with two manageable rows', () => {
