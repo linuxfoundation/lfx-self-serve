@@ -1,0 +1,99 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-drawer heading="Edit licensing and governance" data-testid="formation-definition-edit-drawer">
+  @if (loading()) {
+    <p class="text-ui-neutral-600" role="status" data-testid="formation-definition-edit-loading">Loading the current fields…</p>
+  } @else if (loadFailed()) {
+    <div class="flex flex-col items-start gap-[12px]" role="alert" data-testid="formation-definition-edit-load-error">
+      <p class="text-ui-neutral-700">Couldn&apos;t load the current fields. Try again.</p>
+      <lfx-ui-button variant="secondary" (click)="onReload()" data-testid="formation-definition-edit-retry">Try again</lfx-ui-button>
+    </div>
+  } @else {
+    @if (errorMessage(); as message) {
+      <div
+        class="flex flex-col items-start gap-[12px] rounded-ui-lg border border-ui-danger-200 bg-ui-danger-50 p-[12px]"
+        role="alert"
+        data-testid="formation-definition-edit-error">
+        <p class="text-ui-danger-700">{{ message }}</p>
+        @if (conflict()) {
+          <lfx-ui-button variant="secondary" (click)="onReload()" data-testid="formation-definition-edit-reload">Reload latest</lfx-ui-button>
+        }
+      </div>
+    }
+
+    <lfx-ui-select label="Software license" [(value)]="softwareLicense" [disabled]="saving()" data-testid="formation-definition-software-license">
+      <lfx-ui-option value="" label="Not set" />
+      @for (license of softwareLicenseOptions; track license) {
+        <lfx-ui-option [value]="license" [label]="license" />
+      }
+    </lfx-ui-select>
+
+    <lfx-ui-select
+      label="Specification license"
+      [(value)]="specificationLicense"
+      [disabled]="saving()"
+      data-testid="formation-definition-specification-license">
+      <lfx-ui-option value="" label="Not set" />
+      @for (license of specificationLicenseOptions; track license) {
+        <lfx-ui-option [value]="license" [label]="license" />
+      }
+    </lfx-ui-select>
+
+    <lfx-ui-select
+      label="Documentation license"
+      [(value)]="documentationLicense"
+      [disabled]="saving()"
+      data-testid="formation-definition-documentation-license">
+      <lfx-ui-option value="" label="Not set" />
+      @for (license of documentationLicenseOptions; track license) {
+        <lfx-ui-option [value]="license" [label]="license" />
+      }
+    </lfx-ui-select>
+
+    <lfx-ui-select label="Data license" [(value)]="dataLicense" [disabled]="saving()" data-testid="formation-definition-data-license">
+      <lfx-ui-option value="" label="Not set" />
+      @for (license of dataLicenseOptions; track license) {
+        <lfx-ui-option [value]="license" [label]="license" />
+      }
+    </lfx-ui-select>
+
+    <lfx-ui-select label="Contribution agreement needed" [(value)]="agreementNeeded" [disabled]="saving()" data-testid="formation-definition-agreement-needed">
+      <lfx-ui-option value="" label="Not set" />
+      @for (answer of agreementNeededOptions; track answer) {
+        <lfx-ui-option [value]="answer" [label]="answer" />
+      }
+    </lfx-ui-select>
+
+    <lfx-ui-input
+      label="Contribution agreement URL"
+      type="url"
+      placeholder="https://"
+      [error]="agreementUrlError()"
+      [disabled]="saving()"
+      [(value)]="agreementUrl"
+      data-testid="formation-definition-agreement-url" />
+
+    <lfx-ui-input
+      label="Governance document URL"
+      type="url"
+      placeholder="https://"
+      [error]="governanceUrlError()"
+      [disabled]="saving()"
+      [(value)]="governanceUrl"
+      data-testid="formation-definition-governance-url" />
+
+    <lfx-ui-checkbox
+      label="This project has code repositories"
+      [(checked)]="hasRepositories"
+      [disabled]="saving()"
+      data-testid="formation-definition-has-repositories" />
+  }
+
+  <ng-container drawerFooter>
+    <lfx-ui-button variant="tertiary" [disabled]="saving()" (click)="onCancel()" data-testid="formation-definition-cancel">Cancel</lfx-ui-button>
+    <lfx-ui-button variant="primary" [disabled]="loading() || loadFailed()" [loading]="saving()" (click)="onSave()" data-testid="formation-definition-save"
+      >Save changes</lfx-ui-button
+    >
+  </ng-container>
+</lfx-ui-drawer>

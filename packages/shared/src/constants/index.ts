@@ -146,6 +146,7 @@ export * from './mktg-run-activity.constants';
 
 export * from './project-context.constants';
 export * from './project-formation.constants';
+export * from './formation-definition.constants';
 export * from './project-staff.constants';
 export * from './project-permissions.constants';
 export * from './org-lens-project-detail.constants';

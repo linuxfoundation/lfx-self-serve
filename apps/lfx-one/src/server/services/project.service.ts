@@ -133,6 +133,7 @@ import {
   PendingActionItem,
   PendingSurveyRow,
   PerFoundationAnalytics,
+  FormationDefinition,
   Project,
   ProjectCodeCommitsDailyRow,
   ProjectDocument,
@@ -183,6 +184,7 @@ import {
   UserInfo,
   WebActivitiesSummaryResponse,
   WebActivityDomainDetail,
+  VersionedFormationDefinition,
 } from '@lfx-one/shared/interfaces';
 import type {
   AccessCheckRequest,
@@ -222,6 +224,7 @@ import {
   ServiceValidationError,
 } from '../errors';
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
+import { validateFormationDefinitionBody } from '../helpers/formation-definition.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
 import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
@@ -1220,6 +1223,43 @@ export class ProjectService {
     } catch (error) {
       throw this.mapFormationRecordError(error, req, uid, operation);
     }
+  }
+
+  /**
+   * Reads a project's formation definition with the ETag a later write must send back. A project with none stored
+   * returns only its `uid`.
+   */
+  public async getFormationDefinition(req: Request, uid: string): Promise<VersionedFormationDefinition> {
+    const { data, etag } = await this.etagService.fetchWithETag<FormationDefinition>(
+      req,
+      'LFX_V2_SERVICE',
+      `/projects/${encodeURIComponent(uid)}/formation`,
+      'get_formation_definition'
+    );
+
+    return { definition: data, etag };
+  }
+
+  /**
+   * Replaces a project's formation definition under the ETag the caller read it with, so a write based on a stale copy
+   * is refused (412). The upstream service authorizes the write.
+   */
+  public async updateFormationDefinition(req: Request, uid: string, etag: string, body: unknown): Promise<FormationDefinition> {
+    const operation = 'update_formation_definition';
+    const fields = validateFormationDefinitionBody(body);
+    const startTime = logger.startOperation(req, operation, { project_id: uid, set_keys: Object.keys(fields) });
+
+    const result = await this.etagService.updateWithETag<FormationDefinition>(
+      req,
+      'LFX_V2_SERVICE',
+      `/projects/${encodeURIComponent(uid)}/formation`,
+      etag,
+      fields,
+      operation
+    );
+
+    logger.success(req, operation, startTime, { project_id: uid });
+    return result;
   }
 
   /**

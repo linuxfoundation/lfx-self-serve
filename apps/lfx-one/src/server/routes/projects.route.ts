@@ -53,6 +53,10 @@ router.put('/:uid/staff', (req, res, next) => projectController.updateProjectSta
 
 router.put('/:uid/formation-record', (req, res, next) => projectController.updateFormationRecord(req, res, next));
 
+router.get('/:uid/formation-definition', (req, res, next) => projectController.getFormationDefinition(req, res, next));
+
+router.put('/:uid/formation-definition', (req, res, next) => projectController.updateFormationDefinition(req, res, next));
+
 router.get('/:uid/sfid', (req, res, next) => projectController.getProjectSfid(req, res, next));
 
 // ── Document routes (folders + links + file uploads) ─────────────────────
