@@ -14,6 +14,7 @@ import { OrganizationSearchComponent } from '@components/organization-search/org
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
+  ADD_MEMBER_DIRECT_ADD_MAX_EMAILS,
   ADD_MEMBER_SEARCH_LOOKUP_HELP,
   ADD_MEMBER_SEARCH_PLACEHOLDER,
   ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER,
@@ -44,6 +45,7 @@ import {
   EmailListParseResult,
   MeetingRegistrant,
   MeetingSelectOption,
+  MemberImportPastePrefill,
   OrganizationResolveResult,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
@@ -65,6 +67,8 @@ import {
 import { maxCodePointsValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { UserAvatarColorPipe } from '@pipes/user-avatar-color.pipe';
 import { UserInitialsPipe } from '@pipes/user-initials.pipe';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
@@ -107,6 +111,10 @@ interface DirectAddResult {
  *
  * The typeahead is a convenience for finding people already known to v2 and appending
  * their email — never a gate.
+ *
+ * In direct-add, more than ADD_MEMBER_DIRECT_ADD_MAX_EMAILS addresses are handed to the Import members
+ * preview, which looks up names and writes them in bulk (#7154). A group that requires a company keeps
+ * adding one person at a time, since a pasted list can't carry one.
  */
 @Component({
   selector: 'lfx-add-member-dialog',
@@ -132,6 +140,8 @@ export class AddMemberDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly searchService = inject(SearchService);
   private readonly messageService = inject(MessageService);
+  private readonly importDialogService = inject(CommitteeMemberImportDialogService);
+  private readonly importService = inject(CommitteeMemberImportService);
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly config = inject(DynamicDialogConfig);
   private readonly destroyRef = inject(DestroyRef);
@@ -242,6 +252,12 @@ export class AddMemberDialogComponent {
   });
   /** Org-required direct-add uses one shared organization field — bulk add would mis-assign employers. */
   public readonly directAddRequiresSingleEmail = computed(() => this.organizationRequiredForDirectAdd() && this.categorized().toInvite.length > 1);
+  /** True when this list goes to the Import members preview instead of one request per address. */
+  public readonly handsOffToImport: Signal<boolean> = this.initHandsOffToImport();
+  /** A retained import report would be shown instead of the list, so it has to be dismissed first. */
+  public readonly importReportBlocks: Signal<boolean> = computed(
+    () => this.handsOffToImport() && !!this.committee?.uid && !!this.importService.getRun(this.committee.uid)
+  );
   /** Blocks submit while an import is in flight — otherwise submitting closes the dialog,
    * destroying the import's subscription and silently dropping the selected meeting's
    * registrants before they're appended to the textarea. */
@@ -250,7 +266,8 @@ export class AddMemberDialogComponent {
       !this.submitting() &&
       !this.importing() &&
       this.categorized().toInvite.length > 0 &&
-      (!this.isDirectAdd() || this.collectOnly || this.memberNamesStatus() === 'VALID') &&
+      (!this.isDirectAdd() || this.collectOnly || this.handsOffToImport() || this.memberNamesStatus() === 'VALID') &&
+      !this.importReportBlocks() &&
       !this.directAddRequiresSingleEmail() &&
       !(this.showOrganizationField() && this.orgInvalid())
   );
@@ -264,10 +281,13 @@ export class AddMemberDialogComponent {
     if (this.collectOnly) {
       return 'Add to invitations';
     }
+    if (this.handsOffToImport()) {
+      return `Review ${this.parsed().valid.length} addresses`;
+    }
     return this.isDirectAdd() ? 'Add Members' : 'Send Invites';
   });
   public readonly submitIcon = computed(() => {
-    if (this.collectOnly) {
+    if (this.collectOnly || this.handsOffToImport()) {
       return 'fa-light fa-list-check';
     }
     return this.isDirectAdd() ? 'fa-light fa-user-plus' : 'fa-light fa-paper-plane';
@@ -422,7 +442,11 @@ export class AddMemberDialogComponent {
       return;
     }
 
-    if (this.isDirectAdd() && !this.collectOnly && this.memberNamesForm.invalid) {
+    const handOff = this.handsOffToImport();
+    if (handOff && this.importReportBlocks()) {
+      return;
+    }
+    if (this.isDirectAdd() && !this.collectOnly && !handOff && this.memberNamesForm.invalid) {
       this.memberNamesForm.markAllAsTouched();
       return;
     }
@@ -477,6 +501,11 @@ export class AddMemberDialogComponent {
         return;
       }
 
+      if (handOff) {
+        this.handOffToImport(committeeId!, role);
+        return;
+      }
+
       if (this.isDirectAdd()) {
         this.fanOutDirectAdd(committeeId!, members, role, organization, votingStatus);
         return;
@@ -506,6 +535,55 @@ export class AddMemberDialogComponent {
     }
 
     complete(undefined);
+  }
+
+  /** Closes only once the import preview is open, so a failed read keeps the typed list. */
+  private handOffToImport(committeeId: string, role: string | null): void {
+    const names: NonNullable<MemberImportPastePrefill['names']> = {};
+    for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
+      if (first_name.trim() || last_name.trim()) {
+        names[email] = { first_name: first_name.trim(), last_name: last_name.trim() };
+      }
+    }
+    const prefill: MemberImportPastePrefill = {
+      text: this.form.controls.emails.value,
+      names,
+      ...(role && { role }),
+    };
+
+    this.importDialogService
+      .openWithPastedList({ ...this.committee!, uid: committeeId }, prefill)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (opened) => {
+          this.submitting.set(false);
+          if (opened) {
+            this.dialogRef.close(false);
+            return;
+          }
+          this.warnImportNotOpened('This group already has an import open or a report to dismiss on the Members tab.');
+        },
+        error: (error: HttpErrorResponse) => {
+          this.submitting.set(false);
+          console.error('Failed to open the member import preview', { status: error.status });
+          this.warnImportNotOpened('Could not load members and pending invitations. Please try again.');
+        },
+      });
+  }
+
+  private warnImportNotOpened(detail: string): void {
+    this.messageService.add({ severity: 'error', summary: 'Unable to Open Import', detail, life: 6000 });
+  }
+
+  private initHandsOffToImport(): Signal<boolean> {
+    return computed(
+      () =>
+        this.isDirectAdd() &&
+        !this.collectOnly &&
+        !this.organizationRequiredForDirectAdd() &&
+        this.parsed().valid.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS &&
+        this.categorized().toInvite.length > 0
+    );
   }
 
   private fanOutDirectAdd(

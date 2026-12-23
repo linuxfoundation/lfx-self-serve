@@ -191,7 +191,6 @@ describe('CommitteeMembersManagerComponent', () => {
           existingMembers: expect.arrayContaining([expect.objectContaining({ email: EXISTING.email }), expect.objectContaining({ email: REQUEST.email })]),
           existingInvites: [],
           collectOnly: true,
-          inputMode: 'csv',
         },
       })
     );
