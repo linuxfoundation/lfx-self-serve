@@ -9,8 +9,11 @@ import {
   HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES,
   HEALTH_METRICS_OVERVIEW_EVENT_PACE,
   HEALTH_METRICS_OVERVIEW_EVENT_LEGEND,
+  HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST,
+  HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM,
   HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
   HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS,
+  HEALTH_METRICS_OVERVIEW_EVENT_STATUS,
   HEALTH_METRICS_OVERVIEW_EVENTS_INFO,
   HEALTH_METRICS_OVERVIEW_EXPLORE_LINKS,
   HEALTH_METRICS_OVERVIEW_FILL_CLASSES,
@@ -31,13 +34,14 @@ import { HEALTH_METRICS_EVENTS_SNAPSHOT_PERIODS } from '../constants/health-metr
 import { HEALTH_METRICS_L2_RANGES } from '../constants/health-metrics-l2.constants';
 import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metrics-members.constants';
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
-import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
+import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventForecastStatus, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
 import { formatHealthMetricsPercent, resolveHealthMetricsMembersTier } from './health-metrics-table.utils';
 import { getHealthMetricsTrainingDeliveryTypeLabel } from './health-metrics-training.utils';
 import { formatCurrency, formatNumber } from './number.utils';
 
 import type { HealthMetricsRange } from '../interfaces/dashboard-metric.interface';
 import type {
+  HealthMetricsEventLegendItem,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsForecastCurve,
   HealthMetricsEventsForecastCurvePoint,
@@ -348,6 +352,7 @@ export function buildHealthMetricsOverviewEventsView(
   const listed = isYtd ? events.upcoming : events.past.filter((event) => l2 !== null && event.ranges.includes(l2));
   const sponsorshipPeriod = sponsorship.periods.find((candidate) => candidate.range === range) ?? null;
   const revenue = sponsorshipPeriod?.revenueUsd ?? null;
+  const rows = listed.map((event) => buildEventRow(event, !isYtd));
 
   return {
     isEmpty: !total && listed.length === 0 && !revenue,
@@ -363,8 +368,8 @@ export function buildHealthMetricsOverviewEventsView(
     sponsorship: buildSponsorshipView(revenue, sponsorshipPeriod?.goalUsd ?? null, sponsorshipPeriod?.progressToGoal ?? null),
     listTitle: isYtd ? 'Upcoming events' : 'Past events',
     listInfo: isYtd ? HEALTH_METRICS_OVERVIEW_EVENTS_INFO.upcoming : HEALTH_METRICS_OVERVIEW_EVENTS_INFO.past,
-    rows: listed.map((event) => buildEventRow(event, !isYtd)),
-    legend: isYtd ? HEALTH_METRICS_OVERVIEW_EVENT_LEGEND : HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
+    rows,
+    legend: isYtd ? upcomingLegend(rows) : HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
   };
 }
 
@@ -1284,7 +1289,7 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   const proposals = event.totalProposals ?? 0;
   const hasProposals = proposals > 0;
   const note = event.cfpStatus?.toLowerCase() === 'in review' ? 'CFP In Review' : 'N/A';
-  // Past proposals are green, as the design draws them; upcoming ones take their pace, as registrations do.
+  // Past proposals are green, as the design draws them; upcoming ones take their proposals' pace against last year.
   const status = isPast
     ? { barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, statusLabel: null, gauge: { ...ACCENT_GAUGE, tone: 'level' as const, level: 'high' as const } }
     : statusFields(paceStatus(event.proposalsCompScore));
@@ -1307,6 +1312,14 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   };
 }
 
+/** This year's legend: the three statuses, and No forecast only when a listed event shows it. */
+function upcomingLegend(rows: HealthMetricsOverviewEventRowView[]): HealthMetricsEventLegendItem[] {
+  const usesNoForecast = rows.some((row) => row.registrations.gauge.tone === 'muted');
+  return usesNoForecast
+    ? [...HEALTH_METRICS_OVERVIEW_EVENT_LEGEND, HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM]
+    : HEALTH_METRICS_OVERVIEW_EVENT_LEGEND;
+}
+
 /** The stacked list's line follows the status level alone, never the progress. */
 function eventLineClass(gauge: HealthMetricsOverviewEventGaugeView): string {
   return gauge.tone === 'level' && gauge.level ? HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES[gauge.level] : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none;
@@ -1318,8 +1331,9 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 }
 
 /**
- * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events take their pace and
- * past ones their share of the goal. An unmeasured count draws a grey bar with no status, so it never reads as missed.
+ * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events read their forecast
+ * against the goal (grey No forecast before there is one) and past ones their share of the goal. An unmeasured count
+ * draws a grey bar with no progress, so it never reads as missed; an upcoming one still shows its forecast's status.
  */
 function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
@@ -1346,19 +1360,37 @@ function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolea
     compactValue: compactRegistrations(countLabel, 'Goal:', formatCount(goal)),
   };
   if (event.registrations === null) {
+    // The forecast's verdict needs no count, so an upcoming event keeps it; the progress itself stays unmeasured.
+    const status = isPast ? null : forecastStatusFields(event, goal);
     return {
       ...side,
       widthPct: 0,
       barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.muted,
-      statusLabel: null,
-      gauge: { ...ACCENT_GAUGE, unmeasured: true },
-      lineClass: HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
+      statusLabel: status?.statusLabel ?? null,
+      gauge: { ...(status?.gauge ?? ACCENT_GAUGE), unmeasured: true },
+      lineClass: status ? eventLineClass(status.gauge) : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
     };
   }
 
   const share = event.registrations / goal;
-  const status = statusFields(isPast ? pastGoalStatus(event.registrations, goal) : paceStatus(event.compScore));
+  const status = isPast ? statusFields(pastGoalStatus(event.registrations, goal)) : forecastStatusFields(event, goal);
   return { ...side, widthPct: clampPct(share * 100), ...status, lineClass: eventLineClass(status.gauge) };
+}
+
+/** An upcoming event reads its forecast against its goal, as the Events tab does; a goal with no forecast yet is grey. */
+function forecastStatusFields(
+  event: HealthMetricsOverviewEvent,
+  goal: number
+): Pick<HealthMetricsOverviewEventRegistrationsView, 'barClass' | 'statusLabel' | 'gauge'> {
+  const status = resolveHealthMetricsEventForecastStatus(goal, event.forecastAvg, event.forecastHigh);
+  if (status === 'none') {
+    return {
+      barClass: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.fillClass,
+      statusLabel: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.label,
+      gauge: { ...ACCENT_GAUGE, tone: 'muted' },
+    };
+  }
+  return statusFields(status ? HEALTH_METRICS_OVERVIEW_EVENT_STATUS[status] : null);
 }
 
 function statusFields(

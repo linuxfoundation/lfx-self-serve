@@ -464,7 +464,20 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_STATUS = {
   action: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.action.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
 } as const;
 
-/** An upcoming event's `comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
+/** An upcoming event with a goal but no forecast yet: the Events tab's grey bar under the same words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST = {
+  label: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.label,
+  fillClass: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.fillClass,
+} as const;
+
+/** The legend's No forecast entry, shown only when a listed event has a goal but no forecast yet. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM = {
+  key: 'none',
+  label: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.label,
+  dotClass: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.fillClass,
+} as const;
+
+/** The talks bar's `proposals_comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_PACE = {
   high: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack,
   medium: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk,

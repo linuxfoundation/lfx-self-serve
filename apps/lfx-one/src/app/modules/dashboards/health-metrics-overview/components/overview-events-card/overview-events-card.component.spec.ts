@@ -62,7 +62,8 @@ function event(eventId: string, overrides: Partial<HealthMetricsOverviewEvent> =
     city: 'Springfield',
     registrations: 328,
     registrationsGoal: 1000,
-    compScore: 'medium',
+    forecastAvg: 900,
+    forecastHigh: 1100,
     proposalsCompScore: null,
     acceptedTalks: 0,
     totalProposals: 185,
@@ -75,9 +76,9 @@ function event(eventId: string, overrides: Partial<HealthMetricsOverviewEvent> =
 const EVENTS: HealthMetricsOverviewEvents = {
   upcoming: Array.from({ length: 7 }, (_, index) => event(`u${index}`)),
   past: [
-    event('p1', { compScore: null, registrationsGoal: 300, registrations: 320, totalProposals: 96, acceptedTalks: 38, ranges: ['COMPLETED_YEAR'] }),
+    event('p1', { registrationsGoal: 300, registrations: 320, totalProposals: 96, acceptedTalks: 38, ranges: ['COMPLETED_YEAR'] }),
     // 87% of its goal: just missed, past the 85% line.
-    event('p2', { compScore: null, registrationsGoal: 300, registrations: 260, ranges: ['COMPLETED_YEAR'] }),
+    event('p2', { registrationsGoal: 300, registrations: 260, ranges: ['COMPLETED_YEAR'] }),
   ],
   truncated: false,
 };
