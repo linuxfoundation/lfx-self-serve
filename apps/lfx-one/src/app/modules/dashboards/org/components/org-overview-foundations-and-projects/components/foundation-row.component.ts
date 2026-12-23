@@ -47,9 +47,6 @@ export class FoundationRowComponent {
   protected readonly orgRoleText = computed<string>(() => this.row().badges.orgRole ?? '—');
   protected readonly votingStatusText = computed<string>(() => this.row().badges.votingStatus ?? '—');
 
-  protected readonly governanceHeaderTooltip =
-    'Average meeting attendance across governance, working groups, and project meetings. <33% Inactive · 33–66% Partial · >66% Active.';
-
   protected readonly logoSquareClasses = computed(() => foundationLogoSquareClasses(this.row().foundationId));
   protected readonly initials = computed(() => foundationInitials(this.row().foundationName));
   protected readonly ribbonClasses = computed(() => tierRibbonClasses(this.row().membershipTierClass, this.row().rowKind));

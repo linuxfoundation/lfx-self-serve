@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import type { OrgLensFoundationRow } from '@lfx-one/shared/interfaces';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { Tooltip } from 'primeng/tooltip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FoundationRowComponent } from './foundation-row.component';
@@ -91,6 +93,16 @@ describe('FoundationRowComponent navigation', () => {
 
     expect(toggled).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows the attendance hover on the governance label only, not on the whole cell', async () => {
+    await render(true);
+
+    const hosts = fixture.debugElement.queryAll(By.directive(Tooltip)).map((el) => el.nativeElement as HTMLElement);
+    const label = (fixture.nativeElement as HTMLElement).querySelector('[data-testid$="-badge-governanceParticipation"]') as HTMLElement;
+
+    expect(hosts).toContain(label);
+    expect(hosts).not.toContain(label.parentElement);
   });
 
   it('never navigates from an outside-LF row', async () => {
