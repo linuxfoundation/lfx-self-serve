@@ -43,7 +43,7 @@ function validUses(control: AbstractControl): ValidationErrors | null {
 
 /**
  * Issues one company code (#7720), then shows it once with Copy. The code lives only in this component: it is never
- * put in a URL, storage, a toast or a log, and it is masked from session replay.
+ * put in a URL, storage, a toast or a log, and it is hidden from session replay.
  */
 @Component({
   selector: 'lfx-company-code-dialog',

@@ -104,7 +104,7 @@ describe('CompanyCodeDialogComponent', () => {
     await submit();
     const value = element.querySelector('[data-testid="company-code-value"]')!;
     expect(value.textContent?.trim()).toBe(CODE);
-    expect(value.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(value.getAttribute('data-dd-privacy')).toBe('hidden');
     expect(element.querySelector('[data-testid="company-code-once-note"]')?.textContent).toContain("only the company's admins");
     expect(element.querySelector('form')).toBeNull();
 
