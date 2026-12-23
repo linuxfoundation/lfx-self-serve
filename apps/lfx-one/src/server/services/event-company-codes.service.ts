@@ -18,6 +18,7 @@ import type { Request } from 'express';
 import { ResourceNotFoundError } from '../errors';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
+import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
 
@@ -80,14 +81,17 @@ export class EventCompanyCodesService {
 
   /**
    * The server's own record of the event: in the path foundation's event list (the check the workspace makes), still
-   * ahead, and known to the event service by its page slug. A past event is refused: event pages reuse a slug from one
-   * year to the next, so a past edition's slug can name the next one.
+   * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
+   * past event is refused, and so is a slug that another event still ahead also has.
    */
   private async event(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
     const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
     const event = revenue.events.find((candidate) => candidate.eventId === eventId);
-    if (!event || event.isPastEvent) {
-      throw this.notFound(eventId);
+    if (!event) {
+      throw this.notFound(req, eventId, 'not in the foundation');
+    }
+    if (event.isPastEvent) {
+      throw this.notFound(req, eventId, 'past event');
     }
     const { rows } = await this.warehouse.execute<{ EVENT_URL: string | null }>(
       'SELECT EVENT_URL FROM ANALYTICS.SILVER_DIM.EVENTS WHERE EVENT_ID = ? LIMIT 1',
@@ -95,16 +99,35 @@ export class EventCompanyCodesService {
     );
     const slug = extractEventSlugFromUrl(rows[0]?.EVENT_URL);
     if (!slug) {
-      throw this.notFound(eventId);
+      throw this.notFound(req, eventId, 'no page slug');
+    }
+    if (await this.sharesSlug(slug, eventId)) {
+      throw this.notFound(req, eventId, 'page slug shared with another event still ahead');
     }
     const resolution = await this.resolver.resolveDetailed(req, slug);
     if (resolution.kind !== 'found') {
-      throw this.notFound(eventId);
+      throw this.notFound(req, eventId, 'not served by the event service');
     }
     return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
   }
 
-  private notFound(eventId: string): ResourceNotFoundError {
+  /** The event service knows one event per slug, so a second edition still ahead could be given this one's codes. */
+  private async sharesSlug(slug: string, eventId: string): Promise<boolean> {
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null }>(
+      `
+      SELECT EVENT_ID, EVENT_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+        AND COALESCE(EVENT_END_DATE, EVENT_START_DATE) >= CURRENT_DATE
+    `,
+      [`%/${slug}`]
+    );
+    return rows.some((row) => row.EVENT_ID !== eventId && extractEventSlugFromUrl(row.EVENT_URL) === slug);
+  }
+
+  private notFound(req: Request, eventId: string, reason: string): ResourceNotFoundError {
+    logger.debug(req, OPERATION, 'No company codes for this event', { event_id: eventId, reason });
     return new ResourceNotFoundError('Company codes', eventId, { operation: OPERATION, service: 'event_company_codes' });
   }
 }

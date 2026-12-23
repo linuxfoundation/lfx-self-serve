@@ -32,7 +32,7 @@ function call(body: unknown = BODY, headers: Record<string, string> = { 'Idempot
 }
 
 function upstream(status: number, code: string, retryAfter?: string): MicroserviceError {
-  return MicroserviceError.fromMicroserviceResponse(status, 'upstream', { code, message: 'upstream detail', retryAfter }, 'svc', '/p', 'op');
+  return MicroserviceError.fromMicroserviceResponse(status, 'upstream', { code, message: 'upstream detail', retryAfter }, 'api_client_service', '/p', 'op');
 }
 
 /** Every argument of every log call, as one string. */
@@ -111,6 +111,15 @@ describe('EventCompanyCodesController', () => {
     await controller.list(req, res as never, next);
     expect(res.status).toHaveBeenCalledWith(403);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('leaves a warehouse failure to the error handler', async () => {
+    const warehouse = new MicroserviceError('unavailable', 503, 'UNAVAILABLE', { service: 'snowflake' });
+    service.list.mockRejectedValue(warehouse);
+    const { req, res, next } = call();
+    await controller.list(req, res as never, next);
+    expect(next).toHaveBeenCalledWith(warehouse);
+    expect(res.status).not.toHaveBeenCalled();
   });
 
   it('hands any other failure to the error handler', async () => {

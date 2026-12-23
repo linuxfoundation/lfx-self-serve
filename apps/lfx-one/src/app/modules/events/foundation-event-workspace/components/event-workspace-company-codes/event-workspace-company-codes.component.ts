@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CurrencyPipe, DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
@@ -48,7 +49,11 @@ export class EventWorkspaceCompanyCodesComponent {
             switchMap(() =>
               this.eventsService.getCompanyCodes(slug, eventId).pipe(
                 map((list) => list.codes),
-                catchError(() => of(null))
+                catchError((error: HttpErrorResponse) => {
+                  // Fail closed (#7720): any answer but 2xx hides the panel. A refusal is expected; an outage is worth a line.
+                  if (error.status !== 403 && error.status !== 404) console.error('Company codes could not be read', error.status);
+                  return of(null);
+                })
               )
             )
           )

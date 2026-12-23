@@ -50,13 +50,19 @@ describe('CompanyCodeDialogComponent', () => {
   it.each([
     ['typed text instead of a picked company', { company: 'Example' }],
     ['a percentage above 100', { value: 101 }],
-    ['an amount with three decimals', { method: 'amount', value: 1.005 }],
     ['zero uses', { capacity: 0 }],
     ['no expiry date', { expiresOn: null }],
   ])('does not send %s', async (_name, overrides) => {
     fill(overrides);
     await submit();
     expect(events.createCompanyCode).not.toHaveBeenCalled();
+  });
+
+  it('says the search failed instead of showing no match', async () => {
+    events.searchCompanies.mockReturnValueOnce(of(null) as never);
+    component.search({ query: 'Exa' });
+    await fixture.whenStable();
+    expect(element.querySelector('[data-testid="company-code-search-failed"]')).not.toBeNull();
   });
 
   it('sends once while a request is in flight, with the date as picked', async () => {

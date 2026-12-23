@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
 vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
 vi.mock('./microservice-proxy.service', () => ({ MicroserviceProxyService: class {} }));
@@ -37,7 +38,7 @@ describe('EventCompanyCodesService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'Acme Con 2027', isPastEvent: false }] });
-    warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
+    warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-1', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
     resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'uid 1' } });
   });
 
@@ -78,6 +79,10 @@ describe('EventCompanyCodesService', () => {
     ["another foundation's event", () => health.getRevenue.mockResolvedValue({ events: [] })],
     ['a past event', () => health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'x', isPastEvent: true }] })],
     ['an event with no page', () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: null }] })],
+    [
+      'a slug another event still ahead has',
+      () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] }),
+    ],
     ['an event the service does not serve', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' })],
   ])('answers 404 for %s and never asks for codes', async (_name, arrange) => {
     arrange();

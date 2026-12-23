@@ -3,7 +3,7 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
@@ -67,11 +67,15 @@ export class EventsService {
     });
   }
 
-  /** Companies (`b2b_org`) matching a name, for the company code picker. A failed search reads as no match. */
-  public searchCompanies(name: string): Observable<OrgItem[]> {
+  /** Companies (`b2b_org`) matching a name, for the company code picker. Null when the search could not be made. */
+  public searchCompanies(name: string): Observable<OrgItem[] | null> {
     return this.http.get<OrgItemsResponse>('/api/nav/org-items', { params: { name } }).pipe(
-      map((response) => response.items),
-      catchError(() => of([]))
+      // The endpoint reports an outage as a 200 with `upstream_failed`.
+      map((response) => (response.upstream_failed && response.items.length === 0 ? null : response.items)),
+      catchError((error: HttpErrorResponse) => {
+        console.error('Company search failed', error.status);
+        return of(null);
+      })
     );
   }
 

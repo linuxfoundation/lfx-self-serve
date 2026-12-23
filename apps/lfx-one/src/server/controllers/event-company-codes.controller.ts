@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  EVENT_COMPANY_CODE_COMPANY_UID_PATTERN,
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
   EVENT_COMPANY_CODES_FLAG,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
+  EVENT_SERVICE_REGISTRATION_SERVICE,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+  ORG_ACCOUNT_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import type { EventCompanyCodeList, EventCompanyCodeRequest, EventWorkspaceQuery } from '@lfx-one/shared/interfaces';
 import { isLocalDateOnlyString } from '@lfx-one/shared/utils/date-time.utils';
@@ -20,6 +21,9 @@ import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from
 import { EventCompanyCodesService } from '../services/event-company-codes.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+
+// The HTTP client names itself on an upstream answer or a transport failure; the proxy names the service.
+const EVENT_SERVICE_ERROR_SOURCES = ['api_client_service', EVENT_SERVICE_REGISTRATION_SERVICE];
 
 /**
  * Company codes in the event workspace (#7720): `/api/foundations/:foundationSlug/events/:eventId/company-codes`.
@@ -69,9 +73,17 @@ export class EventCompanyCodesController {
       if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
         throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation });
       }
-      const issued = await this.service.create(req, query, key, this.input(req, operation));
+      const input = this.input(req, operation);
+      const issued = await this.service.create(req, query, key, input);
       res.status(201).json(issued);
-      logger.success(req, operation, startTime, {});
+      // What was issued, never the code.
+      logger.success(req, operation, startTime, {
+        event_id: query.eventId,
+        company_uid: input.companyUid,
+        method: input.method,
+        value: input.value,
+        capacity: input.capacity,
+      });
     } catch (error) {
       this.fail(req, res, next, error, operation);
     }
@@ -94,7 +106,7 @@ export class EventCompanyCodesController {
     const body = (req.body ?? {}) as Partial<Record<keyof EventCompanyCodeRequest, unknown>>;
     const { companyUid, method, value, capacity, expiresOn } = body;
     const companyName = typeof body.companyName === 'string' ? body.companyName.trim() : '';
-    if (typeof companyUid !== 'string' || !EVENT_COMPANY_CODE_COMPANY_UID_PATTERN.test(companyUid)) {
+    if (typeof companyUid !== 'string' || !ORG_ACCOUNT_ID_PATTERN.test(companyUid)) {
       throw ServiceValidationError.forField('companyUid', 'A company is required', { operation });
     }
     if (!companyName || companyName.length > EVENT_COMPANY_CODE_MAX_NAME_LENGTH) {
@@ -112,14 +124,22 @@ export class EventCompanyCodesController {
     return { companyUid, companyName, method, value, capacity, expiresOn };
   }
 
-  /** The service's status with our own copy. Its error object is not logged or passed on. */
+  /**
+   * The event service's status with our own copy; its error object is not logged or passed on. Anything else, a
+   * warehouse failure included, goes to the error handler.
+   */
   private fail(req: Request, res: Response, next: NextFunction, error: unknown, operation: string): void {
-    if (!(error instanceof MicroserviceError) || error.statusCode < 400 || error.statusCode >= 600) {
+    if (
+      !(error instanceof MicroserviceError) ||
+      !EVENT_SERVICE_ERROR_SOURCES.includes(error.service ?? '') ||
+      error.statusCode < 400 ||
+      error.statusCode >= 600
+    ) {
       next(error);
       return;
     }
     const code = typeof error.errorBody?.code === 'string' ? error.errorBody.code : undefined;
-    logger.warning(req, operation, 'The event service refused a company code request', { status: error.statusCode, code });
+    logger.warning(req, operation, 'A company code request to the event service failed', { status: error.statusCode, code, error_code: error.code });
     if (error.statusCode === 429 && error.retryAfter) {
       res.setHeader('Retry-After', error.retryAfter);
     }

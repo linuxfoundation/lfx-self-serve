@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
@@ -18,8 +18,7 @@ import {
   EVENT_COMPANY_CODE_METHOD_OPTIONS,
   ORG_CATALOGUE_SEARCH_MIN_CHARS,
 } from '@lfx-one/shared/constants';
-import { toLocalDateOnlyString } from '@lfx-one/shared/utils/date-time.utils';
-import { isCompanyCodeCapacity, isCompanyCodeValue } from '@lfx-one/shared/utils/event-company-codes.utils';
+import { isCompanyCodeCapacity, isCompanyCodeValue, toLocalDateOnlyString } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { AutoCompleteCompleteEvent } from 'primeng/autocomplete';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -81,9 +80,11 @@ export class CompanyCodeDialogComponent {
   protected readonly copyFailed = signal(false);
 
   private readonly search$ = new Subject<string>();
-  protected readonly companies = toSignal(this.search$.pipe(switchMap((name) => this.eventsService.searchCompanies(name))), {
+  private readonly searchResult = toSignal(this.search$.pipe(switchMap((name) => this.eventsService.searchCompanies(name))), {
     initialValue: [] as OrgItem[],
   });
+  protected readonly companies = computed(() => this.searchResult() ?? []);
+  protected readonly searchFailed = computed(() => this.searchResult() === null);
 
   /** One key per distinct request, kept for retries so a lost answer returns the same code instead of a second one. */
   private attempt: { signature: string; key: string } | null = null;

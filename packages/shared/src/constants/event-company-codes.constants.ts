@@ -13,8 +13,6 @@ export const EVENT_COMPANY_CODES_FLAG = 'event-company-codes';
 export const EVENT_COMPANY_CODE_MAX_CAPACITY = 32767;
 export const EVENT_COMPANY_CODE_MAX_AMOUNT = 1_000_000;
 export const EVENT_COMPANY_CODE_MAX_NAME_LENGTH = 200;
-/** A company's `b2b_org` uid: its 18-character Salesforce account id. */
-export const EVENT_COMPANY_CODE_COMPANY_UID_PATTERN = /^[A-Za-z0-9]{18}$/;
 
 /** UI copy per status, from lfx-v2-event-service#145. */
 export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {

@@ -60,6 +60,7 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     const element = await render();
     element.querySelector<HTMLButtonElement>('[data-testid="event-workspace-company-codes-issue"] button')!.click();
     expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: { foundationSlug: 'acme', eventId: 'evt-1' } }));
+    expect(element.querySelector('[data-testid="event-workspace-company-codes-none"]')).not.toBeNull();
     closed.next();
     expect(events.getCompanyCodes).toHaveBeenCalledTimes(2);
   });
