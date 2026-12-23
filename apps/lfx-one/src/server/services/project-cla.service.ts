@@ -3,6 +3,11 @@
 
 import {
   GITHUB_CONNECTION_STATUSES,
+  PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN,
+  PROJECT_CLA_ACTIVITY_CSV_HEADER,
+  PROJECT_CLA_ACTIVITY_CSV_MAX_PAGES,
+  PROJECT_CLA_ACTIVITY_ERRORS,
+  PROJECT_CLA_ACTIVITY_PAGE_SIZE,
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
@@ -22,6 +27,10 @@ import type {
   ProjectCclaSignature,
   ProjectCclaSignaturePage,
   ProjectCclaSignatureQuery,
+  ProjectClaActivityEntry,
+  ProjectClaActivityPage,
+  ProjectClaActivityQuery,
+  ProjectClaActivityScope,
   ProjectClaDownloadLink,
   ProjectClaGroup,
   ProjectClaGroupDetail,
@@ -58,6 +67,8 @@ import type {
   EasyClaCclaSignatureList,
   EasyClaCorporateContributor,
   EasyClaCorporateContributorList,
+  EasyClaEvent,
+  EasyClaEventList,
   EasyClaGerrit,
   EasyClaGerritList,
   EasyClaGithubOrganization,
@@ -448,6 +459,79 @@ function isWellFormedCorporateContributorList(upstream: unknown): upstream is Ea
   const list = upstream['list'];
   const nextKey = upstream['nextKey'];
   return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (nextKey === undefined || typeof nextKey === 'string');
+}
+
+/** A parent project is the foundation of one of its CLA Groups; its log reads EasyCLA's foundation events. */
+export function projectClaActivityScope(projectSfid: string, summaries: readonly EasyClaGroupSummary[]): ProjectClaActivityScope {
+  return summaries.some((group) => group.foundation_sfid === projectSfid) ? 'foundation' : 'cla-group';
+}
+
+/**
+ * The enrolled project EasyCLA maps to this CLA Group. The caller's own project comes first, because EasyCLA authorizes the read on that
+ * project's tree, and a sub-project admin may hold no role on a sibling.
+ */
+export function claGroupEventsProjectSfid(projectSfid: string, summary: EasyClaGroupSummary): string | null {
+  const enrolled = (summary.project_list ?? []).map((project) => trimmedText(project.project_sfid)).filter((sfid) => sfid !== '');
+  if (enrolled.includes(projectSfid)) return projectSfid;
+  return enrolled[0] ?? null;
+}
+
+function activityPageParams(query: ProjectClaActivityQuery): URLSearchParams {
+  const params = new URLSearchParams({ pageSize: String(PROJECT_CLA_ACTIVITY_PAGE_SIZE) });
+  if (query.searchTerm) params.set('searchTerm', query.searchTerm);
+  if (query.nextKey) params.set('nextKey', query.nextKey);
+  return params;
+}
+
+function activityActor(row: EasyClaEvent): string {
+  return trimmedText(row.UserName) || trimmedText(row.LfUsername);
+}
+
+function activityProjectName(row: EasyClaEvent): string {
+  return trimmedText(row.EventProjectName) || trimmedText(row.EventProjectSFName);
+}
+
+/** `null` for a row without an event id, which has nothing to track it by in the browser. */
+export function toProjectClaActivityEntry(row: EasyClaEvent): ProjectClaActivityEntry | null {
+  const id = trimmedText(row.EventID);
+  if (!id) return null;
+  return {
+    id,
+    when: trimmedText(row.EventTime),
+    actor: activityActor(row) || null,
+    summary: trimmedText(row.EventSummary),
+    companyName: trimmedText(row.EventCompanyName),
+    projectName: activityProjectName(row),
+    claGroupName: trimmedText(row.EventCLAGroupName),
+  };
+}
+
+/** The Activity column carries `EventData`, EasyCLA's full audit sentence, as PCC's export does. */
+function toProjectClaActivityCsvRow(row: EasyClaEvent, withClaGroup: boolean): string[] {
+  const cells = [trimmedText(row.EventTime), trimmedText(row.EventData), activityActor(row), trimmedText(row.EventCompanyName), activityProjectName(row)];
+  return withClaGroup ? [...cells, trimmedText(row.EventCLAGroupName)] : cells;
+}
+
+export function projectClaActivityCsv(rows: readonly EasyClaEvent[], scope: ProjectClaActivityScope): Buffer {
+  const withClaGroup = scope === 'foundation';
+  const header = withClaGroup ? [...PROJECT_CLA_ACTIVITY_CSV_HEADER, PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN] : [...PROJECT_CLA_ACTIVITY_CSV_HEADER];
+  const csv = rowsToCsv([header, ...rows.map((row) => toProjectClaActivityCsvRow(row, withClaGroup))]);
+  return Buffer.from(`\ufeff${csv}`, 'utf8');
+}
+
+function isWellFormedEventList(upstream: unknown): upstream is EasyClaEventList & { Events: EasyClaEvent[] } {
+  if (!isRecord(upstream)) return false;
+  const events = upstream['Events'];
+  const nextKey = upstream['NextKey'];
+  return Array.isArray(events) && events.every(isRecord) && (nextKey === undefined || nextKey === null || typeof nextKey === 'string');
+}
+
+function incompleteActivityCsv(operation: string, reason: string): MicroserviceError {
+  return new MicroserviceError(`Failed to export project EasyCLA activity: ${reason}`, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+  });
 }
 
 function httpsDownloadUrl(url: unknown, operation: string): ProjectClaDownloadLink {
@@ -1078,14 +1162,143 @@ export class ProjectClaService {
     return Buffer.from(`\ufeff${csv}`, 'utf8');
   }
 
-  public async requireLfStaff(req: Request, operation: string): Promise<void> {
+  public async listProjectActivity(
+    req: Request,
+    projectSfid: string,
+    query: ProjectClaActivityQuery
+  ): Promise<Pick<ProjectClaActivityPage, 'scope' | 'entries' | 'nextKey'>> {
+    const operation = 'list_project_cla_activity';
+    await this.requireEventsView(req, projectSfid, operation);
+
+    const scope = projectClaActivityScope(projectSfid, await this.listClaGroupSummaries(req, projectSfid));
+    const upstream = await this.fetchEventsPage(req, operation, this.eventsUrl(scope, projectSfid), activityPageParams(query));
+    return { scope, ...this.toActivityPage(req, operation, upstream) };
+  }
+
+  public async listClaGroupActivity(
+    req: Request,
+    projectSfid: string,
+    summary: EasyClaGroupSummary,
+    query: ProjectClaActivityQuery
+  ): Promise<Pick<ProjectClaActivityPage, 'scope' | 'entries' | 'nextKey'>> {
+    const operation = 'list_project_cla_group_activity';
+    await this.requireEventsView(req, projectSfid, operation);
+
+    const eventsProjectSfid = claGroupEventsProjectSfid(projectSfid, summary);
+    if (!eventsProjectSfid) return { scope: 'cla-group', entries: [], nextKey: null };
+
+    const upstream = await this.fetchEventsPage(req, operation, this.eventsUrl('cla-group', eventsProjectSfid), activityPageParams(query));
+    return { scope: 'cla-group', ...this.toActivityPage(req, operation, upstream) };
+  }
+
+  /** `name` is what the export is about: the parent project, or the one CLA Group that covers the project. */
+  public async getProjectActivityCsv(req: Request, projectSfid: string): Promise<{ csv: Buffer; name: string }> {
+    const operation = 'get_project_cla_activity_csv';
+    await this.requireLfStaff(req, operation, PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
+
+    const summaries = await this.listClaGroupSummaries(req, projectSfid);
+    const scope = projectClaActivityScope(projectSfid, summaries);
+    const rows = await this.fetchAllEvents(req, operation, this.eventsUrl(scope, projectSfid));
+    const name =
+      scope === 'foundation'
+        ? trimmedText(summaries.find((group) => group.foundation_sfid === projectSfid)?.foundation_name)
+        : summaries.length === 1
+          ? trimmedText(summaries[0].cla_group_name)
+          : '';
+    return { csv: projectClaActivityCsv(rows, scope), name };
+  }
+
+  public async getClaGroupActivityCsv(req: Request, projectSfid: string, summary: EasyClaGroupSummary): Promise<Buffer> {
+    const operation = 'get_project_cla_group_activity_csv';
+    await this.requireLfStaff(req, operation, PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
+
+    const eventsProjectSfid = claGroupEventsProjectSfid(projectSfid, summary);
+    const rows = eventsProjectSfid ? await this.fetchAllEvents(req, operation, this.eventsUrl('cla-group', eventsProjectSfid)) : [];
+    return projectClaActivityCsv(rows, 'cla-group');
+  }
+
+  public async requireLfStaff(req: Request, operation: string, clientMessage: string = PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly): Promise<void> {
     if (!(await this.projectClaAccessService.isLfStaff(req))) {
-      throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+      throw new MicroserviceError(`${operation}: limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
         operation,
         service: SERVICE,
-        clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
+        clientMessage,
       });
     }
+  }
+
+  private async requireEventsView(req: Request, projectSfid: string, operation: string): Promise<void> {
+    if (!(await this.projectClaAccessService.canViewEvents(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project EasyCLA activity: ACS does not allow viewing EasyCLA events');
+    }
+  }
+
+  private eventsUrl(scope: ProjectClaActivityScope, sfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/events/${scope === 'foundation' ? 'foundation' : 'project'}/${encodeURIComponent(sfid)}`;
+  }
+
+  private async fetchEventsPage(
+    req: Request,
+    operation: string,
+    url: string,
+    params: URLSearchParams
+  ): Promise<EasyClaEventList & { Events: EasyClaEvent[] }> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${url}?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project EasyCLA activity',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    // A missing event array is a malformed body, not an empty page; EasyCLA sends `Events: []` when there is nothing.
+    if (!isWellFormedEventList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project EasyCLA activity: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return upstream;
+  }
+
+  private async fetchAllEvents(req: Request, operation: string, url: string): Promise<EasyClaEvent[]> {
+    const rows: EasyClaEvent[] = [];
+    let nextKey: string | undefined;
+    for (let page = 0; ; page++) {
+      if (page === PROJECT_CLA_ACTIVITY_CSV_MAX_PAGES) {
+        throw incompleteActivityCsv(operation, 'too many pages from upstream');
+      }
+      const params = new URLSearchParams({ returnAllEvents: 'true' });
+      if (nextKey) params.set('nextKey', nextKey);
+      const upstream = await this.fetchEventsPage(req, operation, url, params);
+      rows.push(...upstream.Events);
+      const next = upstream.NextKey || undefined;
+      if (!next) break;
+      if (next === nextKey) {
+        throw incompleteActivityCsv(operation, 'upstream repeated its next key');
+      }
+      nextKey = next;
+    }
+    return rows;
+  }
+
+  private toActivityPage(req: Request, operation: string, upstream: EasyClaEventList & { Events: EasyClaEvent[] }): Pick<ProjectClaActivityPage, 'entries' | 'nextKey'> {
+    const entries: ProjectClaActivityEntry[] = [];
+    for (const row of upstream.Events) {
+      const entry = toProjectClaActivityEntry(row);
+      if (entry) entries.push(entry);
+    }
+    const skipped = upstream.Events.length - entries.length;
+    if (skipped > 0) logger.warning(req, operation, 'skipped EasyCLA events without an event id', { skipped_count: skipped });
+    return { entries, nextKey: upstream.NextKey || null };
   }
 
   private async fetchCclaContributorPage(

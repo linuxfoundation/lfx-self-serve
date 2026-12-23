@@ -3,6 +3,7 @@
 
 import {
   CLA_GROUP_ID_PATTERN,
+  PROJECT_CLA_ACTIVITY_ERRORS,
   PROJECT_CLA_ERROR_CODES,
   PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH,
   PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH,
@@ -99,6 +100,16 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
 export async function requireProjectClaLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     await projectClaService.requireLfStaff(req, 'require_project_cla_lf_staff');
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** The activity export's staff gate, with its own refusal copy. Runs ahead of `requireProjectClaGroup`, like the download gate. */
+export async function requireProjectClaActivityLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    await projectClaService.requireLfStaff(req, 'require_project_cla_activity_lf_staff', PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
     next();
   } catch (error) {
     next(error);

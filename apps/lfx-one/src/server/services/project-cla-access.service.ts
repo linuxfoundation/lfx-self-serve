@@ -52,6 +52,11 @@ export class ProjectClaAccessService {
     return (await this.checkPermissions(req, projectSfid)).projectSignaturesView === true;
   }
 
+  /** PCC shows the activity log for `foundation_events:view_all`, on a parent project and a sub-project alike. */
+  public async canViewEvents(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).foundationEventsView === true;
+  }
+
   public async hasGitlabPermission(
     req: Request,
     projectSfid: string,
