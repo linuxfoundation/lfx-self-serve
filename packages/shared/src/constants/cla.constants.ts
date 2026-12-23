@@ -1621,7 +1621,7 @@ export const PROJECT_CCLA_SIGNATURES_COPY = {
   contributorsFailed: 'Approved contributors could not be loaded.',
   noContributors: 'No approved contributors.',
   contributorsTruncated: 'This company has more contributors than one read returns, so some approved contributors may be missing here.',
-  contributorsTruncatedExport: 'Export the CSV to see every signed contributor.',
+  contributorsTruncatedExport: 'Export the CSV to see every approved contributor.',
   contributorsCsv: 'Export as CSV',
   idColumn: 'ID',
   downloadPdf: 'Download signed CCLA',
