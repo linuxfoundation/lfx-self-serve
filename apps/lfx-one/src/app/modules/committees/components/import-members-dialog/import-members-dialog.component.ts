@@ -133,6 +133,8 @@ export class ImportMembersDialogComponent {
   private readonly resultSummary = viewChild<ElementRef<HTMLElement>>('resultSummary');
 
   private readonly data: MemberImportDialogData = this.config.data;
+  /** Handed-over addresses whose name the manager has since edited in the list. */
+  private readonly editedPasteNames = new Set<string>();
   /** Pinned at open — every write targets this group even if the page navigates elsewhere. */
   private readonly committeeUid: string = this.data.committee.uid;
   public readonly committeeName: string = this.data.committee.name;
@@ -315,7 +317,7 @@ export class ImportMembersDialogComponent {
 
     const parsed = parsePastedMembers(pasted);
     const { invalid, duplicates } = parsed;
-    const records = this.data.paste ? applyMemberImportPastePrefill(parsed.records, this.data.paste) : parsed.records;
+    const records = this.data.paste ? applyMemberImportPastePrefill(parsed.records, this.data.paste, this.editedPasteNames) : parsed.records;
     if (records.length === 0) {
       this.fileErrors.set(['No email addresses found. Paste one or more addresses.']);
       return;

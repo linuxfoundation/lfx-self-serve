@@ -401,10 +401,14 @@ export function normalizePastedEmail(value: string): string {
 
 /**
  * Apply what Add Member already knew to the pasted rows (#7154). A name from its fields was reviewed there, so it wins over a
- * name in the handed-over text, and lookup never replaces it. A name the manager then edits in the list wins on the next
- * preview. A role in the text wins over the selected one.
+ * name in the handed-over text, and lookup never replaces it. Once the manager edits a name in the list, the list wins for
+ * that address: pass the same `edited` set to every preview, which this adds to. A role in the text wins over the selected one.
  */
-export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
+export function applyMemberImportPastePrefill(
+  records: MemberImportRecord[],
+  prefill: MemberImportPastePrefill,
+  edited: Set<string> = new Set<string>()
+): MemberImportRecord[] {
   const handedOver = new Map(parsePastedMembers(prefill.text).records.map(({ cells }) => [cells.email, cells]));
   // Reversed so the first of two spellings of one address wins, as it does in the parser.
   const namesByEmail = new Map(
@@ -416,7 +420,8 @@ export function applyMemberImportPastePrefill(records: MemberImportRecord[], pre
     const cells = { ...record.cells };
     const names = namesByEmail.get(normalizePastedEmail(cells.email ?? ''));
     const original = handedOver.get(cells.email);
-    const unedited = cells.first_name === original?.first_name && cells.last_name === original?.last_name;
+    if (original && (cells.first_name !== original.first_name || cells.last_name !== original.last_name)) edited.add(original.email ?? '');
+    const unedited = !!original && !edited.has(original.email ?? '');
     let named = false;
     for (const column of ['first_name', 'last_name'] as const) {
       const value = names?.[column].trim();

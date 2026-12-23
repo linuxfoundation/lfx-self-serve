@@ -949,6 +949,17 @@ describe('applyMemberImportPastePrefill', () => {
     expect(apply(text, { ...prefill, text, names }).cells).toMatchObject({ first_name: 'First', last_name: 'Entry' });
   });
 
+  it('keeps a correction that goes back to the name first handed over', () => {
+    const text = `Pasted Name <${email}>`;
+    const given = { ...prefill, text };
+    const edited = new Set<string>();
+    const preview = (pasted: string) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given, edited)[0].cells;
+
+    expect(preview(text)).toMatchObject({ first_name: 'Pre' });
+    expect(preview(`New Name <${email}>`)).toMatchObject({ first_name: 'New' });
+    expect(preview(text)).toMatchObject({ first_name: 'Pasted', last_name: 'Name' });
+  });
+
   it('labels a filled name as typed, and no name when the prefill is blank', () => {
     expect(apply(email).nameSource).toBe('typed');
     expect(apply(email, { ...prefill, names: { [email]: { first_name: ' ', last_name: '' } } }).nameSource).toBeUndefined();
