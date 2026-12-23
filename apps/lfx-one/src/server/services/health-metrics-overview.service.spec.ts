@@ -23,6 +23,7 @@ import {
   HEALTH_METRICS_OVERVIEW_NEWSLETTERS_ROW_CAP,
 } from '@lfx-one/shared/constants';
 
+import { HEALTH_METRICS_FORECAST_ROW_PER_EVENT, HEALTH_METRICS_REGISTRATION_FORECAST_VIEW } from '../helpers/health-metrics-forecast-sql.helper';
 import { HealthMetricsOverviewService } from './health-metrics-overview.service';
 import { logger } from './logger.service';
 
@@ -281,7 +282,8 @@ describe('HealthMetricsOverviewService.getEvents', () => {
       EVENT_CITY: 'Springfield',
       REGISTRATIONS: 313,
       REGISTRATIONS_GOAL: 700,
-      COMP_SCORE: 'High',
+      FORECAST_AVG: 760,
+      FORECAST_HIGH: 820,
       PROPOSALS_COMP_SCORE: 'Low',
       ACCEPTED_TALKS: 0,
       TOTAL_PROPOSALS: 185,
@@ -332,9 +334,22 @@ describe('HealthMetricsOverviewService.getEvents', () => {
     expect(sql(index)).toContain('INNER JOIN foundation f ON r.project_id = f.foundation_id');
     expect(sql(index)).toContain('AND r.event_is_past = FALSE');
     expect(sql(index)).toContain("NULLIF(TRIM(r.proposals_comp_score), '') AS proposals_comp_score");
+    expect(sql(index)).not.toContain('r.comp_score');
     expect(sql(index)).toContain('ORDER BY r.event_start_date ASC NULLS LAST');
     expect(sql(index)).toContain(`LIMIT ${HEALTH_METRICS_OVERVIEW_EVENTS_ROW_CAP + 1}`);
-    expectBinds(index, ['acme']);
+    expectBinds(index, ['acme', 'acme']);
+  });
+
+  it("joins each upcoming event's forecast from the row the Events tab reads, scoped to the foundation", async () => {
+    mockReads([], []);
+
+    await new HealthMetricsOverviewService().getEvents(req, query);
+
+    const index = readIndex('upcoming');
+    expect(sql(index)).toContain(`FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f`);
+    expect(sql(index)).toContain('WHERE f.foundation_slug = ?\n          AND f.is_all_projects = TRUE');
+    expect(sql(index)).toContain(HEALTH_METRICS_FORECAST_ROW_PER_EVENT);
+    expect(sql(index)).toContain('LEFT JOIN forecast fc ON fc.event_id = r.event_id');
   });
 
   it('reads past events newest first from the past-events view, joining the registrations view on event and foundation', async () => {
@@ -350,9 +365,20 @@ describe('HealthMetricsOverviewService.getEvents', () => {
     expectBinds(index, ['acme']);
   });
 
-  it("maps an upcoming event's goal and pace, treating a zero goal as none", async () => {
+  it("maps an upcoming event's goal and forecast, treating a zero goal as none", async () => {
     mockReads(
-      [upcoming({}), upcoming({ EVENT_ID: 'e2', EVENT_NAME: null, REGISTRATIONS_GOAL: 0, COMP_SCORE: null, PROPOSALS_COMP_SCORE: null, EVENT_CITY: null })],
+      [
+        upcoming({}),
+        upcoming({
+          EVENT_ID: 'e2',
+          EVENT_NAME: null,
+          REGISTRATIONS_GOAL: 0,
+          FORECAST_AVG: null,
+          FORECAST_HIGH: null,
+          PROPOSALS_COMP_SCORE: null,
+          EVENT_CITY: null,
+        }),
+      ],
       []
     );
 
@@ -366,14 +392,22 @@ describe('HealthMetricsOverviewService.getEvents', () => {
       city: 'Springfield',
       registrations: 313,
       registrationsGoal: 700,
-      compScore: 'high',
+      forecastAvg: 760,
+      forecastHigh: 820,
       proposalsCompScore: 'low',
       acceptedTalks: 0,
       totalProposals: 185,
       cfpStatus: 'Review Complete',
       ranges: [],
     });
-    expect(events.upcoming[1]).toMatchObject({ eventName: 'e2', registrationsGoal: null, compScore: null, proposalsCompScore: null, city: null });
+    expect(events.upcoming[1]).toMatchObject({
+      eventName: 'e2',
+      registrationsGoal: null,
+      forecastAvg: null,
+      forecastHigh: null,
+      proposalsCompScore: null,
+      city: null,
+    });
     expect(events.truncated).toBe(false);
   });
 
@@ -386,7 +420,8 @@ describe('HealthMetricsOverviewService.getEvents', () => {
       eventId: 'p1',
       registrations: 900,
       registrationsGoal: 800,
-      compScore: null,
+      forecastAvg: null,
+      forecastHigh: null,
       proposalsCompScore: null,
       ranges: ['COMPLETED_YEAR'],
     });

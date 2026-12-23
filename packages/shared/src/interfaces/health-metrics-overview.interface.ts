@@ -128,8 +128,9 @@ export interface HealthMetricsOverviewEvent {
   registrations: number | null;
   /** `null` when no goal is set. */
   registrationsGoal: number | null;
-  /** Upcoming only: the view's pace against last year (`high`, `medium` or `low`). */
-  compScore: string | null;
+  /** Upcoming only: the registration forecast's average and high, as the Events tab reads them; `null` with no forecast yet. */
+  forecastAvg: number | null;
+  forecastHigh: number | null;
   /**
    * Upcoming only: the proposals' pace against last year's edition, on the same scale. `null` with no previous
    * edition, no proposals yet, or once the event has started.
@@ -441,9 +442,12 @@ export interface HealthMetricsOverviewEventStatus {
   level: 'high' | 'mid' | 'low';
 }
 
-/** The same progress as a ring, for a narrow table: the status as the ring's level, blue with none, an outline with no goal. */
+/**
+ * The same progress as a ring, for a narrow table: the status as the ring's level, blue with none, grey with no forecast
+ * yet, an outline with no goal.
+ */
 export interface HealthMetricsOverviewEventGaugeView {
-  tone: 'level' | 'accent';
+  tone: 'level' | 'accent' | 'muted';
   level: 'high' | 'mid' | 'low' | null;
   empty: boolean;
   /** The count is unknown, so the ring, which would read as a measured 0%, stays out of the accessibility tree. */

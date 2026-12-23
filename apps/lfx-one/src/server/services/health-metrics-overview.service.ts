@@ -14,6 +14,7 @@ import {
 } from '@lfx-one/shared/constants';
 
 import { toIsoDate } from '../helpers/date-format.helper';
+import { HEALTH_METRICS_FORECAST_ROW_PER_EVENT, HEALTH_METRICS_REGISTRATION_FORECAST_VIEW } from '../helpers/health-metrics-forecast-sql.helper';
 import { executeSnowflakeViewRead } from '../helpers/snowflake-view-read.helper';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
@@ -73,7 +74,8 @@ interface EventRowBase {
 }
 
 interface UpcomingEventRow extends EventRowBase {
-  COMP_SCORE: string | null;
+  FORECAST_AVG: number | null;
+  FORECAST_HIGH: number | null;
   PROPOSALS_COMP_SCORE: string | null;
 }
 
@@ -446,7 +448,10 @@ export class HealthMetricsOverviewService {
     };
   }
 
-  /** The registrations view keys events by foundation id, so the slug resolves through the at-a-glance rollup. */
+  /**
+   * The registrations view keys events by foundation id, so the slug resolves through the at-a-glance rollup. The
+   * forecast comes from the row the Events tab reads, so both show the same status.
+   */
   private async getUpcomingEvents(req: Request, query: HealthMetricsOverviewQuery): Promise<UpcomingEventRow[]> {
     const sql = `
       WITH foundation AS (
@@ -454,6 +459,16 @@ export class HealthMetricsOverviewService {
         FROM ${AT_A_GLANCE_VIEW}
         WHERE foundation_slug = ?
           AND is_all_projects = TRUE
+      ),
+      forecast AS (
+        SELECT
+          f.event_id,
+          f.event_forecast_registrations_avg AS forecast_avg,
+          f.event_forecast_registrations_high AS forecast_high
+        FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
+        WHERE f.foundation_slug = ?
+          AND f.is_all_projects = TRUE
+        ${HEALTH_METRICS_FORECAST_ROW_PER_EVENT}
       )
       SELECT
         r.event_id,
@@ -463,20 +478,22 @@ export class HealthMetricsOverviewService {
         NULLIF(TRIM(r.event_city), '') AS event_city,
         r.count_registrations_all_time AS registrations,
         r.event_registrations_goal AS registrations_goal,
-        NULLIF(TRIM(r.comp_score), '') AS comp_score,
+        fc.forecast_avg,
+        fc.forecast_high,
         NULLIF(TRIM(r.proposals_comp_score), '') AS proposals_comp_score,
         r.accepted_speaker_proposals_all_time AS accepted_talks,
         r.total_speaker_proposals_all_time AS total_proposals,
         NULLIF(TRIM(r.cfp_status), '') AS cfp_status
       FROM ${EVENT_REGISTRATIONS_VIEW} r
       INNER JOIN foundation f ON r.project_id = f.foundation_id
+      LEFT JOIN forecast fc ON fc.event_id = r.event_id
       WHERE NULLIF(TRIM(r.event_id), '') IS NOT NULL
         AND r.event_is_past = FALSE
       ORDER BY r.event_start_date ASC NULLS LAST, r.event_name ASC NULLS LAST, r.event_id ASC
       LIMIT ${HEALTH_METRICS_OVERVIEW_EVENTS_ROW_CAP + 1}
     `;
 
-    const result = await executeSnowflakeViewRead<UpcomingEventRow>(this.snowflakeService, req, sql, [query.foundationSlug], {
+    const result = await executeSnowflakeViewRead<UpcomingEventRow>(this.snowflakeService, req, sql, [query.foundationSlug, query.foundationSlug], {
       view: EVENT_REGISTRATIONS_VIEW,
       operation: 'get_overview_events',
       clientMessage: 'Events are unavailable right now.',
@@ -599,7 +616,9 @@ function mapChurnTier(row: WideRow, range: HealthMetricsL2Range): HealthMetricsO
 }
 
 /** The fields both lists share. */
-function mapEventBase(row: EventRowBase): Omit<HealthMetricsOverviewEvent, 'registrationsGoal' | 'compScore' | 'proposalsCompScore' | 'ranges'> {
+function mapEventBase(
+  row: EventRowBase
+): Omit<HealthMetricsOverviewEvent, 'registrationsGoal' | 'forecastAvg' | 'forecastHigh' | 'proposalsCompScore' | 'ranges'> {
   const eventId = String(row.EVENT_ID);
   return {
     eventId,
@@ -619,7 +638,8 @@ function mapUpcomingEvent(row: UpcomingEventRow): HealthMetricsOverviewEvent {
   return {
     ...mapEventBase(row),
     registrationsGoal: positiveOrNull(toNullableNumber(row.REGISTRATIONS_GOAL)),
-    compScore: row.COMP_SCORE?.toLowerCase() ?? null,
+    forecastAvg: toNullableNumber(row.FORECAST_AVG),
+    forecastHigh: toNullableNumber(row.FORECAST_HIGH),
     proposalsCompScore: row.PROPOSALS_COMP_SCORE?.toLowerCase() ?? null,
     ranges: [],
   };
@@ -630,7 +650,8 @@ function mapPastEvent(row: PastEventRow): HealthMetricsOverviewEvent {
   return {
     ...mapEventBase(row),
     registrationsGoal: row.HAS_GOAL === true ? toNullableNumber(row.REGISTRATIONS_GOAL) : null,
-    compScore: null,
+    forecastAvg: null,
+    forecastHigh: null,
     proposalsCompScore: null,
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[`IS_IN_PERIOD_${range}`] === true),
   };
