@@ -58,6 +58,18 @@ describe('CompanyCodeDialogComponent', () => {
     expect(events.createCompanyCode).not.toHaveBeenCalled();
   });
 
+  it('marks each missing field invalid and ties it to its announced error', async () => {
+    fill({ company: null, expiresOn: null });
+    await submit();
+    await fixture.whenStable();
+    for (const field of ['company', 'expires']) {
+      const input = element.querySelector(`#company-code-${field}`)!;
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe(`company-code-${field}-error`);
+      expect(element.querySelector(`#company-code-${field}-error`)?.getAttribute('role')).toBe('alert');
+    }
+  });
+
   it('says the search failed instead of showing no match', async () => {
     events.searchCompanies.mockReturnValueOnce(of(null) as never);
     component.search({ query: 'Exa' });

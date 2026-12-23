@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, input, output } from '@angular/core';
+import { afterRenderEffect, Component, ElementRef, inject, input, output, Renderer2 } from '@angular/core';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { DatePickerModule } from 'primeng/datepicker';
 
@@ -30,8 +30,36 @@ export class CalendarComponent {
   public readonly appendTo = input<string | undefined>(undefined);
   public readonly styleClass = input<string>('w-full');
 
+  /** Id of the message describing the field's error, and whether it is in error. */
+  public readonly describedBy = input<string | undefined>();
+  public readonly invalid = input<boolean>(false);
+
   // Events
   public readonly onSelect = output<any>();
+
+  private readonly renderer = inject(Renderer2);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  public constructor() {
+    // p-datepicker takes neither aria attribute for its native input, so both are set on it after render, as in lfx-autocomplete.
+    afterRenderEffect(() => {
+      const inputElement = this.host.nativeElement.querySelector('input');
+      if (!inputElement) {
+        return;
+      }
+      const describedBy = this.describedBy();
+      if (describedBy) {
+        this.renderer.setAttribute(inputElement, 'aria-describedby', describedBy);
+      } else {
+        this.renderer.removeAttribute(inputElement, 'aria-describedby');
+      }
+      if (this.invalid()) {
+        this.renderer.setAttribute(inputElement, 'aria-invalid', 'true');
+      } else {
+        this.renderer.removeAttribute(inputElement, 'aria-invalid');
+      }
+    });
+  }
 
   protected handleSelect(event: any): void {
     this.onSelect.emit(event);
