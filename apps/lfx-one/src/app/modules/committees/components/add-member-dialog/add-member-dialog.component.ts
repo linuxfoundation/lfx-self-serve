@@ -537,7 +537,10 @@ export class AddMemberDialogComponent {
     complete(undefined);
   }
 
-  /** Closes only once the import preview is open, so a failed read keeps the typed list. */
+  /**
+   * Closes only once the preview's data is read, so a failed read keeps the typed list. The preview opens after this
+   * dialog is destroyed, so this dialog's leave animation can't release the preview's scroll lock.
+   */
   private handOffToImport(committeeId: string, role: string | null): void {
     const names: NonNullable<MemberImportPastePrefill['names']> = {};
     for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
@@ -552,16 +555,22 @@ export class AddMemberDialogComponent {
     };
 
     this.importDialogService
-      .openWithPastedList({ ...this.committee!, uid: committeeId }, prefill)
+      .preparePastedList({ ...this.committee!, uid: committeeId }, prefill)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (opened) => {
-          this.submitting.set(false);
-          if (opened) {
-            this.dialogRef.close(false);
+        next: (data) => {
+          if (!data) {
+            this.submitting.set(false);
+            this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');
             return;
           }
-          this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');
+          // Deliberately outlives this component: onDestroy fires as it goes.
+          this.dialogRef.onDestroy.pipe(take(1)).subscribe(() => {
+            if (!this.importDialogService.openNew(data)) {
+              this.warnImportNotOpened('Your list was not carried over. Open Import members and paste it again.');
+            }
+          });
+          this.dialogRef.close(false);
         },
         error: (error: HttpErrorResponse) => {
           this.submitting.set(false);

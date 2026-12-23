@@ -75,11 +75,12 @@ export class CommitteeMemberImportDialogService {
   }
 
   /**
-   * Opens the paste tab, filled and previewed, for a list Add Member hands over (#7154). Reads complete member and
-   * invitation snapshots first; a failed read errors. Emits false when no preview opened, so the caller keeps the list: the
-   * group already has a run or an import view, or the dialog service registered nothing.
+   * Reads what the paste tab needs for a list Add Member hands over (#7154): complete member and invitation snapshots; a
+   * failed read errors. Emits null when the group already has a run, or an import view is open, either of which would
+   * drop the list. The caller passes the data to openNew once its own dialog is destroyed: a closing modal releases the
+   * body's scroll lock when its leave animation ends.
    */
-  public openWithPastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<boolean> {
+  public preparePastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<MemberImportDialogData | null> {
     const committeeUid = committee.uid;
     const params = new HttpParams().set('require_complete', 'true');
     return forkJoin({
@@ -88,8 +89,8 @@ export class CommitteeMemberImportDialogService {
     }).pipe(
       take(1),
       map(({ members, invites }) => {
-        if (this.importService.getRun(committeeUid) || this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
-        return this.openNew({ committee, existingMembers: members, existingInvites: invites, inputMode: 'paste', paste });
+        if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
+        return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
       })
     );
   }
