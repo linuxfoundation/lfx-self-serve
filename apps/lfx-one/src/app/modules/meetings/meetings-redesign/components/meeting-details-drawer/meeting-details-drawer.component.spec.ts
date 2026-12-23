@@ -139,7 +139,7 @@ describe('MeetingDetailsDrawerComponent', () => {
     phone = false;
     openMessage = vi.fn();
     openResend = vi.fn();
-    const drawerContext = new UiDrawerContext('right', 1080);
+    const drawerContext = new UiDrawerContext('right', 1200);
     drawerContext.requestClose = requestClose;
 
     TestBed.configureTestingModule({
@@ -157,6 +157,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getMeetingDetail,
             clearRemovedRegistration,
             removedRegistrationMeetingIds: signal(new Set<string>()),
+            changedPastMeetingIds: signal(new Set<string>()),
+            markPastMeetingParticipantsChanged: vi.fn(),
             getMeetingRegistrants: () => of([]),
             getPublicMeeting: () => of({ meeting: {} }),
             getPublicPastMeeting: () => of({ meeting: {}, full_access: false }),
@@ -167,6 +169,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getPastMeetingSummary: () => throwError(() => new HttpErrorResponse({ status: 404 })),
             getMeetingAttachments: () => of([]),
             getPastMeetingAttachments: () => of([]),
+            getMeetingMailingListMaterials: () => of({ materials: [], omitted_count: 0 }),
+            getPastMeetingMailingListMaterials: () => of({ materials: [], omitted_count: 0 }),
             attachmentChanges: signal(new Map()),
             attachmentScopeOverrides: signal(new Map()),
             // Upcoming guests stay loading, so tests set the hosts and count themselves.
@@ -210,6 +214,7 @@ describe('MeetingDetailsDrawerComponent', () => {
       expect(drawer.classList).toContain('is-right');
       // The 24px sticky gap is the page's; the drawer keeps 20px.
       expect(find('meeting-details-body')?.parentElement?.classList).not.toContain('[--md-side-gap:24px]');
+      expect(find('meeting-details-body')?.parentElement?.classList).not.toContain('[--md-tabs-pad:12px]');
       // Two frames: the one that paints the body, then the one after it.
       frames.splice(0).forEach((frame) => frame(0));
       frames.splice(0).forEach((frame) => frame(0));
@@ -390,17 +395,29 @@ describe('MeetingDetailsDrawerComponent', () => {
       expect(guests?.querySelector('lfx-meeting-details-guests')).not.toBeNull();
     });
 
-    it('drops the header and tabs fades over a non-empty guests list', async () => {
-      const fades = (): number => fixture.nativeElement.querySelectorAll('.bg-gradient-to-b').length;
+    it('drops the tabs fade over a non-empty guests list, and keeps the header fade', async () => {
+      const fades = (): boolean[] => ['header', 'tabs'].map((bar) => !!find(`meeting-details-${bar}-fade`));
       await render(row({ ...MEETING, organizer: true }), 'guests');
-      expect(fades()).toBe(2);
+      expect(fades()).toEqual([true, true]);
 
       context().guestCount.set(3);
       await settle();
-      expect(fades()).toBe(0);
+      expect(fades()).toEqual([true, false]);
 
       await click('ui-tab-agenda');
-      expect(fades()).toBe(2);
+      expect(fades()).toEqual([true, true]);
+    });
+
+    it('pins a short tab panel under the tabs, so its rows do not slide under them', async () => {
+      await render(row({ ...MEETING, organizer: true }), 'guests');
+
+      for (const panel of ['meeting-details-agenda', 'meeting-details-guests']) {
+        expect([...(find(panel)?.classList ?? [])]).toEqual(
+          expect.arrayContaining(['@[720px]:sticky', '@[720px]:top-[calc(var(--md-head)+var(--md-tabs-pad,0px)+66px)]', '@[720px]:z-[4]'])
+        );
+      }
+      expect(find('meeting-details-guests')?.classList).toContain('flex');
+      expect(find('meeting-details-agenda')?.classList).toContain('hidden');
     });
 
     it('names the tab Participants once the date has ended', async () => {
@@ -412,6 +429,15 @@ describe('MeetingDetailsDrawerComponent', () => {
   });
 
   describe('header', () => {
+    it('labels the copy button Copy link, with the icon of the row menu item', async () => {
+      await render(row(MEETING));
+
+      const button = find('meeting-details-copy-link')?.querySelector('button');
+      expect(button?.textContent?.trim()).toBe('Copy link');
+      expect(button?.querySelector('.fa-link')).not.toBeNull();
+      expect(button?.classList).toContain('border-transparent');
+    });
+
     it('copies the meeting link with its passcode', async () => {
       await render(row(MEETING));
       await click('meeting-details-copy-link');
@@ -442,14 +468,14 @@ describe('MeetingDetailsDrawerComponent', () => {
       expect(find('meeting-details-more')).toBeNull();
     });
 
-    it('on phones, has an icon-only Copy Meeting Link and moves Resend Invite and Remove Myself into the menu', async () => {
+    it('on phones, has an icon-only Copy link and moves Resend Invite and Remove Myself into the menu', async () => {
       phone = true;
       await render(row(MEETING));
       fixture.detectChanges();
       await settle();
 
       const copyLink = find('meeting-details-copy-link')?.querySelector('button');
-      expect(copyLink?.getAttribute('aria-label')).toBe('Copy Meeting Link');
+      expect(copyLink?.getAttribute('aria-label')).toBe('Copy link');
       expect(copyLink?.textContent?.trim()).toBe('');
       expect(find('meeting-details-own-actions')).toBeNull();
       await click('meeting-details-more');
@@ -661,13 +687,24 @@ describe('MeetingDetailsDrawerComponent', () => {
         expect(find('meeting-details-more')).toBeNull();
       });
 
-      it('is not offered once the meeting has ended', async () => {
+      it('is still offered once the meeting has ended', async () => {
         now.set(new Date('2026-11-06T12:00:00Z'));
         await render(row({ ...MEETING, organizer: true }));
         await click('meeting-details-more');
 
-        expect(menuItem('meeting-details-duplicate')).not.toBeNull();
-        expect(menuItem('meeting-details-delete')).toBeNull();
+        expect(menuItem('meeting-details-delete')).not.toBeNull();
+        expect(menuItem('meeting-details-cancel-occurrence')).toBeNull();
+      });
+
+      it('is offered on a past row, handing that row to the delete flow', async () => {
+        const past = { ...MEETING, organizer: true, id: 'synthetic-meeting-1762362000000', meeting_id: MEETING.id } as unknown as PastMeeting;
+        const pastRow = row(past);
+        await render(pastRow);
+        await click('meeting-details-more');
+        menuItem('meeting-details-delete')?.click();
+        await settle();
+
+        expect(deleteMeeting).toHaveBeenCalledWith(pastRow, 'drawer');
       });
     });
 

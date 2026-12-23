@@ -7,7 +7,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { ButtonComponent } from '@components/button/button.component';
-import { LINKEDIN_TARGETING_EDITOR_FACETS, LINKEDIN_TARGETING_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
+import { LINKEDIN_TARGETING_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
 import type {
   LinkedInAudiencesState,
   LinkedInTargetingEditorFacet,
@@ -23,6 +23,8 @@ import type {
 import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
+  linkedInTargetingEditorFacets,
+  linkedInTargetingExtraFacetNotice,
   linkedInTargetingFacetsToAdd,
   linkedInTargetingPicksWith,
   linkedInTargetingPicksWithout,
@@ -62,6 +64,8 @@ export class LinkedInTargetingFacetGroupComponent {
   public readonly unavailable = input<LinkedInTargetingFacetPicks>({});
   /** The ad account's segments, read once by the editor for every group. */
   public readonly segments = input<LinkedInAudiencesState>({ status: 'loading', audiences: [], failure: null });
+  /** Whether age ranges, genders and years of experience are offered (campaign-service#975): a create only, while on. */
+  public readonly extraFacets = input(false);
 
   public readonly picks = model.required<LinkedInTargetingFacetPicks>();
   /** Asks the editor to read the segments again after a failed read. */
@@ -72,7 +76,9 @@ export class LinkedInTargetingFacetGroupComponent {
   /** The fixed-list or segment picker's control, cleared after a pick. */
   protected readonly staticControl = new FormControl<string | null>(null);
 
-  protected readonly facetsToAdd = computed<LinkedInTargetingEditorFacetOption[]>(() => linkedInTargetingFacetsToAdd(this.placement(), this.picks()));
+  protected readonly facetsToAdd = computed<LinkedInTargetingEditorFacetOption[]>(() =>
+    linkedInTargetingFacetsToAdd(this.placement(), this.picks(), this.extraFacets())
+  );
   private readonly chosenFacet = signal<LinkedInTargetingEditorFacet | null>(null);
   /** The facet values are added to: the one chosen while it can still take values, else the first that can. */
   protected readonly facet = computed<LinkedInTargetingEditorFacetOption | null>(() => {
@@ -81,11 +87,16 @@ export class LinkedInTargetingFacetGroupComponent {
   });
   protected readonly chips = computed(() => {
     const picks = this.picks();
-    return LINKEDIN_TARGETING_EDITOR_FACETS.filter((facet) => (picks[facet.key]?.length ?? 0) > 0).map((facet) => ({
-      ...facet,
-      picks: picks[facet.key] ?? [],
-    }));
+    // Every facet the editor can hold, so a create-only pick restored while the flag is off still shows and can be removed.
+    return linkedInTargetingEditorFacets(true)
+      .filter((facet) => (picks[facet.key]?.length ?? 0) > 0)
+      .map((facet) => ({
+        ...facet,
+        picks: picks[facet.key] ?? [],
+      }));
   });
+  /** LinkedIn's non-discrimination notice, while the picker shows age ranges, genders or years of experience (campaign-service#975). */
+  protected readonly extraFacetNotice = computed<string | null>(() => linkedInTargetingExtraFacetNotice(this.facet()?.key));
   /** What is picked here or unavailable, so neither is offered again. */
   private readonly taken = computed<LinkedInTargetingFacetPicks>(() => linkedInTargetingMergedPicks(this.picks(), this.unavailable()));
   /** The values a fixed-list or segment facet still offers, each with the label its option shows. */
@@ -120,7 +131,7 @@ export class LinkedInTargetingFacetGroupComponent {
   });
 
   protected onFacetChange(key: string | null): void {
-    this.chosenFacet.set(LINKEDIN_TARGETING_EDITOR_FACETS.find((facet) => facet.key === key)?.key ?? null);
+    this.chosenFacet.set(linkedInTargetingEditorFacets(true).find((facet) => facet.key === key)?.key ?? null);
     this.searchForm.controls.entity.setValue(null);
     this.staticControl.setValue(null, { emitEvent: false });
     this.query.set(null);

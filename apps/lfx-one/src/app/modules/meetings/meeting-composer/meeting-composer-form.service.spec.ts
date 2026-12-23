@@ -23,6 +23,7 @@ import type {
   MeetingOccurrence,
   MeetingRegistrant,
   MeetingRegistrantWithState,
+  PastMeeting,
   PendingAttachment,
   PresignAttachmentResponse,
 } from '@lfx-one/shared/interfaces';
@@ -169,6 +170,41 @@ describe('MeetingComposerFormService — submit generation guard', () => {
     });
   });
 
+  // PCC-1745: a guest picked from a group can land without the group link; the organizer has to be told.
+  it('warns which guests were added without their group, even when every guest was saved', () => {
+    createMeeting.mockReturnValue(of({ id: 'meeting-1' } as Meeting));
+    addMeetingRegistrants.mockReturnValue(
+      of({
+        summary: { successful: 1, failed: 0 },
+        without_group: [{ email: 'guest@example.com', committee_uid: 'c-1', committee_name: 'Security WG' }],
+      })
+    );
+    service.registrantUpdates.set({ toAdd: [REGISTRANT], toUpdate: [], toDelete: [] });
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(emissions).toEqual([{ id: 'meeting-1' }]);
+    expect(messageAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: 'Guests not linked to their group',
+        detail: expect.stringContaining('Security WG: guest@example.com'),
+        styleClass: 'dd-privacy-mask',
+      })
+    );
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('could not be saved') }));
+  });
+
+  it('does not show the group notice when no guest lost their group', () => {
+    createMeeting.mockReturnValue(of({ id: 'meeting-1' } as Meeting));
+    service.registrantUpdates.set({ toAdd: [REGISTRANT], toUpdate: [], toDelete: [] });
+
+    service.submit().subscribe();
+
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Guests not linked to their group' }));
+  });
+
   it('stays silent about partial saves when nothing was queued to attach', () => {
     const created = new Subject<Meeting>();
     createMeeting.mockReturnValue(created);
@@ -266,6 +302,61 @@ describe('MeetingComposerFormService — submit generation guard', () => {
     // The reopen cases leave this to the next `initialize()`; a plain close has no next `initialize()`,
     // so the flag has to be cleared here or the reopened composer would start with Save disabled.
     expect(service.submitting()).toBe(false);
+  });
+});
+
+describe('MeetingComposerFormService — Zoom expiry refusal toast', () => {
+  let service: MeetingComposerFormService;
+  let createMeeting: ReturnType<typeof vi.fn>;
+  let messageAdd: ReturnType<typeof vi.fn>;
+
+  const REFUSAL = 'start_time is more than 360 days after 2026-01-10: Zoom deletes meetings that are not started for 12 months';
+  const badRequest = (message: string) => new HttpErrorResponse({ status: 400, error: { error: message } });
+
+  beforeEach(() => {
+    createMeeting = vi.fn();
+    messageAdd = vi.fn();
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting } },
+      ],
+    });
+
+    service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+  });
+
+  it("shows the API's own sentence when the API refuses the start", () => {
+    createMeeting.mockReturnValue(throwError(() => badRequest(REFUSAL)));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: REFUSAL }));
+  });
+
+  it('shows the generic text for any other 400', () => {
+    createMeeting.mockReturnValue(throwError(() => badRequest('title is required')));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Failed to create meeting. Please try again.' }));
+  });
+
+  it('keeps the stale wording when the refusal arrives after the composer reopened', () => {
+    const created = new Subject<Meeting>();
+    createMeeting.mockReturnValue(created);
+
+    service.submit().subscribe();
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    created.error(badRequest(REFUSAL));
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'An earlier meeting could not be created. Your current draft is unaffected.' }));
   });
 });
 
@@ -880,6 +971,22 @@ describe('MeetingComposerFormService — save gate', () => {
     expect(service.isSectionValid('date-schedule')).toBe(false);
   });
 
+  // The expiry horizon is a group-level error (like futureDateTime), so the date controls' own `.valid`
+  // never reflects it: without a check in the section the rail reports complete while Save stays disabled.
+  it('flags date-schedule when the start is beyond the Zoom expiry horizon, and clears once it is inside', () => {
+    const daysAhead = (days: number): Date => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    service.form().patchValue({ startDate: daysAhead(400), startTime: '10:00 AM', timezone: 'America/New_York', duration: 60 });
+
+    expect(service.form().errors?.['zoomExpiryHorizon']).toBe(true);
+    expect(service.isSectionValid('date-schedule')).toBe(false);
+
+    service.form().patchValue({ startDate: daysAhead(30) });
+
+    expect(service.form().errors?.['zoomExpiryHorizon']).toBeUndefined();
+    expect(service.isSectionValid('date-schedule')).toBe(true);
+  });
+
   it('flags agenda-resources when the agenda exceeds the cap', () => {
     service.form().get('description')?.setValue('x'.repeat(2001));
 
@@ -938,7 +1045,7 @@ describe('MeetingComposerFormService — save gate', () => {
   });
 
   it('lets every section through once the required ones are clear', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '10:00 AM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '10:00 AM', timezone: 'America/New_York' });
 
     expect(service.sectionAdvanceLimit()).toBe(MEETING_COMPOSER_SECTIONS.length);
   });
@@ -948,7 +1055,7 @@ describe('MeetingComposerFormService — save gate', () => {
   // `futureDateTimeValidator` reads that as nothing to check — which left Create enabled and posted an
   // empty `start_time`. The format validator is the only thing standing between the two.
   it('flags date-schedule when the typed start time is not a real time', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '13:99 PM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '13:99 PM', timezone: 'America/New_York' });
 
     expect(service.form().get('startTime')?.hasError('invalidTimeFormat')).toBe(true);
     expect(service.isSectionValid('date-schedule')).toBe(false);
@@ -956,7 +1063,7 @@ describe('MeetingComposerFormService — save gate', () => {
   });
 
   it('accepts a start time the picker actually produces', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '10:00 AM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '10:00 AM', timezone: 'America/New_York' });
 
     expect(service.form().get('startTime')?.hasError('invalidTimeFormat')).toBe(false);
     expect(service.isSectionValid('date-schedule')).toBe(true);
@@ -2579,6 +2686,25 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
     expect(service.submitting()).toBe(false);
   });
 
+  it('shows the reason a 4xx occurrence failure gives, and the generic line when it gives none', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { error: 'That time is outside the series.', code: 'BAD_REQUEST' } }))
+    );
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'That time is outside the series.' }));
+
+    messageAdd.mockClear();
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update occurrence. Please try again.' }));
+  });
+
   it('refuses to clear an agenda the occurrence already has', () => {
     const service = openOccurrence(SECOND.occurrence_id);
 
@@ -3455,6 +3581,44 @@ describe('MeetingComposerFormService — save conflict', () => {
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
   });
 
+  // PCC-1700: a refused save (a 4xx) names its reason in the body, and the organizer can act on it, so
+  // the toast shows that reason instead of "try again" -- retrying the same change just fails again.
+  it('shows the reason a 4xx edit failure gives instead of the generic line', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    const reason = 'The time zone cannot be changed because it would discard later changed occurrences.';
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400, error: { error: reason, code: 'BAD_REQUEST' } })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Error', detail: reason }));
+    expect(service.submitting()).toBe(false);
+  });
+
+  it('keeps the generic line for a 4xx edit failure with no usable reason', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
+  it('keeps the generic line for a 5xx edit failure even when the body has a message', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'upstream exploded', code: 'INTERNAL_ERROR' } })));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
   it('does not treat a 409 on create as a save conflict', () => {
     const createMeeting = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
     TestBed.resetTestingModule();
@@ -3755,5 +3919,92 @@ describe('MeetingComposerFormService — saved committee uids', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
     expect(service.savedCommitteeUids()).toEqual([]);
+  });
+});
+
+describe('MeetingComposerFormService — duplicating a past meeting', () => {
+  // What the upstream past-meeting converter returns: no recurrence, AI-summary or YouTube settings.
+  const PAST = {
+    id: 'past-1',
+    meeting_id: 'meeting-1',
+    occurrence_id: 'occ-1',
+    title: 'Weekly sync',
+    organizer: true,
+    start_time: '2026-03-02T15:00:00Z',
+    timezone: 'UTC',
+    duration: 60,
+  } as unknown as PastMeeting;
+
+  const LIVE = {
+    id: 'meeting-1',
+    title: 'Weekly sync',
+    organizer: true,
+    start_time: '2026-03-02T15:00:00Z',
+    timezone: 'UTC',
+    duration: 60,
+    recurrence: { type: 2, repeat_interval: 1, weekly_days: '2', end_times: 10 },
+    recording_enabled: true,
+    youtube_upload_enabled: true,
+    ai_summary_enabled: true,
+    require_ai_summary_approval: true,
+  } as unknown as Meeting;
+
+  function setup(getMeeting: ReturnType<typeof vi.fn>, past: PastMeeting = PAST): MeetingComposerFormService {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getPastMeetingById: vi.fn().mockReturnValue(of(past)),
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'duplicate', sourcePastMeetingUid: 'past-1' });
+    return service;
+  }
+
+  it('restores recurrence, AI-summary and YouTube settings from the live meeting', () => {
+    const getMeeting = vi.fn().mockReturnValue(of(LIVE));
+    const service = setup(getMeeting);
+
+    expect(getMeeting).toHaveBeenCalledWith('meeting-1');
+    expect(service.form().get('isRecurring')?.value).toBe(true);
+    expect(service.form().get('zoom_ai_enabled')?.value).toBe(true);
+    expect(service.form().get('require_ai_summary_approval')?.value).toBe(true);
+    expect(service.form().get('youtube_upload_enabled')?.value).toBe(true);
+    expect(service.duplicateSettingsUnverified()).toBe(false);
+  });
+
+  it('opens with the settings off and says so when the live meeting cannot be read', () => {
+    const service = setup(vi.fn().mockReturnValue(throwError(() => new Error('not found'))));
+
+    expect(service.meetingLoadFailed()).toBe(false);
+    expect(service.form().get('isRecurring')?.value).toBe(false);
+    expect(service.duplicateSettingsUnverified()).toBe(true);
+  });
+
+  it('says so, without a lookup, when the past record has no meeting_id', () => {
+    const getMeeting = vi.fn();
+    const service = setup(getMeeting, { ...PAST, meeting_id: '' } as PastMeeting);
+
+    expect(getMeeting).not.toHaveBeenCalled();
+    expect(service.duplicateSettingsUnverified()).toBe(true);
+  });
+
+  it('does not raise the notice for a live-meeting duplicate', () => {
+    const service = setup(vi.fn().mockReturnValue(of(LIVE)));
+    service.initialize({ mode: 'duplicate', meetingUid: 'meeting-1' });
+
+    expect(service.duplicateSettingsUnverified()).toBe(false);
   });
 });

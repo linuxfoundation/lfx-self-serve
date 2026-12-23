@@ -4,7 +4,7 @@ description: What your public LFX profile page shows to visitors, its URL, the t
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, badges, contributions]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 intercom_collection: Profile
 ---
 
@@ -27,14 +27,14 @@ app.lfx.dev/u/<username>
 The page is a single column. From top to bottom it shows:
 
 1. **Top bar** — see [The top bar](#the-top-bar) below.
-2. **Hero** — your photo over a cover band, your name, icon links to your **GitHub** and **LinkedIn** accounts, your job title and company (with the company logo), and your **About me** text from **Personal information** (or, if you have not set one, an older About me text from your previous profile). If you have no photo, a person icon shows instead.
+2. **Hero** — your photo over a cover band, your name, icon links to your **GitHub** and **LinkedIn** accounts, your job title and company (with the company logo), and your **About me** text from **Personal information** (or, if you have not set one, an older About me text from your previous profile). Your name, job title, company, About me and GitHub and LinkedIn links appear when the **Personal information** switch in [Public profile settings](../public-profile-settings/) is on. A photo you uploaded in LFX shows even when that switch is off. If you have no photo, a person icon shows instead.
 3. **Recognitions** — your Credly badges.
 4. **Foundations & projects involvement** — the foundations and projects you take part in.
 5. **Footer** — legal links and a **Manage cookie preferences.** link.
 
 **Recognitions** and **Foundations & projects involvement** depend on your [public profile settings](../public-profile-settings/) and whether you have badges or contributions to show. If neither section appears, visitors see only the hero and the footer below the top bar.
 
-> **About me:** Don't rely on the **About me** switch to hide the current bio you entered in **Personal information**. It can still appear when the switch is off.
+> **About me:** The **About me** switch hides only the older About me text from your previous profile. To hide the About me you entered in **Personal information**, turn off **Personal information**, which also hides your name, job title, company and GitHub and LinkedIn links. If **About me** is still on, the older About me text then shows in its place, so turn off both switches to hide all About me text.
 
 ### Recognitions
 
@@ -79,6 +79,8 @@ If the page can't be loaded for another reason, visitors see **Something went wr
 ## Keeping your public profile up to date
 
 Changes you make in [Public profile settings](../public-profile-settings/) take effect the next time your public profile is regenerated, so a change may not appear instantly. To update the details shown on your public profile, see [Edit your profile](../edit-profile/).
+
+Changes to your job title and About me in **Personal information** appear on your public profile after it is next regenerated, which happens when you next sign in to LFX or save a change in [Public profile settings](../public-profile-settings/). Changing your company in **Personal information** does not update your public profile yet; it keeps showing the company from your previous profile.
 
 ## Related
 

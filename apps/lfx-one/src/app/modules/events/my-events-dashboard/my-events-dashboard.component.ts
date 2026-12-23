@@ -13,16 +13,18 @@ import {
   DEFAULT_MY_EVENTS_TAB_ID,
   MY_EVENT_STATUS_OPTIONS,
   MY_EVENTS_REQUEST_TAB_IDS,
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SECTIONS_RECOMMENDED_FIRST,
+  MY_EVENTS_SECTIONS_REGISTERED_FIRST,
   MY_EVENTS_TABS,
   VALID_MY_EVENTS_TAB_IDS,
   VISA_REQUEST_STATUS_OPTIONS,
 } from '@lfx-one/shared/constants';
 import { EventTabId, FilterOption, FilterPillOption, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
-import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { Tooltip } from 'primeng/tooltip';
-import { catchError, combineLatest, defer, filter, finalize, map, of } from 'rxjs';
+import { combineLatest, filter, map } from 'rxjs';
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
 import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
@@ -30,9 +32,6 @@ import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
 import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
-
-/** Dedicated toast key so the custom support-CTA template renders only for this component's Salesforce-ID error toast. */
-const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
 
 @Component({
   selector: 'lfx-my-events-dashboard',
@@ -53,7 +52,6 @@ const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
 })
 export class MyEventsDashboardComponent {
   private readonly userService = inject(UserService);
-  private readonly messageService = inject(MessageService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
@@ -112,12 +110,23 @@ export class MyEventsDashboardComponent {
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
   protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
 
+  protected readonly hasNoUpcomingRegistrations = computed(() => this.eventsListRef()?.hasNoUpcomingRegistrations() ?? false);
+  /** True until the registration count settles, so the blocks are not shown in one order and then swapped. */
+  protected readonly isOrderPending = computed(() => this.isUpcomingTab() && (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) === null);
+  /** Depends on the registrations only, never on the tab, so switching tabs moves nothing. */
+  protected readonly sections = computed(() => (this.registeredCount() > 0 ? MY_EVENTS_SECTIONS_REGISTERED_FIRST : MY_EVENTS_SECTIONS_RECOMMENDED_FIRST));
+  protected readonly showUpcomingHeading = computed(() => this.isUpcomingTab() && this.registeredCount() > 0);
+  /** With no registrations the Registered tab has nothing below the tab bar. */
+  protected readonly isEventsBodyEmpty = computed(() => this.isUpcomingTab() && this.hasNoUpcomingRegistrations());
+
   /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
   private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);
 
-  protected readonly isSalesforceIdLoading = signal(false);
-  protected readonly salesforceErrorToastKey = SALESFORCE_ERROR_TOAST_KEY;
-  protected readonly isCreateEnabled: Signal<boolean> = this.initIsCreateEnabled();
+  /**
+   * Keyed so the custom support-CTA template renders only for the Salesforce-ID error toast. The request dialogs raise it
+   * on submit, when the server can't resolve the applicant's Salesforce ID from their token (#6983).
+   */
+  protected readonly salesforceErrorToastKey = MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY;
 
   public constructor() {
     this.reopenTravelFundApplication();
@@ -126,9 +135,9 @@ export class MyEventsDashboardComponent {
     // effect(), per the frontend checklist (effect() is reserved for logging/debugging —
     // docs/reviews/frontend-checklist.md §5); afterNextRender's explicit injector keeps the
     // deferred-render timing this needs without an active injection context at fire time.
-    combineLatest([toObservable(this.activeTab), toObservable(this.isRequestTab), toObservable(this.activeEventId), toObservable(this.isCreateEnabled)])
+    combineLatest([toObservable(this.activeTab), toObservable(this.isRequestTab), toObservable(this.activeEventId)])
       .pipe(
-        map(([tab, isRequestTab, eventId, isCreateEnabled]) => (isRequestTab && isCreateEnabled && eventId ? { tab, eventId } : null)),
+        map(([tab, isRequestTab, eventId]) => (isRequestTab && eventId ? { tab, eventId } : null)),
         filter(
           (deepLink): deepLink is { tab: EventTabId; eventId: string } =>
             !!deepLink && !this.consumedDeepLinkKeys.has(buildDeepLinkKey(deepLink.tab, deepLink.eventId))
@@ -183,9 +192,8 @@ export class MyEventsDashboardComponent {
     this.selectedSearchQuery.set('');
   }
 
-  /** False when isCreateEnabled is false or the active tab's request-list child isn't rendered yet. */
+  /** False when the active tab's request-list child isn't rendered yet. */
   protected openCurrentRequestDialog(restoredApplication?: TravelFundRestoredApplication): boolean {
-    if (!this.isCreateEnabled()) return false;
     return this.eventsListRef()?.openCurrentRequestDialog(restoredApplication) ?? false;
   }
 
@@ -224,9 +232,9 @@ export class MyEventsDashboardComponent {
       replaceUrl: true,
     });
 
-    combineLatest([toObservable(this.activeTab), toObservable(this.isCreateEnabled), toObservable(this.pendingTravelFundApplication)])
+    combineLatest([toObservable(this.activeTab), toObservable(this.pendingTravelFundApplication)])
       .pipe(
-        map(([tab, isCreateEnabled, pending]) => (tab === 'travel-funding' && isCreateEnabled ? pending : null)),
+        map(([tab, pending]) => (tab === 'travel-funding' ? pending : null)),
         filter((pending): pending is TravelFundRestoredApplication => !!pending),
         takeUntilDestroyed()
       )
@@ -257,48 +265,5 @@ export class MyEventsDashboardComponent {
 
   private initActiveEventId(): Signal<string | null> {
     return computed(() => this.queryParamMap().get('event'));
-  }
-
-  private initIsCreateEnabled(): Signal<boolean> {
-    if (this.userService.apiGatewayUserId()) {
-      return signal(true);
-    }
-
-    return toSignal(
-      defer(() => {
-        this.isSalesforceIdLoading.set(true);
-        return this.userService.getSalesforceId();
-      }).pipe(
-        map((profile) => {
-          if (profile?.id) {
-            this.userService.apiGatewayUserId.set(profile.id);
-            return true;
-          }
-
-          this.messageService.add({
-            key: SALESFORCE_ERROR_TOAST_KEY,
-            severity: 'error',
-            summary: 'Error',
-            detail: 'Your account is missing the required Salesforce ID. Please contact support.',
-            data: { showSupport: true },
-            closable: true,
-            // Sticky: the Contact Support CTA is the only remediation path — a 3s auto-dismiss
-            // (PrimeNG default life) would remove it before most users finish reading.
-            sticky: true,
-          });
-          return false;
-        }),
-        catchError(() => {
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Error',
-            detail: 'Unable to verify your account. Please refresh the page.',
-          });
-          return of(false);
-        }),
-        finalize(() => this.isSalesforceIdLoading.set(false))
-      ),
-      { initialValue: false }
-    );
   }
 }

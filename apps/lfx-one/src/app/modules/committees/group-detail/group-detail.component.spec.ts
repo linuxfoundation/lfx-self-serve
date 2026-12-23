@@ -5,7 +5,8 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, NavigationStart, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import type { Committee, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import { PollType } from '@lfx-one/shared/enums';
+import type { Committee, GroupDetailTypeBadge, Meeting, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CommitteeJoinApplicationSessionService } from '@services/committee-join-application-session.service';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
@@ -31,6 +32,7 @@ import { GroupDetailComponent } from './group-detail.component';
 
 interface GroupDetailState {
   tabItems: () => UiTabItem[];
+  upcomingMeetingsFiltered: () => Meeting[];
   typeBadge: () => GroupDetailTypeBadge | null;
   roleTooltipText: () => string;
   hasMenu: () => boolean;
@@ -39,9 +41,18 @@ interface GroupDetailState {
   deleteName: { set: (value: string) => void };
   delete: () => void;
   createMeeting: () => void;
-  createVote: () => void;
+  createVote: (pollType: PollType) => void;
   createSurvey: () => void;
   addDocument: (mode: 'file' | 'link') => void;
+  deleteSurvey: (survey: Survey) => void;
+  deletingSurvey: () => boolean;
+  shownSurveys: () => Survey[];
+  subscribeToCalendar: () => void;
+  infoRef: { closed: Subject<void>; close: () => void } | null;
+  description: () => { nativeElement: { scrollHeight: number; clientHeight: number } } | undefined;
+  descriptionClamped: () => boolean;
+  descriptionExpanded: { set: (value: boolean) => void };
+  measureDescription: () => void;
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
@@ -54,6 +65,8 @@ describe('GroupDetailComponent', () => {
   let probeCommittee: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let paramMap: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  let getSurveys: ReturnType<typeof vi.fn>;
+  let deleteSurvey: ReturnType<typeof vi.fn>;
 
   const base = {
     uid: 'group-1',
@@ -81,6 +94,8 @@ describe('GroupDetailComponent', () => {
     probeCommittee = vi.fn(() => of({ ...current, writer: true, project_uid: 'project-1' }));
     openDialog = vi.fn(() => null);
     paramMap = new BehaviorSubject(convertToParamMap({ id: 'group-1' }));
+    getSurveys = vi.fn(() => of([]));
+    deleteSurvey = vi.fn(() => of(undefined));
 
     TestBed.configureTestingModule({
       providers: [
@@ -132,7 +147,7 @@ describe('GroupDetailComponent', () => {
             hasVotesAwaitingInvitationCount: vi.fn(() => false),
           },
         },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn(() => of([])) } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: getSurveys, getSurveysByCommitteeForMember: getSurveys, deleteSurvey } },
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(3)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: openDialog } },
@@ -171,12 +186,78 @@ describe('GroupDetailComponent', () => {
     });
   });
 
-  it('renames Overview to Activity and orders the tabs like the design, with counts only when above zero', () => {
+  it('renames Overview to Activity, drops About and orders the tabs like the design, with counts only when above zero', () => {
     const tabs = state(create()).tabItems();
 
-    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents', 'About']);
+    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents']);
     expect(tabs.find((t) => t.value === 'documents')?.count).toBe(3);
     expect(tabs.find((t) => t.value === 'meetings')?.count).toBeUndefined();
+  });
+
+  it('shows no Meetings count even with upcoming meetings, as the tab lists dates from another feed', () => {
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    vi.mocked(TestBed.inject(MeetingService).getMeetingsByCommittee).mockReturnValue(
+      of([{ id: 'm-1', title: 'Sync', start_time: start, duration: 60 } as Meeting])
+    );
+    const page = state(create());
+
+    expect(page.upcomingMeetingsFiltered().length).toBe(1);
+    expect(page.tabItems().find((t) => t.value === 'meetings')?.count).toBeUndefined();
+  });
+
+  it('opens a dialog from the info drawer only once it has closed, and drops it when the group changes', () => {
+    const page = state(create());
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+
+    const closed = new Subject<void>();
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks the description clamped only when it overflows two lines', () => {
+    const page = state(create({ description: 'A long description' }));
+    page.description = () => ({ nativeElement: { scrollHeight: 40, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(false);
+
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
+
+    // Expanded text no longer overflows, but the toggle stays to collapse it again.
+    page.descriptionExpanded.set(true);
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 60 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
+  });
+
+  it('closes the subscribe dialog when the route moves to another group', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).toHaveBeenCalled();
+  });
+
+  it('forgets a subscribe dialog dismissed with X or Escape, which only destroys it', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    ref.onDestroy.next();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).not.toHaveBeenCalled();
   });
 
   it("shows the group's own type in its class colour", () => {
@@ -253,6 +334,35 @@ describe('GroupDetailComponent', () => {
     expect(navigate).toHaveBeenCalled();
   });
 
+  it('deletes a draft survey at page level, reloads the list once and hides the draft while the index catches up', () => {
+    const page = state(create({ writer: true }));
+    const loads = getSurveys.mock.calls.length;
+
+    // The index can still return the deleted draft on the reload.
+    getSurveys.mockReturnValue(of([{ uid: 'survey-1' }, { uid: 'survey-2' }]));
+    page.deleteSurvey({ uid: 'survey-1' } as Survey);
+    TestBed.tick();
+
+    expect(deleteSurvey).toHaveBeenCalledWith('survey-1');
+    expect(page.shownSurveys().map((survey) => survey.uid)).toEqual(['survey-2']);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Survey deleted' }));
+    expect(getSurveys.mock.calls.length).toBe(loads + 1);
+    expect(page.deletingSurvey()).toBe(false);
+  });
+
+  it('keeps the surveys list and reports a failed survey delete', () => {
+    deleteSurvey.mockReturnValue(throwError(() => new Error('failed')));
+    const page = state(create({ writer: true }));
+    const loads = getSurveys.mock.calls.length;
+
+    page.deleteSurvey({ uid: 'survey-1' } as Survey);
+    TestBed.tick();
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Delete' }));
+    expect(getSurveys.mock.calls.length).toBe(loads);
+    expect(page.deletingSurvey()).toBe(false);
+  });
+
   it('re-checks write access before opening a create flow for the group', () => {
     const page = state(create({ writer: true, project_slug: 'proj' }));
     const composerOpen = vi.spyOn(TestBed.inject(MeetingComposerService), 'open').mockImplementation(() => undefined);
@@ -260,8 +370,10 @@ describe('GroupDetailComponent', () => {
     page.createMeeting();
     expect(composerOpen).toHaveBeenCalledWith({ mode: 'create', committeeUid: 'group-1', projectUid: 'project-1' });
 
-    page.createVote();
-    expect(navigate).toHaveBeenLastCalledWith(['/votes', 'create'], { queryParams: expect.objectContaining({ committee_uid: 'group-1' }) });
+    page.createVote(PollType.MAJORITY);
+    expect(navigate).toHaveBeenLastCalledWith(['/votes', 'create'], {
+      queryParams: expect.objectContaining({ committee_uid: 'group-1', poll_type: PollType.MAJORITY }),
+    });
 
     page.createSurvey();
     expect(navigate).toHaveBeenLastCalledWith(['/surveys', 'create'], { queryParams: expect.objectContaining({ committee_uid: 'group-1' }) });
@@ -281,7 +393,7 @@ describe('GroupDetailComponent', () => {
     probeCommittee.mockReturnValue(fresh);
     const page = create({ writer: true });
 
-    state(page).createVote();
+    state(page).createVote(PollType.GENERIC);
     current = { ...base, uid: 'group-2', writer: true } as Committee;
     paramMap.next(convertToParamMap({ id: 'group-2' }));
     TestBed.tick();
@@ -311,7 +423,7 @@ describe('GroupDetailComponent', () => {
     paramMap.next(convertToParamMap({ id: 'tsc' }));
     const page = create({ writer: true, sso_group_name: 'tsc' });
 
-    state(page).createVote();
+    state(page).createVote(PollType.GENERIC);
     paramMap.next(convertToParamMap({ id: 'group-1' }));
     TestBed.tick();
     fresh.next({ ...base, writer: true });

@@ -124,7 +124,7 @@
             </span>
           } @else if (companyEmailsNoCompanyAccount()) {
             <span class="mt-1 truncate text-xs text-gray-500" data-testid="person-detail-drawer-email-no-company-account">
-              Company emails aren't available for CDP companies
+              Company emails aren't available for non-member companies
             </span>
           } @else if (companyEmailsNoIdentity()) {
             <span class="mt-1 truncate text-xs text-gray-500" data-testid="person-detail-drawer-email-no-identity"> Emails aren't shown on this page </span>
@@ -222,7 +222,7 @@
              waiting on the roles fetch; only its own loading/error show, never the activity fetch's. -->
         @if (drawer.isCdp()) {
           <p class="py-6 text-center text-sm text-gray-500" data-testid="person-detail-drawer-key-contacts-cdp-unavailable">
-            Key contacts aren't available for CDP companies.
+            Key contacts aren't available for non-member companies.
           </p>
         } @else if (drawer.keyContactsLoading()) {
           <div class="flex flex-col gap-4 py-2" data-testid="person-detail-drawer-key-contacts-loading">

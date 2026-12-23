@@ -41,6 +41,8 @@ router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(re
 // The setup and status reads are blocked too (`blockDuringImpersonation` refuses every method): they carry the target's confirmation number, a check-in credential.
 router.get('/:slug/register/setup', blockDuringImpersonation, (req, res, next) => registrationController.getSetup(req, res, next));
 router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
+router.post('/:slug/register/on-behalf', blockDuringImpersonation, (req, res, next) => registrationController.registerOnBehalf(req, res, next));
+router.post('/:slug/register/discount-check', blockDuringImpersonation, (req, res, next) => registrationController.checkDiscount(req, res, next));
 router.get('/:slug/register/status/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.getStatus(req, res, next));
 router.delete('/:slug/register/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.cancel(req, res, next));
 // Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.

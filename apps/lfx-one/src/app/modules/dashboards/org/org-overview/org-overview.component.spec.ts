@@ -160,7 +160,7 @@ describe('OrgOverviewComponent for a CDP company', () => {
     }).compileComponents();
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
-    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     const fixture = TestBed.createComponent(OrgOverviewComponent);
     await fixture.whenStable();
     fixture.detectChanges();

@@ -267,6 +267,32 @@ describe('MeetingService public meeting passcode transport', () => {
   });
 });
 
+describe('MeetingService.getPublicPastMeeting include (#6979)', () => {
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn(() => of({}));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('sends no include by default', () => {
+    service.getPublicPastMeeting('past-1').subscribe();
+
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('/public/api/meetings/past/past-1');
+    expect(options.params).toBeUndefined();
+  });
+
+  it('asks for the hosts alone when requested', () => {
+    service.getPublicPastMeeting('past-1', 'hosts').subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual({ include: 'hosts' });
+  });
+});
+
 describe('MeetingService.removeMyMeetingRegistration', () => {
   let service: MeetingService;
   let del: ReturnType<typeof vi.fn>;
@@ -402,6 +428,20 @@ describe('MeetingService removed-registration state', () => {
 
     service.clearRemovalIfReinvited('mtg-1', ['reg-new']);
     expect(service.removedRegistrationMeetingIds().has('mtg-1')).toBe(true);
+  });
+
+  // A drawer reopened on a reconciled date must not trust its list row's cached counts (#6979).
+  it('records past meetings whose participants changed, for the rest of the session', () => {
+    const before = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+    const after = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+
+    expect(before.size).toBe(0);
+    expect(after.has('mtg-1-1700000000000')).toBe(true);
+    expect(after.has('mtg-2-1700000000000')).toBe(false);
+    // Marking again keeps the same set, so readers do not re-run.
+    expect(service.changedPastMeetingIds()).toBe(after);
   });
 });
 
@@ -955,8 +995,17 @@ describe('MeetingService project meetings home fetchers', () => {
     expect(get.mock.calls[0][0]).toBe('/api/meetings');
     expect(params().get('tags')).toBe('project_uid:project-1');
     expect(params().get('page_size')).toBe('1000');
-    expect(params().get('include')).toBe('viewer_rsvp,attendance');
+    expect(params().get('include')).toBe('viewer_rsvp');
     expect(params(1).get('page_token')).toBe('next');
+  });
+
+  it('reads organizer counts for the listed meetings in one request', async () => {
+    const data = { 'm-1': { occurrences: {} } };
+    get.mockReturnValueOnce(of({ data }));
+
+    await expect(firstValueFrom(service.getMeetingRsvpSummaries(['m-1', 'm-2']))).resolves.toBe(data);
+    expect(get.mock.calls[0][0]).toBe('/api/meetings/rsvp-summaries');
+    expect(params().get('meeting_ids')).toBe('m-1,m-2');
   });
 
   it('propagates a failed upcoming page so the page can show its error', async () => {

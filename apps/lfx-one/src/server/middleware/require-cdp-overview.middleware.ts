@@ -6,6 +6,7 @@ import {
   CDP_COMPANY_ID_PATTERN,
   CDP_OVERVIEW_COMPANY_LOCALS_KEY,
   CDP_VIEW_OUTCOME_LOCALS_KEY,
+  ORG_TRAINING_PAGE_VIEW,
   ORG_TRAINING_PEOPLE_VIEW,
   ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM,
 } from '@lfx-one/shared/constants';
@@ -21,8 +22,9 @@ const cdpCompanyService = new CdpCompanyService();
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
- * the Projects page and the People page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
- * names and which check authorizes it:
+ * the Projects, People, Code Contributions, Company Profile, Events, Training & Certification, Meetings and Groups
+ * pages. Each is keyed by a company id the caller supplies, and the id's shape decides which company it names and which
+ * check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
  *   account handler, exactly as before;
@@ -97,20 +99,67 @@ export function cdpPeopleByOrgUidParam(handler: RequestHandler): RequestHandler 
   return cdpKeyGate((req) => req.params['orgUid'], 'people', handler);
 }
 
+/** The resolver for `/api/orgs/:orgUid/lens/contributions`, the Code Contributions page, keyed by the `:orgUid` path parameter. */
+export function cdpContributionsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'contributions', handler);
+}
+
+/** The resolver for `/api/orgs/uid/:uid` and `/api/orgs/uid/:uid/addresses`, the Company Profile reads, keyed by the `:uid` path parameter. */
+export function cdpProfileByUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['uid'], 'profile', handler);
+}
+
+/** The resolver for the Events page reads, keyed by the `:accountId` or `:orgUid` path parameter its route names. */
+export function cdpEventsByParam(param: 'accountId' | 'orgUid', handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params[param], 'events', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/kpi`, the Meetings page's headline counts, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsKpiByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/spend`, the Meetings page's breakdowns, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsSpendByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/influence`, the Meetings page's influence rows, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsInfluenceByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/groups`, the Groups page, keyed by the `:orgUid` path parameter. */
+export function cdpGroupsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'groups', handler);
+}
+
+/** The page a CDP training read comes from: People → Trainees (`?view=people`), Training & Certification (`?view=training`), else the Overview. */
+function cdpTrainingView(req: Request): Extract<CdpAccountPageKey, 'people' | 'training' | 'overview'> {
+  const view = getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM);
+  if (view === ORG_TRAINING_PEOPLE_VIEW) return 'people';
+  return view === ORG_TRAINING_PAGE_VIEW ? 'training' : 'overview';
+}
+
 /**
- * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile and by the People → Trainees cards:
- * the Trainees tab asks for its people-list view (`?view=people`), anything else is the Overview's read.
+ * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile, the People → Trainees cards and the
+ * Training & Certification page. All three answer the same figures from one handler; the view (`?view=people`,
+ * `?view=training`, else the Overview) only names the page for the view log.
  */
-export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, people: RequestHandler): RequestHandler {
-  const isPeopleView = (req: Request): boolean => getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM) === ORG_TRAINING_PEOPLE_VIEW;
+export function cdpTrainingStatsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], cdpTrainingView, handler);
+}
+
+/** The resolver for the other `/api/orgs/:orgUid/lens/training/*` reads: People → Trainees asks with `?view=people`, the Training & Certification page without. */
+export function cdpTrainingByOrgUidParam(handler: RequestHandler): RequestHandler {
   return cdpKeyGate(
     (req) => req.params['orgUid'],
-    (req) => (isPeopleView(req) ? 'people' : 'overview'),
-    (req, res, next) => (isPeopleView(req) ? people : overview)(req, res, next)
+    (req) => (cdpTrainingView(req) === 'people' ? 'people' : 'training'),
+    handler
   );
 }
 
-/** The CDP company the key resolver admitted for this request (Overview, Projects or People). Throws when the resolver did not run: a handler is never reached without it. */
+/** The CDP company the key resolver admitted for this request (any of the pages above). Throws when the resolver did not run: a handler is never reached without it. */
 export function cdpOverviewCompanyOf(res: Response): CdpOverviewCompany {
   const company = res.locals[CDP_OVERVIEW_COMPANY_LOCALS_KEY] as CdpOverviewCompany | undefined;
   if (!company) {

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { isPlatformBrowser } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, ElementRef, inject, input, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
@@ -15,12 +15,12 @@ import { TooltipModule } from 'primeng/tooltip';
  * A past meeting artifact's button (recording, transcript or AI summary).
  * @description Organizers get a split control: the main action joined to an ellipsis that opens a
  * menu with the artifact's delete. Everyone else gets the plain button. A deleted artifact keeps a
- * disabled button whose tooltip says the organizer deleted it; an organizer also gets a Restore button
- * beside it for a recording or transcript (an AI summary cannot be restored).
+ * disabled button whose tooltip says the organizer deleted it; for a recording or transcript the
+ * organizer keeps the ellipsis too, and its menu offers the restore (an AI summary cannot be restored).
  */
 @Component({
   selector: 'lfx-meeting-artifact-actions',
-  imports: [ButtonComponent, MenuComponent, TooltipModule],
+  imports: [ButtonComponent, MenuComponent, NgTemplateOutlet, TooltipModule],
   templateUrl: './meeting-artifact-actions.component.html',
   host: { class: 'flex', '[class.w-full]': 'fluid()' },
 })
@@ -64,7 +64,8 @@ export class MeetingArtifactActionsComponent {
   protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected readonly deletedTooltip: Signal<string> = computed(() => getPastMeetingArtifactDeletedTooltip(this.kind()));
   protected readonly restorable: Signal<boolean> = computed(() => this.canRestore() && isPastMeetingArtifactRestorable(this.kind()));
-  protected readonly restoreLabel: Signal<string> = computed(() => `Restore ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun}`);
+  /** The ellipsis shows while its menu has an action: the restore once the artifact is deleted, the delete before that. */
+  protected readonly hasMenu: Signal<boolean> = computed(() => (this.deleted() ? this.restorable() : this.canDelete()));
   protected readonly moreLabel: Signal<string> = computed(() => `More ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun} actions`);
   protected readonly menuItems: Signal<MenuItem[]> = this.initMenuItems();
 
@@ -94,15 +95,29 @@ export class MeetingArtifactActionsComponent {
   }
 
   private initMenuItems(): Signal<MenuItem[]> {
-    return computed(() => [
-      {
-        label: `Delete ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun}`,
-        icon: 'fa-light fa-trash-can',
-        styleClass: 'text-red-500',
-        automationId: `meeting-artifact-actions-delete-${this.kind()}`,
-        command: () => this.deleteRequested.emit(this.kind()),
-      },
-    ]);
+    return computed(() => {
+      const kind = this.kind();
+      const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+      if (this.deleted()) {
+        return [
+          {
+            label: `Restore ${noun}`,
+            icon: 'fa-light fa-rotate-left',
+            automationId: `meeting-artifact-actions-restore-${kind}`,
+            command: () => this.restoreRequested.emit(kind),
+          },
+        ];
+      }
+      return [
+        {
+          label: `Delete ${noun}`,
+          icon: 'fa-light fa-trash-can',
+          styleClass: 'text-red-500',
+          automationId: `meeting-artifact-actions-delete-${kind}`,
+          command: () => this.deleteRequested.emit(kind),
+        },
+      ];
+    });
   }
 
   /** Viewport-relative `left` for a right-aligned panel, clamped inside the gutter on both sides. */

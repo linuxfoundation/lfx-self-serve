@@ -36,6 +36,8 @@ vi.mock('../controllers/event-service-registration.controller', () => ({
   EventServiceRegistrationController: class {
     public getSetup = registrationHandler;
     public register = registrationHandler;
+    public registerOnBehalf = registrationHandler;
+    public checkDiscount = registrationHandler;
     public getStatus = registrationHandler;
     public cancel = registrationHandler;
   },
@@ -146,6 +148,8 @@ describe('events router — native registration while impersonating', () => {
     ['GET', '/api/events/summit/register/setup'],
     ['GET', '/api/events/summit/register/status/reg-1'],
     ['POST', '/api/events/summit/register'],
+    ['POST', '/api/events/summit/register/on-behalf'],
+    ['POST', '/api/events/summit/register/discount-check'],
     ['DELETE', '/api/events/summit/register/reg-1'],
   ])('refuses %s %s while impersonating, without reaching the controller', async (method, path) => {
     const res = await fetch(`${baseUrl}${path}`, { method });
@@ -158,6 +162,8 @@ describe('events router — native registration while impersonating', () => {
     ['GET', '/api/events/summit/register/setup'],
     ['GET', '/api/events/summit/register/status/reg-1'],
     ['POST', '/api/events/summit/register'],
+    ['POST', '/api/events/summit/register/on-behalf'],
+    ['POST', '/api/events/summit/register/discount-check'],
     ['DELETE', '/api/events/summit/register/reg-1'],
   ])('serves %s %s when not impersonating', async (method, path) => {
     impersonatingStub = false;

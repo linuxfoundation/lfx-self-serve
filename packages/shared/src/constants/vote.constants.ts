@@ -9,7 +9,9 @@ import type {
   VoteDetailTab,
   VoteDetailTabOption,
   VoteListGroupKey,
+  VoteListOutcomeResultTag,
   VoteParticipationStatusFilter,
+  VotePendingChanges,
   VotePollTypeFilterOption,
   VoteSortOption,
   VoteSummaryOutcomeDisplay,
@@ -69,6 +71,53 @@ export const VOTE_DEADLINE_URGENT_HOURS = 24;
 
 /** An open vote's deadline label turns amber below this many days left (#6220). */
 export const VOTE_DEADLINE_SOON_DAYS = 3;
+
+/**
+ * States of the votes list's next-step banner (#6223). The manager states are ordered: closing soon, drafts, results ready (#7445),
+ * then all quiet. The Me lens uses the two ME_ states only.
+ */
+export const VOTE_NEXT_STEP_KIND = {
+  ME_PENDING: 'me-pending',
+  ME_CAUGHT_UP: 'me-caught-up',
+  CLOSING_SOON: 'closing-soon',
+  DRAFTS: 'drafts',
+  RESULTS_READY: 'results-ready',
+  ALL_QUIET: 'all-quiet',
+  SUMMARY_ERROR: 'summary-error',
+} as const;
+
+/** Fixed copy of the votes list's next-step banner (#6223); counts, names and deadlines are filled in by the banner. */
+export const VOTE_NEXT_STEP_COPY = {
+  START_VOTING: 'Start voting',
+  NEXT_UP_PREFIX: 'Next up:',
+  CAUGHT_UP_HEADING: "You're all caught up",
+  CAUGHT_UP_DETAIL: 'Nothing open is waiting for your ballot.',
+  CLOSING_SOON_MISSING_VOTERS: 'are still missing voters',
+  NOT_VOTED: "haven't voted",
+  REMIND_VOTERS: 'Remind voters',
+  EXTEND: 'Extend',
+  DRAFTS_HEADING_ONE: "1 draft hasn't been sent to voters",
+  DRAFTS_HEADING_MANY_SUFFIX: "drafts haven't been sent to voters",
+  DRAFTS_OLDEST_PREFIX: 'Oldest:',
+  REVIEW_DRAFTS: 'Review drafts',
+  RESULTS_READY_HEADING_PREFIX: 'Results are ready for',
+  RESULTS_CLOSED_HEADING_SUFFIX: 'closed recently',
+  RESULTS_HELD_NOTE: '(results pending)',
+  SEE_RESULTS: 'See results',
+  ALL_QUIET_HEADING: 'No open vote needs attention',
+  SUMMARY_ERROR_HEADING: "We couldn't load what needs your attention",
+  SUMMARY_ERROR_DETAIL: 'The list below still works.',
+  RETRY: 'Retry',
+} as const;
+
+/** A closed vote's results stay on a manager's next-step banner for this many days after it closed (#7445), as a rolling window. */
+export const VOTE_RESULTS_READY_DAYS = 7;
+
+/**
+ * How many recently closed votes the next-step banner names, and asks outcomes for (#7445). The banner's sentence is written
+ * for two names, so changing this also means changing `resultsDetailParts` in the banner component.
+ */
+export const VOTE_NEXT_STEP_NAMED_RESULTS = 2;
 
 /** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
 export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
@@ -137,6 +186,65 @@ export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
 
 /** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
 export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
+
+/**
+ * State of one closed vote's outcome for the redesigned votes list (#6221): `final` (tag and tally set), `held` (a
+ * pseudo-anonymous vote's results are still held) or `unavailable` (not ended, no access, or the read failed).
+ */
+export const VOTE_LIST_OUTCOME_STATE = {
+  FINAL: 'final',
+  HELD: 'held',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * Server verdict classification of a closed vote's list outcome (#6221): Passed or Did not pass for a single-question Majority
+ * Yes/No vote; for a single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise;
+ * Decided for every other method and for multi-question votes. `GET /api/votes/outcomes` sends the first three on `final`
+ * entries. The next-step banner words the tag after a closed vote's name (#7445, `VOTE_NEXT_STEP_OUTCOME_TEXT`); the votes-list
+ * rows don't render it (#7338): they show only the tally, and derive Results pending from a `held` entry. `PENDING` is never
+ * sent; it names that held state for the type.
+ */
+export const VOTE_LIST_OUTCOME_TAG = {
+  PASSED: 'passed',
+  DID_NOT_PASS: 'did_not_pass',
+  DECIDED: 'decided',
+  PENDING: 'pending',
+} as const;
+
+/** How the next-step banner words a closed vote's outcome after its name (#7445). */
+export const VOTE_NEXT_STEP_OUTCOME_TEXT: Readonly<Record<VoteListOutcomeResultTag, string>> = {
+  [VOTE_LIST_OUTCOME_TAG.PASSED]: 'passed',
+  [VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS]: 'did not pass',
+  [VOTE_LIST_OUTCOME_TAG.DECIDED]: 'decided',
+};
+
+/** Pill label of a closed votes-list row whose results are still held (#6221). Final results show no verdict pill (#7338). */
+export const VOTE_LIST_RESULTS_PENDING_LABEL = 'Results pending';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer voted (#6221). */
+export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer did not vote (#6221). */
+export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
+
+/** Rows-per-page options of the votes list. The largest one also sets {@link VOTE_LIST_OUTCOMES_MAX}, so a full page always fits one outcomes request (#7344). */
+export const VOTE_LIST_ROWS_PER_PAGE_OPTIONS: number[] = [10, 25, 50];
+
+/** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
+export const VOTE_LIST_OUTCOMES_MAX = Math.max(...VOTE_LIST_ROWS_PER_PAGE_OPTIONS);
+
+/** Time budget of one whole `GET /api/votes/outcomes` request (#7344): about twice the estimated time to read a healthy full page. */
+export const VOTE_LIST_OUTCOMES_BUDGET_MS = 10_000;
+
+/** Time budget of one vote's reads inside an outcomes request (#7344): above the p99 of the vote read alone. A voter's reads run one after another (the vote, one or two invitation lookups, the results), so a slow but healthy vote can also run out of time. */
+export const VOTE_LIST_OUTCOME_READ_BUDGET_MS = 5_000;
+
+/** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */
+export const VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY = 2;
+
+/** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
+export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
 
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
@@ -235,6 +343,30 @@ export const RECENTLY_OPENED_VOTE_TTL_MS = 30 * 1000;
  * Polling stops once the index reports the count or the RECENTLY_OPENED_VOTE_TTL_MS carrier expires.
  */
 export const VOTE_INVITATION_COUNT_REFRESH_MS = 10 * 1000;
+
+/**
+ * Silent re-fetch interval of the votes summary behind a vote manager's next-step banner (#6223).
+ * @description The summary lists only votes already inside the closing-soon window when fetched, so a page left open re-reads it to
+ * pick up votes that have entered the window since.
+ */
+export const VOTE_NEXT_STEP_SUMMARY_REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * How long a vote manager's next-step banner leaves its next close time out after an extend on the page (#6223), before it silently
+ * re-reads the votes summary.
+ * @description The index can still report the extended vote's old deadline as the summary's next close, and the summary does not say
+ * which vote that next close belongs to, so the banner shows none until a summary read this long after the extend lands.
+ */
+export const VOTE_NEXT_STEP_EXTEND_SETTLE_MS = 10 * 1000;
+
+/** No extend or close made on the page yet, and no votes summary read (#7445). */
+export const VOTE_PENDING_CHANGES_EMPTY: VotePendingChanges = {
+  extendedEndTimes: new Map(),
+  extendSettlesAtMs: 0,
+  closedVotes: new Map(),
+  closedDeadlinesSinceSummary: [],
+  lastSummary: null,
+};
 
 /** Reminder reads/sends reject an inactive poll with this state-conflict code. */
 export const VOTE_REMINDER_INACTIVE = 'VOTE_REMINDER_INACTIVE';

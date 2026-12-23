@@ -3,18 +3,6 @@
 
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
-export function notPastDateValidator(today: Date): ValidatorFn {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = control.value as Date | null;
-    if (!value) return null;
-
-    const date = new Date(value);
-    date.setHours(0, 0, 0, 0);
-
-    return date.getTime() < today.getTime() ? { pastDate: true } : null;
-  };
-}
-
 /**
  * Validates a 12-hour time string (e.g. "11:59 PM") — format and range (hour 1-12, minute 0-59).
  * Empty values pass so Validators.required owns the empty message. Free-typed time-picker input

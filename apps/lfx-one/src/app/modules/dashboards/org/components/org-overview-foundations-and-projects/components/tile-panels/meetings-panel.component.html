@@ -1,0 +1,60 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-tile-panel-shell
+  heading="Meetings This Week"
+  [subtitle]="data.companyName + ' · this week'"
+  icon="fa-light fa-calendar"
+  iconClass="bg-gray-200 text-gray-600"
+  [total]="total"
+  [definition]="definition"
+  [chips]="chips"
+  footerLabel="View all on Meetings page"
+  [footerLink]="data.footerLink">
+  @if (allRows.length > 0) {
+    <h3 class="text-sm font-semibold text-gray-900">By foundation</h3>
+    <lfx-ui-search-input placeholder="Search foundations" ariaLabel="Search foundations" [(value)]="search" />
+    <div class="flex items-center gap-2 text-xs text-gray-600">
+      <span>Sort by</span>
+      <button
+        type="button"
+        class="rounded px-2 py-1 hover:bg-gray-100"
+        [class.font-semibold]="sort() === 'meetings'"
+        [attr.aria-pressed]="sort() === 'meetings'"
+        (click)="sort.set('meetings')">
+        Meetings
+      </button>
+      <button
+        type="button"
+        class="rounded px-2 py-1 hover:bg-gray-100"
+        [class.font-semibold]="sort() === 'name'"
+        [attr.aria-pressed]="sort() === 'name'"
+        (click)="sort.set('name')">
+        Name
+      </button>
+    </div>
+    @if (foundations().length === 0) {
+      <lfx-ui-empty-state heading="No foundations match" description="Try a different search." size="small" />
+    }
+    <ul class="flex flex-col divide-y divide-gray-100" data-testid="meetings-panel-list">
+      @for (row of foundations(); track row.foundationId) {
+        <li class="flex items-center gap-3 py-3" [attr.data-testid]="'meetings-panel-row-' + row.foundationSlug">
+          @if (row.foundationLogoUrl) {
+            <img [src]="row.foundationLogoUrl" alt="" class="h-8 w-8 flex-shrink-0 rounded object-contain" />
+          } @else {
+            <span
+              class="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded bg-gray-100 text-xs font-medium text-gray-600"
+              aria-hidden="true"
+              >{{ row.foundationName.charAt(0) }}</span
+            >
+          }
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-sm font-medium text-gray-900">{{ row.foundationName }}</span>
+            <span class="text-xs text-gray-500">{{ row.summary }}</span>
+          </div>
+          <span class="text-sm font-semibold text-gray-900">{{ row.counts.total | number }}</span>
+        </li>
+      }
+    </ul>
+  }
+</lfx-tile-panel-shell>

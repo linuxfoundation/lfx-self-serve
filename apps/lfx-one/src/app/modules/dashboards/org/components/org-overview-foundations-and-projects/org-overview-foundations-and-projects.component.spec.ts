@@ -1,20 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE } from '@lfx-one/shared/constants';
-import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsResponse } from '@lfx-one/shared/interfaces';
+import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsResponse, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { PlausibleService } from '@services/plausible.service';
 import { Observable, of, throwError } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
@@ -59,6 +63,7 @@ function response(projects: OrgLensFoundationProject[]): OrgLensFoundationsAndPr
 }
 
 const employeeView = signal(false);
+const getGovernanceRoles = () => of({ boardMembers: 1, committeeMembers: 2, total: 3 });
 
 async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>> {
   TestBed.resetTestingModule();
@@ -70,8 +75,14 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
         provide: AccountContextService,
         useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }) },
       },
-      { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)) } },
-      { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+      { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)), getGovernanceRoles } },
+      {
+        provide: OrgLensNavigationService,
+        useValue: {
+          orgLensLink: (...segments: string[]) => ['/company', ...segments],
+          companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+        },
+      },
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
       { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
@@ -167,12 +178,14 @@ describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns',
     const fixture = await render([project('k8s')]);
 
     expect(headers(fixture)).toEqual(['Foundation', 'Board Member', 'Committee Member']);
+    expect(fixture.nativeElement.querySelector('caption')?.textContent).toContain('each active foundation’s own committees, excluding subprojects');
   });
 
   it('keeps the role, voting and governance columns outside the all employee view', async () => {
     const fixture = await render([project('k8s')]);
 
     expect(headers(fixture)).toEqual(['Foundation', 'Company Role', 'Voting Status', 'Governance Participation']);
+    expect(fixture.nativeElement.querySelector('caption')).toBeNull();
   });
 });
 
@@ -204,8 +217,14 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
           provide: AccountContextService,
           useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1' }) },
         },
-        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
-        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects, getGovernanceRoles } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', ...segments],
+            companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+          },
+        },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
         { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
         { provide: PlausibleService, useValue: { trackEvent } },
@@ -213,7 +232,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
     }).compileComponents();
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
-    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -269,7 +288,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family
             }),
           },
         },
-        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects, getGovernanceRoles } },
         {
           provide: OrgLensNavigationService,
           useValue: {
@@ -334,5 +353,212 @@ describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family
     await renderSection(() => throwError(() => new Error('boom')));
 
     expect(reportSection).toHaveBeenCalledExactlyOnceWith(ZETA.key, null);
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles', () => {
+  const company = (key: string, kind: OrgOverviewCompany['kind'] = 'account'): OrgOverviewCompany => ({
+    kind,
+    key,
+    lensKey: key,
+    name: key,
+    membershipTier: null,
+    engagementMeasured: true,
+  });
+  const selected = signal(company('alpha'));
+  const counts = { boardMembers: 1, committeeMembers: 0, total: 1 };
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    employeeView.set(false);
+    selected.set(company('alpha'));
+    TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: OrgOverviewCompanyService, useValue: { company: selected } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', ...segments],
+            companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+          },
+        },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    employeeView.set(false);
+    http.verify();
+  });
+
+  function renderSection(rollUpKey?: string) {
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    if (rollUpKey) fixture.componentRef.setInput('company', company(rollUpKey));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const foundations = (key: string) => http.expectOne(`/api/orgs/${key}/lens/foundations-and-projects`);
+  const governance = (key: string) => http.expectOne({ method: 'GET', url: `/api/orgs/${key}/lens/governance-roles` });
+  const tile = (fixture: ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>): HTMLElement =>
+    fixture.nativeElement.querySelector('[data-testid$="-tile-governance"]');
+
+  it('reads counts alongside foundations and only loads named seats when opened, without replacing the people total', async () => {
+    const fixture = renderSection();
+    const request = governance('alpha');
+    expect(request.request.cache).toBe('no-store');
+    expect(request.request.transferCache).toBe(false);
+    foundations('alpha').flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE);
+    request.flush(counts);
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    http.expectNone((req) => req.url.includes('/lens/people/'));
+
+    tile(fixture).click();
+    await fixture.whenStable();
+    const seat = { person: { firstName: 'Ada', lastName: 'L', fullName: 'Ada L', email: 'ada@example.com' }, foundationName: 'F', committeeName: 'C' };
+    http.expectOne('/api/orgs/alpha/lens/people/board-members').flush({
+      assignments: [
+        { ...seat, seatId: 'a' },
+        { ...seat, seatId: 'b' },
+      ],
+    });
+    http.expectOne('/api/orgs/alpha/lens/people/committee-members').flush({ assignments: [] });
+    await fixture.whenStable();
+    const drawer = TestBed.inject(OverlayContainer).getContainerElement();
+    expect(drawer.querySelector('[data-testid="tile-panel-total"]')?.textContent?.trim()).toBe('2');
+    expect(drawer.querySelector('[data-testid="governance-panel-list"]')?.textContent).toContain('Ada L');
+    expect(tile(fixture).querySelector('[data-testid$="-total"]')?.textContent?.trim()).toBe('1');
+    employeeView.set(true);
+    await fixture.whenStable();
+    expect(drawer.querySelector('[data-testid="governance-panel-list"]')).toBeNull();
+    expect(tile(fixture).textContent).toContain('Not available');
+  });
+
+  it('makes no governance or People request in employee view', () => {
+    employeeView.set(true);
+    const fixture = renderSection();
+    foundations('alpha').flush(response([]));
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Not available');
+    expect(tile(fixture).querySelector('button')).toBeNull();
+    expect(tile(fixture).tagName).not.toBe('BUTTON');
+    http.expectNone((req) => req.url.includes('/lens/'));
+  });
+
+  it('keeps the table and withholds counts and retry when the seat read is denied', () => {
+    const fixture = renderSection();
+    foundations('alpha').flush(response([]));
+    governance('alpha').flush({}, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('table')).not.toBeNull();
+    expect(tile(fixture).textContent).toContain('Not available');
+    expect(tile(fixture).textContent).not.toMatch(/\d/);
+    expect(tile(fixture).querySelector('button')).toBeNull();
+  });
+
+  it('shows the governance count even if foundations fail', () => {
+    const fixture = renderSection();
+    governance('alpha').flush(counts);
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    foundations('alpha').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    expect(fixture.nativeElement.querySelector('[data-testid$="tile-projects"]')).toBeNull();
+  });
+
+  it('discards settled and in-flight counts when switching companies', () => {
+    const fixture = renderSection();
+    foundations('alpha').flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE);
+    governance('alpha').flush(counts);
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    selected.set(company('beta'));
+    fixture.detectChanges();
+    foundations('beta').flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE);
+    const pending = governance('beta');
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Loading');
+    expect(tile(fixture).textContent).not.toContain('Board members (1)');
+    selected.set(company('gamma'));
+    fixture.detectChanges();
+    expect(pending.cancelled).toBe(true);
+    foundations('gamma').flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE);
+    governance('gamma').flush({ boardMembers: 0, committeeMembers: 3, total: 3 });
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Committee individuals (3)');
+  });
+
+  it('shows empty foundations independently, gives a CDP read 20 seconds and retries just the tile', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    selected.set(company('solo', 'cdp'));
+    const fixture = renderSection();
+    const pending = governance('solo');
+    foundations('solo').flush({ ...ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE, membership: { available: false, reason: 'no-linked-account' } });
+    vi.advanceTimersByTime(19_999);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No foundations or projects yet.');
+    expect(tile(fixture).textContent).toContain('Loading');
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(pending.cancelled).toBe(true);
+    expect(tile(fixture).textContent).toContain('Not available');
+    tile(fixture).click();
+    fixture.detectChanges();
+    governance('solo').flush(counts);
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    expect(tile(fixture).getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it('admits only visible roll-up sections, releasing all three stalled slots after 10 seconds', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const visibility = new Map<Element, (visible: boolean) => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private target!: Element;
+        public constructor(private readonly notify: (entries: { isIntersecting: boolean }[]) => void) {}
+        public observe(target: Element): void {
+          this.target = target;
+          visibility.set(target, (isIntersecting) => this.notify([{ isIntersecting }]));
+        }
+        public disconnect(): void {
+          visibility.delete(this.target);
+        }
+      }
+    );
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const sections = keys.map(renderSection);
+    keys.forEach((key) => foundations(key).flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE));
+    http.expectNone((req) => req.url.endsWith('/governance-roles'));
+    for (const section of sections.slice(0, 7)) visibility.get(section.nativeElement)!(true);
+    const stalled = keys.slice(0, 3).map(governance);
+    visibility.get(sections[3].nativeElement)!(false);
+    vi.advanceTimersByTime(9_999);
+    http.expectNone((req) => req.url.endsWith('/governance-roles'));
+    vi.advanceTimersByTime(1);
+    for (const [i, request] of stalled.entries()) {
+      sections[i].detectChanges();
+      expect(request.cancelled).toBe(true);
+      expect(tile(sections[i]).textContent).toContain('Not available');
+    }
+    for (const key of ['e', 'f', 'g']) governance(key).flush(counts);
+    http.expectNone((req) => req.url.endsWith('/governance-roles'));
+    visibility.get(sections[3].nativeElement)!(true);
+    governance('d').flush(counts);
+    sections[3].detectChanges();
+    expect(tile(sections[3]).textContent).toContain('Board members (1)');
   });
 });

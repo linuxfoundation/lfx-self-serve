@@ -1,23 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION, googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleDemandGenVideoSeedSource } from '../interfaces/campaign.interface';
+import { googleBriefBusinessNames } from './campaign-google-business-name.utils';
+import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-cta.utils';
 import { googleDisplayLongHeadlineFallbacks, googleImageAdHeadlineSource, googlePerformanceMaxLongHeadlineSource } from './campaign-google-brief-check.utils';
 
-/**
- * The brief's call to action as the Demand Gen video ad sends it (#7092): the value from
- * {@link GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION} whose value or label matches it, ignoring case and treating spaces,
- * underscores and hyphens alike, so "Learn More", "learn-more" and "LEARN_MORE" all give `LEARN_MORE`. Anything off
- * the list, such as the generator's "Register" that Google refused, gives '' and the field stays on none.
- */
-export function googleDemandGenVideoCallToAction(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const key = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text)).replace(/[\s_-]+/g, ' ');
-  const wanted = key(value);
-  if (wanted === '') return '';
-  return GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION.find((option) => key(option.value) === wanted || key(option.label) === wanted)?.value ?? '';
-}
+// Re-exported so callers of the seed keep one import; the matcher lives in a leaf module (#7388).
+export { googleDemandGenVideoCallToAction };
 
 /**
  * The lines the Implement tab fills a Demand Gen video ad from (#7092), from the brief's Demand Gen copy
@@ -30,7 +20,7 @@ export function googleDemandGenVideoCallToAction(value: unknown): string {
  *   display ad builds from the event ({@link googleDisplayLongHeadlineFallbacks}), because the video ad needs one. Those
  *   are added only when the brief has headlines, long headlines or descriptions of its own;
  * - descriptions: Demand Gen, then Search;
- * - the Demand Gen business name, and its call to action when the video ad's list has it
+ * - the business names to try ({@link googleBriefBusinessNames}: Demand Gen's, then the Search block's), and the call to action when the video ad's list has it
  *   ({@link googleDemandGenVideoCallToAction}), both only beside such copy.
  */
 export function googleDemandGenVideoSeedSource(
@@ -56,7 +46,7 @@ export function googleDemandGenVideoSeedSource(
     headlines,
     longHeadlines: hasCopy ? [...longHeadlines, ...googleDisplayLongHeadlineFallbacks(event)] : [],
     descriptions,
-    businessName: hasCopy ? demandGen?.['business_name'] : undefined,
+    businessNames: hasCopy ? googleBriefBusinessNames(demandGen, search) : [],
     callToAction: hasCopy ? googleDemandGenVideoCallToAction(demandGen?.['call_to_action']) : '',
   };
 }

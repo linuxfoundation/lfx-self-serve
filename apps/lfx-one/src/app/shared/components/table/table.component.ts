@@ -49,6 +49,8 @@ export class TableComponent implements AfterContentInit {
   public readonly value = input<any[]>([]);
   public readonly columns = input<any[]>([]);
   public readonly dataKey = input<string>('');
+  /** PrimeNG row identity; a caller whose row objects are rebuilt on edit passes one so row DOM (and input focus) survives. */
+  public readonly rowTrackBy = input<(index: number, row: any) => unknown>((_index, row) => row);
 
   // Styling properties
   public readonly style = input<Record<string, any> | null | undefined>(undefined);

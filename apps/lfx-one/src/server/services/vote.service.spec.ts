@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_READ_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -29,6 +32,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import type {
+  ApiRequestOptions,
   CreateVoteResponseRequest,
   IndexedVote,
   IndexedVoteResponse,
@@ -62,6 +66,7 @@ const {
   addAccessToResources,
   checkSingleAccessStrict,
   assertVoteWrite,
+  getVoteWriteAccess,
   sendEmail,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
@@ -80,6 +85,7 @@ const {
   addAccessToResources: vi.fn(async (_req: unknown, resources: unknown[]) => resources),
   checkSingleAccessStrict: vi.fn(async () => false),
   assertVoteWrite: vi.fn(),
+  getVoteWriteAccess: vi.fn<(...args: unknown[]) => Promise<Map<string, boolean>>>(async () => new Map()),
   sendEmail: vi.fn(),
 }));
 
@@ -94,15 +100,30 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const { getVoteQuorumProgress, isVoteBelowQuorumClosingSoon } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-quorum.utils')>(
     '@lfx-one/shared/utils/vote-quorum.utils'
   );
+  // The real #6223 next-step collector, so the summary's closing-soon list follows the banner's rule.
+  const { collectVoteSummaryAttention, toVoteAwaitingVotesSummary } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-next-step.utils')>(
+    '@lfx-one/shared/utils/vote-next-step.utils'
+  );
+  // The real #7445 follow-ups collector, so the summary's drafts and recent closes follow the banner's rules.
+  const { collectVoteSummaryFollowUps } =
+    await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list.utils')>('@lfx-one/shared/utils/vote-list.utils');
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
+  // The real #6221 list-outcome builder, so the outcomes route is tested against the rule the list shows.
+  const { buildVoteListOutcome, countVoteListOutcomeStates } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list-outcome.utils')>(
+    '@lfx-one/shared/utils/vote-list-outcome.utils'
+  );
   return {
     buildVoteGroupFilterClauses,
+    buildVoteListOutcome,
+    collectVoteSummaryAttention,
+    collectVoteSummaryFollowUps,
     computeIsFoundation,
     compareVotesByRecency,
     sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
+    countVoteListOutcomeStates,
     getVoteQuorumProgress,
     isVoteBelowQuorumClosingSoon,
     isVoteClosingSoon,
@@ -115,6 +136,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     partitionVoteSummaryRecipients,
     sortCommentResponsesByRecency: vi.fn((responses: unknown[]) => responses),
     sortCommentResponsesByText,
+    toVoteAwaitingVotesSummary,
   };
 });
 vi.mock('./logger.service', () => ({
@@ -150,7 +172,7 @@ vi.mock('./email.service', () => ({
     public sendEmail = sendEmail;
   },
 }));
-vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite }));
+vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, getVoteWriteAccess }));
 vi.mock('../helpers/entity-project-enrichment.helper', () => ({
   fetchEntityProject,
   toEntityProjectFields,
@@ -1335,6 +1357,230 @@ describe('VoteService', () => {
     });
   });
 
+  describe('getVoteOutcomes (#6221)', () => {
+    const [WRITER_UID, VOTER_UID, OTHER_UID] = ['v-outcome-writer', 'v-outcome-voter', 'v-outcome-other'];
+    const invitedRow = { uid: 'vr-outcome', vote_uid: VOTER_UID, voter_removed: false };
+    const endedVote = (uid: string, overrides: Record<string, unknown> = {}) => ({
+      ...voteFixture,
+      uid,
+      status: 'ended',
+      poll_type: PollType.GENERIC,
+      pseudo_anonymity: false,
+      poll_questions: [{ question_id: 'q-1' }],
+      ...overrides,
+    });
+    const countResults = (overrides: Record<string, unknown> = {}) => ({
+      poll_results: [
+        {
+          question: {
+            question_id: 'q-1',
+            prompt: 'Pick one',
+            type: 'single_choice',
+            choices: [
+              { choice_id: 'c-a', choice_text: 'Option A' },
+              { choice_id: 'c-b', choice_text: 'Option B' },
+            ],
+          },
+          generic_choice_votes: [
+            { choice_id: 'c-a', vote_count: 3, percentage: 75 },
+            { choice_id: 'c-b', vote_count: 1, percentage: 25 },
+          ],
+        },
+      ],
+      comment_results: [{ prompt: { prompt_id: 'p-1', prompt: 'Why?' }, responses: [{ comment_text: 'Synthetic comment' }] }],
+      num_recipients: 5,
+      num_votes_cast: 4,
+      num_abstained: 0,
+      poll_end_time: '2026-10-10T18:00:00Z',
+      ...overrides,
+    });
+    const finalEntry = (uid: string) => ({ uid, state: 'final', tag: 'decided', tally: 'Winner: Option A' });
+    const unavailable = (uid: string) => ({ uid, state: 'unavailable', tag: null, tally: null });
+    /** Routes each vote's lookup and results read by uid; an Error value is thrown. */
+    const mockVotes = (byUid: Record<string, { vote: unknown; results: unknown }>) =>
+      proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string) => {
+        const uid = path.split('/')[2];
+        const value = path.endsWith('/results') ? byUid[uid].results : byUid[uid].vote;
+        if (value instanceof Error) throw value;
+        return value;
+      });
+    const writers = (...uids: string[]) => new Map([WRITER_UID, VOTER_UID, OTHER_UID].map((uid) => [uid, uids.includes(uid)]));
+
+    beforeEach(() => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(invitedRow as never);
+    });
+
+    it('checks writer access once for every uid and returns compact outcomes in request order', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() },
+      });
+
+      const response = await service.getVoteOutcomes(req, [VOTER_UID, WRITER_UID]);
+
+      expect(getVoteWriteAccess).toHaveBeenCalledTimes(1);
+      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes', { deadlineAt: expect.any(Number) });
+      expect(response).toEqual({ outcomes: [finalEntry(VOTER_UID), finalEntry(WRITER_UID)] });
+      expect(JSON.stringify(response)).not.toContain('Synthetic comment');
+      // Only the non-writer goes through the invitation gate.
+      expect(service.getMyVoteResponse).toHaveBeenCalledTimes(1);
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTER_UID, { deadlineAt: expect.any(Number) });
+    });
+
+    it('reads held pseudo-anonymous results as held', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { pseudo_anonymity: true }), results: countResults({ results_held: true }) } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [{ uid: WRITER_UID, state: 'held', tag: null, tally: null }] });
+    });
+
+    it('marks a vote the results gate refuses as unavailable, logged at DEBUG', async () => {
+      vi.mocked(service.getMyVoteResponse).mockResolvedValue(null);
+      mockVotes({ [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [VOTER_UID])).toEqual({ outcomes: [unavailable(VOTER_UID)] });
+      expect(proxyRequest.mock.calls.some(([, , path]) => String(path).endsWith('/results'))).toBe(false);
+      expect(logger.debug).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: VOTER_UID, status_code: 403 });
+      expect(logger.warning).not.toHaveBeenCalled();
+    });
+
+    it('reads an ended named vote with no per-question results like one with no votes cast', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID, { poll_type: PollType.MAJORITY }), results: countResults({ poll_results: [], num_votes_cast: 0 }) },
+      });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({
+        outcomes: [{ uid: WRITER_UID, state: 'final', tag: 'did_not_pass', tally: 'No votes cast' }],
+      });
+    });
+
+    it("marks a writer's vote that has not ended as unavailable", async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { status: 'active' }), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [unavailable(WRITER_UID)] });
+    });
+
+    it('keeps the rest of the batch when one vote fails, logging that vote at WARN', async () => {
+      const upstream = new MicroserviceError('Upstream failed', 500, 'UPSTREAM_ERROR', { operation: 'get_vote_results' });
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID, OTHER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [OTHER_UID]: { vote: endedVote(OTHER_UID), results: upstream },
+      });
+
+      expect(await service.getVoteOutcomes(req, [OTHER_UID, WRITER_UID])).toEqual({ outcomes: [unavailable(OTHER_UID), finalEntry(WRITER_UID)] });
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: OTHER_UID, err: upstream });
+    });
+
+    it('fails the whole request with a 503 when writer access cannot be verified', async () => {
+      getVoteWriteAccess.mockRejectedValue(new MicroserviceError('Access unavailable', 503, 'ACCESS_CHECK_UNAVAILABLE'));
+
+      await expect(service.getVoteOutcomes(req, [WRITER_UID])).rejects.toMatchObject({ statusCode: 503, code: 'ACCESS_CHECK_UNAVAILABLE' });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    describe('time budget (#7344)', () => {
+      const START = new Date('2026-12-22T12:00:00Z').getTime();
+      /** An upstream read that never answers: like the API client, it is aborted at the deadline it was given, and hangs for good without one. */
+      const hang = (options?: ApiRequestOptions) =>
+        new Promise<never>((_resolve, reject) => {
+          const { deadlineAt } = options ?? {};
+          if (deadlineAt === undefined) return;
+          setTimeout(() => reject(new MicroserviceError('Request timed out', 408, 'TIMEOUT')), Math.max(0, deadlineAt - Date.now()));
+        });
+      /** The request options (eighth `proxyRequest` argument) of every upstream call so far. */
+      const sentOptions = () => proxyRequest.mock.calls.map((call) => call[7] as ApiRequestOptions | undefined);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(START);
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it('answers at the deadline with every vote unavailable, in order, when every read hangs', async () => {
+        const uids = Array.from({ length: 50 }, (_, i) => `v-hung-${i}`);
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation((...args: unknown[]) => hang(args[7] as ApiRequestOptions));
+        let settledAt = 0;
+        const pending = service.getVoteOutcomes(req, uids).finally(() => {
+          settledAt = Date.now();
+        });
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOMES_BUDGET_MS);
+
+        expect(settledAt).toBe(START + VOTE_LIST_OUTCOMES_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: uids.map(unavailable) });
+        const attempted = VOTE_LIST_OUTCOMES_CONCURRENCY * (VOTE_LIST_OUTCOMES_BUDGET_MS / VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        const skippedLogs = vi.mocked(logger.warning).mock.calls.filter(([, , , metadata]) => metadata && 'skipped_count' in metadata);
+        expect(skippedLogs.map(([, , , metadata]) => metadata)).toEqual([
+          { budget_ms: VOTE_LIST_OUTCOMES_BUDGET_MS, vote_count: 50, skipped_count: 50 - attempted },
+        ]);
+        // One line per attempted vote plus the skipped-count line, never one per skipped vote.
+        expect(logger.warning).toHaveBeenCalledTimes(attempted + 1);
+      });
+
+      it('gives up on one hung vote without holding up the others', async () => {
+        const uids = Array.from({ length: 12 }, (_, i) => `v-page-${i}`);
+        const [hungUid, ...healthyUids] = uids;
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation(async (...args: unknown[]) => {
+          const path = String(args[2]);
+          const uid = path.split('/')[2];
+          if (uid === hungUid) return hang(args[7] as ApiRequestOptions);
+          return path.endsWith('/results') ? countResults() : endedVote(uid);
+        });
+        const pending = service.getVoteOutcomes(req, uids);
+
+        await vi.advanceTimersByTimeAsync(0);
+        // Every other vote is read while the first one is still hanging.
+        const readPaths = proxyRequest.mock.calls.map(([, , path]) => path);
+        expect(readPaths).toEqual(expect.arrayContaining(healthyUids.map((uid) => `/votes/${uid}/results`)));
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: [unavailable(hungUid), ...healthyUids.map(finalEntry)] });
+      });
+
+      it("bounds every upstream call of a writer's and a voter's vote by the per-vote and request deadlines", async () => {
+        vi.mocked(service.getMyVoteResponse).mockRestore();
+        getUsernameFromAuth.mockResolvedValue('spec-user');
+        getEffectiveEmail.mockReturnValue('spec-user@example.org');
+        fetchAllQueryResources.mockImplementation(async (_req: unknown, fetchPage: () => Promise<QueryServiceResponse<unknown>>) =>
+          (await fetchPage()).resources.map((resource) => resource.data)
+        );
+        getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string, _method: unknown, query?: { filters: string[] }) => {
+          // Only the legacy `poll_id` lookup finds the invitation, so both index reads run.
+          if (path === '/query/resources') {
+            return { resources: query?.filters.includes(`poll_id:${VOTER_UID}`) ? [{ data: { uid: 'vr-1', poll_id: VOTER_UID, username: 'spec-user' } }] : [] };
+          }
+          return path.endsWith('/results') ? countResults() : endedVote(path.split('/')[2]);
+        });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID, VOTER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID), finalEntry(VOTER_UID)] });
+
+        expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [WRITER_UID, VOTER_UID], 'get_vote_outcomes', {
+          deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS,
+        });
+        // Writer: vote and results. Voter: vote, two index reads, results.
+        expect(sentOptions()).toEqual(Array.from({ length: 6 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOME_READ_BUDGET_MS })));
+      });
+
+      it('counts a slow access check against the same request deadline', async () => {
+        getVoteWriteAccess.mockImplementation(async () => {
+          vi.setSystemTime(START + VOTE_LIST_OUTCOMES_BUDGET_MS - 1000);
+          return writers(WRITER_UID);
+        });
+        mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() } });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID)] });
+        expect(sentOptions()).toEqual(Array.from({ length: 2 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS })));
+      });
+    });
+  });
+
   // The votes table's canonical edit links depend on this enrichment — pin the getProjectsByIds
   // wiring so a mapping regression cannot pass while rows silently fall back to flat URLs.
   describe('getVotes', () => {
@@ -1407,6 +1653,15 @@ describe('VoteService', () => {
           closing_soon: 2,
           as_of: '2026-10-09T12:00:00.000Z',
           below_quorum_closing_soon: [],
+          closing_soon_awaiting_votes: [],
+          // The index rows carry no counts, so the open vote closing tomorrow is closing soon with unknown counts (#6223).
+          closing_soon_unknown_counts: 1,
+          closing_soon_unmanaged: 0,
+          open_turnout: { responses: 0, invited: 0 },
+          next_close_time: '2026-10-10T12:00:00Z',
+          // The draft fails the writer check, and the ended vote's future deadline is no trusted closure (#7445).
+          draft_votes: [],
+          recently_closed_votes: [],
         });
         expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           parent: `project:${PROJECT_UID}`,
@@ -1468,9 +1723,17 @@ describe('VoteService', () => {
         try {
           const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
 
-          // One writer check, on the below-quorum candidates only.
+          // One writer check, on the union of the below-quorum, closing-soon (#6223) and recently closed (#7445) candidates, in drained order.
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
-          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual(['later-risk', 'sooner-risk', 'viewer-risk']);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'later-risk',
+            'met',
+            'sooner-risk',
+            'viewer-risk',
+            'no-quorum',
+            'plurality',
+            'ended',
+          ]);
           expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');
           expect(summary.below_quorum_closing_soon).toEqual([
             { uid: 'sooner-risk', name: 'Steering Election', end_time: at(HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 9 },
@@ -1487,13 +1750,129 @@ describe('VoteService', () => {
         try {
           scan([majority('risk', HOUR_MS, 1, 10)]);
           addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
-          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          // The dropped candidate is still tallied anonymously, so the banner never calls the scope all quiet (#6223).
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 1,
+          });
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
 
           addAccessToResources.mockClear();
-          scan([majority('met', HOUR_MS, 9, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
-          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          scan([majority('all-voted', HOUR_MS, 10, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 0,
+          });
           expect(addAccessToResources).not.toHaveBeenCalled();
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('names every voting type closing soon with missing voters, for writers only, with quorum wording only below quorum (#6223)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        scan([
+          majority('ranked', 30 * HOUR_MS, 3, 8, { poll_type: PollType.INSTANT_RUNOFF_VOTE, quorum_percentage: undefined, end_time_timezone: 'Europe/Berlin' }),
+          majority('below', HOUR_MS, 1, 10),
+          majority('met', 2 * HOUR_MS, 6, 10),
+          majority('plurality', 3 * HOUR_MS, 4, 5, { poll_type: PollType.GENERIC, quorum_percentage: undefined }),
+          majority('viewer', 4 * HOUR_MS, 1, 10, { poll_type: PollType.GENERIC }),
+          majority('all-voted', 5 * HOUR_MS, 10, 10),
+          majority('unknown', 6 * HOUR_MS, 1, 10, { total_voting_request_invitations: undefined }),
+          majority('passed', -HOUR_MS, 1, 10),
+          majority('draft', HOUR_MS, 1, 10, { status: PollStatus.DISABLED }),
+        ]);
+        addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+          resources.map((row) => ({ ...(row as object), writer: (row as { uid: string }).uid !== 'viewer' }))
+        );
+        try {
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          // 'passed' is still a below-quorum candidate (#6781 counts an overdue open vote), but never a closing-soon one.
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'ranked',
+            'below',
+            'met',
+            'plurality',
+            'viewer',
+            'passed',
+            'draft',
+          ]);
+          const entry = (uid: string, offsetMs: number, responses: number, invited: number, needed: number | null) => ({
+            uid,
+            name: 'Steering Election',
+            end_time: at(offsetMs),
+            responses,
+            invited,
+            not_responded: invited - responses,
+            votes_needed_for_quorum: needed,
+          });
+          expect(summary.closing_soon_awaiting_votes).toEqual([
+            entry('below', HOUR_MS, 1, 10, 4),
+            entry('met', 2 * HOUR_MS, 6, 10, null),
+            entry('plurality', 3 * HOUR_MS, 4, 5, null),
+            { ...entry('ranked', 30 * HOUR_MS, 3, 8, null), end_time_timezone: 'Europe/Berlin' },
+          ]);
+          // Turnout counts every open vote with known counts (viewer-only, fully voted and overdue ones included); next close is the earliest future one.
+          expect(summary.open_turnout).toEqual({ responses: 26, invited: 63 });
+          expect(summary.next_close_time).toBe(at(HOUR_MS));
+          // 'unknown' closes in the window with no invited count, so the banner must not call the scope all quiet.
+          expect(summary.closing_soon_unknown_counts).toBe(1);
+          // 'viewer' closes soon with missing voters but fails the writer check: unnamed, yet tallied so the banner never says all quiet.
+          expect(summary.closing_soon_unmanaged).toBe(1);
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('lists managed drafts and votes closed in the last 7 days from the one writer check, counting early closes from their close (#7445)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        const DAY_MS = 24 * HOUR_MS;
+        const draft = (uid: string, extra: Partial<IndexedVote>) => majority(uid, 30 * DAY_MS, 0, 0, { status: PollStatus.DISABLED, ...extra });
+        const ended = (uid: string, offsetMs: number, extra: Partial<IndexedVote> = {}) =>
+          majority(uid, offsetMs, 5, 10, { status: PollStatus.ENDED, ...extra });
+        const rows = [
+          draft('draft-new', { last_modified_time: at(-DAY_MS), creation_time: at(-20 * DAY_MS) }),
+          draft('draft-old', { creation_time: at(-6 * DAY_MS) }),
+          draft('viewer-draft', { creation_time: at(-9 * DAY_MS) }),
+          ended('scheduled', -3 * DAY_MS),
+          ended('early', 10 * DAY_MS, { early_end_time: at(-DAY_MS) }),
+          ended('early-expired', -DAY_MS, { early_end_time: at(-8 * DAY_MS) }),
+          ended('expired', -7 * DAY_MS),
+          ended('viewer-closed', -HOUR_MS),
+        ];
+        try {
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+            resources.map((row) => ({ ...(row as object), writer: !(row as { uid: string }).uid.startsWith('viewer') }))
+          );
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'draft-new',
+            'draft-old',
+            'viewer-draft',
+            'scheduled',
+            'early',
+            'viewer-closed',
+          ]);
+          expect(summary.draft_votes).toEqual([
+            { uid: 'draft-old', name: 'Steering Election', saved_at: at(-6 * DAY_MS) },
+            { uid: 'draft-new', name: 'Steering Election', saved_at: at(-DAY_MS) },
+          ]);
+          expect(summary.recently_closed_votes).toEqual([
+            { uid: 'early', name: 'Steering Election', closed_at: at(-DAY_MS) },
+            { uid: 'scheduled', name: 'Steering Election', closed_at: at(-3 * DAY_MS) },
+          ]);
+
+          // A failed check marks every row unwritable, so nothing is named.
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ draft_votes: [], recently_closed_votes: [] });
         } finally {
           vi.restoreAllMocks();
         }

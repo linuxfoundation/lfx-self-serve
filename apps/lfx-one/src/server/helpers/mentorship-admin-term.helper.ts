@@ -18,8 +18,8 @@ const parseIsoDate = (value: unknown, field: string, operation: string): string 
 /**
  * Validates the body of a term create or edit: a name of 1 to `MENTORSHIP_TERM_NAME_MAX` characters once trimmed and four
  * ISO dates in order: application start <= application end, application start < start <= end, and application end no
- * later than the end month. The application window runs from the start of its first UTC day to the end of its last, so it
- * may open and close on one date, and it may run into the term but must open before it. The term runs from the start of
+ * later than the end month. The application window runs from 00:00 UTC on its first date until its last date has ended in
+ * UTC−12, so it may open and close on one date, and it may run into the term but must open before it. The term runs from the start of
  * its start date to the end of its end month, so it may start and end in one month. Upstream checks the window's end on
  * the timestamps the BFF sends; failing here keeps the bad request off the wire. The name is never logged.
  */

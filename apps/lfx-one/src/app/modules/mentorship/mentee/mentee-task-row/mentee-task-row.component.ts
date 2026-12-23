@@ -19,7 +19,7 @@ import {
   isMentorshipMenteeUpdatableTaskStatus,
   isMentorshipTaskPastDue,
   mentorshipMenteeTaskStatusFields,
-  mentorshipTaskDueCutoffMs,
+  mentorshipDeadlineCutoffMs,
   normalizeMentorshipMenteeTaskStatus,
 } from '@lfx-one/shared/utils';
 import { MenteeTaskStatusService } from '@modules/mentorship/services/mentee-task-status.service';
@@ -42,7 +42,7 @@ import { concat, defer, Observable, of, switchMap, timer } from 'rxjs';
  * row holds Submitted until the refresh that follows carries it. A submitted task can go back to In Progress until the
  * reviewer completes it. A stored file can be viewed or downloaded; it can be replaced until the reviewer completes
  * the task, and removed only while the task is not submitted, as upstream allows.
- * Once a task is past due (the end of its due date's UTC day), Submitted and every file change are closed.
+ * Once a task is past due (its due date has ended in UTC−12), Submitted and every file change are closed.
  * The row re-reads the clock whenever the due date changes and again at its cutoff, so a page left open
  * across it locks without a reload.
  */
@@ -197,7 +197,7 @@ export class MenteeTaskRowComponent {
     if (!isPlatformBrowser(this.platformId)) {
       return signal(Date.now()).asReadonly();
     }
-    const cutoff = computed(() => mentorshipTaskDueCutoffMs(this.task().dueDate));
+    const cutoff = computed(() => mentorshipDeadlineCutoffMs(this.task().dueDate));
     // A new cutoff re-reads the clock and re-arms the timer from it, never from the time the row was built.
     return toSignal(toObservable(cutoff).pipe(switchMap((ms) => this.clockUntil(ms))), { initialValue: Date.now() });
   }

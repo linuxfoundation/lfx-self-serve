@@ -68,6 +68,14 @@ describe('CampaignAdStrengthPanelComponent (#7137)', () => {
     expect(text('implementation-ad-strength-empty-c-1')).toBe('Google lists no live ads for this campaign.');
   });
 
+  it("shows each ad's policy approval and says when Google disapproved one (#7398)", () => {
+    getCampaignAdStrength.mockReturnValue(of({ ...READ, ads: [{ ...READ.ads[0], approval_status: 'DISAPPROVED', review_status: 'REVIEWED' }] }));
+    click();
+    expect(text('implementation-ad-approval-ad-11-101')).toBe('Disapproved');
+    expect(text('implementation-ad-approval-overall-c-1')).toBe('Google approval: Disapproved');
+    expect(text('implementation-ad-disapproved-c-1')).toContain('Google disapproved 1 ad');
+  });
+
   it("shows a failed read as an error with campaign-service's 409 sentence, never as a rating", () => {
     getCampaignAdStrength.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 409, error: { error: 'the campaign belongs to a different ad account', code: 'CONFLICT' } }))

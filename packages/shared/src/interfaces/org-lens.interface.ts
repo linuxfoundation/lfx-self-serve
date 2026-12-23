@@ -68,6 +68,11 @@ export interface OrgOverviewCompany {
   lensKey: string;
   name: string;
   membershipTier: string | null;
+  /**
+   * False only for a CDP company the engagement credit layer never credits records to: its Meetings and Groups pages
+   * are "Not available" there, not an empty page. An account company is always measured.
+   */
+  engagementMeasured: boolean;
 }
 
 /** One project row inside a foundation's inline-detail table; sorted by commits DESC on the wire. */
@@ -111,8 +116,28 @@ export interface OrgLensFoundationRow {
     boardMember: boolean;
     committeeMember: boolean;
   };
+  /** Meetings this week on the foundation by type; zero on Outside LF rows. These add up to the Meetings This Week tile. Absent is the same as zero. */
+  meetingsThisWeek?: OrgLensMeetingTypeCounts;
   projects: OrgLensFoundationProject[];
 }
+
+/** Meetings by type, as the Meetings This Week tile and each foundation row carry them. */
+export interface OrgLensMeetingTypeCounts {
+  total: number;
+  board: number;
+  technical: number;
+  marketing: number;
+  workingGroup: number;
+  other: number;
+}
+
+export interface OrgLensGovernanceRoles {
+  total: number;
+  boardMembers: number;
+  committeeMembers: number;
+}
+
+export type OrgLensGovernanceRolesState = { status: 'off' | 'loading' | 'error' } | { status: 'ready'; counts: OrgLensGovernanceRoles };
 
 export interface OrgLensFoundationsStatStrip {
   foundations: {
@@ -127,11 +152,6 @@ export interface OrgLensFoundationsStatStrip {
     contributing: number;
     participating: number;
     silent: number;
-  };
-  governanceRoles: {
-    total: number;
-    boardMembers: number;
-    committeeMembers: number;
   };
   meetingsThisWeek: {
     total: number;
@@ -162,6 +182,118 @@ export interface OrgLensFoundationsSectionState {
   status: OrgLensFoundationsSectionStatus;
   data: OrgLensFoundationsAndProjectsResponse | null;
 }
+
+/** The four Foundations and Projects stat-strip tiles; each opens a right-side detail panel. */
+export type OrgLensTilePanelKind = 'foundations' | 'projects' | 'governance' | 'meetings';
+
+/** What a tile panel is opened with: the figures already on screen, so a panel's header is the tile's own number. */
+export interface OrgLensTilePanelData {
+  companyName: string;
+  /** The key the `/api/orgs/:orgUid/lens/*` reads take: the org uid, or a CDP company's CDP id. */
+  lensKey: string;
+  isCdp: boolean;
+  strip: OrgLensFoundationsStatStrip;
+  rows: OrgLensFoundationRow[];
+  /** Router commands of the panel footer's destination page; `null` where that page is hidden or does not exist for the company. */
+  footerLink: string[] | null;
+  /** Base router commands of the company's projects page (a project's slug is appended); `null` where there is none (a CDP company). */
+  projectLinkBase: string[] | null;
+}
+
+/** One row of the Foundations panel: a member foundation, which is what the Foundations tile counts. */
+export interface OrgLensFoundationPanelRow {
+  foundationId: string;
+  foundationName: string;
+  foundationSlug: string;
+  foundationLogoUrl: string | null;
+  tier: string;
+  tierClass: MembershipTierClass;
+  votingStatus: string;
+  boardSeat: boolean;
+}
+
+/** One row of the Meetings panel: a foundation with meetings scheduled this week, which is what the Meetings This Week tile counts. */
+export interface OrgLensMeetingPanelRow {
+  foundationId: string;
+  foundationName: string;
+  foundationSlug: string;
+  foundationLogoUrl: string | null;
+  counts: OrgLensMeetingTypeCounts;
+  /** The meetings by type, for example "3 Board · 2 Working Group". */
+  summary: string;
+}
+
+/** One row of the Projects panel: a project of the company on one foundation, which is what the Projects tile counts. */
+export interface OrgLensProjectPanelRow {
+  key: string;
+  projectId: string;
+  projectSlug: string;
+  projectName: string;
+  foundationName: string;
+  influence: ProjectInfluenceBucket;
+  isLfProject: boolean;
+  /** `null` for a non-LF project or unavailable roles: shown as a dash, never zero. */
+  maintainers: number | null;
+  contributors: number;
+  commits: number;
+  /** Router commands to the project's Company Lens page; `null` for a non-LF project or where the page is hidden. */
+  link: string[] | null;
+}
+
+/** One row of the Governance Roles panel: one committee seat. */
+export interface OrgLensGovernancePanelRow {
+  key: string;
+  personKey: string;
+  personName: string;
+  foundationName: string;
+  committeeName: string;
+  role: string;
+  votingStatus: string;
+  kind: 'Board' | 'Committee';
+}
+
+/** One count chip of a tile panel header; the chips of a panel sum to its total. */
+export interface OrgLensTilePanelChip {
+  label: string;
+  count: number;
+}
+
+/** One tile of the Foundations and Projects stat strip as rendered. */
+export interface OrgLensStatTile {
+  kind: OrgLensTilePanelKind;
+  label: string;
+  total: number | null;
+  /** Shows the "Not available" tag beside the number. */
+  notAvailable: boolean;
+  detail: string;
+  /** The tile button's accessible name, which says when the figure is a fallback. */
+  ariaLabel: string;
+  icon: string;
+  iconClass: string;
+  borderClass: string;
+  openable: boolean;
+}
+
+/** One person of the Governance Roles panel with their seats, when the panel groups by person. */
+export interface OrgLensGovernancePersonGroup {
+  personKey: string;
+  personName: string;
+  seats: OrgLensGovernancePanelRow[];
+}
+
+export type OrgLensGovernancePanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; seats: OrgLensGovernancePanelRow[] };
+
+/** The sorts of the Governance Roles panel. */
+export type OrgLensGovernancePanelSort = 'person' | 'foundation';
+
+/** The sorts of the Projects panel. */
+export type OrgLensProjectsPanelSort = 'commits' | 'contributors' | 'name';
+
+/** The sorts of the Foundations panel. */
+export type OrgLensFoundationsPanelSort = 'name' | 'tier';
+
+/** The sorts of the Meetings panel. */
+export type OrgLensMeetingsPanelSort = 'meetings' | 'name';
 
 /** Where an Overview involvement card's panel links: a Company Lens page and the query that selects the tab or filter behind its number. */
 export interface OrgOverviewCardLink {

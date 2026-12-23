@@ -13,6 +13,8 @@ export interface OrgTrainingGroupEmployee {
   readonly contactId: string;
   readonly name: string;
   readonly jobTitle: string | null;
+  /** False for a learner with no name (a CDP company's, names only): the row opens no person. Absent means it does. */
+  readonly openable?: boolean;
 }
 
 /** Employee row with presentation fields pre-baked for template rendering (avoids method calls in template). */

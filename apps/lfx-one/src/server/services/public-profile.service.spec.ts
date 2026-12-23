@@ -231,6 +231,16 @@ describe('projectPublicProfile', () => {
     expect(projected.basic?.avatarUrl).toBe('https://cdn.example.com/avatars/jane.doe');
   });
 
+  it('still derives basic.avatarUrl when the artifact carries an empty basic block (Personal information off upstream)', () => {
+    // user-service always serializes `basic` (a non-pointer struct), as `{}` when the owner's personalInfo switch is off.
+    // The help text promises only that name, title, company, About me and links hide; an LFX-uploaded photo still shows.
+    process.env['CDN_URL_PREFIX'] = 'https://cdn.example.com/';
+    const projected = projectPublicProfile({ isPublic: true, basic: {} }, 'jane.doe');
+    expect(projected.basic?.avatarUrl).toBe('https://cdn.example.com/avatars/jane.doe');
+    expect(projected.basic?.Name).toBeUndefined();
+    expect(projected.basic?.LinkedInID).toBeUndefined();
+  });
+
   it('omits basic.avatarUrl when no username is passed (e.g. unit-testing projection in isolation)', () => {
     process.env['CDN_URL_PREFIX'] = 'https://cdn.example.com/';
     const projected = projectPublicProfile({ basic: { Name: 'Jane' } });

@@ -30,9 +30,19 @@ describe('redditDraftFields', () => {
     customAudiences: { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] },
     targetingExclusions: { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] },
     subCountryGeoTargets: ['US-CA', '662'],
+    excludedSubCountryGeoTargets: ['US-TX'],
+    targetingSearchNames: {},
+    bidStrategy: { strategy: 'costCap', amount: 2.5 },
     demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
     editedTargetingLists: { subreddits: ['kubernetes'], interests: ['technology_v3'] },
+    editedKeywords: ['service mesh'],
+    editedGeoTargets: ['GB'],
     delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
+    postOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS', trafficGoal: 'CLICKS' },
+    eventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
+    negativeKeywords: ['jobs'],
+    adGroupBudgets: { enabled: true, communitiesUsd: 20 },
+    spendCapUsd: 300,
     editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
 
@@ -59,19 +69,30 @@ describe('redditDraftFields', () => {
       redditExcludedSubreddits: ['politics'],
       redditExcludedGeoTargets: ['CA'],
       redditSubCountryGeoTargets: ['US-CA', '662'],
+      redditExcludedSubCountryGeoTargets: ['US-TX'],
+      redditBidStrategy: { strategy: 'costCap', amount: 2.5 },
       redditDemographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
       redditEditedSubreddits: ['kubernetes'],
       redditEditedInterests: ['technology_v3'],
+      redditEditedKeywords: ['service mesh'],
+      redditEditedGeoTargets: ['GB'],
       redditBudgetType: 'daily',
       redditPlacements: ['FEED'],
       redditPlatforms: ['DESKTOP', 'MOBILE_WEB'],
       redditExpandTargeting: false,
+      redditPostOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS', trafficGoal: 'CLICKS' },
+      redditEventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
+      redditNegativeKeywords: ['jobs'],
+      redditAdGroupBudgets: { enabled: true, communitiesUsd: 20 },
+      redditSpendCapUsd: 300,
       redditEditedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
     });
   });
 
-  it('leaves unedited subreddits, interests and variants out, so the brief re-seeds them', () => {
-    const fields = redditDraftFields({ ...state, editedTargetingLists: null, editedVariants: null });
+  it('leaves unedited subreddits, interests, keywords, countries and variants out, so the brief re-seeds them', () => {
+    const fields = redditDraftFields({ ...state, editedTargetingLists: null, editedKeywords: null, editedGeoTargets: null, editedVariants: null });
+    expect(fields).not.toHaveProperty('redditEditedKeywords');
+    expect(fields).not.toHaveProperty('redditEditedGeoTargets');
     expect(fields).not.toHaveProperty('redditEditedSubreddits');
     expect(fields).not.toHaveProperty('redditEditedInterests');
     expect(fields).not.toHaveProperty('redditEditedVariants');
@@ -91,6 +112,29 @@ describe('redditDraftFields', () => {
 
   it('leaves the regions, cities and DMAs out until one is added, so an unused draft is unchanged', () => {
     expect(redditDraftFields({ ...state, subCountryGeoTargets: [] })).not.toHaveProperty('redditSubCountryGeoTargets');
+  });
+
+  it('round-trips the picked names (D24) for the locations and interests still held, dropping a removed pick', () => {
+    const names = { 'US-CA': 'California · region', technology_v3: 'Technology', 'US-TX': 'Texas · region' };
+    const fields = redditDraftFields({ ...state, targetingSearchNames: names });
+    expect(fields.redditTargetingSearchNames).toEqual({ 'US-CA': 'California · region', technology_v3: 'Technology' });
+    expect(redditDraftRestore(fields).targetingSearchNames).toEqual({ 'US-CA': 'California · region', technology_v3: 'Technology' });
+    expect(redditDraftFields({ ...state, targetingSearchNames: { 'US-TX': 'Texas · region' } })).not.toHaveProperty('redditTargetingSearchNames');
+  });
+
+  it.each<[string, number | null, number | 'unreadable' | undefined]>([
+    ['a cap', 300, 300],
+    ['no cap', null, undefined],
+    // A box holding text that is not a number ("1e") is held through the round-trip, never read as no cap.
+    ['a box that does not read as a number', Number.NaN, 'unreadable'],
+  ])('round-trips the spend cap (cs#902): %s', (_name, spendCapUsd, stored) => {
+    const fields = redditDraftFields({ ...state, spendCapUsd });
+    expect(fields.redditSpendCapUsd).toBe(stored);
+    expect(redditDraftRestore(fields).spendCapUsd).toBe(spendCapUsd ?? undefined);
+  });
+
+  it('leaves the target cost or cost cap out until one is chosen (D11)', () => {
+    expect(redditDraftFields({ ...state, bidStrategy: { strategy: null, amount: 3 } })).not.toHaveProperty('redditBidStrategy');
   });
 
   it('leaves the gender, languages and schedule out until one is set, so an unused draft is unchanged', () => {
@@ -262,6 +306,26 @@ describe('redditDraftRestore: edited subreddits and interests', () => {
   });
 });
 
+describe('redditDraftRestore: edited keywords (#7419)', () => {
+  it.each<[string, unknown, unknown]>([
+    ['a stored list, keeping only its strings', ['service mesh', 7], ['service mesh']],
+    ['only the keywords the editor would take, trimmed', ['  service  mesh ', '', '<b>', 'k'.repeat(201)], ['service mesh']],
+    ['a cleared list', [], []],
+    ['no key (an older draft), so the seed stands', undefined, undefined],
+  ])('restores %s', (_name, keywords, expected) => {
+    // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
+    expect(redditDraftRestore(draft({ redditEditedKeywords: keywords })).editedKeywords).toEqual(expected);
+  });
+});
+
+// The rules for a restored list are `redditGeoTargetsFromDraft`'s (campaign-reddit-geo-targets.utils.spec.ts); this is the key.
+describe('redditDraftRestore: edited target countries (#7423)', () => {
+  it('restores them from redditEditedGeoTargets, and leaves an older draft to the seed', () => {
+    expect(redditDraftRestore(draft({ redditEditedGeoTargets: ['gb'] })).editedGeoTargets).toEqual(['GB']);
+    expect(redditDraftRestore(draft({})).editedGeoTargets).toBeUndefined();
+  });
+});
+
 // Each key is read on its own; the capability gate is `redditDeliveryInEffect`'s (campaign-reddit-delivery.utils.spec.ts).
 describe('redditDraftRestore: delivery choices', () => {
   const ALL = { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true };
@@ -303,12 +367,21 @@ describe('redditBriefReset', () => {
       objective: DEFAULT_REDDIT_OBJECTIVE,
       videoGoal: '',
       videoPost: { videoAssetId: '', videoBriefId: '', thumbnailAssetId: '', thumbnailBriefId: '' },
+      carouselCards: [],
       conversionEvent: 'PURCHASE',
       customAudiences: { customAudienceIds: [], excludedCustomAudienceIds: [] },
       targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },
       subCountryGeoTargets: [],
+      excludedSubCountryGeoTargets: [],
+      targetingSearchNames: {},
       demographics: { gender: '', languages: [], schedule: [] },
+      bidStrategy: { strategy: null, amount: null },
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
+      postOptions: { allowComments: false, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW', trafficGoal: 'CLICKS' },
+      eventTrackers: [],
+      negativeKeywords: [],
+      adGroupBudgets: { enabled: false, communitiesUsd: null },
+      spendCapUsd: null,
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
       subreddits: [],

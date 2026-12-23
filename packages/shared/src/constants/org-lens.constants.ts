@@ -8,6 +8,7 @@ import type {
   OrgLensMembershipAvailability,
   OrgOverviewCardLink,
 } from '../interfaces/org-lens.interface';
+import type { OrgProfileAccountField, OrgProfileAddressField, OrgProfileFieldState } from '../interfaces/org-selector.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
 export const MEMBERSHIP_TIER_ORDER: MembershipTierClass[] = [
@@ -36,6 +37,46 @@ export const ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT: OrgLensMembershipAvailabilit
 export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG = 'Not available';
 export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP = 'No linked company account';
 
+/** Company Profile copy for fields that belong to a company account. */
+export const ORG_PROFILE_UNAVAILABLE_VALUE = 'Not available';
+export const ORG_PROFILE_NO_LINKED_ACCOUNT_LABEL = 'No linked company account';
+
+/** State of every account-held Company Profile field on an account company's record. */
+export const ORG_PROFILE_ACCOUNT_FIELD_STATES_MEASURED: Record<OrgProfileAccountField, OrgProfileFieldState> = {
+  description: 'measured',
+  website: 'measured',
+  primaryDomain: 'measured',
+  numberOfEmployees: 'measured',
+  industry: 'measured',
+  sector: 'measured',
+  crunchBaseUrl: 'measured',
+  updatedAt: 'measured',
+};
+
+/** State of every account-held Company Profile field on a CDP company's record. */
+export const ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE: Record<OrgProfileAccountField, OrgProfileFieldState> = {
+  description: 'unavailable',
+  website: 'unavailable',
+  primaryDomain: 'unavailable',
+  numberOfEmployees: 'unavailable',
+  industry: 'unavailable',
+  sector: 'unavailable',
+  crunchBaseUrl: 'unavailable',
+  updatedAt: 'unavailable',
+};
+
+/** State of both addresses on an account company's address response. */
+export const ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED: Record<OrgProfileAddressField, OrgProfileFieldState> = {
+  primaryAddress: 'measured',
+  billingAddress: 'measured',
+};
+
+/** State of both addresses on a CDP company's address response: they belong to a company account. */
+export const ORG_PROFILE_ADDRESS_FIELD_STATES_UNAVAILABLE: Record<OrgProfileAddressField, OrgProfileFieldState> = {
+  primaryAddress: 'unavailable',
+  billingAddress: 'unavailable',
+};
+
 /** Empty-shaped Org Lens foundations-and-projects response — placeholder while the wire request resolves. */
 export const ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE: OrgLensFoundationsAndProjectsResponse = {
   accountId: '',
@@ -44,7 +85,6 @@ export const ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE: OrgLensFoundationsAndProjectsR
   statStrip: {
     foundations: { total: 0, breakdown: {} },
     projects: { total: 0, leading: 0, contributing: 0, participating: 0, silent: 0 },
-    governanceRoles: { total: 0, boardMembers: 0, committeeMembers: 0 },
     meetingsThisWeek: { total: 0, board: 0, technical: 0, marketing: 0, workingGroup: 0, other: 0 },
   },
   rows: [],
@@ -157,3 +197,17 @@ export const ORG_LENS_PROJECT_ORG_VALUE_EXCLUDING_COLUMN = 'ORG_VALUE_EXCLUDING_
 
 /** Project Detail's sparkline series (METRIC_KEY) of maintainer roles, drawn on the Maintainer roles card (lfx-self-serve#4605). */
 export const ORG_LENS_PROJECT_MAINTAINER_ROLES_METRIC_KEY = 'maintainer-roles';
+
+/** Page size of the Projects tile panel. */
+export const ORG_LENS_PROJECTS_PANEL_PAGE_SIZE = 50;
+
+/** The dot colour of each influence bucket in the Projects tile panel. */
+export const ORG_LENS_INFLUENCE_DOT_CLASS: Record<'Leading' | 'Contributing' | 'Participating' | 'Silent', string> = {
+  Leading: 'bg-emerald-700',
+  Contributing: 'bg-blue-500',
+  Participating: 'bg-amber-500',
+  Silent: 'bg-gray-400',
+};
+
+/** Names that stand in for a missing one; a seat holder whose name parts are all one of these has no real name. */
+export const ORG_LENS_PLACEHOLDER_SEAT_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;

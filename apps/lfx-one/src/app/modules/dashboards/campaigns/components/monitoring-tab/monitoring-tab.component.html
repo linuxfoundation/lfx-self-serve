@@ -92,24 +92,27 @@
   -->
   <div role="status" aria-live="polite" class="sr-only" data-testid="monitoring-ad-panel-live">{{ adPanelAnnouncement() }}</div>
 
+  <!-- The read window, for every platform's panel: each platform's read sends selectedDays() (#7412). -->
+  <div class="flex items-center gap-2" data-testid="monitoring-date-range">
+    @for (days of dateRangeOptions; track days) {
+      <button
+        type="button"
+        (click)="setDateRange(days)"
+        [attr.aria-pressed]="selectedDays() === days"
+        [class]="
+          selectedDays() === days
+            ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
+            : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
+        "
+        [attr.data-testid]="'monitoring-range-' + days">
+        {{ days }}d
+      </button>
+    }
+  </div>
+
   @if (selectedPlatform() === 'google') {
     <!-- Controls -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2" data-testid="monitoring-date-range">
-        @for (days of dateRangeOptions; track days) {
-          <button
-            type="button"
-            (click)="setDateRange(days)"
-            [class]="
-              selectedDays() === days
-                ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
-                : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
-            "
-            [attr.data-testid]="'monitoring-range-' + days">
-            {{ days }}d
-          </button>
-        }
-      </div>
+    <div class="flex items-center justify-end">
       <div class="flex items-center gap-3">
         @if (pulledAt()) {
           <span class="text-xs text-gray-400" data-testid="monitoring-pulled-at">Last pulled: {{ pulledAt() }}</span>
@@ -223,7 +226,7 @@
         have rendered an outage as four measured zeros.
       -->
       @if (googleKpisView(); as kpis) {
-        <div class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="monitoring-kpis">
+        <div class="grid grid-cols-2 gap-4" [class]="kpis.conversionValue !== null ? 'md:grid-cols-7' : 'md:grid-cols-5'" data-testid="monitoring-kpis">
           <div class="rounded-lg border border-gray-200 bg-white p-4">
             <p class="text-xs font-medium text-gray-500">Impressions</p>
             <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-impressions">{{ kpis.impressions }}</p>
@@ -249,6 +252,17 @@
             <p class="text-xs font-medium text-gray-500">Conversions</p>
             <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-conversions">{{ kpis.conversions }}</p>
           </div>
+          @if (kpis.conversionValue !== null) {
+            <!-- #7398: only when campaign-service reported a value; an unreported one is no tile, never 0. -->
+            <div class="rounded-lg border border-gray-200 bg-white p-4">
+              <p class="text-xs font-medium text-gray-500">Conv. value</p>
+              <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-conversion-value">{{ kpis.conversionValue }}</p>
+            </div>
+            <div class="rounded-lg border border-gray-200 bg-white p-4">
+              <p class="text-xs font-medium text-gray-500">ROAS</p>
+              <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-roas">{{ kpis.roas ?? '—' }}</p>
+            </div>
+          }
         </div>
         @if (googleTotalsNote(); as note) {
           <p class="text-xs text-gray-500" data-testid="google-totals-note">{{ note }}</p>
@@ -271,13 +285,28 @@
         <p class="text-sm text-gray-500" data-testid="monitoring-empty-list-note">{{ emptyListNote }}</p>
       } @else {
         <!-- Campaign Table -->
+        <!-- Withheld while a new window loads: the rows on screen are still the previous window's, and a newer read is on its way. -->
+        @if (googleCampaignRows().length > 0 && !loading()) {
+          <div class="flex justify-end">
+            <button
+              type="button"
+              (click)="exportGoogleCampaignsCsv()"
+              aria-label="Export CSV of Google Ads campaigns"
+              class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              data-testid="monitoring-campaign-export-csv">
+              <i class="fa-light fa-file-csv" aria-hidden="true"></i>
+              Export CSV
+            </button>
+          </div>
+        }
         <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" data-testid="monitoring-campaign-table">
           <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
               <thead>
                 <tr class="border-b border-gray-200 bg-gray-50">
                   <th class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
-                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Flight Dates</th>
+                  <!-- #7246: Google reports no flight dates, so the column is the period read, the same on every row. -->
+                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Report window</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Total Budget</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
@@ -285,6 +314,15 @@
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Avg CPC</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
+                  @if (googleShowsConversionValue()) {
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv. value</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">ROAS</th>
+                  }
+                  @if (googleShowsImpressionShare()) {
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Search impr. share</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Lost to budget</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Lost to rank</th>
+                  }
                   <th class="px-4 py-3 text-xs font-medium text-gray-500">Pacing</th>
                 </tr>
               </thead>
@@ -304,6 +342,15 @@
                             [class]="copiedName() === row.name ? 'fa-light fa-check text-xs text-green-500' : 'fa-light fa-copy text-xs'"
                             aria-hidden="true"></i>
                         </button>
+                        @if (row.statusBadge; as badge) {
+                          <!-- #7398: Google's primary status, with its reasons as visible text, not a hover-only tooltip. -->
+                          <span
+                            class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                            [class]="badge.className"
+                            data-testid="monitoring-campaign-status">
+                            <span class="sr-only">Google status: </span>{{ badge.label }}
+                          </span>
+                        }
                         @if (row.provenance) {
                           <span
                             class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
@@ -323,7 +370,13 @@
                             [attr.data-testid]="'monitoring-campaign-adopt-' + row.campaignId" />
                         }
                       </div>
-                      <p class="text-xs text-gray-400">{{ row.shortName }}</p>
+                      @if (row.fullName) {
+                        <!-- #7246: the full campaign name, so campaigns that share an event name can be told apart. -->
+                        <p class="text-xs text-gray-500" data-testid="monitoring-campaign-full-name">{{ row.fullName }}</p>
+                      }
+                      @if (row.statusBadge?.reasons; as reasons) {
+                        <p class="text-xs text-gray-500" data-testid="monitoring-campaign-status-reasons">Google: {{ reasons }}</p>
+                      }
                     </td>
                     <td class="px-4 py-3">
                       <p class="text-xs text-gray-700">{{ row.startDate }}</p>
@@ -336,6 +389,15 @@
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.ctr }}</td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.avgCpc }}</td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.conversions }}</td>
+                    @if (googleShowsConversionValue()) {
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-conversion-value">{{ row.conversionValue }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-roas">{{ row.roas }}</td>
+                    }
+                    @if (googleShowsImpressionShare()) {
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-impression-share">{{ row.impressionShare }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700">{{ row.budgetLostImpressionShare }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700">{{ row.rankLostImpressionShare }}</td>
+                    }
                     <td class="px-4 py-3">
                       <div class="flex items-center gap-2">
                         <div class="h-2 w-16 overflow-hidden rounded-full bg-gray-200">
@@ -878,12 +940,12 @@
 
   <!-- An ad platform's KPI strip and campaign table (LinkedIn, Reddit, Meta, Microsoft Ads, X), from its
        precomputed AccountMonitorPanelView: "Couldn't read" rows are dashed, "Unknown" pacing and "Not
-       measured" conversions are grey. LinkedIn adds its creatives column; every panel given an
+       measured" conversions are grey. LinkedIn adds its creatives, leads and cost-per-lead columns and Leads tile; every panel given an
        `actPlatform` adds the row actions. -->
   <ng-template #accountPanel let-view let-panel="panel" let-note="note" let-actPlatform="actPlatform">
     @if (view.kpis; as kpis) {
       <!-- KPI Strip -->
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-5" [attr.data-testid]="panel + '-kpi-strip'">
+      <div [class]="'grid grid-cols-2 gap-4 ' + (kpis.leads ? 'md:grid-cols-3 xl:grid-cols-6' : 'md:grid-cols-5')" [attr.data-testid]="panel + '-kpi-strip'">
         <div class="rounded-lg border border-gray-200 bg-white p-4">
           <p class="text-xs font-medium text-gray-500">Impressions</p>
           <p class="text-lg font-semibold text-gray-900">{{ kpis.impressions }}</p>
@@ -904,6 +966,17 @@
           <p class="text-xs font-medium text-gray-500">Conversions</p>
           <p [class]="'text-lg font-semibold ' + kpis.conversions.className" [attr.data-testid]="panel + '-kpi-conversions'">{{ kpis.conversions.text }}</p>
         </div>
+        @if (kpis.leads; as leads) {
+          <!-- LinkedIn only (#7397): summed from the listed rows that reported leads, and says so; "Not measured" when none did, never 0. -->
+          <div class="flex flex-col gap-0.5 rounded-lg border border-gray-200 bg-white p-4">
+            <p class="text-xs font-medium text-gray-500">Leads</p>
+            <p [class]="'text-lg font-semibold ' + leads.leads.className" [attr.data-testid]="panel + '-kpi-leads'">{{ leads.leads.text }}</p>
+            @if (leads.costPerLead) {
+              <p class="text-xs text-gray-500" [attr.data-testid]="panel + '-kpi-cost-per-lead'">{{ leads.costPerLead }}</p>
+            }
+            <p class="text-xs text-gray-600" [attr.data-testid]="panel + '-kpi-leads-coverage'">{{ leads.coverage }}</p>
+          </div>
+        }
       </div>
       @if (note) {
         <p class="text-xs text-gray-500" [attr.data-testid]="panel + '-totals-note'">{{ note }}</p>
@@ -929,9 +1002,23 @@
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CPC<span class="sr-only"> (cost per click)</span></th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">
+                  CPM<span class="sr-only"> (cost per 1,000 impressions)</span>
+                </th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
                 @if (panel === 'linkedin') {
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Leads</th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Cost / lead</th>
+                  @for (column of view.engagementColumns ?? []; track column.key) {
+                    <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500" [attr.data-testid]="panel + '-col-' + column.key">
+                      {{ column.label }}
+                      @if (column.srLabel) {
+                        <span class="sr-only">{{ column.srLabel }}</span>
+                      }
+                    </th>
+                  }
                 }
                 @if (actPlatform) {
                   <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500"><span class="sr-only">Actions</span></th>
@@ -963,6 +1050,15 @@
                     @if (row.subtitle) {
                       <p class="max-w-xs truncate text-xs text-gray-400" [title]="row.subtitle">{{ row.subtitle }}</p>
                     }
+                    @if (row.reviewBadge; as review) {
+                      <!-- LinkedIn (#874), Reddit (#862) and Meta (#919): the platform's ad review status; nothing when campaign-service did not read it. -->
+                      <div class="mt-1 flex max-w-xs flex-col gap-0.5">
+                        <span [class]="review.className + ' self-start'" [attr.data-testid]="panel + '-campaign-review-badge'">
+                          {{ review.label }}
+                        </span>
+                        <p class="text-xs text-gray-600" [attr.data-testid]="panel + '-campaign-review-detail'">{{ review.detail }}</p>
+                      </div>
+                    }
                   </td>
                   <td class="px-4 py-3">
                     <span [class]="row.statusClass">{{ row.status }}</span>
@@ -976,6 +1072,8 @@
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.impressions.className">{{ row.impressions.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.clicks.className">{{ row.clicks.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.ctr.className">{{ row.ctr.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpc.className" [attr.data-testid]="panel + '-campaign-cpc'">{{ row.cpc.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpm.className" [attr.data-testid]="panel + '-campaign-cpm'">{{ row.cpm.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
                     {{ row.conversions.text }}
                   </td>
@@ -983,6 +1081,17 @@
                     <td [class]="'px-4 py-3 text-right text-xs ' + creatives.className" [attr.data-testid]="panel + '-campaign-creatives'">
                       {{ creatives.text }}
                     </td>
+                  }
+                  @if (row.leads; as leads) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + leads.className" [attr.data-testid]="panel + '-campaign-leads'">{{ leads.text }}</td>
+                  }
+                  @if (row.costPerLead; as costPerLead) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + costPerLead.className" [attr.data-testid]="panel + '-campaign-cost-per-lead'">
+                      {{ costPerLead.text }}
+                    </td>
+                  }
+                  @for (cell of row.engagement ?? []; track $index) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + cell.className" [attr.data-testid]="panel + '-campaign-engagement'">{{ cell.text }}</td>
                   }
                   @if (actPlatform) {
                     <td class="px-4 py-3">
@@ -1019,6 +1128,18 @@
             <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ keywords().length }} keywords</span>
           }
         </div>
+        <!-- Only while the rows on screen are the rows it would write: hidden during a reload and after a failed or refused one (#7382). -->
+        @if (keywordExportAvailable()) {
+          <button
+            type="button"
+            (click)="exportKeywordsCsv()"
+            [attr.aria-label]="keywordExportLabel() + ' of Google Ads keywords'"
+            class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            data-testid="keyword-export-csv">
+            <i class="fa-light fa-file-csv" aria-hidden="true"></i>
+            {{ keywordExportLabel() }}
+          </button>
+        }
       </div>
       @if (keywordWindowNote(); as note) {
         <p class="text-xs text-gray-500" data-testid="keyword-window-note">

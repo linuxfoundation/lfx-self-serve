@@ -12,6 +12,7 @@ import {
   MEETING_SELF_GUEST_LOOKUP_TIMEOUT_MS,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
   USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
+  USER_PROFILE_DATA_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import {
   CdpProjectAffiliation,
@@ -39,7 +40,6 @@ import {
   ProfileUpdateRequest,
   ProfileVisibility,
   ProfileVisibilityUpdateRequest,
-  SalesforceIdResponse,
   SendEmailVerificationResponse,
   User,
   VerifyAndLinkEmailResponse,
@@ -51,7 +51,10 @@ import {
   buildDisplayName,
   buildMeetingSelfGuest,
   currentEmployerFromWorkExperiences,
+  filterStaleRsvps,
+  selectPreviousRsvp,
   isRsvpSupersededBy,
+  resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
   retainConfirmedRsvp,
   selectApplicableRsvp,
@@ -60,10 +63,14 @@ import {
   BehaviorSubject,
   catchError,
   combineLatest,
+  defer,
   distinctUntilChanged,
   EMPTY,
+  filter,
+  finalize,
   forkJoin,
   map,
+  merge,
   Observable,
   of,
   shareReplay,
@@ -140,8 +147,6 @@ export class UserService {
    * personal feed reconnect when it changes.
    */
   public readonly meetingFeedIdentity: Signal<string> = computed(() => `${this.user()?.sub ?? ''}\0${this.viewerUsername() ?? ''}`);
-  /** Cached Salesforce user ID from the API Gateway — null until first fetch */
-  public readonly apiGatewayUserId = signal<string | null>(null);
 
   private profileNameSaved = false;
   private readonly userMeetingsRefresh$ = new Subject<void>();
@@ -163,6 +168,10 @@ export class UserService {
   // One shared identities GET for every consumer on the page: the endpoint reconciles into CDP, so
   // each extra concurrent GET re-sends the same CDP identity writes (#4523).
   private userIdentities$: Observable<EnrichedIdentity[]> | null = null;
+  private userIdentitiesCachedAt = 0;
+  // The emails list, shared and reused like the identities above for USER_PROFILE_DATA_CACHE_TTL_MS (#6983).
+  private userEmails$: Observable<EmailManagementData> | null = null;
+  private userEmailsCachedAt = 0;
   // Per-chain destroy signals so that on user change we can tear down the old shareReplay
   // chain (which stays alive under refCount:false) instead of leaking abandoned subscriptions
   // to the refresh subjects. A fresh Subject is created for each new chain.
@@ -178,6 +187,11 @@ export class UserService {
   private userPastMeetingsSubject: string | null = null;
   private userLatestPastMeetings$: Observable<PastMeeting[]> | null = null;
   private userLatestPastMeetingsSubject: string | null = null;
+  // Set when a page read newer past records than the cached feeds hold; the next read drops the unread ones.
+  private userPastMeetingsStale = false;
+  // Subscribers of each shared meeting feed, so a refresh can drop a feed nobody reads instead of fetching it.
+  private readonly feedReaders = new WeakMap<Observable<unknown>, number>();
+  private readonly feedDropped$ = new Subject<Observable<unknown>>();
 
   public constructor() {
     // A late LFID claim changes meeting identity, not the effective subject's uploaded avatar.
@@ -208,7 +222,7 @@ export class UserService {
         this.userPastMeetings$ = null;
         this.userPastMeetingsWithDetails$ = null;
         this.userLatestPastMeetings$ = null;
-        this.userIdentities$ = null;
+        this.clearProfileDataCaches();
       });
 
     // Client-only, one-time: user_metadata.picture isn't part of the OIDC claims transferred from
@@ -333,7 +347,26 @@ export class UserService {
    * Get current user's email management data from auth-service via NATS
    */
   public getUserEmails(): Observable<EmailManagementData> {
-    return this.http.get<EmailManagementData>('/api/profile/emails');
+    if (this.userEmails$ && Date.now() - this.userEmailsCachedAt < USER_PROFILE_DATA_CACHE_TTL_MS) {
+      return this.userEmails$;
+    }
+    const dropIfCurrent = (): void => {
+      // Guarded so a stale response can't drop a newer request.
+      if (this.userEmails$ === emails$) {
+        this.userEmails$ = null;
+      }
+    };
+    const emails$: Observable<EmailManagementData> = this.http.get<EmailManagementData>('/api/profile/emails').pipe(
+      // Never cache a failure — the next caller re-fetches.
+      catchError((error: unknown) => {
+        dropIfCurrent();
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.userEmails$ = emails$;
+    this.userEmailsCachedAt = Date.now();
+    return emails$;
   }
 
   /**
@@ -532,7 +565,7 @@ export class UserService {
       const dropIfCurrent = (): void => {
         // Guarded so a stale response can't drop a newer chain (e.g. a user/identity change
         // that already rebuilt it while this one was still erroring out).
-        if ((includeAttendance ? this.userMeetingsWithAttendance$ : this.userMeetings$) === meetings$) {
+        if ((includeAttendance ? this.userMeetingsWithAttendance$ : this.userMeetings$) === feed$) {
           setCache(null);
         }
       };
@@ -546,7 +579,12 @@ export class UserService {
         this.confirmedMeetingRsvps$,
       ]).pipe(
         map(([meetings, confirmed]) => this.applyConfirmedMeetingRsvps(meetings, subject, confirmed)),
-        takeUntil(destroy$),
+        takeUntil(
+          merge(
+            destroy$,
+            this.whenFeedDropped(() => feed$)
+          )
+        ),
         // Never cache a failure — shareReplay otherwise replays it to every subscriber
         // forever, so the dashboard's Retry control (GH-4780) would just re-show the same
         // stale error instead of issuing a new request. Drop the cached reference so the
@@ -557,8 +595,9 @@ export class UserService {
         }),
         shareReplay({ bufferSize: 1, refCount: false })
       );
-      setCache(meetings$);
-      return meetings$;
+      const feed$ = this.countFeedReaders(meetings$);
+      setCache(feed$);
+      return feed$;
     }
     return cached;
   }
@@ -573,6 +612,7 @@ export class UserService {
     const includeDetails = options?.includeArtifactsAndAttendance === true;
     const subject = this.user()?.sub || this.viewerUsername() || this.user()?.email || '';
     // Rebuilt for a new viewer here too, so a read before the identity effect runs never replays the previous viewer's rows.
+    this.dropStalePastMeetingFeeds();
     if (this.userPastMeetingsSubject !== subject) {
       this.userPastMeetingsDestroy$.next();
       this.userPastMeetingsDestroy$ = new Subject<void>();
@@ -593,16 +633,22 @@ export class UserService {
     const pastMeetings$: Observable<PastMeeting[]> = this.userPastMeetingsRefresh$.pipe(
       startWith(undefined),
       switchMap(() => this.http.get<PastMeeting[]>('/api/user/past-meetings', { params })),
-      takeUntil(destroy$),
+      takeUntil(
+        merge(
+          destroy$,
+          this.whenFeedDropped(() => feed$)
+        )
+      ),
       // Never cache a failure — see getUserMeetings() for why.
       catchError((error: unknown) => {
-        if ((includeDetails ? this.userPastMeetingsWithDetails$ : this.userPastMeetings$) === pastMeetings$) setCache(null);
+        if ((includeDetails ? this.userPastMeetingsWithDetails$ : this.userPastMeetings$) === feed$) setCache(null);
         return throwError(() => error);
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    setCache(pastMeetings$);
-    return pastMeetings$;
+    const feed$ = this.countFeedReaders(pastMeetings$);
+    setCache(feed$);
+    return feed$;
   }
 
   /**
@@ -614,6 +660,7 @@ export class UserService {
    */
   public getUserLatestPastMeetings(): Observable<PastMeeting[]> {
     const subject = this.user()?.sub || this.viewerUsername() || this.user()?.email || '';
+    this.dropStalePastMeetingFeeds();
     if (this.userLatestPastMeetingsSubject !== subject) {
       this.userLatestPastMeetingsDestroy$.next();
       this.userLatestPastMeetingsDestroy$ = new Subject<void>();
@@ -623,7 +670,7 @@ export class UserService {
     if (!this.userLatestPastMeetings$) {
       const destroy$ = this.userLatestPastMeetingsDestroy$;
       const dropIfCurrent = (): void => {
-        if (this.userLatestPastMeetings$ === latestPastMeetings$) {
+        if (this.userLatestPastMeetings$ === feed$) {
           this.userLatestPastMeetings$ = null;
         }
       };
@@ -633,7 +680,12 @@ export class UserService {
       const latestPastMeetings$: Observable<PastMeeting[]> = this.userPastMeetingsRefresh$.pipe(
         startWith(undefined),
         switchMap(() => this.http.get<PastMeeting[]>('/api/user/latest-past-meetings')),
-        takeUntil(destroy$),
+        takeUntil(
+          merge(
+            destroy$,
+            this.whenFeedDropped(() => feed$)
+          )
+        ),
         // Never cache a failure — see getUserMeetings() for why.
         catchError((error: unknown) => {
           dropIfCurrent();
@@ -641,9 +693,17 @@ export class UserService {
         }),
         shareReplay({ bufferSize: 1, refCount: false })
       );
-      this.userLatestPastMeetings$ = latestPastMeetings$;
+      const feed$ = this.countFeedReaders(latestPastMeetings$);
+      this.userLatestPastMeetings$ = feed$;
     }
     return this.userLatestPastMeetings$;
+  }
+
+  /** The latest past meetings with the past feed's artifacts and attendance, fetched on every call and never cached. */
+  public getUserLatestPastMeetingsWithDetails(): Observable<PastMeeting[]> {
+    return this.http.get<PastMeeting[]>('/api/user/latest-past-meetings', {
+      params: { include: `${USER_PAST_MEETINGS_INCLUDE_ARTIFACTS},${USER_MEETINGS_INCLUDE_ATTENDANCE}` },
+    });
   }
 
   /**
@@ -655,13 +715,23 @@ export class UserService {
       return;
     }
     this.userMeetingsDirty = false;
+    this.userMeetings$ = this.dropIfUnread(this.userMeetings$);
+    this.userMeetingsWithAttendance$ = this.dropIfUnread(this.userMeetingsWithAttendance$);
     this.userMeetingsRefresh$.next();
+  }
+
+  /** Marks the cached past feeds out of date without fetching; each one nobody reads fetches again on its next read. */
+  public markUserPastMeetingsStale(): void {
+    this.userPastMeetingsStale = true;
   }
 
   /**
    * Re-fetch the user's past meetings. All current subscribers receive the new data.
    */
   public refreshUserPastMeetings(): void {
+    this.userPastMeetings$ = this.dropIfUnread(this.userPastMeetings$);
+    this.userPastMeetingsWithDetails$ = this.dropIfUnread(this.userPastMeetingsWithDetails$);
+    this.userLatestPastMeetings$ = this.dropIfUnread(this.userLatestPastMeetings$);
     this.userPastMeetingsRefresh$.next();
   }
 
@@ -671,7 +741,7 @@ export class UserService {
    * tab in sync (LFXV2-2767).
    */
   public refreshUserIdentities(): void {
-    this.userIdentities$ = null;
+    this.clearProfileDataCaches();
     this.userIdentitiesRefresh$.next();
   }
 
@@ -782,10 +852,11 @@ export class UserService {
 
   /**
    * Get user's enriched identities (CDP cross-referenced with Auth0).
-   * Returns a shared, cached request that completes; refreshUserIdentities() invalidates it.
+   * Returns a shared, cached request that completes, reused for {@link USER_PROFILE_DATA_CACHE_TTL_MS};
+   * refreshUserIdentities() invalidates it.
    */
   public getIdentities(): Observable<EnrichedIdentity[]> {
-    if (!this.userIdentities$) {
+    if (!this.userIdentities$ || Date.now() - this.userIdentitiesCachedAt >= USER_PROFILE_DATA_CACHE_TTL_MS) {
       const dropIfCurrent = (): void => {
         // Guarded so a stale response can't drop a newer request.
         if (this.userIdentities$ === identities$) {
@@ -808,6 +879,7 @@ export class UserService {
         shareReplay({ bufferSize: 1, refCount: false })
       );
       this.userIdentities$ = identities$;
+      this.userIdentitiesCachedAt = Date.now();
     }
     return this.userIdentities$;
   }
@@ -834,7 +906,7 @@ export class UserService {
     // cached list may already be wrong either way.
     return this.http
       .patch<{ success: boolean }>(`/api/profile/identities/${encodeURIComponent(identityId)}`, body)
-      .pipe(tap({ next: () => (this.userIdentities$ = null), error: () => (this.userIdentities$ = null) }));
+      .pipe(tap({ next: () => this.clearProfileDataCaches(), error: () => this.clearProfileDataCaches() }));
   }
 
   /**
@@ -891,17 +963,16 @@ export class UserService {
   public verifyAndLinkEmail(email: string, otp: string): Observable<VerifyAndLinkEmailResponse> {
     return this.http.post<VerifyAndLinkEmailResponse>('/api/profile/identities/email/verify', { email, otp }).pipe(
       take(1),
-      // Callers outside the Identities tab (account settings) don't emit a refresh; drop the cache. On
+      // Callers outside the Identities tab (account settings) don't emit a refresh; drop the caches. On
       // failure too — the link may have landed before a later step failed.
-      tap({ next: () => (this.userIdentities$ = null), error: () => (this.userIdentities$ = null) })
+      tap({ next: () => this.clearProfileDataCaches(), error: () => this.clearProfileDataCaches() })
     );
   }
 
-  /**
-   * Fetches the current user's API Gateway profile (includes Salesforce ID).
-   */
-  public getSalesforceId(): Observable<SalesforceIdResponse> {
-    return this.http.get<SalesforceIdResponse>('/api/user/salesforce-id').pipe(take(1));
+  /** Drops the cached emails and identities together: an email or identity write can change either list (#6983). */
+  private clearProfileDataCaches(): void {
+    this.userIdentities$ = null;
+    this.userEmails$ = null;
   }
 
   private applyConfirmedMeetingRsvps(meetings: Meeting[], subject: string, saved: Map<string, MeetingRsvp[]>): Meeting[] {
@@ -912,8 +983,13 @@ export class UserService {
       const candidates = (meeting.my_rsvp ? [...confirmed, meeting.my_rsvp] : confirmed).filter((rsvp) => this.isMeetingRsvpCurrent(rsvp, meeting, subject));
       const occurrenceId = resolveRsvpOccurrenceId(meeting);
       const applicable = meeting.recurrence && !occurrenceId ? candidates.filter((rsvp) => rsvp.scope === 'all') : candidates;
-      const myRsvp =
-        selectApplicableRsvp(occurrenceId, applicable) ?? selectApplicableRsvp(undefined, applicable) ?? (meeting.my_rsvp === undefined ? undefined : null);
+      // Retained answers are judged against the meeting's resets too, so one made before a schedule change cannot be restored over it.
+      const judgedAt = occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting);
+      const fresh = filterStaleRsvps(applicable, judgedAt, meeting.response_resets);
+      const forThisDate = selectApplicableRsvp(occurrenceId, fresh);
+      // With a stale answer for this date, an answer for some other date must not stand in for it.
+      const hasStaleAnswer = !forThisDate && selectPreviousRsvp(judgedAt, applicable, meeting.response_resets) !== null;
+      const myRsvp = forThisDate ?? (hasStaleAnswer ? null : selectApplicableRsvp(undefined, fresh)) ?? (meeting.my_rsvp === undefined ? undefined : null);
       return myRsvp === meeting.my_rsvp ? meeting : { ...meeting, my_rsvp: myRsvp };
     });
   }
@@ -995,5 +1071,33 @@ export class UserService {
         return of(null);
       })
     );
+  }
+  private dropStalePastMeetingFeeds(): void {
+    if (!this.userPastMeetingsStale) return;
+    this.userPastMeetingsStale = false;
+    this.userPastMeetings$ = this.dropIfUnread(this.userPastMeetings$);
+    this.userPastMeetingsWithDetails$ = this.dropIfUnread(this.userPastMeetingsWithDetails$);
+    this.userLatestPastMeetings$ = this.dropIfUnread(this.userLatestPastMeetings$);
+  }
+
+  /** Counts a shared feed's subscribers, for {@link dropIfUnread}. */
+  private countFeedReaders<T>(shared$: Observable<T>): Observable<T> {
+    const counted$: Observable<T> = defer(() => {
+      this.feedReaders.set(counted$, (this.feedReaders.get(counted$) ?? 0) + 1);
+      return shared$.pipe(finalize(() => this.feedReaders.set(counted$, (this.feedReaders.get(counted$) ?? 1) - 1)));
+    });
+    return counted$;
+  }
+
+  /** Emits once the feed is dropped, ending its chain. */
+  private whenFeedDropped(feed: () => Observable<unknown>): Observable<unknown> {
+    return this.feedDropped$.pipe(filter((dropped) => dropped === feed()));
+  }
+
+  /** Ends a cached feed with no subscribers, so a refresh does not fetch it; its next read builds and fetches it again. */
+  private dropIfUnread<T>(feed: Observable<T> | null): Observable<T> | null {
+    if (!feed || (this.feedReaders.get(feed) ?? 0) > 0) return feed;
+    this.feedDropped$.next(feed);
+    return null;
   }
 }

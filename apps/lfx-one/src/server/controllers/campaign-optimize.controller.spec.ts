@@ -1,10 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EventEmitter } from 'node:events';
+
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
+import { CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 
@@ -17,9 +19,20 @@ const {
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
+  updateMetaAdStatus,
   adoptCampaign,
   getKeywordTargeting,
   removeKeywordTargeting,
+  addRedditKeywordTargeting,
+  addGoogleKeywords,
+  getGoogleBidStrategy,
+  updateGoogleBidStrategy,
+  getGoogleNegatives,
+  removeGoogleNegativeKeywords,
+  changeGoogleSharedNegativeLists,
+  listRedditEntities,
+  updateRedditEntityStatus,
+  changeRedditAdCreative,
   listAdoptableBriefs,
   isServerFeatureEnabled,
   logger,
@@ -32,9 +45,20 @@ const {
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
+  updateMetaAdStatus: vi.fn(),
   adoptCampaign: vi.fn(),
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
+  addRedditKeywordTargeting: vi.fn(),
+  addGoogleKeywords: vi.fn(),
+  getGoogleBidStrategy: vi.fn(),
+  updateGoogleBidStrategy: vi.fn(),
+  getGoogleNegatives: vi.fn(),
+  removeGoogleNegativeKeywords: vi.fn(),
+  changeGoogleSharedNegativeLists: vi.fn(),
+  listRedditEntities: vi.fn(),
+  updateRedditEntityStatus: vi.fn(),
+  changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -50,9 +74,20 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
+    public updateMetaAdStatus = updateMetaAdStatus;
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
+    public addRedditKeywordTargeting = addRedditKeywordTargeting;
+    public addGoogleKeywords = addGoogleKeywords;
+    public getGoogleBidStrategy = getGoogleBidStrategy;
+    public updateGoogleBidStrategy = updateGoogleBidStrategy;
+    public getGoogleNegatives = getGoogleNegatives;
+    public removeGoogleNegativeKeywords = removeGoogleNegativeKeywords;
+    public changeGoogleSharedNegativeLists = changeGoogleSharedNegativeLists;
+    public listRedditEntities = listRedditEntities;
+    public updateRedditEntityStatus = updateRedditEntityStatus;
+    public changeRedditAdCreative = changeRedditAdCreative;
     public listAdoptableBriefs = listAdoptableBriefs;
   },
 }));
@@ -73,7 +108,8 @@ function buildReq(parts: { params?: Record<string, string>; query?: Record<strin
 }
 
 function buildRes(): Response {
-  return { json: vi.fn(), status: vi.fn().mockReturnThis() } as unknown as Response;
+  // An emitter, so a test can play the browser disconnecting (`close` before the response ended).
+  return Object.assign(new EventEmitter(), { json: vi.fn(), status: vi.fn().mockReturnThis(), writableEnded: false }) as unknown as Response;
 }
 
 /** The single error passed to `next`, asserted to be a validation error on `field`. */
@@ -104,7 +140,7 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
       await controller.getPlatformAudience(buildReq({ query: { project: ' tlf ', window: 'today' } }), res, next, platform);
 
-      expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', platform, 'today');
+      expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', platform, 'today', undefined);
       expect(res.json).toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
     }
@@ -115,10 +151,47 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
     await controller.getPlatformAudience(buildReq({}), res, next, 'reddit-ads');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined);
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, undefined);
     expect(next).not.toHaveBeenCalled();
     // Ungated: the optimize-reads flag is not even consulted for an audience read.
     expect(isServerFeatureEnabled).not.toHaveBeenCalledWith(ServerFeatureFlag.CampaignServiceOptimizeReads);
+  });
+
+  it("passes Reddit's checked dimensions through (#866, #879)", async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['placement', 'dma'] } }), res, next, 'reddit-ads');
+
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['placement', 'dma']);
+  });
+
+  it('reads Reddit results by ad group and by ad only while the flag is on, and says which (#7494)', async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf' } }), res, next, 'reddit-ads');
+    expect(res.json).toHaveBeenLastCalledWith(expect.objectContaining({ adResultsEnabled: false }));
+
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditAdResults);
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['ad_group', 'ad'] } }), res, next, 'reddit-ads');
+    expect(getPlatformAudience).toHaveBeenLastCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['ad_group', 'ad']);
+    expect(res.json).toHaveBeenLastCalledWith(expect.objectContaining({ adResultsEnabled: true }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an unknown Reddit breakdown', 'reddit-ads', 'age'],
+    ['dimensions on a platform without them', 'meta-ads', 'placement'],
+  ] as const)('refuses %s', async (_name, platform, dimensions) => {
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions } }), res, next, platform);
+
+    expectFieldError(next, 'dimensions');
+    expect(getPlatformAudience).not.toHaveBeenCalled();
+  });
+
+  it('refuses Reddit ad results while the flag is off as not enabled, the code the panel words as such (#7494)', async () => {
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: 'ad' } }), res, next, 'reddit-ads');
+
+    expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ statusCode: 400, code: CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE });
+    expect(getPlatformAudience).not.toHaveBeenCalled();
   });
 
   it.each(['yesterday', 'last_14_days'])('refuses a window Reddit does not serve (%s)', async (window) => {
@@ -140,7 +213,7 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', window: 'this_month' } }), res, next, 'linkedin-ads');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'linkedin-ads', 'this_month');
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'linkedin-ads', 'this_month', undefined);
   });
 
   it('refuses a window the platform does not serve (X caps at 7 days)', async () => {
@@ -301,8 +374,51 @@ describe('CampaignOptimizeController per-campaign reads', () => {
 
     await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
 
-    expect(getCampaignSettings).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(getCampaignSettings).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN }, expect.any(AbortSignal));
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('aborts the upstream settings read when the browser disconnects', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    getCampaignSettings.mockImplementation(
+      (_req: unknown, _target: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          upstreamSignal = signal;
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+
+    const pending = controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    (res as unknown as EventEmitter).emit('close');
+    await pending;
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    // Nobody is left to answer: no error is handed on for a response that cannot be sent.
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('starts no upstream settings read when the browser left before dispatch', async () => {
+    Object.assign(res, { destroyed: true });
+
+    await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+
+    expect(getCampaignSettings).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('leaves the upstream read alone once the response was sent', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    getCampaignSettings.mockImplementation(async (_req: unknown, _target: unknown, signal: AbortSignal) => {
+      upstreamSignal = signal;
+      return { platform: 'linkedin-ads', diverged_count: 0, unknown_count: 0 };
+    });
+
+    await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    (res as unknown as EventEmitter).emit('close');
+
+    expect(upstreamSignal?.aborted).toBe(false);
   });
 
   it.each([
@@ -418,6 +534,154 @@ describe('CampaignOptimizeController.updateMetaAdSetStatus', () => {
 
     expectFieldError(next, field);
     expect(updateMetaAdSetStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Reddit entity status (#7524)', () => {
+  const params = { campaignId: CAMPAIGN, entityId: 'g_1' };
+  const body = { briefId: BRIEF, status: 'PAUSED', etag: '"7"' };
+  const flagOn = (): void => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditEntityStatus);
+  };
+
+  it('answers 404 for the list and the levers while the flag is off', async () => {
+    await controller.listRedditEntities(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateRedditEntityStatus(buildReq({ params, body }), res, next, 'ad');
+
+    expect(vi.mocked(next).mock.calls.map((call) => (call[0] as unknown) instanceof ResourceNotFoundError)).toEqual([true, true]);
+    expect(listRedditEntities).not.toHaveBeenCalled();
+    expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+  });
+
+  it('reads the list, and sends one lever with its kind and the etag for If-Match', async () => {
+    flagOn();
+    listRedditEntities.mockResolvedValue({ entity_count: 0, truncated: false, entities: [], etag: '"7"' });
+    updateRedditEntityStatus.mockResolvedValue({ outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+
+    await controller.listRedditEntities(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateRedditEntityStatus(buildReq({ params, body }), res, next, 'ad_group');
+
+    expect(listRedditEntities).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(updateRedditEntityStatus).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      kind: 'ad_group',
+      entityId: 'g_1',
+      status: 'PAUSED',
+      etag: '"7"',
+    });
+    expect(res.json).toHaveBeenLastCalledWith({ outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+  });
+
+  it.each([
+    ['entityId', { ...params, entityId: '../x' }, body],
+    ['entityId', { ...params, entityId: 'a'.repeat(65) }, body],
+    ['status', params, { ...body, status: 'paused' }],
+    ['status', params, { ...body, status: 'ARCHIVED' }],
+    ['etag', params, { briefId: BRIEF, status: 'PAUSED' }],
+    ['etag', params, { ...body, etag: '' }],
+    ['etag', params, { ...body, etag: '"7"\r\nX-Injected: y' }],
+    ['briefId', params, { ...body, briefId: 'b-1' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    flagOn();
+    await controller.updateRedditEntityStatus(buildReq({ params: p, body: b }), res, next, 'ad');
+
+    expectFieldError(next, field);
+    expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Reddit ad creative (#7566)', () => {
+  const params = { campaignId: CAMPAIGN, adId: 'a_1' };
+  const body = { briefId: BRIEF, etag: '"7"', headline: ' Register now ', callToAction: 'sign up', imageUrl: 'https://events.example.org/b.png' };
+  // The gate is the create cutover AND the lever's own flag.
+  const flagsOn = (): void => {
+    isServerFeatureEnabled.mockImplementation(
+      (flag) =>
+        flag === ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate ||
+        flag === ServerFeatureFlag.CampaignServiceCreate ||
+        flag === ServerFeatureFlag.CampaignServiceBriefs ||
+        flag === ServerFeatureFlag.CampaignServiceJobs
+    );
+  };
+
+  it('answers 404 while the flag is off, or without the create cutover', async () => {
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate);
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+
+    expect(vi.mocked(next).mock.calls.map((call) => (call[0] as unknown) instanceof ResourceNotFoundError)).toEqual([true, true]);
+    expect(changeRedditAdCreative).not.toHaveBeenCalled();
+  });
+
+  it('sends the checked change with the etag for If-Match', async () => {
+    flagsOn();
+    changeRedditAdCreative.mockResolvedValue({ ad_id: 'a_1', post_id: 't3_n', click_url_changed: false, etag: '"7"' });
+
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+
+    expect(changeRedditAdCreative).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adId: 'a_1',
+      etag: '"7"',
+      change: { headline: 'Register now', callToAction: 'Sign Up', imageUrl: 'https://events.example.org/b.png' },
+    });
+    expect(res.json).toHaveBeenCalledWith({ ad_id: 'a_1', post_id: 't3_n', click_url_changed: false, etag: '"7"' });
+  });
+
+  it.each([
+    ['adId', { ...params, adId: '../x' }, body],
+    ['headline', params, { ...body, headline: '' }],
+    ['imageUrl', params, { ...body, imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' }],
+    ['clickUrl', params, { ...body, clickUrl: 'javascript:alert(1)' }],
+    ['etag', params, { ...body, etag: '' }],
+    ['etag', params, { ...body, etag: '"7"\r\nX-Injected: y' }],
+    ['briefId', params, { ...body, briefId: 'b-1' }],
+    // The Reddit assets flag is off in flagsOn, so a stored image is refused.
+    ['imageAssetId', params, { briefId: BRIEF, etag: '"7"', headline: 'Hi', imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    flagsOn();
+    await controller.changeRedditAdCreative(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(changeRedditAdCreative).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.updateMetaAdStatus', () => {
+  const params = { campaignId: CAMPAIGN, adSetId: '120210000000000888', adId: '120210000000000999' };
+  const body = { briefId: BRIEF, status: 'ACTIVE', etag: '"4"' };
+
+  it('validates as the ad-set lever does and forwards the ad id', async () => {
+    updateMetaAdStatus.mockResolvedValue({ outcome: 'APPLIED', etag: '"5"' });
+
+    await controller.updateMetaAdStatus(buildReq({ params, body }), res, next);
+
+    expect(updateMetaAdStatus).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adSetId: '120210000000000888',
+      adId: '120210000000000999',
+      status: 'ACTIVE',
+      etag: '"4"',
+    });
+    expect(res.json).toHaveBeenCalledWith({ outcome: 'APPLIED', etag: '"5"' });
+  });
+
+  it.each([
+    ['adId', { ...params, adId: '0999' }, body],
+    ['adId', { ...params, adId: '9/9' }, body],
+    ['adSetId', { ...params, adSetId: '0123' }, body],
+    ['status', params, { ...body, status: 'active' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    await controller.updateMetaAdStatus(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(updateMetaAdStatus).not.toHaveBeenCalled();
   });
 });
 
@@ -568,5 +832,147 @@ describe('CampaignOptimizeController.listAdoptableBriefs', () => {
     await controller.listAdoptableBriefs(buildReq({ query: {} }), res, next);
     expectFieldError(next, 'project');
     expect(listAdoptableBriefs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CampaignOptimizeController.addRedditKeywordTargeting', () => {
+  const params = { campaignId: CAMPAIGN };
+
+  it('answers 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD is off', async () => {
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: ['ebpf'] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
+  });
+
+  it('sends a normalized list and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditKeywordAdd);
+    addRedditKeywordTargeting.mockResolvedValue({ applied_count: 1 });
+
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: ['ebpf', 'service mesh'] } }), res, next);
+    expect(addRedditKeywordTargeting).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      keywords: ['ebpf', 'service mesh'],
+    });
+
+    addRedditKeywordTargeting.mockClear();
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: [' ebpf'] } }), res, next);
+    expectFieldError(next, 'keywords');
+    expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.addGoogleKeywords', () => {
+  const params = { campaignId: CAMPAIGN };
+  const entry = { text: 'kubecon', matchType: 'Exact', cpcBid: 1.5 };
+
+  it('answers 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD is off', async () => {
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [entry] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addGoogleKeywords).not.toHaveBeenCalled();
+  });
+
+  it('sends normalized entries with the ad group, and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+    addGoogleKeywords.mockResolvedValue({ applied_count: 1 });
+
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, adGroupId: '11', entries: [entry] } }), res, next);
+    expect(addGoogleKeywords).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adGroupId: '11',
+      entries: [entry],
+    });
+
+    addGoogleKeywords.mockClear();
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [{ ...entry, text: 'c++' }] } }), res, next);
+    expectFieldError(next, 'entries');
+    expect(addGoogleKeywords).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Google negatives (G29)', () => {
+  const params = { campaignId: CAMPAIGN };
+  const list = 'customers/123/sharedSets/55';
+
+  it('answers 404 on every route while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE is off', async () => {
+    await controller.getGoogleNegatives(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11'] } }), res, next);
+    await controller.changeGoogleSharedNegativeLists(buildReq({ params, body: { briefId: BRIEF, attach: [list] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls.map((call) => call[0])).toEqual([
+      expect.any(ResourceNotFoundError),
+      expect.any(ResourceNotFoundError),
+      expect.any(ResourceNotFoundError),
+    ]);
+    expect(getGoogleNegatives).not.toHaveBeenCalled();
+    expect(removeGoogleNegativeKeywords).not.toHaveBeenCalled();
+    expect(changeGoogleSharedNegativeLists).not.toHaveBeenCalled();
+  });
+
+  it('passes the read bodies on, and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);
+    removeGoogleNegativeKeywords.mockResolvedValue({ removed_count: 1 });
+    changeGoogleSharedNegativeLists.mockResolvedValue({ applied_count: 1 });
+
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11'] } }), res, next);
+    expect(removeGoogleNegativeKeywords).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      criterionIds: ['11'],
+    });
+
+    await controller.changeGoogleSharedNegativeLists(buildReq({ params, body: { briefId: BRIEF, detach: [list] } }), res, next);
+    expect(changeGoogleSharedNegativeLists).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      attach: [],
+      detach: [list],
+    });
+
+    removeGoogleNegativeKeywords.mockClear();
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11', '11'] } }), res, next);
+    expectFieldError(next, 'criterionIds');
+    expect(removeGoogleNegativeKeywords).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController google bid strategy (G27)', () => {
+  const params = { campaignId: CAMPAIGN };
+
+  it('answers 404 on both routes while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE is off', async () => {
+    await controller.getGoogleBidStrategy(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'manual-cpc' } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(vi.mocked(next).mock.calls[1][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(getGoogleBidStrategy).not.toHaveBeenCalled();
+    expect(updateGoogleBidStrategy).not.toHaveBeenCalled();
+  });
+
+  it('sends a change the card would send, and refuses one it would not', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
+    updateGoogleBidStrategy.mockResolvedValue({ strategy: 'target-cpa' });
+
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'target-cpa', targetCpa: 25 } }), res, next);
+    expect(updateGoogleBidStrategy).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      strategy: 'target-cpa',
+      targetCpa: 25,
+      targetRoas: undefined,
+    });
+
+    updateGoogleBidStrategy.mockClear();
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'manual-cpc', targetCpa: 25 } }), res, next);
+    expectFieldError(next, 'targetCpa');
+    expect(updateGoogleBidStrategy).not.toHaveBeenCalled();
   });
 });

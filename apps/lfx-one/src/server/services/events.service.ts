@@ -14,6 +14,7 @@ import {
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   ORG_SEARCH_CREATE_ORG_DEFAULTS,
+  SALESFORCE_ID_NOT_FOUND_ERROR,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
   TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
@@ -25,8 +26,10 @@ import {
   TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
+  VIRTUAL_REGISTRATION_COLUMN,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
+  getCountryByCode,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -61,6 +64,7 @@ import {
   OrgSearchResponse,
   OrgSearchResult,
   RequestType,
+  SnowflakeQueryResult,
   VisaRequest,
   VisaRequestApplication,
   VisaRequestApplicationResponse,
@@ -92,6 +96,7 @@ import { getApiGatewayBaseUrl } from '../helpers/api-gateway.helper';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
+import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
@@ -111,7 +116,7 @@ export class EventsService {
   }
 
   /**
-   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that belong to a project the user contributes to.
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT open upcoming Cvent events, not yet registered, that belong to a project the user contributes to.
    * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name.
    * One warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
@@ -131,10 +136,10 @@ export class EventsService {
           ]
         : []),
     ];
-    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
-    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
-    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
-    // warehouse twin is itself a candidate and not when the twin is out of scope.
+    // Only open Cvent events are recommended (#7701): a `Pending` Cvent event can repeat a live one with other dates, and no column flags test
+    // events, so other sources (Bevy community meetups, where sample rows live) stay out. Neither rule compares names.
+    // A registration can still sit on the Gatewaze twin of a Cvent event (same project, dates and city), so it excludes the event too. The keys are
+    // nullable, so they are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project.
     const twinMatch = (alias: string): string => `(
       ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
       AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
@@ -172,7 +177,8 @@ export class EventsService {
         NULL AS TRAVEL_FUND_END_TS,
         1 AS TOTAL_RECORDS
       FROM ANALYTICS.SILVER_DIM.EVENTS D
-      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+      WHERE D.EVENT_STATUS = 'Active'
+        AND D.SOURCE = 'cvent'
         AND D.EVENT_IS_PAST = FALSE
         AND (${sources.join(' OR ')})
         AND NOT EXISTS (
@@ -182,12 +188,6 @@ export class EventsService {
             AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
         )
       QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
-        AND NOT (
-          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
-          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
-            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
-          ) > 0
-        )
       ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
       LIMIT ${RECOMMENDED_EVENTS_LIMIT}
     `;
@@ -244,6 +244,8 @@ export class EventsService {
 
     let sql: string;
     let binds: string[];
+    // The visa picker's read without the in-person filter, for while the warehouse doesn't have the column yet (#7318).
+    let inPersonFallbackSql: string | null = null;
 
     if (isPast === false) {
       // Upcoming tab: show events from affiliated projects UNION user's registered events.
@@ -277,7 +279,7 @@ export class EventsService {
       const hasAffiliatedSlugs = slugs.length > 0;
       const affiliatedFilter = hasAffiliatedSlugs ? `AND LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})` : 'AND 1=0';
 
-      sql = `
+      const buildUpcomingSql = (inPersonFilter: string): string => `
         WITH affiliated_upcoming AS (
           SELECT
             EVENT_ID,
@@ -323,7 +325,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
             ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
@@ -343,7 +345,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
           -- Matching on ID or case-folded email can return several rows per event; keep one, preferring Accepted then attended.
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1
         ),
@@ -403,6 +405,14 @@ export class EventsService {
         ORDER BY ${sortField} ${normalizedSortOrder}
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
+      // Visa letters are for in-person registrations only (#7318), so virtual rows leave both of the user's CTEs. In
+      // registered_events that keeps a virtual registration from winning combined's visa dedupe over an in-person one on a
+      // sibling platform event with the same Salesforce ID; in user_reg it runs before the dedupe, so an in-person row still
+      // wins for a user registered both ways. A virtual-only user then has no user_reg row, which visaRequestAcceptedFilter
+      // drops. affiliated_upcoming is left alone: its rows stand for the event, not the user. Other upcoming reads never
+      // touch the column.
+      sql = buildUpcomingSql(visaMode ? ` ${this.inPersonRegistrationSql()}` : '');
+      inPersonFallbackSql = visaMode ? buildUpcomingSql('') : null;
 
       const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
       const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
@@ -492,7 +502,7 @@ export class EventsService {
 
     let result;
     try {
-      result = await this.snowflakeService.execute<MyEventRow>(sql, binds);
+      result = await this.executeWithInPersonFallback<MyEventRow>(req, 'get_my_events', sql, binds, inPersonFallbackSql);
     } catch (error) {
       // Registered-only counts must distinguish an unavailable query from a confirmed zero.
       if (isPast === false && registeredOnly) {
@@ -887,24 +897,31 @@ export class EventsService {
    * (the user's accepted registration for an upcoming visa-eligible event), or null when they may not apply.
    * The picker keys events on the Salesforce event ID, but user-service looks events up by `platform.event_view.sfid`,
    * which is the platform EVENT_ID for a platform event; sending the Salesforce ID returns a 404. So this returns EVENT_ID.
-   * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
+   * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data. A
+   * virtual-only registration is refused, the same as in the picker (#7318).
    */
   public async getVisaRequestEventId(req: Request, registrant: EventRegistrantIdentity, eventId: string): Promise<string | null> {
     const registrantFilter = registrantFilterSql(registrant);
 
     // Two platform events can share a Salesforce event ID; order by EVENT_ID so the pick is stable.
-    const sql = `
+    const buildSql = (inPersonFilter: string): string => `
       SELECT EVENT_ID
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
         AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
-        AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
+        AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE${inPersonFilter}
       ORDER BY EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...registrantFilter.binds, eventId]);
+    const result = await this.executeWithInPersonFallback<{ EVENT_ID: string }>(
+      req,
+      'check_event_request_eligibility',
+      buildSql(` ${this.inPersonRegistrationSql()}`),
+      [...registrantFilter.binds, eventId],
+      buildSql('')
+    );
     const userServiceEventId = result.rows[0]?.EVENT_ID ?? null;
 
     logger.debug(req, 'check_event_request_eligibility', 'Checked visa letter eligibility', {
@@ -981,27 +998,42 @@ export class EventsService {
     const serverUserId = profile.ID;
 
     if (!serverUserId) {
-      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit visa request', 422, 'SALESFORCE_ID_NOT_FOUND', {
+      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit visa request', 422, SALESFORCE_ID_NOT_FOUND_ERROR, {
         operation: 'submit_visa_request_application',
       });
     }
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/visaletterrequests`;
 
+    // The body is client JSON, so a non-string or blank value counts as missing.
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+    // user-service requires few of these; the rest are required here, as in myprofile, so the letter is complete.
+    const letterFields = {
+      firstName: text(applicantInfo.firstName),
+      lastName: text(applicantInfo.lastName),
+      nameAsPerPassport: text(applicantInfo.nameAsPerPassport),
+      passportNumber: text(applicantInfo.passportNumber),
+      birthCountry: text(applicantInfo.birthCountry),
+      phone: text(applicantInfo.phone),
+      jobTitle: text(applicantInfo.jobTitle),
+      addressLine1: text(applicantInfo.addressLine1),
+      city: text(applicantInfo.city),
+      state: text(applicantInfo.state),
+      zip: text(applicantInfo.zip),
+      addressCountry: text(applicantInfo.addressCountry),
+    };
+    const addressLine2 = text(applicantInfo.addressLine2);
+
     // Converted up front so an impossible date (e.g. 1990-02-31) fails here instead of reaching user-service as null.
     const birthDate = this.toUpstreamCalendarDate(req, 'birthDate', applicantInfo.birthDate);
-    const passportExpiryDate = this.toUpstreamCalendarDate(req, 'passportExpiryDate', applicantInfo.passportExpiryDate);
 
-    const missingFields: string[] = [];
+    const missingFields: string[] = Object.entries(letterFields)
+      .filter(([, value]) => !value)
+      .map(([field]) => field);
     if (!applicantInfo.attendeeType) missingFields.push('attendeeType');
     if (!applicantInfo.attendeeAccommodationPaidBy) missingFields.push('attendeeAccommodationPaidBy');
     if (!birthDate) missingFields.push('birthDate');
-    if (!applicantInfo.citizenshipCountry) missingFields.push('citizenshipCountry');
-    if (!applicantInfo.passportNumber) missingFields.push('passportNumber');
     if (!applicantInfo.organizationID) missingFields.push('organizationID');
-    if (!applicantInfo.embassyCity) missingFields.push('embassyCity');
-    // Optional, but a supplied value that doesn't convert is rejected rather than sent as null.
-    if (applicantInfo.passportExpiryDate && !passportExpiryDate) missingFields.push('passportExpiryDate');
     if (missingFields.length > 0) {
       throw new MicroserviceError(`Missing or invalid visa request fields: ${missingFields.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_visa_request_application',
@@ -1023,22 +1055,27 @@ export class EventsService {
       onBehalfRequest: false, // We're not including this in the form so we just default it
       attendeeAccommodationPaidBy: applicantInfo.attendeeAccommodationPaidBy,
       attendeeType: applicantInfo.attendeeType,
-      birthCountry: applicantInfo.citizenshipCountry,
+      // user-service stores countries as submitted, so a code is sent as its full name.
+      birthCountry: getCountryByCode(letterFields.birthCountry),
       birthDate,
       email: applicantInfo.email,
       eventID: eventID,
-      firstName: applicantInfo.firstName,
-      lastName: applicantInfo.lastName,
-      nameAsPerPassport: `${applicantInfo.firstName} ${applicantInfo.lastName}`,
+      firstName: letterFields.firstName,
+      lastName: letterFields.lastName,
+      nameAsPerPassport: letterFields.nameAsPerPassport,
+      contactNumber: letterFields.phone,
+      jobTitle: letterFields.jobTitle,
       organizationID: applicantInfo.organizationID,
-      passportNumber: applicantInfo.passportNumber,
+      passportNumber: letterFields.passportNumber,
       requestingUserID: serverUserId,
       userID: serverUserId,
       username: applicantInfo.email,
-      City: applicantInfo.embassyCity,
-      ...(applicantInfo.company && { jobTitle: applicantInfo.company }),
-      ...(applicantInfo.mailingAddress && { addressLine01: applicantInfo.mailingAddress }),
-      ...(passportExpiryDate && { passportExpiryDate }),
+      addressLine01: letterFields.addressLine1,
+      ...(addressLine2 && { addressLine02: addressLine2 }),
+      City: letterFields.city,
+      State: letterFields.state,
+      PostalCode: letterFields.zip,
+      Country: getCountryByCode(letterFields.addressCountry),
     };
 
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
@@ -1130,9 +1167,14 @@ export class EventsService {
     const serverUserId = profile.ID;
 
     if (!serverUserId) {
-      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit travel fund application', 422, 'SALESFORCE_ID_NOT_FOUND', {
-        operation: 'submit_travel_fund_application',
-      });
+      throw new MicroserviceError(
+        'Salesforce ID not found in API Gateway profile — cannot submit travel fund application',
+        422,
+        SALESFORCE_ID_NOT_FOUND_ERROR,
+        {
+          operation: 'submit_travel_fund_application',
+        }
+      );
     }
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/travelfundrequests`;
@@ -1553,6 +1595,44 @@ export class EventsService {
   private visaEventIdSql(alias?: string): string {
     const prefix = alias ? `${alias}.` : '';
     return `COALESCE(${prefix}SALESFORCE_EVENT_ID, ${prefix}EVENT_ID)`;
+  }
+
+  /**
+   * Keeps only in-person registrations for visa letters (#7318): NULL and FALSE pass, TRUE is dropped. Valid only directly
+   * against ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS.
+   */
+  private inPersonRegistrationSql(): string {
+    return `AND COALESCE(${VIRTUAL_REGISTRATION_COLUMN}, FALSE) = FALSE`;
+  }
+
+  /**
+   * Runs a visa read with the in-person filter (#7318). Until the warehouse build adds the column, Snowflake rejects the
+   * read as an invalid identifier. That is expected during the rollout, so it is kept out of error telemetry and the
+   * circuit breaker, logged, and `fallbackSql` (the read without the filter, as before) runs instead. The filter then
+   * applies from the first read after the column ships. Any other error rejects. With no `fallbackSql`, `sql` runs as is.
+   */
+  private async executeWithInPersonFallback<T>(
+    req: Request,
+    operation: string,
+    sql: string,
+    binds: string[],
+    fallbackSql: string | null
+  ): Promise<SnowflakeQueryResult<T>> {
+    if (fallbackSql === null) {
+      return this.snowflakeService.execute<T>(sql, binds);
+    }
+
+    try {
+      return await this.snowflakeService.execute<T>(sql, binds, { expectInvalidIdentifier: VIRTUAL_REGISTRATION_COLUMN });
+    } catch (error) {
+      if (!isInvalidIdentifierError(error, VIRTUAL_REGISTRATION_COLUMN)) {
+        throw error;
+      }
+      logger.warning(req, operation, `${VIRTUAL_REGISTRATION_COLUMN} is not in the warehouse yet; reading visa eligibility without the in-person filter`, {
+        err: error,
+      });
+      return this.snowflakeService.execute<T>(fallbackSql, binds);
+    }
   }
 
   /**

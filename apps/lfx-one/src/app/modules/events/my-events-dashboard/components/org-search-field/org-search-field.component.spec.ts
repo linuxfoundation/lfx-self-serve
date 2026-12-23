@@ -162,6 +162,14 @@ describe('OrgSearchFieldComponent', () => {
       expect(autocomplete.appendTo()).toBe('body');
       expect(autocomplete.panelStyleClass()).toContain('overscroll-contain');
     });
+
+    it('keeps the company out of Session Replay and RUM action names', async () => {
+      const { fixture } = await mount('', '', OrgSearchFieldComponent);
+
+      const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
+      expect(autocomplete.panelStyleClass()).toContain('dd-privacy-hidden');
+      expect(autocomplete.optionActionName()).toBeTruthy();
+    });
   });
 
   describe('company help', () => {

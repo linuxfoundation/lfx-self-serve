@@ -18,7 +18,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
+import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -26,6 +26,7 @@ import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 
+import { GoogleCopyWidthPipe } from '@pipes/google-copy-width.pipe';
 import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
@@ -35,14 +36,18 @@ import {
   CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX,
   CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS,
   CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
+  CAMPAIGN_PLANNING_DEFAULT_PLATFORMS,
   CAMPAIGN_PLATFORMS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
   isGoogleAdsServableUrl,
   CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
+  GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
 } from '@lfx-one/shared/constants';
 import {
   briefCombinedWithSaved,
+  savedBriefCoversSelection,
+  savedBriefTileReseed,
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
@@ -61,6 +66,7 @@ import {
   deriveSurveySlug,
   extractHttpLinks,
   campaignBriefCopyText,
+  googleBriefCallToActionChoices,
   googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
   googleBriefTargetingBlock,
@@ -182,6 +188,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
     NewsletterProgressComponent,
+    GoogleCopyWidthPipe,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -567,7 +574,7 @@ export class PlanningTabComponent implements OnInit {
       isTemplate: templateId === email.emailId,
     }));
   });
-  protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
+  protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(CAMPAIGN_PLANNING_DEFAULT_PLATFORMS));
   /**
    * Whether the brief plans Google Search and Demand Gen (#6828, Google Ads reviewer A1). Either can be planned alone
    * (#6901), never neither: the step keeps the last ticked box ticked. Both on by default, so a new brief plans both,
@@ -665,7 +672,13 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly paidEditForm = this.fb.group({
     registrationUrl: [''],
+    /** The Demand Gen copy's call to action (#7378), one of `displayCtaChoices`' options. */
+    callToAction: [''],
+    /** The Demand Gen block's `long_headlines` (#7378), one `{ text }` row each: Performance Max's long headlines and the Display ad's one. */
+    longHeadlines: this.fb.array<FormGroup>([]),
   });
+  /** The call-to-action control's value as a signal, for the choices and their flag to follow the select. */
+  private readonly editDisplayCta = toSignal(this.paidEditForm.controls.callToAction.valueChanges, { initialValue: '' });
 
   /** Why the paid brief edit could not be saved: the Registration URL was changed to something that is not a full https:// address. */
   protected readonly paidEditError = signal<string>('');
@@ -687,6 +700,34 @@ export class PlanningTabComponent implements OnInit {
   private hsUtmChosenByOperator = false;
   /** Whether `hsUtm` is the edition match `preselectEditionMatch` chose (#6935), so a corrected year can choose again. */
   private hsUtmAutoMatched = false;
+  /**
+   * Whether the operator clicked a platform tile for this event (#7313, rule 8). Until then the saved brief on screen
+   * starts the tiles on its platforms (`tileSeed$`). Tiles ticked before the event url is typed are the operator's choice
+   * too, so a lookup does not clear it, and the foundation and stage switches carry it across their `reset()`. Only the
+   * parent's `reset()` (New Brief, Cancel) clears it. A signal, so `tileSeed$` emits again once it is cleared.
+   */
+  private readonly platformsChosenByOperator = signal(false);
+  /** Whether the tiles on screen were seeded from a saved brief rather than left at the default or chosen. */
+  private tilesSeededFromBrief = false;
+  /**
+   * Untouched tiles follow the saved brief on screen (#7313, rule 8; `savedBriefTileReseed`): they start on its
+   * platforms, and go back to the default when it goes or seeds nothing, so one event's platforms never carry into the
+   * next. Reactive rather than called from each lookup, because the brief is set or cleared in several places, X becomes
+   * selectable only when its capability read answers, and New Brief puts back untouched tiles for the brief still found.
+   * Input step only: on the review step the tiles already made the brief. Paid only: the email planner has no tiles.
+   */
+  private readonly tileSeedInput = computed(() => {
+    const saved = this.savedBrief();
+    const selectable = new Set(
+      this.platforms()
+        .filter((platform) => !platform.disabled)
+        .map((platform) => platform.id)
+    );
+    const paused = this.isEmailLike() || this.platformsChosenByOperator() || this.step() !== 'input';
+    return paused ? null : { saved, selectable };
+  });
+  // Converted here, in the injection context `toObservable` needs; subscribed in `ngOnInit`.
+  private readonly tileSeed$ = toObservable(this.tileSeedInput);
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -942,6 +983,16 @@ export class PlanningTabComponent implements OnInit {
    * says what was found and leaves the choice.
    */
   protected readonly savedBrief = signal<CampaignBriefOutput | null>(null);
+  /**
+   * The saved brief the Plan tab offers to restore or open (#7313, rule 1): `savedBrief` when it covers every ticked
+   * platform (`savedBriefCoversSelection`), and always on the email planner, which has no tiles. Otherwise null: the
+   * missing platforms are generated and merged into it on Proceed.
+   */
+  protected readonly offeredBrief = computed(() => {
+    const saved = this.savedBrief();
+    if (saved === null || this.isEmailLike()) return saved;
+    return savedBriefCoversSelection(saved, this.selectedPlatforms()) ? saved : null;
+  });
 
   /**
    * Why no brief is on offer, when that is worth saying.
@@ -965,8 +1016,10 @@ export class PlanningTabComponent implements OnInit {
    * are set: it is the one that carries an action.
    */
   protected readonly savedBriefAnnouncement = computed(() => {
-    const saved = this.savedBrief();
+    const saved = this.offeredBrief();
     const warning = this.savedBriefWarning();
+    // Found but not offered (#7313, rule 1): its warning speaks of restoring it, so neither is announced here.
+    if (saved === null && this.savedBrief() !== null) return '';
     if (saved !== null) {
       const name = saved.eventDetails.name || saved.eventDetails.slug;
       // Paid also offers Open to edit (#4983), so it names both actions; the email planner has only Restore.
@@ -1021,6 +1074,16 @@ export class PlanningTabComponent implements OnInit {
     return briefId === null || !this.ownedBriefIds().has(briefId);
   });
 
+  /**
+   * Whether Proceed merges into the saved brief on screen (#7313): it is stored under the slug this brief is saved under,
+   * the only one `briefWithSavedPlatforms` combines with. A brief found under another slug is saved beside. Without
+   * event details Proceed saves under the url's last segment, so that is the slug compared.
+   */
+  protected readonly notOfferedSavedBriefMerges = computed(() => {
+    const slug = this.eventDetails()?.slug ?? this.extractSlug(this.eventUrlValue().trim());
+    return slug !== '' && this.savedBriefSlug() === slug;
+  });
+
   /** The review step's "can't be saved over it" offer: a found brief that blocks the save. */
   protected readonly savedBriefBlocksSave = computed(() => this.savedBrief() !== null && this.storedBriefBlocksSave());
 
@@ -1032,13 +1095,25 @@ export class PlanningTabComponent implements OnInit {
    * The review step's announcement: what its banner says, no more and no less, and nothing before
    * the review step (#5551). With a brief to offer, the banner shows the offer, says the generated
    * brief can't be saved over it when that blocks the save (`savedBriefBlocksSave`), and shows any
-   * warning. With none, it shows the warning only when the unreadable brief blocks the save
-   * (`savedBriefWarningBlocksSave`), so one stored under another edition is not announced either.
+   * warning. With a brief found but not offered, because it lacks a ticked platform (#7313, rule 1), it says only what
+   * Proceed does with it (`notOfferedSavedBriefMerges`): adds this brief's platforms to it, or saves this one separately. With none, it shows the warning only when the unreadable brief
+   * blocks the save (`savedBriefWarningBlocksSave`), so one stored under another edition is not announced either.
    */
   protected readonly reviewSavedBriefAnnouncement = computed(() => {
     // Silent off the review step, where its region stays mounted (see the template), and while editing a saved brief.
     if (this.step() !== 'review' || this.editingExistingBrief()) return '';
-    if (this.savedBrief() === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
+    const saved = this.savedBrief();
+    if (saved === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
+    // Not offered (#7313, rule 1): the banner only says what Proceed does with it (`notOfferedSavedBriefMerges`).
+    // A ticked platform or Google campaign type it already has is left out of the merge (`briefCombinedWithSaved`), so the save asks first unless the brief is known (saved, restored or opened here).
+    if (this.offeredBrief() === null) {
+      const name = saved.eventDetails.name || saved.eventDetails.slug;
+      const notice = this.notOfferedSavedBriefMerges()
+        ? `A saved brief was found for ${name}. Proceeding adds this brief's platforms to it. Where it already has a ticked platform or Google campaign type, Implement asks before saving over it, unless you saved, restored or opened that brief here.`
+        : `A saved brief was found for ${name}, under another event address. Proceeding saves this brief separately.`;
+      // Its warnings speak of restoring it, which is not offered, so they are left out as in the banner.
+      return notice;
+    }
     const announcement = this.savedBriefAnnouncement();
     if (!this.savedBriefBlocksSave()) return announcement;
     // A paid brief is merged into it (#7313); an email brief still can't be saved over it.
@@ -1133,7 +1208,17 @@ export class PlanningTabComponent implements OnInit {
   protected readonly editDisplayHeadlines = signal<string[]>([]);
   protected readonly editDisplayDescriptions = signal<string[]>([]);
   protected readonly editDisplayBusinessName = signal('');
-  protected readonly editDisplayCta = signal('');
+  /** The most long headlines the brief keeps; the Add button stops there. */
+  protected readonly maxDisplayLongHeadlines = GOOGLE_BRIEF_LONG_HEADLINE_COUNT;
+  /**
+   * Event copy rules apply to every brief but a course's, as the brief generator applies them
+   * (`programType !== 'education'`), so the call-to-action list follows the same line.
+   */
+  protected readonly isEventBrief = computed(() => this.programTypeConfig().id !== 'education');
+  /** The call-to-action select while editing (#7378): a saved value off the list stays selected and flagged. */
+  protected readonly displayCtaChoices = computed(() => googleBriefCallToActionChoices(this.editDisplayCta() ?? '', this.isEventBrief()));
+  /** The same judgment on the saved copy, so the read-only view flags an off-list call to action too. */
+  protected readonly savedDisplayCtaChoices = computed(() => googleBriefCallToActionChoices(this.getDisplayCopy()?.['call_to_action'], this.isEventBrief()));
   protected readonly editKeywords = signal<CampaignKeyword[]>([]);
   protected readonly isEditing = signal(false);
 
@@ -1298,6 +1383,12 @@ export class PlanningTabComponent implements OnInit {
 
   // === Lifecycle ===
   public ngOnInit(): void {
+    this.tileSeed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((input) => {
+      if (input === null) return;
+      const next = savedBriefTileReseed(input.saved, input.selectable, this.tilesSeededFromBrief, CAMPAIGN_PLANNING_DEFAULT_PLATFORMS);
+      this.tilesSeededFromBrief = next.seeded;
+      if (next.tiles !== null) this.selectedPlatforms.set(new Set(next.tiles));
+    });
     // The source text is half of a survey brief's identity (its title names a Google Form), so
     // editing it re-runs the lookup. The lookup itself is debounced and de-duplicated downstream.
     this.briefForm.controls.sourceText.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -1513,7 +1604,10 @@ export class PlanningTabComponent implements OnInit {
       // drops the subscription, advances `generateGeneration`, and returns the panel to `input`,
       // exactly what a foundation switch needs since (unlike the stage switch) the url itself is
       // still valid but the portal answering it is not.
+      // The tiles survive `reset()`, so whether the operator chose them (#7313) does too.
+      const platformsChosenByOperator = this.platformsChosenByOperator();
       this.reset();
+      this.platformsChosenByOperator.set(platformsChosenByOperator);
       this.savedBrief.set(null);
       this.generatedSlugOffer.set(null);
       this.savedBriefSlug.set(null);
@@ -1613,10 +1707,13 @@ export class PlanningTabComponent implements OnInit {
         const hsUtm = this.hsUtm();
         const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
         const hsUtmAutoMatched = this.hsUtmAutoMatched;
+        // The tiles survive `reset()`, so whether the operator chose them (#7313) does too.
+        const platformsChosenByOperator = this.platformsChosenByOperator();
         this.reset();
         this.hsUtm.set(hsUtm);
         this.hsUtmChosenByOperator = hsUtmChosenByOperator;
         this.hsUtmAutoMatched = hsUtmAutoMatched;
+        this.platformsChosenByOperator.set(platformsChosenByOperator);
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
@@ -1661,6 +1758,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
     this.hsUtmAutoMatched = false;
+    this.platformsChosenByOperator.set(false);
     this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
@@ -1713,6 +1811,8 @@ export class PlanningTabComponent implements OnInit {
 
   // === Protected Methods ===
   protected togglePlatform(platformId: CampaignPlatform): void {
+    this.platformsChosenByOperator.set(true);
+    this.tilesSeededFromBrief = false;
     const current = new Set(this.selectedPlatforms());
     if (current.has(platformId)) {
       current.delete(platformId);
@@ -2545,9 +2645,15 @@ export class PlanningTabComponent implements OnInit {
     this.editDisplayHeadlines.set([...this.asStringArray(display?.['headlines'])]);
     this.editDisplayDescriptions.set([...this.asStringArray(display?.['descriptions'])]);
     this.editDisplayBusinessName.set((display?.['business_name'] as string) ?? '');
-    this.editDisplayCta.set((display?.['call_to_action'] as string) ?? '');
     this.editKeywords.set(this.keywords().map((kw) => ({ ...kw })));
-    this.paidEditForm.setValue({ registrationUrl: this.eventDetails()?.registrationUrl ?? '' });
+    const longHeadlines = this.paidEditForm.controls.longHeadlines;
+    longHeadlines.clear();
+    for (const text of this.asStringArray(display?.['long_headlines'])) longHeadlines.push(this.longHeadlineRow(text));
+    this.paidEditForm.patchValue({
+      registrationUrl: this.eventDetails()?.registrationUrl ?? '',
+      // The list's own spelling when the saved value matches it; an off-list value is kept as written, for the select to flag.
+      callToAction: googleBriefCallToActionChoices(display?.['call_to_action'], this.isEventBrief()).selected,
+    });
     this.paidEditError.set('');
     this.isEditing.set(true);
   }
@@ -2571,13 +2677,19 @@ export class PlanningTabComponent implements OnInit {
     const copy = { ...(this.structuredCopy() ?? {}) };
     const search = { ...((this.getSearchCopy() as Record<string, unknown>) ?? {}) };
     const display = { ...((this.getDisplayCopy() as Record<string, unknown>) ?? {}) };
+    const editedLongHeadlines = this.paidEditForm.controls.longHeadlines.controls.map((row) => String(row.controls['text'].value ?? ''));
+    const editedCta = this.paidEditForm.controls.callToAction.value ?? '';
 
     search['headlines'] = this.editSearchHeadlines();
     search['descriptions'] = this.editSearchDescriptions();
     display['headlines'] = this.editDisplayHeadlines();
+    // Only onto a block that had long headlines or now gets some, as the blocks below are written.
+    if (display['long_headlines'] !== undefined || editedLongHeadlines.length > 0) {
+      display['long_headlines'] = editedLongHeadlines;
+    }
     display['descriptions'] = this.editDisplayDescriptions();
     display['business_name'] = this.editDisplayBusinessName();
-    display['call_to_action'] = this.editDisplayCta();
+    display['call_to_action'] = editedCta;
 
     // Each block is written only when the brief already had it or the editor now gives it content. The
     // editor shows both, so writing both unconditionally added an empty Google Search or Display block to
@@ -2590,8 +2702,9 @@ export class PlanningTabComponent implements OnInit {
     if (
       this.getDisplayCopy() !== null ||
       hasText(this.editDisplayHeadlines()) ||
+      hasText(editedLongHeadlines) ||
       hasText(this.editDisplayDescriptions()) ||
-      hasText([this.editDisplayBusinessName(), this.editDisplayCta()])
+      hasText([this.editDisplayBusinessName(), editedCta])
     ) {
       copy[displayKey] = display;
     }
@@ -2630,6 +2743,14 @@ export class PlanningTabComponent implements OnInit {
 
   protected addKeyword(): void {
     this.editKeywords.update((kws) => [...kws, { term: '', matchType: 'Broad', intentLevel: 'Medium', notes: '' }]);
+  }
+
+  protected addLongHeadline(): void {
+    this.paidEditForm.controls.longHeadlines.push(this.longHeadlineRow(''));
+  }
+
+  protected removeLongHeadline(index: number): void {
+    this.paidEditForm.controls.longHeadlines.removeAt(index);
   }
 
   protected removeKeyword(index: number): void {
@@ -4159,6 +4280,11 @@ export class PlanningTabComponent implements OnInit {
   private safeNumber(value: unknown): number {
     const n = Number(value);
     return Number.isFinite(n) ? n : 0;
+  }
+
+  /** One long-headline row of `paidEditForm`, a group so `lfx-input-text` can bind its `text` control. */
+  private longHeadlineRow(text: string): FormGroup {
+    return this.fb.group({ text: [text] });
   }
 }
 

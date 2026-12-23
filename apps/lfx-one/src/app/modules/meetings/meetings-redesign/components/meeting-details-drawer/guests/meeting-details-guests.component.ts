@@ -544,7 +544,7 @@ export class MeetingDetailsGuestsComponent {
             // The shown date, as the drawer's RSVP section reads it; a series row without one shows answers for all dates.
             const occurrenceId = shownOccurrenceId ?? undefined;
             const allDatesOnly = rsvpEnabled && !!meeting.recurrence && !occurrenceId;
-            const registrants$ = this.meetingService.getMyMeetingRegistrants(meeting.id, rsvpEnabled, occurrenceId, false, allDatesOnly);
+            const registrants$ = this.context.guestRoster(meeting.id, rsvpEnabled, occurrenceId, allDatesOnly);
             rows$ = combineLatest([registrants$, this.confirmedRsvps$, this.removedSelf$]).pipe(
               map(([registrants, confirmed, removedSelf]) => {
                 // Acknowledged additions must not return if a later authoritative roster omits them.
@@ -655,8 +655,10 @@ export class MeetingDetailsGuestsComponent {
     afterRenderEffect((onCleanup) => {
       const sentinel = this.stickSentinel()?.nativeElement;
       if (!sentinel || !this.isBrowser || typeof IntersectionObserver === 'undefined') return;
-      // The toolbar sticks 50px under the drawer header (8px gap plus the 42px tabs bar).
-      const offset = (parseFloat(getComputedStyle(this.host.nativeElement).getPropertyValue('--md-head')) || 0) + 50;
+      // The toolbar sticks 50px under the header (8px gap plus the 42px tabs bar), plus the tabs' top padding on a page.
+      const styles = getComputedStyle(this.host.nativeElement);
+      const px = (name: string): number => parseFloat(styles.getPropertyValue(name)) || 0;
+      const offset = px('--md-head') + px('--md-tabs-pad') + 50;
       const observer = new IntersectionObserver(
         // A hidden tab reports an empty rect, which must not count as stuck.
         ([entry]) =>
@@ -840,6 +842,7 @@ export class MeetingDetailsGuestsComponent {
             this.context.removedRegistrantUids.update((uids) => this.withUid(uids, uid, true));
             this.shareChanges();
             this.showSuccess(`${this.registrantLabel(registrant, 'The guest')} removed from the meeting`);
+            this.context.refreshGuestTotal();
             this.context.refreshList();
           } else {
             this.showError(response.failures[0]?.error?.message || 'Failed to remove guest');

@@ -40,7 +40,11 @@ import {
   VOTE_CLOSE_CONFIRMATION,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY,
+  VOTE_LIST_OUTCOMES_MAX,
   VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROWS_PER_PAGE_OPTIONS,
   VOTE_POLL_TYPE_FILTER_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_SORT_OPTIONS,
@@ -54,6 +58,8 @@ import {
   Vote,
   VoteFilterState,
   VoteListFooter,
+  VoteListOutcomeEntry,
+  VoteListOutcomesResponse,
   VoteListRowView,
   VoteListSection,
   VoteMailingListReminderDialogData,
@@ -79,6 +85,7 @@ import {
   getVoteListDeadlineMs,
   getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowOutcome,
   getVoteListRowRemindCount,
   groupVotesForList,
   isMailtoSafeEmail,
@@ -113,7 +120,7 @@ import { ConfirmationService, MenuItem, MessageService, type ToastMessageOptions
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { combineLatest, debounceTime, distinctUntilChanged, finalize, map, startWith, take } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, EMPTY, finalize, map, merge, Observable, startWith, switchMap, take } from 'rxjs';
 
 import { VoteListRowComponent } from '../vote-list-row/vote-list-row.component';
 import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
@@ -307,6 +314,11 @@ export class VotesTableComponent {
    * Self-healing: an effect below evicts an entry once the incoming `votes()` row shows the same value.
    */
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
+  /**
+   * `rows` chrome (#6221): closed votes' list outcomes by uid, loaded in the browser for the rendered ended rows. `final` entries are kept for
+   * the table's lifetime; `held` and `unavailable` ones are asked for again whenever the rendered set of ended rows changes.
+   */
+  private readonly outcomesByUid = signal<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
 
   // === Computed Signals ===
   protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
@@ -347,7 +359,7 @@ export class VotesTableComponent {
 
   protected readonly rppOptions = computed<number[] | undefined>(() => {
     const count = this.lazy() ? this.totalRecords() : this.displayedVotes().length;
-    return count > 10 ? [10, 25, 50] : undefined;
+    return count > 10 ? VOTE_LIST_ROWS_PER_PAGE_OPTIONS : undefined;
   });
 
   // Resolved once per browser session — SSR has no `Intl` zone to resolve, so
@@ -422,6 +434,72 @@ export class VotesTableComponent {
           this.searchForm.controls.group.setValue(null);
         }
       });
+    this.initListOutcomes();
+  }
+
+  // === Public Methods ===
+  /**
+   * Opens the reminder dialog for an active vote's eligible non-voters (#3769).
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, which names a vote that may not be on this page.
+   */
+  public openReminderDialog(vote: Pick<Vote, 'uid'>): void {
+    this.dialogService.open(VoteReminderDialogComponent, {
+      header: 'Send vote reminder',
+      width: 'min(960px, 96vw)',
+      modal: true,
+      closable: true,
+      draggable: false,
+      data: { vote },
+    });
+  }
+
+  /**
+   * Opens the extend dialog and, on success, applies the new deadline to the row and emits `voteExtended`.
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, so the row overlay and toasts stay here.
+   */
+  public onExtendDeadline(vote: Pick<Vote, 'uid' | 'name' | 'end_time' | 'end_time_timezone'>): void {
+    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
+      header: 'Extend Deadline',
+      width: '480px',
+      modal: true,
+      data: {
+        voteName: vote.name,
+        currentEndTime: vote.end_time,
+        currentEndTimeTimezone: vote.end_time_timezone,
+      },
+    });
+
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+      if (!result) return;
+
+      this.voteService
+        .extendVote(vote.uid, result)
+        .pipe(take(1))
+        .subscribe({
+          next: (updatedVote) => {
+            this.extendedDeadlines.update((map) =>
+              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
+            );
+            this.voteExtended.emit(updatedVote);
+            this.messageService.add({
+              severity: 'success',
+              summary: 'Success',
+              detail: `${this.voteLabel.singular} deadline extended successfully`,
+            });
+            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
+            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
+            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
+            // reload for a change the table has already reflected.
+          },
+          error: (error) => {
+            this.messageService.add({
+              severity: 'error',
+              summary: 'Error',
+              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
+            });
+          },
+        });
+    });
   }
 
   // === Protected Methods ===
@@ -561,18 +639,6 @@ export class VotesTableComponent {
     this.openReminderDialog(vote);
   }
 
-  /** Opens the reminder dialog for an active vote's eligible non-voters (#3769). */
-  protected openReminderDialog(vote: VoteTableRow): void {
-    this.dialogService.open(VoteReminderDialogComponent, {
-      header: 'Send vote reminder',
-      width: 'min(960px, 96vw)',
-      modal: true,
-      closable: true,
-      draggable: false,
-      data: { vote },
-    });
-  }
-
   /**
    * Opens a `mailto:` reminder draft to the vote's committee mailing list in the manager's own mail app (#3658),
    * asking which list only when the committee has several. Nothing is sent from LFX.
@@ -671,51 +737,6 @@ export class VotesTableComponent {
       closable: true,
       draggable: false,
       data: { vote },
-    });
-  }
-
-  protected onExtendDeadline(vote: Vote): void {
-    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
-      header: 'Extend Deadline',
-      width: '480px',
-      modal: true,
-      data: {
-        voteName: vote.name,
-        currentEndTime: vote.end_time,
-        currentEndTimeTimezone: vote.end_time_timezone,
-      },
-    });
-
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
-      if (!result) return;
-
-      this.voteService
-        .extendVote(vote.uid, result)
-        .pipe(take(1))
-        .subscribe({
-          next: (updatedVote) => {
-            this.extendedDeadlines.update((map) =>
-              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
-            );
-            this.voteExtended.emit(updatedVote);
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Success',
-              detail: `${this.voteLabel.singular} deadline extended successfully`,
-            });
-            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
-            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
-            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
-            // reload for a change the table has already reflected.
-          },
-          error: (error) => {
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Error',
-              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
-            });
-          },
-        });
     });
   }
 
@@ -947,6 +968,7 @@ export class VotesTableComponent {
       if (!this.rowsChrome()) return [];
       const nowMs = this.listNowMs() ?? Date.now();
       const meLens = this.isMeLens();
+      const outcomes = this.outcomesByUid();
       const manager = this.hasPMOAccess();
       // Admin Mode impersonation reads the viewer's ballot without being able to change it.
       const ballotReadOnly = meLens && this.userService.impersonating();
@@ -969,6 +991,8 @@ export class VotesTableComponent {
           action: getVoteListRowAction(row, { manager, meLens, ballotReadOnly }),
           remindCount: getVoteListRowRemindCount(row, row.participation, manager, nowMs),
           needsBallot: meLens && isVoteAwaitingMyBallot(row),
+          // A closed vote's outcome replaces the middle column once loaded (#6221); until then, or without access, the middle stays.
+          outcome: getVoteListRowOutcome(row, row.participation, meLens, outcomes.get(row.uid)),
         };
       };
       const rows = this.displayedVotes();
@@ -983,6 +1007,52 @@ export class VotesTableComponent {
       if (!groups) return rows.length ? [{ key: null, label: null, urgent: false, rows: rows.map(toView) }] : [];
       return groups.map((group) => ({ key: group.key, label: group.label, urgent: group.urgent, rows: group.votes.map(toView) }));
     });
+  }
+
+  /**
+   * `rows` chrome (#6221): asks `GET /api/votes/outcomes` for the rendered ended rows without a `final` entry, in the browser only, so SSR
+   * and the first paint keep the turnout line. Rows render every displayed vote (a lazy list is one server page), so a long Me-lens list
+   * is split into `VOTE_LIST_OUTCOMES_MAX` batches, at most `VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY` in flight at once. A failed request
+   * adds nothing: those rows keep their turnout line, with no toast.
+   */
+  private initListOutcomes(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    // Keyed on the source votes of the rendered ended rows, in uid order, never on the outcomes, so a held or unavailable answer can't
+    // trigger its own re-request. A list reload hands in new vote objects, so it re-asks non-final entries even when the uids are unchanged;
+    // a clock tick or a local filter keeps the same objects and asks nothing.
+    const endedVotes = computed((): Vote[] => {
+      if (!this.rowsChrome()) return [];
+      const uids = [
+        ...new Set(
+          this.displayedVotes()
+            .filter((row) => normalizePollStatus(row.status) === PollStatus.ENDED)
+            .map((row) => row.uid)
+        ),
+      ].sort();
+      const sources = new Map(this.votes().map((vote) => [vote.uid, vote]));
+      return uids.flatMap((uid) => sources.get(uid) ?? []);
+    });
+    toObservable(endedVotes)
+      .pipe(
+        distinctUntilChanged((a, b) => a.length === b.length && a.every((vote, index) => vote === b[index])),
+        switchMap((votes) => {
+          const cached = this.outcomesByUid();
+          const missing = votes.map((vote) => vote.uid).filter((uid) => cached.get(uid)?.state !== VOTE_LIST_OUTCOME_STATE.FINAL);
+          const requests: Observable<VoteListOutcomesResponse>[] = [];
+          for (let start = 0; start < missing.length; start += VOTE_LIST_OUTCOMES_MAX) {
+            requests.push(this.voteService.getVoteOutcomes(missing.slice(start, start + VOTE_LIST_OUTCOMES_MAX)).pipe(catchError(() => EMPTY)));
+          }
+          return requests.length ? merge(...requests, VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY) : EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ outcomes }) =>
+        this.outcomesByUid.update((previous) => {
+          const next = new Map(previous);
+          for (const entry of outcomes) next.set(entry.uid, entry);
+          return next;
+        })
+      );
   }
 
   /**
@@ -1187,7 +1257,8 @@ export class VotesTableComponent {
     return {
       ...vote,
       endedEarlyTooltip,
-      groupName: vote.committee_name?.trim() || null,
+      // The rows' meta line drops the group it is listed under; the v1 Group column keeps it.
+      groupName: this.rowsChrome() && !!groupUid && groupUid === viewedCommitteeUid ? null : vote.committee_name?.trim() || null,
       groupCommands: showGroupLink ? (getEntityCommands('groups', groupUid, vote.is_foundation) ?? ['/groups', groupUid]) : null,
       groupQueryParams: vote.project_slug ? { project: vote.project_slug } : null,
       participation: computeVoteRowParticipation(vote, this.voteService.isAwaitingInvitationCount(vote.uid)),

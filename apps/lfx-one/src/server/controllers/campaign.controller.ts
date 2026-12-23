@@ -22,9 +22,15 @@ import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedPro
 import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import {
+  redditRetargetingAudienceCheck,
+  redditRetargetingAudienceCreatePayload,
+  redditRetargetingAudienceFromPayload,
+} from '@lfx-one/shared/utils/campaign-reddit-retargeting-audience.utils';
+import {
   googleCampaignConventionName,
   googleDemandGenAdGroupNameField,
   googleDemandGenSingleAdGroupBoundName,
+  googleDisplayAdGroupNameField,
 } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
@@ -44,7 +50,12 @@ import {
 } from '@lfx-one/shared/utils/campaign-linkedin-targeting-lookup.utils';
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
+import { linkedInScheduleEndDateShapeRefusal } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
+import { isCampaignSchedulePlatform } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
+import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
+import { redditTargetingUpdateBodyFromRequest } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
+import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
 import { redditPixelsFromPayload } from '@lfx-one/shared/utils/campaign-reddit-pixels.utils';
 import {
@@ -60,6 +71,9 @@ import { linkedInBoostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-bo
 import { linkedInDeliveryOptionsRefusal } from '@lfx-one/shared/utils/campaign-linkedin-delivery-options.utils';
 import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shared/utils/campaign-linkedin-document.utils';
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
+import { linkedInEngagementRefusal } from '@lfx-one/shared/utils/campaign-linkedin-engagement.utils';
+import { linkedInLocationFacetRefusal } from '@lfx-one/shared/utils/campaign-linkedin-location-facet.utils';
+import { linkedInCreativeSelectionRefusal } from '@lfx-one/shared/utils/campaign-linkedin-creative-rotation.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
@@ -87,21 +101,37 @@ import {
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
+import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
+import { googleAdditionalSearchAdsPinsRefusal, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import { googleCountdownDisabledRefusal, googleCountdownRefusal, googleCountdownWire } from '@lfx-one/shared/utils/campaign-google-countdown.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
   googleCallToActionRefusal,
+  googleCreativeEntriesRefusal,
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
 } from '@lfx-one/shared/utils/campaign-google-creative.utils';
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
+import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleDemandGenChannelsField, googleDemandGenChannelsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
+import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
+import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
+import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
+  googleCombinedAudiencesRefusal,
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
   googleDisplayAudiencesTypeRefusal,
 } from '@lfx-one/shared/utils/campaign-google-display-audiences.utils';
 import { googleExcludedPlacementsRefusal } from '@lfx-one/shared/utils/campaign-google-placements.utils';
+import {
+  isRedditTargetingSearchType,
+  redditTargetingSearchOptions,
+  redditTargetingSearchRefusal,
+} from '@lfx-one/shared/utils/campaign-reddit-targeting-search.utils';
 import { googleDemandGenVideoCreativeRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-video.utils';
 import {
   googleCampaignAudienceSegmentFault,
@@ -117,12 +147,20 @@ import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
   metaAdOptionsRefusal,
+  metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
+import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
+import {
+  compactMetaCreateControls,
+  metaCreateControlsNameBlockLists,
+  metaCreateControlsRefusal,
+  metaPublisherBlockListsFromPayload,
+} from '@lfx-one/shared/utils/campaign-meta-create-controls.utils';
 import {
   compactMetaDeliveryOptions,
   metaAdScheduleRefusal,
@@ -155,6 +193,7 @@ import {
   googlePriceExtensionRefusal,
   googlePromotionRefusal,
 } from '@lfx-one/shared/utils/campaign-google-assets.utils';
+import { googleLeadFormRefusal, normalizeGoogleLeadForm } from '@lfx-one/shared/utils/campaign-google-lead-form.utils';
 
 import { NextFunction, Request, Response } from 'express';
 
@@ -163,6 +202,10 @@ import type {
   CampaignBidType,
   CampaignBidUpdateRequest,
   CampaignBidUpdateResult,
+  LinkedInTargeting,
+  LinkedInTargetingUpdateRequest,
+  LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
   CampaignBriefOutput,
@@ -183,6 +226,7 @@ import type {
   CampaignProximityTarget,
   CampaignSendWorkflowRequest,
   CampaignCallExtension,
+  CampaignGoogleLeadForm,
   CampaignPriceExtension,
   CampaignPromotion,
   CampaignSitelink,
@@ -211,6 +255,9 @@ import type {
   GoogleAdsGeoTargetSuggestion,
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
+  GoogleRsaTextPin,
+  GoogleHeadlineCountdown,
+  CampaignSearchAdRequest,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
   GoogleDisplayAudienceLists,
@@ -239,12 +286,22 @@ import type {
   LinkedInLeadFormsResult,
   LinkedInTargetingSearchResult,
   MetaTargetingSearchResult,
+  RedditTargetingSearchResult,
   MetaCustomAudiencesResult,
   RedditCustomAudiencesResult,
+  RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaCreateControls,
+  MetaPixelsResult,
+  MetaPublisherBlockListsResult,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
+  CampaignSchedulePlatform,
 } from '@lfx-one/shared/interfaces';
 import {
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   EMAIL_SECONDARY_LINK_LIMIT,
   ACCOUNT_MONITOR_DEFAULT_DAYS,
   ACCOUNT_MONITOR_MAX_DAYS,
@@ -302,6 +359,7 @@ import {
   GOOGLE_ADS_MAX_SNIPPET_VALUES,
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_ADS_MAX_CALL_EXTENSIONS,
+  GOOGLE_ADS_MAX_LEAD_FORMS,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PROMOTIONS,
   GOOGLE_ADS_MICROS_PER_UNIT,
@@ -461,6 +519,7 @@ import {
   LINKEDIN_GEO_SEARCH_BUSY_MESSAGE,
   LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE,
   META_TARGETING_SEARCH_BUSY_MESSAGE,
+  REDDIT_TARGETING_SEARCH_BUSY_MESSAGE,
   META_AD_OPTION_FIELDS,
   META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE,
   META_LEAD_FORM_ID_PATTERN,
@@ -469,6 +528,8 @@ import {
   META_LEAD_FORMS_OFF_MESSAGE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
+  META_PIXELS_ACCESS_ERRORS,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -478,11 +539,17 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
+  REDDIT_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
+  CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
+import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
 import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
-import { CampaignMetricsService, LinkedInMetricsService, MetaMetricsService, RedditMetricsService } from '../services/campaign-metrics.service';
+import { CampaignMetricsService, MetaMetricsService, RedditMetricsService } from '../services/campaign-metrics.service';
 import { validateScrapeUrl } from '../helpers/url-validation';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { getLinkedInConfig } from '../services/linkedin-ads.service';
@@ -527,6 +594,10 @@ import {
   canSetLinkedInBoost,
   canSetLinkedInDeliveryOptions,
   canSetLinkedInTrafficManualBid,
+  canSetLinkedInEngagement,
+  canSetLinkedInLocationFacet,
+  canSetLinkedInCreativeRotation,
+  canSetLinkedInExtraTargetingFacets,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -536,18 +607,35 @@ import {
   canSetLinkedInVariantCopy,
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
+  canUpdateLinkedInSchedule,
+  canUpdateRedditSchedule,
+  canUpdateGoogleSchedule,
+  canUpdateRedditTargeting,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
+  canSetGoogleCountdown,
+  canSetGoogleDemandGenChannels,
+  canSetGoogleCombinedAudiences,
+  canSetGoogleFrequencyCap,
+  canSetGoogleContentSuitability,
+  canSetGoogleTracking,
+  canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
   canSetMetaLeadForm,
+  canListMetaPixels,
+  canSetMetaSpendCap,
+  canSetMetaBrandSafety,
+  canSetMetaAdvantageCreative,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
+  canSearchRedditTargeting,
+  canSearchRedditTargetingType,
   canSetMetaDeviceTargeting,
   canSetMetaOsTargeting,
   canSetMetaAdSchedule,
@@ -555,15 +643,30 @@ import {
   canSetMetaCarousel,
   canSetMetaVideo,
   canSetMetaOptimizationGoal,
+  canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
   canSetRedditCustomAudiences,
+  canCreateRedditRetargetingAudience,
   canSetRedditTargetingExclusions,
   canSetRedditSubCountryGeo,
+  canSetRedditBidStrategies,
   canSetRedditPlacements,
+  canSetRedditAllowComments,
+  canSetRedditAttributionWindow,
+  canSetRedditDisplayUrl,
+  canSetRedditTrafficGoal,
+  canSetRedditEventTrackers,
+  canSetRedditSubCountryExclusions,
+  canSetRedditNegativeKeywordsAtCreate,
+  canSetRedditAdGroupBudgets,
+  canSetRedditSpendCap,
+  canSetRedditLeadGeneration,
+  canSetRedditManualCpmCpv,
   canSetRedditBudgetType,
   canSetRedditAdPerVariant,
   canSetRedditDemographics,
   canSetRedditVideo,
+  canSetRedditCarousel,
   canListRedditPixels,
   canSetRedditConversionPixel,
   canUseGoogleCreativeAssets,
@@ -620,7 +723,6 @@ export class CampaignController {
   private readonly proxyService = new CampaignProxyService();
   private readonly campaignServiceClient = new CampaignServiceClient();
   private readonly metricsService = new CampaignMetricsService();
-  private readonly linkedInMetricsService = new LinkedInMetricsService();
   private readonly redditMetricsService = new RedditMetricsService();
   private readonly metaMetricsService = new MetaMetricsService();
   private readonly activeStreams = new Set<Response>();
@@ -998,7 +1100,10 @@ export class CampaignController {
 
     try {
       let hadError = false;
-      for await (const event of this.proxyService.streamRefinedBrief(req, body, abortController.signal)) {
+      // The project `requireCampaignManager` authorized the caller on; it names the foundation a too-wide business name
+      // falls back to (#7401).
+      const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'] : '';
+      for await (const event of this.proxyService.streamRefinedBrief(req, body, abortController.signal, projectSlug)) {
         if (clientDisconnected) return;
         if (event.type === 'error') hadError = true;
         sendEvent(event.type, event.data);
@@ -1189,8 +1294,8 @@ export class CampaignController {
           return;
         }
       }
-      // Display audiences (#5262) on the same terms: a user list, custom audience or custom affinity
-      // segment targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
+      // Display audiences (#5262) on the same terms: a user list, custom audience, custom affinity segment or
+      // combined audience (#7603) targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
       // user list the campaign excludes, names a resource on the shared account, so campaign-service creates
       // with one only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
       // linuxfoundation/lfx-v2-campaign-service#505). Counted as upstream counts it, whatever the channel; a
@@ -1220,13 +1325,25 @@ export class CampaignController {
       }
       // Then, for any caller, a raw Display audience list Go cannot decode, or a named group's own exclusions,
       // which this application does not send, is refused by name: the normalizer reads only lists of strings
-      // and the four targeting lists of a group, so nothing after it would see either, and the create would
+      // and the five targeting lists of a group, so nothing after it would see either, and the create would
       // go out without what was asked for. Asked of every caller because user interests need no access.
       if (googleImplied) {
         const malformedDisplayAudiences = googleDisplayAudiencesTypeRefusal(rawDisplayAudiences, rawDisplayAdGroups);
         if (malformedDisplayAudiences !== null) {
           next(
             ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, malformedDisplayAudiences, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+        // Combined audiences (#7603): refused, never dropped, while this deployment cannot send them, at either level.
+        // Every other rule of the list is the shared Display audience judge's, below.
+        const combinedAudiencesRefused = googleCombinedAudiencesRefusal(rawDisplayAudiences, rawDisplayAdGroups, canSetGoogleCombinedAudiences());
+        if (combinedAudiencesRefused !== null) {
+          next(
+            ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, combinedAudiencesRefused, {
               operation: 'campaign_create',
               service: 'campaign_controller',
             })
@@ -1551,7 +1668,7 @@ export class CampaignController {
         return;
       }
 
-      // Reddit's config refusals (#6108 rows 1-3 and 5-9, plus `bidding`, the uploaded image and the per-campaign pixel):
+      // Reddit's config refusals (#6108 rows 1-3 and 5-9, #7477's post options, the lead generation objective (#7563), trackers, sub-country exclusions, negative keywords, ad-group budgets and spend cap, a manual CPM or CPV15 bid (#7562), plus `bidding`, the uploaded image and the per-campaign pixel):
       // each feature refused, never dropped, while this deployment cannot send it, and held to campaign-service's rules,
       // in its PreflightCreate order. Only for a create that selects Reddit: campaign-service pre-checks and dispatches
       // only the selected platforms, so these refusals never block another platform's create. The rules are table rows
@@ -1561,6 +1678,7 @@ export class CampaignController {
       // campaign-service requires (403), and never on a check that failed (503).
       const redditConfigRefused = redditCreateConfigRefusal(platforms, body?.redditConfig, {
         bidding: canCreateWithBidding(),
+        bidStrategies: canSetRedditBidStrategies(),
         conversionEvent: canSetRedditConversionEvent(),
         customAudiences: canSetRedditCustomAudiences(),
         targetingExclusions: canSetRedditTargetingExclusions(),
@@ -1569,9 +1687,21 @@ export class CampaignController {
         demographics: canSetRedditDemographics(),
         budgetType: canSetRedditBudgetType(),
         video: canSetRedditVideo(),
+        carousel: canSetRedditCarousel(),
         imageAsset: canUseRedditCreativeAssets(),
         adPerVariant: canSetRedditAdPerVariant(),
         conversionPixel: canSetRedditConversionPixel(),
+        allowComments: canSetRedditAllowComments(),
+        displayUrl: canSetRedditDisplayUrl(),
+        attributionWindow: canSetRedditAttributionWindow(),
+        trafficGoal: canSetRedditTrafficGoal(),
+        eventTrackers: canSetRedditEventTrackers(),
+        excludedSubCountryGeo: canSetRedditSubCountryExclusions(),
+        negativeKeywords: canSetRedditNegativeKeywordsAtCreate(),
+        adGroupBudgets: canSetRedditAdGroupBudgets(),
+        spendCap: canSetRedditSpendCap(),
+        leadGeneration: canSetRedditLeadGeneration(),
+        manualCpmCpv: canSetRedditManualCpmCpv(),
       });
       if (redditConfigRefused !== null) {
         throw ServiceValidationError.forField(redditConfigRefused.field, redditConfigRefused.message, {
@@ -1684,8 +1814,14 @@ export class CampaignController {
       }
       // LinkedIn custom targeting (#5764 rows 8–11): refused, never dropped, while this deployment cannot send it, and
       // held to campaign-service's rules against the same `employerExclusions` `buildLinkedInConfig` sends. See
-      // `linkedInTargetingRefusal`.
-      const linkedInTargetingRefused = linkedInTargetingRefusal(body?.linkedInConfig, canSetLinkedInTargeting(), getLinkedInConfig().employerExclusions);
+      // `linkedInTargetingRefusal`. Age ranges, genders and years of experience (campaign-service#975) are unknown facets
+      // while this deployment cannot send them.
+      const linkedInTargetingRefused = linkedInTargetingRefusal(
+        body?.linkedInConfig,
+        canSetLinkedInTargeting(),
+        getLinkedInConfig().employerExclusions,
+        canSetLinkedInExtraTargetingFacets()
+      );
       if (linkedInTargetingRefused !== null) {
         throw ServiceValidationError.forField(linkedInTargetingRefused.field, linkedInTargetingRefused.message, {
           operation: 'campaign_create',
@@ -1711,6 +1847,34 @@ export class CampaignController {
       // `global_marketing_ops` on the project, as campaign-service requires (403), and never on a check that failed (503).
       if (linkedInConfigNamesConversions(body?.linkedInConfig)) {
         await this.requireLinkedInAudienceAccess(req, projectSlug, 'campaign_create', 'the LinkedIn conversion rules', 'conversions');
+      }
+      // The LinkedIn Engagement objective for image, video and carousel ads (campaign-service#836): refused, never dropped,
+      // while this deployment cannot send it, and held to campaign-service's rules (automatic bidding, no target cost, no
+      // Text Ads, boost or document). See `linkedInEngagementRefusal`.
+      const linkedInEngagementRefused = linkedInEngagementRefusal(body?.linkedInConfig, canSetLinkedInEngagement());
+      if (linkedInEngagementRefused !== null) {
+        throw ServiceValidationError.forField(linkedInEngagementRefused.field, linkedInEngagementRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
+      // The LinkedIn location facet, permanent location only (campaign-service#837): refused, never dropped, while this
+      // deployment cannot send it, and held to campaign-service's two values. See `linkedInLocationFacetRefusal`.
+      const linkedInLocationFacetRefused = linkedInLocationFacetRefusal(body?.linkedInConfig, canSetLinkedInLocationFacet());
+      if (linkedInLocationFacetRefused !== null) {
+        throw ServiceValidationError.forField(linkedInLocationFacetRefused.field, linkedInLocationFacetRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
+      // The LinkedIn creative rotation (campaign-service#963): refused, never dropped, while this deployment cannot send
+      // it, and held to campaign-service's two values. See `linkedInCreativeSelectionRefusal`.
+      const linkedInCreativeSelectionRefused = linkedInCreativeSelectionRefusal(body?.linkedInConfig, canSetLinkedInCreativeRotation());
+      if (linkedInCreativeSelectionRefused !== null) {
+        throw ServiceValidationError.forField(linkedInCreativeSelectionRefused.field, linkedInCreativeSelectionRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
       }
       // LinkedIn Lead Gen Form campaigns (campaign-service#664): refused, never dropped, while this deployment cannot send
       // them, and held to campaign-service's rules. See `linkedInLeadGenRefusal`.
@@ -1761,6 +1925,8 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
+      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
       const { noteLinks: emailNoteLinks, storedIsNewsletter } = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
@@ -1773,7 +1939,8 @@ export class CampaignController {
         metaDelivery,
         metaFormat,
         emailNoteLinks,
-        storedIsNewsletter
+        storedIsNewsletter,
+        metaCreateControls
       );
 
       // The channel the Google config resolved to, read ONCE for every channel fence below rather
@@ -1917,6 +2084,86 @@ export class CampaignController {
         const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
         if (geoTargetTypeRefused !== null) {
           next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+        // The countdown headline (G12, #7529) on the same terms: refused, never dropped, while this deployment
+        // cannot send it. Its own rules are judged with the other Search fields (`googleSearchAdsRefusal`).
+        const countdownDisabled = googleCountdownDisabledRefusal(body?.headlineCountdown, canSetGoogleCountdown());
+        if (countdownDisabled !== null) {
+          next(ServiceValidationError.forField('headlineCountdown', countdownDisabled, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Demand Gen channels (#7591), on the same terms: refused, never dropped, while this deployment cannot send
+      // them (dropping them would serve on channels the operator turned off), and off Demand Gen or malformed refused by
+      // name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-demand-gen-channels.utils.spec.ts`.
+      if (googleImplied) {
+        const demandGenChannelsRefused = googleDemandGenChannelsRefusal(body?.googleDemandGenChannels, canSetGoogleDemandGenChannels(), googleChannel);
+        if (demandGenChannelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleDemandGenChannels', demandGenChannelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+      }
+
+      // The Display frequency cap (#7531), on the same terms: refused, never dropped, while this deployment cannot send
+      // it (dropping it would show the ads more often than asked), and a bad range, unit or channel refused by name, as
+      // campaign-service's preflight refuses it. The rules are table rows in `campaign-google-frequency-cap.utils.spec.ts`.
+      if (googleImplied) {
+        const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
+        if (frequencyCapRefused !== null) {
+          next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // Content exclusions (#7592), on the same terms: refused, never dropped, while this deployment cannot send them
+      // (dropping them would show the ads beside the excluded content), and an unknown label or another channel refused
+      // by name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-content-suitability.utils.spec.ts`.
+      if (googleImplied) {
+        const contentLabelsRefused = googleContentLabelsRefusal(body?.googleExcludedContentLabels, canSetGoogleContentSuitability(), googleChannel);
+        if (contentLabelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleExcludedContentLabels', contentLabelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+      }
+
+      // Advanced tracking (#7571), on the same terms: refused, never dropped, while this deployment cannot send it, and a
+      // malformed template, suffix or custom parameter refused by name, as campaign-service's preflight refuses it. The
+      // rules are table rows in `campaign-google-tracking.utils.spec.ts`.
+      if (googleImplied) {
+        const trackingRefused = googleTrackingRefusal(body?.googleTracking, canSetGoogleTracking());
+        if (trackingRefused !== null) {
+          next(ServiceValidationError.forField('googleTracking', trackingRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The total budget (#7574), on the same terms: refused, never dropped, while this deployment cannot send it
+      // (dropping it would spend the total every day), and a channel or flight campaign-service would refuse named
+      // first. The rules are table rows in `campaign-google-total-budget.utils.spec.ts`.
+      if (googleImplied) {
+        const totalBudgetRefused = googleTotalBudgetRefusal(
+          body?.googleLifetimeBudget,
+          canSetGoogleTotalBudget(),
+          googleChannel,
+          body?.startDate,
+          body?.endDate
+        );
+        if (totalBudgetRefused !== null) {
+          next(ServiceValidationError.forField('googleLifetimeBudget', totalBudgetRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -2347,6 +2594,19 @@ export class CampaignController {
           return;
         }
 
+        // Display optimized targeting and Performance Max final URL expansion (#7421): each refused by name
+        // off its own channel, as campaign-service's preflight refuses it (#843), and when not a boolean.
+        const channelSettingsRefusal = googleChannelSettingsRefusal(body, googleChannel);
+        if (channelSettingsRefusal) {
+          next(
+            ServiceValidationError.forField(channelSettingsRefusal.field, channelSettingsRefusal.message, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+
         // Display placement exclusions (#462): refused by name off Display, as `validateDisplayTargeting`
         // refuses them, and on Display through the same shared judge the Implement tab holds Create on.
         const placementsRefusal = this.googleExcludedPlacementsRefusal(body, googleChannel);
@@ -2465,6 +2725,21 @@ export class CampaignController {
         if (videoRefusal) {
           next(
             ServiceValidationError.forField(this.googleCallToActionField(GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY, videoRefusal), videoRefusal, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+
+        // Repeated headlines, long headlines and descriptions, malformed or repeated pasted image URLs,
+        // and one stored image held twice in a slot (#7376, #7377): campaign-service refuses each (`validateCreativeText`,
+        // `validateImageEntries`) only after dispatch, as the opaque "platform campaign creation
+        // failed". The Implement tab flags the field on the same shared judge.
+        const entriesRefusal = googleCreativeEntriesRefusal(body, googleChannel);
+        if (entriesRefusal) {
+          next(
+            ServiceValidationError.forField(entriesRefusal.field, entriesRefusal.message, {
               operation: 'campaign_create',
               service: 'campaign_controller',
             })
@@ -2710,12 +2985,12 @@ export class CampaignController {
         }
       }
 
-      // Call extensions, promotions and prices, after the snippets and in that order, as
-      // `validateAssetPlan` runs `validateCallExtensions`, `validatePromotionExtensions` and
-      // `validatePriceExtensions` after `validateStructuredSnippets`. Each list takes the same four
-      // steps the three above do — JSON decode, a channel fence (here Search only), the raw-slice cap, then each
+      // Call extensions, promotions, prices and the lead form, after the snippets and in that order, as
+      // `validateAssetPlan` runs `validateCallExtensions`, `validatePromotionExtensions`,
+      // `validatePriceExtensions` and `validateLeadFormExtensions` after `validateStructuredSnippets`. Each
+      // list takes the same four steps the three above do — JSON decode, a channel fence (here Search only), the raw-slice cap, then each
       // entry in upstream's own order, first bad one wins — so they share one walk rather than
-      // three copies of it. The per-entry rules live in `campaign-google-assets.utils`, the one copy
+      // four copies of it. The per-entry rules live in `campaign-google-assets.utils` and `campaign-google-lead-form.utils`, the one copy
       // the Implementation tab's add guard also judges by.
       if (cutoverOn && platforms.includes('google-ads')) {
         const assetRefusal =
@@ -2748,6 +3023,16 @@ export class CampaignController {
             shapeMessage: 'Google Ads price extensions must be a list of objects with text fields and a list of rows whose amounts are numbers.',
             isShape: (entry) => this.isPriceExtensionShape(entry),
             entryRefusal: (raw) => this.firstAssetRefusal(this.googlePriceExtensionList(raw), (price) => googlePriceExtensionRefusal(price)),
+          }) ??
+          // The lead form (#7420), last, as `validateAssetPlan` runs `validateLeadFormExtensions` after the
+          // prices. One per campaign (`GOOGLE_ADS_MAX_LEAD_FORMS`), Search only, rules in `campaign-google-lead-form.utils`.
+          this.googleAssetListRefusal(body?.leadForms, googleChannel, {
+            plural: 'lead forms',
+            singular: 'lead form',
+            max: GOOGLE_ADS_MAX_LEAD_FORMS,
+            shapeMessage: 'Google Ads lead forms must be a list of objects whose fields are text and whose questions are a list of text.',
+            isShape: (entry) => this.isLeadFormShape(entry),
+            entryRefusal: (raw) => this.firstAssetRefusal(this.googleLeadFormList(raw), (form) => googleLeadFormRefusal(form)),
           });
         if (assetRefusal) {
           next(ServiceValidationError.forField(assetRefusal.field, assetRefusal.message, { operation: 'campaign_create', service: 'campaign_controller' }));
@@ -3692,7 +3977,7 @@ export class CampaignController {
    * The two are NOT interchangeable. The monitor routes are account- or project-scoped — every
    * campaign in the ad account, or every campaign recorded for the project — while this is BRIEF-scoped. A consumer swapping one for the other narrows
    * what an operator sees, which is why `brief` is required rather than defaulted. Because the
-   * Google Ads, Meta, Reddit and X accounts (and LinkedIn's legacy allowlist account) are shared by
+   * Google Ads, Meta, Reddit and X accounts are shared by
    * every foundation, those account monitors are root-only — see `requireSharedAccountMonitorAccess`
    * (lfx-self-serve-ops#54) — except the campaign-service arms of the Google Ads and LinkedIn monitors,
    * which read only the project's own campaigns and are left to campaign-service's project check (#4837).
@@ -4287,6 +4572,328 @@ export class CampaignController {
   }
 
   /**
+   * Read ONE LinkedIn campaign's performance per creative on a brief (#7535, lfx-v2-campaign-service#917):
+   * the Optimize tab's creative table asks for it per row, on demand, because every read reaches LinkedIn.
+   *
+   * Gated and validated exactly as `getCampaignAdStrength`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. `?days=` is
+   * optional and, when given, must be a whole number from 7 to 90, campaign-service's own bounds; it picks
+   * 30 when it is absent. Upstream's refusals are relayed as they come, except a campaign-service that
+   * predates the route: its router's plain 404 becomes this route's not-served 404, which the tab reads
+   * as "not available yet" rather than an error.
+   */
+  public async getCampaignCreativePerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_creative_performance_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's performance per creative", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number within the
+    // account monitor's bounds, which campaign-service uses for this read too. A repeated or bracketed `days` (qs makes it an array or object) is
+    // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
+    // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignCreativePerformance(req, projectSlug, briefId, campaignId, days);
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, creatives: Array.isArray(result.creatives) ? result.creatives.length : 0 });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE LinkedIn campaign's conversions per conversion rule on a brief (#7556, lfx-v2-campaign-service#938):
+   * the Optimize tab's conversions-by-rule table asks for it per row, on demand, because every read reaches LinkedIn.
+   *
+   * Gated and validated exactly as `getCampaignAdStrength`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. `?days=` is
+   * optional and, when given, must be a whole number from 7 to 90, campaign-service's own bounds; it picks
+   * 30 when it is absent. Upstream's refusals are relayed as they come, except a campaign-service that
+   * predates the route: its router's plain 404 becomes this route's not-served 404, which the tab reads
+   * as "not available yet" rather than an error.
+   */
+  public async getCampaignConversionPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversion_performance_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions per conversion rule", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
+    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
+    // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d+$/.test(rawDays) || Number(rawDays) < ACCOUNT_MONITOR_MIN_DAYS || Number(rawDays) > ACCOUNT_MONITOR_MAX_DAYS)) {
+      next(
+        ServiceValidationError.forField('days', `days must be a whole number from ${ACCOUNT_MONITOR_MIN_DAYS} to ${ACCOUNT_MONITOR_MAX_DAYS}`, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionPerformance(req, projectSlug, briefId, campaignId, days);
+      // `conversion_rules` is required upstream; an empty body or one without the list is an unreadable
+      // answer, never "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.conversion_rules)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-rule read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, rules: result.conversion_rules.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE Google Ads campaign's conversions per conversion action on a brief (#7570, lfx-v2-campaign-service#952):
+   * the Optimize tab's conversions-by-action table asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignSearchTerms`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required, and an optional
+   * `?days=` a whole number from 7 to 90. A campaign-service that predates the route answers its router's
+   * plain 404, which becomes this route's not-served 404: the tab reads it as "not available yet".
+   */
+  public async getCampaignConversionsByAction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversions_by_action_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions by action", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // As on the search terms read: absent selects campaign-service's default, and anything PRESENT must be one
+    // whole number from 7 to 90; a repeated or bracketed `days` is refused, never read as absent.
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionsByAction(req, projectSlug, briefId, campaignId, days);
+      // `actions` is required upstream; an empty body or one without the list is an unreadable answer, never
+      // "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.actions)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-action read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, actions: result.actions.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE Google Ads campaign's search terms on a brief (#7555, lfx-v2-campaign-service#935): the Optimize
+   * tab's search terms table asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignCreativePerformance`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required, and an optional
+   * `?days=` a whole number from 7 to 90. A campaign-service that predates the route answers its router's
+   * plain 404, which becomes this route's not-served 404: the tab reads it as "not available yet".
+   */
+  public async getCampaignSearchTerms(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_search_terms_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's search terms", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // As on the creative read: absent selects campaign-service's default, and anything PRESENT must be one
+    // whole number from 7 to 90; a repeated or bracketed `days` is refused, never read as absent.
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignSearchTerms(req, projectSlug, briefId, campaignId, days);
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, terms: Array.isArray(result.terms) ? result.terms.length : 0 });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
    * Google Ads account monitor. The project is required, so a request naming none is a 400 for every
    * caller.
    *
@@ -4863,13 +5470,11 @@ export class CampaignController {
     const rawDays = String(req.query['days'] ?? '30');
     const parsedDays = /^\d+$/.test(rawDays) ? Number(rawDays) : NaN;
     const days = Number.isFinite(parsedDays) ? Math.min(Math.max(parsedDays, 7), 90) : 30;
-    const rawKey = String(req.query['accountKey'] ?? '');
     const config = getLinkedInConfig();
 
     // With the cutover on, the picker offers the project's OWN connection's account (#2519), which
-    // need not be in the configured list — and the legacy fallback to the first configured account
-    // would silently swap it for one campaign-service then refuses as not this connection's. So
-    // the id is checked by shape instead, and campaign-service decides whether it is this project's.
+    // need not be in the configured list, so the id is checked by shape rather than against that
+    // list, and campaign-service decides whether it is this project's.
     if (isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitor)) {
       // A read whose account came from a legacy picker was picked on a pod with the flag OFF; see `refuseLegacyReadOnCutover`.
       if (this.refuseLegacyReadOnCutover(req, next, 'linkedin_monitor')) {
@@ -4910,39 +5515,14 @@ export class CampaignController {
     }
 
     // Flag OFF here. A read whose account came from the connection path was picked on a pod with it
-    // ON; serving it from the legacy path would swap or refuse that account, so it is refused instead.
+    // ON; it gets the retryable mismatch 409, as on the other monitor routes.
     if (this.refuseCutoverMismatch(req, next, 'linkedin_monitor')) {
       return;
     }
-    // The legacy allowlist account is LF's own, shared by every foundation; the connection arm above
-    // reads the project's own account and stays open.
-    if (!(await this.requireSharedAccountMonitorAccess(req, next, 'linkedin_monitor', 'LinkedIn Ads'))) {
-      return;
-    }
-
-    const account = config.accounts.find((a) => a.accountId === rawKey) ?? config.accounts[0];
-    if (!account) {
-      next(
-        ServiceValidationError.forField('accountKey', 'Invalid LinkedIn account key', {
-          operation: 'linkedin_monitor',
-          service: 'campaign_controller',
-          path: req.path,
-        })
-      );
-      return;
-    }
-    const accountId = account.accountId;
-
-    const startTime = logger.startOperation(req, 'linkedin_monitor', { days, accountKey: rawKey });
-
-    try {
-      const data = await this.linkedInMetricsService.getLinkedInMonitorData(req, accountId, days);
-      logger.success(req, 'linkedin_monitor', startTime, { campaigns: data.campaigns.length });
-      res.json(data);
-    } catch (error) {
-      logger.error(req, 'linkedin_monitor', startTime, error, { days, accountKey: rawKey });
-      next(error);
-    }
+    // The legacy BFF read this branch used to serve (a direct LinkedIn Ad Analytics read with the
+    // BFF's own credentials) was removed (#7528): the flag is on in every environment, so with it off
+    // the route answers like the other campaign-service-only monitor routes.
+    next(this.monitorDisabledError('linkedin_monitor'));
   }
 
   /**
@@ -5580,6 +6160,76 @@ export class CampaignController {
   }
 
   /**
+   * The pixels of the Meta ad account a create for this project uses, for the Implement tab's pixel picker (#7418),
+   * camel-cased (`metaPixelsFromPayload`). The ad account is shared by every foundation, so it is answered on the relation
+   * campaign-service checks first: `global_marketing_ops` on the project (lfx-v2-campaign-service#846), a coded 403 when
+   * refused and a coded 503 when the check cannot be made, both before any upstream call. 404 while the pixel list is
+   * off (`canListMetaPixels`); the picker falls back to a typed id on any failure. campaign-service's own 404 and 503
+   * pass through; an unreadable answer is a 502, never an empty list.
+   */
+  public async getMetaPixels(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_pixels';
+    if (!canListMetaPixels()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta pixel read', META_PIXELS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result: MetaPixelsResult | null = metaPixelsFromPayload(await this.campaignServiceClient.listMetaPixels(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta pixel read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.pixelCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker
+   * (#7418), camel-cased (`metaPublisherBlockListsFromPayload`). Answered on `global_marketing_ops` like
+   * {@link getMetaPixels}, and 404 while Meta brand safety is off (`canSetMetaBrandSafety`), since campaign-service
+   * answers the read with a 400 while its own flag is.
+   */
+  public async getMetaPublisherBlockLists(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_publisher_block_lists';
+    if (!canSetMetaBrandSafety()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block list read', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result: MetaPublisherBlockListsResult | null = metaPublisherBlockListsFromPayload(
+        await this.campaignServiceClient.listMetaPublisherBlockLists(req, projectSlug)
+      );
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta block list read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.blockListCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * LinkedIn locations matching `?q=` for the Implement tab's location search (#5545), through campaign-service's
    * targeting typeahead (`search-linkedin-ads-targeting-entities`, `facet=locations`, #643). Unflagged upstream, and any
    * geo URN it returns is one a create accepts on either road, so there is no capability gate; `requireCampaignManager`
@@ -5913,6 +6563,85 @@ export class CampaignController {
   }
 
   /**
+   * Reddit's targeting taxonomy for the Implement tab's Reddit pickers (D24): regions, cities and DMAs in `?country=`
+   * (`type=location`) or interests (`type=interest`) matching `?query=`, through campaign-service's
+   * `search-reddit-ads-targeting` (linuxfoundation/lfx-v2-campaign-service#875). 404 unless the search is on and the
+   * list the kind fills can be sent (`canSearchRedditTargetingType`). Reddit's own taxonomy, so upstream's
+   * `campaign_manager` is the gate. The kind, country and query are checked here first, so a bad one costs no upstream
+   * call, and the query is never logged or repeated in an error. An upstream 503 (a Reddit throttle or failure) answers a
+   * "try again" 503 that keeps the original error; a failure to reach campaign-service at all is left as it is.
+   */
+  public async searchRedditTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'reddit_targeting_search';
+    if (!canSearchRedditTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug === '') {
+      next(
+        ServiceValidationError.forField('project', 'A project is required to search Reddit targeting.', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const type = req.query['type'];
+    const country = req.query['country'];
+    const refusal = redditTargetingSearchRefusal(type, country, req.query['query']);
+    if (refusal !== null || !isRedditTargetingSearchType(type)) {
+      let field = 'query';
+      if (!isRedditTargetingSearchType(type)) field = 'type';
+      else if (refusal?.includes('country')) field = 'country';
+      next(
+        ServiceValidationError.forField(field, refusal ?? 'Unknown search type.', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // Each kind answers only while the list it fills can be sent, so the search never offers an option a create would refuse.
+    if (!canSearchRedditTargetingType(type)) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const query = String(req.query['query']).trim();
+    const searchCountry = type === 'location' ? String(country).trim().toUpperCase() : undefined;
+    // The query text is never logged here (only its kind); the request logger records the URL as for every route.
+    const startTime = logger.startOperation(req, operation, { viaCampaignService: true, type });
+    try {
+      const payload = await this.campaignServiceClient.searchRedditTargeting(req, projectSlug, type, query, searchCountry);
+      // `options` is required upstream; reading its absence as an empty list would say nothing matched.
+      if (!Array.isArray(payload?.options)) {
+        throw new MicroserviceError('campaign-service returned an unreadable Reddit targeting search.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      const result: RedditTargetingSearchResult = { type, options: redditTargetingSearchOptions(type, payload.options), truncated: payload.truncated === true };
+      logger.success(req, operation, startTime, { count: result.options.length, type });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof MicroserviceError && error.statusCode === 503 && error.transportFailure !== true) {
+        next(
+          new MicroserviceError(REDDIT_TARGETING_SEARCH_BUSY_MESSAGE, 503, 'REDDIT_TARGETING_SEARCH_UNAVAILABLE', {
+            operation,
+            service: 'campaign_controller',
+            clientMessage: REDDIT_TARGETING_SEARCH_BUSY_MESSAGE,
+            originalError: error,
+          })
+        );
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
    * The custom audiences on the Meta ad account a create for this project uses, for the Implement tab's
    * Meta audience targeting (#5905), camel-cased. The ad account is shared by every foundation, so it is
    * answered on the relation campaign-service checks first: `global_marketing_ops` on the project
@@ -6038,6 +6767,56 @@ export class CampaignController {
   }
 
   /**
+   * Creates a Reddit retargeting audience on the ad account a create for this project uses, for "Create audience" beside
+   * the Reddit custom-audience picker (#7567), through campaign-service's `create-reddit-ads-retargeting-audience`
+   * (linuxfoundation/lfx-v2-campaign-service#951). 404 while it is off (`canCreateRedditRetargetingAudience`). The body is
+   * checked first by `redditRetargetingAudienceCheck`, campaign-service's own rules, as a 400 naming the field. The audience
+   * lands on the ad account every foundation shares, so the caller needs `global_marketing_ops` on the project, as
+   * campaign-service's gateway requires: a coded 403 when refused, a coded 503 when the check cannot be made, both before
+   * anything is sent. Registered ahead of the blanket `requireCampaignManager`, behind `requireRedditCustomAudiencesAccess`.
+   * Sent once, never retried; campaign-service's answers pass through as they came (its 400s are definite refusals, its
+   * 503 says the audience may exist). A 201 this side cannot read is a 502, never a success: the audience may exist.
+   */
+  public async createRedditRetargetingAudience(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'create_reddit_retargeting_audience';
+    if (!canCreateRedditRetargetingAudience()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    const checked = redditRetargetingAudienceCheck(req.body);
+    if (checked.request === null) {
+      next(ServiceValidationError.forField(checked.field, checked.error, { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Reddit retargeting audience create', REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true, type: checked.request.type });
+      const result: RedditRetargetingAudienceResult | null = redditRetargetingAudienceFromPayload(
+        await this.campaignServiceClient.createRedditRetargetingAudience(req, projectSlug, redditRetargetingAudienceCreatePayload(checked.request))
+      );
+      if (result === null) {
+        throw new MicroserviceError(
+          'campaign-service answered the Reddit audience create with an unreadable audience; it may have been created.',
+          502,
+          'BAD_GATEWAY',
+          {
+            operation,
+            service: 'campaign_controller',
+          }
+        );
+      }
+      logger.success(req, operation, startTime, { audienceId: result.id, type: result.type });
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * The conversion pixels on the Reddit ad account a create for this project uses, for a picker that fills
    * `redditConfig.conversionPixelId` (#6108 row 5), camel-cased (`redditPixelsFromPayload`). The ad account is shared by
    * every foundation, so it is answered on the relation campaign-service's gateway checks first: `global_marketing_ops`
@@ -6079,8 +6858,9 @@ export class CampaignController {
    * `?type=` picks it (`GOOGLE_ADS_AUDIENCE_READ_TYPES`): `audience`, the default, for the Demand Gen
    * audience picker (#5244) and the Performance Max audience signal picker (#5262), the enabled,
    * account-scoped Audience resources `demandGenAudience`, a group's `audience` and
-   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest` or `user_interest` for the
-   * Display audience pickers (#5262), the kinds `customAudiences`, `customAffinities` and `userInterests` take.
+   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest`, `user_interest` or
+   * `combined_audience` for the Display audience pickers (#5262, #7603), the kinds `customAudiences`,
+   * `customAffinities`, `userInterests` and `combinedAudiences` take.
    * `?q=` is passed on trimmed, and left out when blank: campaign-service keeps entries whose name contains
    * it, which is how the user interest taxonomy, larger than its 500-entry cap, is searched. Any other
    * type, or a `q` over 100 characters, is a 400 before any upstream call.
@@ -6818,6 +7598,147 @@ export class CampaignController {
   }
 
   /**
+   * Change a live LinkedIn, Reddit or Google Ads campaign's end date through campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515; Google Ads, #925,
+   * #7548, which may also move a start that has not come: the optional `startDate`, refused here for any other platform
+   * and shape-checked like the end), for the Optimize tab.
+   *
+   * Validated like the bid change. The end date is refused here only when it is not a date
+   * (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar date), as campaign-service refuses it before resolving
+   * credentials. A past date is NOT refused here: campaign-service records an end the platform already holds without a
+   * write, even once it has passed, which is how a retry repairs its record after an unconfirmed change, and it refuses
+   * any other past date itself. Everything that depends on the campaign (LinkedIn or Reddit only, its start, the lifetime
+   * floor, an ended or adopted campaign, its own gate) is decided upstream, and its status and message reach the caller
+   * unchanged through `apiErrorHandler`.
+   *
+   * GATES. The body's optional `platform` (`linkedin-ads` when absent, so a browser bundle that predates Reddit keeps
+   * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`,
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` or `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, 404
+   * while the picked one is off. That flag is a ROLLOUT gate
+   * only: it decides which rows show the control and which requests this route forwards. It is not an enforcement
+   * boundary, because the platform is the caller's claim (this BFF reads no campaign row) and is never sent upstream; a
+   * request without `platform` reaches a Reddit row under the LinkedIn flag alone. The ENFORCING gate is
+   * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`,
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`),
+   * applied to the row's own platform, which answers 400 while it is off. A claim that does not match the row is logged
+   * once the row comes back.
+   */
+  public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_schedule_update';
+    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const campaignId = req.params['campaignId'];
+    const context = { operation, service: 'campaign_controller' };
+
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { ...context, path: req.path }));
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      next(ServiceValidationError.forField('body', 'request body must be a JSON object', context));
+      return;
+    }
+
+    const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
+    if (body.platform !== undefined && !isCampaignSchedulePlatform(body.platform)) {
+      next(
+        ServiceValidationError.forField(
+          'platform',
+          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}, ${GOOGLE_SCHEDULE_UPDATE_PLATFORM}`,
+          context
+        )
+      );
+      return;
+    }
+    const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
+    // Each platform behind its own flag: no platform's flag opens another's.
+    const platformEnabled = scheduleUpdateFlagFor(platform);
+    if (!platformEnabled) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const endDateRefusal = linkedInScheduleEndDateShapeRefusal(body.endDate);
+    if (endDateRefusal !== null) {
+      next(ServiceValidationError.forField('endDate', endDateRefusal, context));
+      return;
+    }
+    const endDate = (body.endDate as string).trim();
+    // A start moves only on Google Ads (#7548); campaign-service would refuse it anyway, but say so before the write.
+    let startDate: string | undefined;
+    // Absent, empty or blank keeps the start.
+    if (body.startDate !== undefined && !(typeof body.startDate === 'string' && body.startDate.trim() === '')) {
+      if (platform !== GOOGLE_SCHEDULE_UPDATE_PLATFORM) {
+        next(ServiceValidationError.forField('startDate', 'startDate can be changed for Google Ads campaigns only', context));
+        return;
+      }
+      if (linkedInScheduleEndDateShapeRefusal(body.startDate) !== null) {
+        next(ServiceValidationError.forField('startDate', GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE, context));
+        return;
+      }
+      startDate = (body.startDate as string).trim();
+    }
+
+    // Refused rather than defaulted, as for the bid: a guessed brief addresses a route that 404s, and a missing
+    // If-Match is a 428 upstream.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign end date', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    // Same reason as the bid change: an etag fetch cannot send as a header would surface as an UNCONFIRMED write
+    // although nothing left the BFF.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate, startDate, platform });
+    try {
+      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        endDate,
+        etag,
+        platform,
+        ...(startDate === undefined ? {} : { startDate }),
+      });
+      // A log, not a refusal: the platform already moved. See the docblock.
+      if (campaign.platform && campaign.platform !== platform) {
+        logger.warning(req, operation, 'changed the end date of a campaign whose platform differs from the one requested', {
+          campaignId,
+          requestedPlatform: platform,
+          rowPlatform: campaign.platform,
+        });
+      }
+      // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which the platform confirmed.
+      const result: LinkedInScheduleUpdateResult = {
+        campaignId,
+        endDate,
+        ...(startDate === undefined ? {} : { startDate }),
+        etag: campaign.etag,
+        serviceStatus: campaign.status,
+      };
+      logger.success(req, operation, startTime, { campaignId, endDate, startDate, platform });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Change a campaign's budget through campaign-service's `update-campaign-budget`, for the
    * Optimize tab.
    *
@@ -7088,6 +8009,144 @@ export class CampaignController {
         serviceStatus: campaign.status,
       };
       logger.success(req, 'campaign_bid_update', startTime, { campaignId, bidType, platform: result.platform });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * A live LinkedIn campaign's targeting through campaign-service's `get-campaign-targeting` (lfx-v2-campaign-service#896),
+   * for the Optimize panel to open on (#7505). Gated exactly as the update it prefills: 404 while this deployment cannot
+   * send custom LinkedIn targeting. `?project=` the slug and `?briefId=` the brief UUID. campaign-service decides the rest
+   * (marketing ops only, LinkedIn only, whether the read can be sent back) and its status and message pass through.
+   */
+  public async getCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_targeting_read';
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    // `?platform=reddit-ads` reads a Reddit campaign (#7525) behind its own flag; absent, the LinkedIn read as before.
+    // Each flag opens only its own platform, and the answer's shape is checked against the platform asked for below.
+    const platformParam = req.query['platform'];
+    if (platformParam !== undefined && platformParam !== REDDIT_TARGETING_UPDATE_PLATFORM) {
+      next(ServiceValidationError.forField('platform', `platform must be ${REDDIT_TARGETING_UPDATE_PLATFORM} or absent`, context));
+      return;
+    }
+    const reddit = platformParam === REDDIT_TARGETING_UPDATE_PLATFORM;
+    if (reddit ? !canUpdateRedditTargeting() : !canSetLinkedInTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!isCampaignServiceJobId(briefId)) {
+      next(ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's targeting", context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId });
+    try {
+      const read = await this.campaignServiceClient.getCampaignTargeting(req, { projectSlug, briefId, campaignId });
+      // A Reddit row answers with `reddit_targeting`, a LinkedIn row without it: a read of the other platform's row is
+      // refused, so the LinkedIn flag never opens a Reddit campaign's targeting and the Reddit flag never a LinkedIn one.
+      if (('reddit_targeting' in read && read.reddit_targeting != null) !== reddit) {
+        next(
+          ServiceValidationError.forField('platform', reddit ? 'this campaign is not a Reddit campaign' : 'this campaign is not a LinkedIn campaign', context)
+        );
+        return;
+      }
+      logger.success(req, operation, startTime, { campaignId, editable: read.editable, platform: reddit ? REDDIT_TARGETING_UPDATE_PLATFORM : 'linkedin' });
+      res.json(read);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Replace a live LinkedIn campaign's whole targeting and locations through campaign-service's
+   * `update-campaign-targeting` (cs#666), for the Optimize tab (#7404).
+   *
+   * The bid change's sibling: addressed by the campaign-service UUID, `?project=` the slug, `briefId` and `etag` in the
+   * body. 404 while this deployment cannot send custom LinkedIn targeting (`canSetLinkedInTargeting`), as the editor's
+   * facet search is, so the panel never offers a value a write would refuse. The targeting is held to the create's own
+   * rules plus the update's (`linkedInTargetingUpdateRefusal`) before a round trip, and ad segments need
+   * `global_marketing_ops` on the project, checked here first as the create checks them (campaign-service checks again).
+   * Everything that depends on the campaign (LinkedIn only, provisioned, not adopted, its ad account) is decided
+   * upstream, and its status and message reach the caller unchanged.
+   */
+  public async updateCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_targeting_update';
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const platform: unknown = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as { platform?: unknown }).platform : undefined;
+    if (platform === REDDIT_TARGETING_UPDATE_PLATFORM) {
+      await this.updateRedditCampaignTargeting(req, res, next);
+      return;
+    }
+    if (platform !== undefined) {
+      next(ServiceValidationError.forField('platform', `platform must be ${REDDIT_TARGETING_UPDATE_PLATFORM} or absent`, context));
+      return;
+    }
+    if (!canSetLinkedInTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      next(ServiceValidationError.forField('body', 'request body must be a JSON object', context));
+      return;
+    }
+    const body = req.body as Partial<Record<keyof LinkedInTargetingUpdateRequest, unknown>>;
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign targeting', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    // Same reason as the budget change: an etag fetch cannot send as a header would surface as an UNCONFIRMED write
+    // although nothing left the BFF.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+    const refusal = linkedInTargetingUpdateRefusal({ targeting: body.targeting, geoTargets: body.geoTargets });
+    if (refusal !== null) {
+      next(ServiceValidationError.forField(refusal.field, refusal.message, context));
+      return;
+    }
+    const targeting = body.targeting as LinkedInTargeting;
+    const geoTargets = linkedInTargetingUpdateGeoUrns(body.geoTargets as string[]);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, clauseCount: targeting.include.length, geoTargetCount: geoTargets.length });
+    try {
+      // An ad segment is an audience on the ad account every foundation shares: named only by a caller holding
+      // `global_marketing_ops` on the project, as campaign-service requires (403), and never on a check that failed (503).
+      if (linkedInTargetingNamesSegments({ targeting })) {
+        await this.requireLinkedInAudienceAccess(req, projectSlug, operation, 'the LinkedIn audience segments');
+      }
+      const campaign = await this.campaignServiceClient.updateCampaignTargeting(req, { projectSlug, briefId, campaignId, targeting, geoTargets, etag });
+      const result: LinkedInTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId });
       res.json(result);
     } catch (error) {
       next(error);
@@ -7784,8 +8843,7 @@ export class CampaignController {
    * after reporting a 403 `MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE` (lfx-self-serve-ops#54).
    *
    * `requireCampaignManager` authorises the caller for the ONE project it names, but an account
-   * monitor on a shared account (Google Ads' legacy account-wide read, Meta, Reddit, X, and LinkedIn's
-   * legacy allowlist account)
+   * monitor on a shared account (Google Ads' legacy account-wide read, Meta, Reddit and X)
    * returns every foundation's campaigns. Only a cross-foundation principal may see that: a ROOT
    * writer, or a holder of ROOT `global_marketing_ops`. LF staff membership is not enough. Both checks
    * are request-cached and fail closed, and the refusal runs before any upstream call. A ROOT writer
@@ -7846,9 +8904,9 @@ export class CampaignController {
    *
    * The marker means the tab learned its account — or that the panel exists at all — from a pod
    * with the cutover ON. The flag is per pod, so during a rolling change the follow-up read can
-   * land here, where the legacy path would serve LinkedIn's DEFAULT account under the picked one's
-   * name, refuse Reddit's or Meta's as off the allowlist, or answer the campaign-service-only routes
-   * with a 404 the HubSpot panel would read as "no connection". None of that may be shown, so the
+   * land here, where the legacy path would refuse Reddit's or Meta's account as off the allowlist,
+   * or the campaign-service-only routes (LinkedIn's among them since #7528) would answer with a 404
+   * the panel would read as "no connection". None of that may be shown, so the
    * read is refused with a fixed message instead, and no legacy fallback runs. Unmarked requests
    * (a legacy picker) are untouched.
    */
@@ -7877,6 +8935,74 @@ export class CampaignController {
     }
     next(new MicroserviceError(MONITOR_CUTOVER_MISMATCH_MESSAGE, 409, MONITOR_CUTOVER_LEGACY_MISMATCH_CODE, { operation, service: 'campaign_controller' }));
     return true;
+  }
+
+  /**
+   * Change a live Reddit campaign's targeting (#7525) through the Reddit arm of campaign-service's
+   * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909): the body's `platform` is `reddit-ads` and
+   * `redditTargeting` carries only the members to replace. 404 while `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`
+   * is off, whatever LinkedIn's flag says. The members are held to campaign-service's rules
+   * (`redditTargetingUpdateBodyFromRequest`) before a round trip; a LinkedIn body sent for a Reddit row, or this one for a
+   * LinkedIn row, is campaign-service's 400. No marketing-ops check: campaign-service requires none for Reddit.
+   * The route's `blockDuringImpersonation` refuses the write while impersonating.
+   */
+  private async updateRedditCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_targeting_update';
+    if (!canUpdateRedditTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    const body = req.body as Partial<Record<'briefId' | 'etag' | 'redditTargeting' | 'targeting' | 'geoTargets', unknown>>;
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign targeting', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+    if (body.targeting !== undefined || body.geoTargets !== undefined) {
+      next(ServiceValidationError.forField('targeting', 'a Reddit change takes redditTargeting only', context));
+      return;
+    }
+    const parsed = redditTargetingUpdateBodyFromRequest(body.redditTargeting);
+    if ('refusal' in parsed) {
+      next(ServiceValidationError.forField(parsed.refusal.field, parsed.refusal.message, context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, members: Object.keys(parsed.body) });
+    try {
+      const campaign = await this.campaignServiceClient.updateRedditCampaignTargeting(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        redditTargeting: parsed.body,
+        etag,
+      });
+      const result: RedditTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
   }
 
   /** A 404 for a campaign-service-only monitor route while its flag is off — as if it were not mounted. */
@@ -8436,6 +9562,8 @@ export class CampaignController {
     }
     // The Display audiences (#5262) under their request key, whenever the builder would send a list.
     if (Object.keys(this.googleDisplayAudiences(body)).length > 0) sent[GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY] = true;
+    // A keyword's own bid (G8), whenever the cutover would send one: the keywords alone the legacy creator serves.
+    if (Array.isArray(body?.keywords) && body.keywords.some((k) => this.googleBidAmount(k?.cpcBid) !== undefined)) sent['keywords'] = true;
     // A raw value the normalizers drop but the cutover's own refusals name on the RAW body counts too: a
     // `demandGenDemographics` that is malformed or names user lists, and a split or ad list that is not a
     // list (`googleDemandGenAdGroupsRefusal`, `googleDemandGenAdsRefusal`, `googleDisplayAdGroupsRefusal`).
@@ -8516,7 +9644,8 @@ export class CampaignController {
     metaDelivery: MetaDeliveryOptions = {},
     metaFormat: MetaAdFormat | null = null,
     emailNoteLinks: readonly string[] | null = null,
-    storedIsNewsletter = false
+    storedIsNewsletter = false,
+    metaCreateControls: MetaCreateControls = {}
   ): Record<string, unknown> {
     const envelope: Record<string, unknown> = {};
     if (body?.hsToken) envelope['hsToken'] = body.hsToken;
@@ -8528,7 +9657,7 @@ export class CampaignController {
     if (linkedInConfig) envelope['linkedInConfig'] = linkedInConfig;
     if (body?.redditConfig) envelope['redditConfig'] = body.redditConfig;
 
-    const metaConfig = this.buildMetaConfig(body, metaTargeting, metaAdOptions, metaLeadFormIdToSend, metaDelivery, metaFormat);
+    const metaConfig = this.buildMetaConfig(body, metaTargeting, metaAdOptions, metaLeadFormIdToSend, metaDelivery, metaFormat, metaCreateControls);
     if (metaConfig) envelope['metaConfig'] = metaConfig;
 
     const microsoftConfig = this.buildMicrosoftConfig(body);
@@ -9019,6 +10148,19 @@ export class CampaignController {
         ...this.googleSearchThemes(body, selectedChannels[0]),
         // The asset group's audience signal (#5262), after the themes, on the same gate.
         ...this.googlePerformanceMaxAudienceSignal(body, selectedChannels[0]),
+        // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
+        // their own channel; omitted is today's behaviour.
+        ...googleChannelSettingsFields(selectedChannels[0], body),
+        // The Demand Gen channels (#7591): only on Demand Gen; `createCampaign` names every refusal first.
+        ...googleDemandGenChannelsField(selectedChannels[0], body?.googleDemandGenChannels),
+        // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
+        ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // Content exclusions (#7592): only on Display and Demand Gen; `createCampaign` names every refusal first.
+        ...googleContentLabelsField(selectedChannels[0], body?.googleExcludedContentLabels),
+        // Advanced tracking (#7571): every channel; `createCampaign` names every refusal first.
+        ...googleTrackingFields(body?.googleTracking),
+        // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.
+        ...googleTotalBudgetField(selectedChannels[0], body?.googleLifetimeBudget),
       };
     }
 
@@ -9074,7 +10216,12 @@ export class CampaignController {
     // and the operator would see only the generic failure.
     const searchKeywords = (body.keywords ?? [])
       .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
-      .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() }));
+      // A keyword's own bid (G8, lfx-v2-campaign-service#872) only when one is set, so a create without
+      // bids carries the keywords it always did. `createCampaign` names every bid refusal first.
+      .map((k) => {
+        const cpcBid = this.googleBidAmount(k.cpcBid);
+        return cpcBid === undefined ? { text: k.term, matchType: k.matchType.toUpperCase() } : { text: k.term, matchType: k.matchType.toUpperCase(), cpcBid };
+      });
 
     return {
       budget,
@@ -9085,9 +10232,16 @@ export class CampaignController {
       // The convention campaign name (#6508), as on every other channel above.
       ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
+      // The total budget (#7574), as on every other channel above.
+      ...googleTotalBudgetField('search', body?.googleLifetimeBudget),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],
+      // The first ad's pins (G11), here only while the campaign-level copy is the ad: with further
+      // ads every group brings its own `ads`, and the pins ride on the first of them instead.
+      ...(Array.isArray(body.additionalSearchAds) && body.additionalSearchAds.length > 0 ? {} : this.googleRsaPins(body)),
+      // The countdown headline (G12, #7529): campaign-level, added upstream to every responsive search ad.
+      ...this.googleHeadlineCountdown(body),
       // Still sent with the ad groups below: a group's own list replaces it upstream, so it only
       // matters when the campaign is one ad group.
       keywords: searchKeywords,
@@ -9124,6 +10278,8 @@ export class CampaignController {
       ...structuredSnippets,
       ...assetExtensions,
       ...searchAssets,
+      // Advanced tracking (#7571), as on every other channel above.
+      ...googleTrackingFields(body?.googleTracking),
     };
   }
 
@@ -9149,6 +10305,9 @@ export class CampaignController {
       ['additionalSearchAds', 'more than one responsive search ad', 'Remove the extra ads'],
       ['negativeKeywords', 'negative keywords at create', 'Clear the negative keywords'],
       ['searchPartners', 'Search partners', 'Untick Search partners'],
+      ['headlinePins', 'pinned headlines', 'Unpin the headlines'],
+      ['descriptionPins', 'pinned descriptions', 'Unpin the descriptions'],
+      ['headlineCountdown', 'a countdown headline', 'Turn the countdown off'],
     ] as const;
     if (!onSearch) {
       const offSearch = fields.find(([field]) => asked(raw[field]));
@@ -9174,8 +10333,32 @@ export class CampaignController {
     if (descriptionRefusal) return { field: 'descriptions', message: descriptionRefusal };
     const adsRefusal = googleAdditionalSearchAdsRefusal(raw['additionalSearchAds']);
     if (adsRefusal) return { field: 'additionalSearchAds', message: adsRefusal };
+    // The further ads' own pins (#7469), each judged on that ad's lines.
+    const adsPinsRefusal = googleAdditionalSearchAdsPinsRefusal(raw['additionalSearchAds']);
+    if (adsPinsRefusal) return { field: 'additionalSearchAds', message: adsPinsRefusal };
     const negativesRefusal = googleCreateNegativeKeywordsRefusal(raw['negativeKeywords']);
     if (negativesRefusal) return { field: 'negativeKeywords', message: negativesRefusal };
+    // The first ad's pins (G11), on the lines it sends, and each keyword's own bid (G8) under the plan's strategy.
+    const headlinePinsRefusal = googleRsaPinsRefusal('headline', raw['headlines'], raw['headlinePins']);
+    if (headlinePinsRefusal) return { field: 'headlinePins', message: headlinePinsRefusal };
+    const descriptionPinsRefusal = googleRsaPinsRefusal('description', raw['descriptions'], raw['descriptionPins']);
+    if (descriptionPinsRefusal) return { field: 'descriptionPins', message: descriptionPinsRefusal };
+    // The countdown headline (G12), judged against every ad it is added to: the first ad's campaign-level
+    // copy, then each further ad's own.
+    const extraAds = Array.isArray(raw['additionalSearchAds']) ? (raw['additionalSearchAds'] as Record<string, unknown>[]) : [];
+    const adHeadlines = [raw['headlines'], ...extraAds.map((ad) => ad?.['headlines'])].map((lines) => (Array.isArray(lines) ? lines : []));
+    const adHeadlinePins = [raw['headlinePins'], ...extraAds.map((ad) => ad?.['headlinePins'])];
+    const countdownRefusal = googleCountdownRefusal(raw['headlineCountdown'], new Date().toISOString().slice(0, 10), adHeadlines, adHeadlinePins);
+    if (countdownRefusal) return { field: 'headlineCountdown', message: countdownRefusal };
+    const keywords = Array.isArray(raw['keywords']) ? (raw['keywords'] as Record<string, unknown>[]) : [];
+    const wireKeywords = keywords.map((k) => ({
+      text: k?.['term'],
+      matchType: typeof k?.['matchType'] === 'string' ? k['matchType'] : '',
+      cpcBid: k?.['cpcBid'],
+    }));
+    // Judged on the strategy `googleBidding` forwards, as upstream receives it, not on the raw body.
+    const keywordBidsRefusal = googleKeywordBidsRefusal(wireKeywords, this.googleBidding(body)['biddingStrategy']);
+    if (keywordBidsRefusal) return { field: 'keywords', message: keywordBidsRefusal };
     return null;
   }
 
@@ -9287,7 +10470,7 @@ export class CampaignController {
 
   /**
    * The Display audience lists of one raw object, normalized as {@link googleDisplayAudiences} says: the
-   * four targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
+   * five targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
    */
   private googleDisplayAudienceLists(raw: unknown, withExclusions: boolean): GoogleDisplayCampaignAudiences {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -9472,8 +10655,9 @@ export class CampaignController {
         ? {}
         : {
             ads: [
-              ad(body.headlines, body.descriptions, body.path1, body.path2),
-              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+              { ...ad(body.headlines, body.descriptions, body.path1, body.path2), ...this.googleRsaPins(body) },
+              // Each further ad with its own pins (#7469); an ad never inherits the first ad's.
+              ...extra.map((entry) => ({ ...ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2), ...this.googleRsaPins(entry) })),
             ],
           };
     out['adGroups'] =
@@ -9484,6 +10668,33 @@ export class CampaignController {
             { name: GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME, keywords: groups.topics, ...ads },
           ];
     return out;
+  }
+
+  /** `headlineCountdown` spread-ready (G12, #7529): the key only when the body asks for a countdown. */
+  private googleHeadlineCountdown(body: CampaignCreateRequest): { headlineCountdown?: GoogleHeadlineCountdown } {
+    const countdown = googleCountdownWire(body.headlineCountdown);
+    return countdown === null ? {} : { headlineCountdown: countdown };
+  }
+
+  /**
+   * One responsive search ad's pins (G11, lfx-v2-campaign-service#872) — the first ad's on the body, or a
+   * further ad's on its entry (#7469) — spread-ready: each list only when it has an entry, trimmed, so a
+   * create with no pins is the request it was before. `createCampaign` names every pin refusal first
+   * (`googleRsaPinsRefusal`, `googleAdditionalSearchAdsPinsRefusal`).
+   */
+  private googleRsaPins(source: Pick<CampaignSearchAdRequest, 'headlinePins' | 'descriptionPins'> | null | undefined): {
+    headlinePins?: GoogleRsaTextPin[];
+    descriptionPins?: GoogleRsaTextPin[];
+  } {
+    const clean = (list: unknown): GoogleRsaTextPin[] =>
+      Array.isArray(list)
+        ? list
+            .filter((p): p is GoogleRsaTextPin => typeof p?.text === 'string' && typeof p?.pinnedField === 'string')
+            .map((p) => ({ text: googleAdsTrimSpace(p.text), pinnedField: p.pinnedField.trim().toUpperCase() }))
+        : [];
+    const headlinePins = clean(source?.headlinePins);
+    const descriptionPins = clean(source?.descriptionPins);
+    return { ...(headlinePins.length > 0 ? { headlinePins } : {}), ...(descriptionPins.length > 0 ? { descriptionPins } : {}) };
   }
 
   /**
@@ -9832,7 +11043,7 @@ export class CampaignController {
     raw: unknown,
     channel: unknown,
     spec: {
-      plural: 'call extensions' | 'promotions' | 'price extensions';
+      plural: 'call extensions' | 'promotions' | 'price extensions' | 'lead forms';
       singular: string;
       max: number;
       shapeMessage: string;
@@ -9841,7 +11052,9 @@ export class CampaignController {
     }
   ): { field: string; message: string } | null {
     if (raw === undefined || raw === null) return null;
-    const field = ({ 'call extensions': 'callExtensions', promotions: 'promotions', 'price extensions': 'prices' } as const)[spec.plural];
+    const field = ({ 'call extensions': 'callExtensions', promotions: 'promotions', 'price extensions': 'prices', 'lead forms': 'leadForms' } as const)[
+      spec.plural
+    ];
     if (!Array.isArray(raw) || !raw.every((entry) => spec.isShape(entry))) return { field, message: spec.shapeMessage };
     if (raw.length === 0 || typeof channel !== 'string') return null;
     if (!(GOOGLE_CHANNELS_WITH_AD_EXTENSIONS as readonly string[]).includes(channel)) {
@@ -9871,26 +11084,29 @@ export class CampaignController {
   }
 
   /**
-   * The Search campaign's call, promotion and price extensions, spread-ready, each key omitted when
-   * its list is empty — the absent-key route {@link googleCallouts} takes.
+   * The Search campaign's call, promotion and price extensions and its lead form (#7420), spread-ready,
+   * each key omitted when its list is empty — the absent-key route {@link googleCallouts} takes.
    *
    * Search only (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`; upstream refuses them on Performance Max):
-   * `createCampaign` refuses all three on any other channel by name, and every per-entry refusal, before this is dispatched. The keys are
-   * campaign-service's own (`googleAdsConfig.callExtensions`, `.promotions`, `.prices`), so nothing
+   * `createCampaign` refuses all four on any other channel by name, and every per-entry refusal, before this is dispatched. The keys are
+   * campaign-service's own (`googleAdsConfig.callExtensions`, `.promotions`, `.prices`, `.leadForms`), so nothing
    * is renamed on the way through.
    */
   private googleAssetExtensions(body: CampaignCreateRequest): {
     callExtensions?: CampaignCallExtension[];
     promotions?: CampaignPromotion[];
     prices?: CampaignPriceExtension[];
+    leadForms?: CampaignGoogleLeadForm[];
   } {
     const callExtensions = this.googleCallExtensionList(body?.callExtensions);
     const promotions = this.googlePromotionList(body?.promotions);
     const prices = this.googlePriceExtensionList(body?.prices);
+    const leadForms = this.googleLeadFormList(body?.leadForms);
     return {
       ...(callExtensions.length > 0 ? { callExtensions } : {}),
       ...(promotions.length > 0 ? { promotions } : {}),
       ...(prices.length > 0 ? { prices } : {}),
+      ...(leadForms.length > 0 ? { leadForms } : {}),
     };
   }
 
@@ -10017,6 +11233,53 @@ export class CampaignController {
           };
         }),
       };
+    });
+  }
+
+  /** A lead form's text fields, plus `fields` as absent, null or a list of text (#7420). */
+  private isLeadFormShape(entry: unknown): boolean {
+    const text = [
+      'businessName',
+      'headline',
+      'description',
+      'callToActionType',
+      'callToActionDescription',
+      'privacyPolicyUrl',
+      'postSubmitHeadline',
+      'postSubmitDescription',
+      'postSubmitCallToActionType',
+      'desiredIntent',
+      'customDisclosure',
+    ];
+    if (!this.isAssetEntryShape(entry, text)) return false;
+    const fields = (entry as Record<string, unknown> | null)?.['fields'];
+    return fields === undefined || fields === null || (Array.isArray(fields) && fields.every((field) => typeof field === 'string'));
+  }
+
+  /**
+   * The lead form list as judged and dispatched: each text decoded and trimmed as Go does, then
+   * {@link normalizeGoogleLeadForm} (blank optional fields omitted, the question list kept in order with
+   * its blanks so they are refused by name). The privacy policy URL is NOT tagged, as upstream leaves it.
+   */
+  private googleLeadFormList(raw: unknown): CampaignGoogleLeadForm[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.map((entry) => {
+      const fields = (entry ?? {}) as Record<string, unknown>;
+      const questions = Array.isArray(fields['fields']) ? (fields['fields'] as unknown[]) : [];
+      return normalizeGoogleLeadForm({
+        businessName: this.assetText(fields, 'businessName'),
+        headline: this.assetText(fields, 'headline'),
+        description: this.assetText(fields, 'description'),
+        callToActionType: this.assetText(fields, 'callToActionType'),
+        callToActionDescription: this.assetText(fields, 'callToActionDescription'),
+        privacyPolicyUrl: this.assetText(fields, 'privacyPolicyUrl'),
+        fields: questions.map((question) => (typeof question === 'string' ? googleAdsDecodedText(question) : '')),
+        postSubmitHeadline: this.assetText(fields, 'postSubmitHeadline'),
+        postSubmitDescription: this.assetText(fields, 'postSubmitDescription'),
+        postSubmitCallToActionType: this.assetText(fields, 'postSubmitCallToActionType'),
+        desiredIntent: this.assetText(fields, 'desiredIntent'),
+        customDisclosure: this.assetText(fields, 'customDisclosure'),
+      });
     });
   }
 
@@ -10171,6 +11434,23 @@ export class CampaignController {
         ],
       ],
       ['prices', ['type', 'priceQualifier', 'languageCode', 'offerings']],
+      [
+        'leadForms',
+        [
+          'businessName',
+          'headline',
+          'description',
+          'callToActionType',
+          'callToActionDescription',
+          'privacyPolicyUrl',
+          'fields',
+          'postSubmitHeadline',
+          'postSubmitDescription',
+          'postSubmitCallToActionType',
+          'desiredIntent',
+          'customDisclosure',
+        ],
+      ],
       ['adSchedules', ['dayOfWeek']],
       ['deviceBidModifiers', ['device']],
       ['additionalSearchAds', ['headlines', 'descriptions', 'path1', 'path2']],
@@ -10187,7 +11467,7 @@ export class CampaignController {
         if (!entry || typeof entry !== 'object') continue;
         for (const name of names) {
           const value = (entry as Record<string, unknown>)[name];
-          const max = name === 'finalUrl' ? GOOGLE_ADS_MAX_FINAL_URL_BYTES : MAX_GOOGLE_CREATIVE_FIELD_LENGTH;
+          const max = name === 'finalUrl' || name === 'privacyPolicyUrl' ? GOOGLE_ADS_MAX_FINAL_URL_BYTES : MAX_GOOGLE_CREATIVE_FIELD_LENGTH;
           // A nested list is bounded on both axes, as the top-level loop bounds a list of strings:
           // its length first, then each string in it. Measured with the same `max` as a plain field,
           // so one named field cannot be bounded two different ways depending on how it is shaped.
@@ -10197,7 +11477,8 @@ export class CampaignController {
           // a duplicate-heavy paste is a valid three-value snippet at any raw length, and the 100
           // above would refuse it. The only other names upstream decodes as a LIST are
           // `additionalSearchAds`' `headlines` and `descriptions` (#4991), each a `[]string` that one
-          // ad caps at 15 and 4, so the 100 above refuses nothing upstream accepts. Every other name
+          // ad caps at 15 and 4, and `leadForms`' `fields` (#7420), a `[]string` upstream bounds at 64, so the
+          // 100 above refuses nothing upstream accepts. Every other name
           // decodes as a plain `string`, so an array under one of them is a body upstream refuses
           // outright — no over-refusal to relax, and raising its ceiling would only widen what this
           // walk admits. See MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES.
@@ -10366,8 +11647,15 @@ export class CampaignController {
       };
     }
     // The named Display ad groups (#475) ride beside the single Display ad on the same terms, for
-    // `googleDisplayAdGroupsRefusal`.
-    if (channel === 'display') return { ...this.googleCreativeFrom(body, spec), ...this.googleDisplayAdGroups(body) };
+    // `googleDisplayAdGroupsRefusal`. The single ad group is named by the Targeting choice (#7400); left out beside named groups.
+    if (channel === 'display') {
+      const groups = this.googleDisplayAdGroups(body);
+      return {
+        ...this.googleCreativeFrom(body, spec),
+        ...groups,
+        ...googleDisplayAdGroupNameField(body.googleTargeting, groups[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY]),
+      };
+    }
     return this.googleCreativeFrom(body, spec);
   }
 
@@ -10376,7 +11664,7 @@ export class CampaignController {
    * create without it is byte-identical to one made before it existed. Each group keeps its position; an
    * entry that is not an object, or a name that is not a string, becomes a blank name the refusal names.
    * The name is trimmed as Go trims; the ad is normalized as the campaign-level one is, and omitted when
-   * it empties out; the group's four audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
+   * it empties out; the group's five audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
    */
   private googleDisplayAdGroups(body: CampaignCreateRequest): Record<string, unknown> {
     const list: unknown = (body as unknown as Record<string, unknown>)[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY];
@@ -11129,6 +12417,12 @@ export class CampaignController {
    *
    * 12. The `lead_generation` objective, `leadGenForm` and `leadGenCallToAction` (campaign-service #664) go out as they
    *    came, once `linkedInLeadGenRefusal` passed them: campaign-service trims the form and reads its URN itself.
+   *
+   * 13. The `engagement` objective (campaign-service #836) goes out as it came, once `linkedInEngagementRefusal` passed it,
+   *    and `locationFacet` (campaign-service #837) once `linkedInLocationFacetRefusal` passed it.
+   *
+   * 14. `creativeSelection` (campaign-service #963) goes out as it came, once `linkedInCreativeSelectionRefusal` passed it:
+   *    campaign-service reads `null` and `""` as omitted.
    */
   private buildLinkedInConfig(body: CampaignCreateRequest, adAccountId: string | null = null): Record<string, unknown> | null {
     if (!body?.linkedInConfig) return null;
@@ -11236,7 +12530,8 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta.
+   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
+   * `metaCreateControlsToForward` checked and compacted (#7418).
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -11244,7 +12539,8 @@ export class CampaignController {
     adOptions: MetaAdOptions = {},
     leadFormId: string | null = null,
     delivery: MetaDeliveryOptions = {},
-    format: MetaAdFormat | null = null
+    format: MetaAdFormat | null = null,
+    createControls: MetaCreateControls = {}
   ): Record<string, unknown> | null {
     if (!body?.metaConfig) return null;
 
@@ -11254,15 +12550,19 @@ export class CampaignController {
     delete rest.adSchedule;
     delete rest.frequencyCap;
     delete rest.format;
+    delete rest.spendCap;
+    delete rest.brandSafety;
+    delete rest.advantageCreative;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
       budget: budgetUsd,
       ...(targeting ? { targeting } : {}),
-      ...adOptions,
+      ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
+      ...createControls,
       ...(rest.variants !== undefined ? { variants: metaVariantsToSend(rest.variants, canSetMetaVideo()) } : {}),
     };
   }
@@ -11312,7 +12612,8 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` a create sends (#5934):
+   * The `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` (#5934) and `attributionSetting` (#7590) a create
+   * sends (`buildMetaConfig` sends the attribution setting as its windows object, `metaAdOptionsToSend`):
    *
    * - a field present (anything but absent or null) while its flag is off (`canSetMetaCallToAction`, ...):
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
@@ -11328,6 +12629,7 @@ export class CampaignController {
     const enabled: Record<MetaAdOptionKey, () => boolean> = {
       callToAction: canSetMetaCallToAction,
       conversionEvent: canSetMetaConversionEvent,
+      attributionSetting: canSetMetaAttributionSetting,
       optimizationGoal: canSetMetaOptimizationGoal,
     };
     for (const field of META_AD_OPTION_FIELDS) {
@@ -11341,6 +12643,36 @@ export class CampaignController {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }
     return compactMetaAdOptions(meta);
+  }
+
+  /**
+   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   *
+   * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
+   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
+   * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
+   *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
+   *   relation (lfx-v2-campaign-service#848);
+   * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
+   *   refused any other spelling first.
+   */
+  private async metaCreateControlsToForward(req: Request, projectSlug: string, body: CampaignCreateRequest): Promise<MetaCreateControls> {
+    const operation = 'campaign_create';
+    const meta = metaConfigRecord(body?.metaConfig);
+    if (!meta) return {};
+    const refusal = metaCreateControlsRefusal(meta, {
+      spendCap: canSetMetaSpendCap(),
+      brandSafety: canSetMetaBrandSafety(),
+      advantageCreative: canSetMetaAdvantageCreative(),
+    });
+    if (refusal !== null) {
+      throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
+    }
+    if (metaCreateControlsNameBlockLists(meta)) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block lists', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
+    }
+    return compactMetaCreateControls(meta);
   }
 
   /**
@@ -12022,14 +13354,23 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
 /**
  * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
  * error body. A 404 without one is the route not being there at all, such as a campaign-service that
- * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
- * other error is returned as it came.
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. A 404
+ * whose body could not be read is not that proof, and, like any other error, is returned as it came.
  */
 function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
   const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
   const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
-  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+  // A 404 whose body could not be read carries the read failure as `originalError`: that is campaign-service
+  // answering, body lost, never a missing route, so it is relayed as the 404 it is.
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService && error.originalError === undefined) {
     return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
   }
   return error;
+}
+
+/** This app's rollout flag for one platform's date change (#7462, #7515, #7548). */
+function scheduleUpdateFlagFor(platform: CampaignSchedulePlatform): boolean {
+  if (platform === REDDIT_SCHEDULE_UPDATE_PLATFORM) return canUpdateRedditSchedule();
+  if (platform === GOOGLE_SCHEDULE_UPDATE_PLATFORM) return canUpdateGoogleSchedule();
+  return canUpdateLinkedInSchedule();
 }

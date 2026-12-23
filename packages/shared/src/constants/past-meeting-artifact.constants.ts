@@ -9,6 +9,3 @@ export const PAST_MEETING_ARTIFACT_COPY: Record<PastMeetingArtifactKind, PastMee
   transcript: { title: 'Transcript', noun: 'transcript' },
   summary: { title: 'AI summary', noun: 'AI summary' },
 };
-
-/** Order deleted artifacts are listed in a combined note. */
-export const PAST_MEETING_ARTIFACT_ORDER: PastMeetingArtifactKind[] = ['recording', 'transcript', 'summary'];

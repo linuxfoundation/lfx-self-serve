@@ -167,14 +167,7 @@ export class MeetingDetailsScheduleComponent {
             description: 'Your browser blocked the meeting window. Please click the "Join Meeting" button to open it manually.',
             duration: 5000,
           });
-          return;
         }
-        this.toast.show({
-          variant: 'success',
-          message: 'Meeting Opened',
-          description: "The meeting has been opened in a new tab. If you don't see it, check if popups are blocked.",
-          duration: 3000,
-        });
       });
   }
 }

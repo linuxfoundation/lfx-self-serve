@@ -102,6 +102,8 @@ export class MeetingHomeRowComponent {
   protected readonly live: Signal<boolean> = computed(() => this.view() === 'past' && this.row().inJoinBuffer === true);
   protected readonly rowView: Signal<MeetingDashboardView> = computed(() => (this.live() ? 'upcoming' : this.view()));
   protected readonly past: Signal<boolean> = computed(() => this.rowView() === 'past');
+  /** The past row whose deleted recording the organizer can restore from the options menu: this row, or the record merged into a live one. */
+  protected readonly restorableRecordingRow: Signal<MeetingHomeRow | null> = this.initRestorableRecordingRow();
   protected readonly link: Signal<MeetingHomeRowLink> = computed(() => getMeetingHomeRowLink(this.row(), this.rowView()));
   // Public needs no badge on the tile.
   protected readonly visibilityBadges: Signal<MeetingVisibilityInfo[]> = computed(() =>
@@ -205,6 +207,13 @@ export class MeetingHomeRowComponent {
         !meeting.restricted &&
         meeting.visibility === MeetingVisibility.PUBLIC
       );
+    });
+  }
+
+  private initRestorableRecordingRow(): Signal<MeetingHomeRow | null> {
+    return computed(() => {
+      const pastRow = this.past() ? this.row() : this.row().pastRow;
+      return pastRow?.meeting.organizer === true && this.store.isArtifactDeleted(pastRow, 'recording') ? pastRow : null;
     });
   }
 

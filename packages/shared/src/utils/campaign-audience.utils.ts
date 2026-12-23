@@ -20,6 +20,7 @@ import type {
   PlatformAudienceView,
 } from '../interfaces/campaign-optimize.interface';
 import { linkedInAudienceValueLabel } from './campaign-linkedin-audience.utils';
+import { redditAudienceValueLabel } from './campaign-reddit-audience.utils';
 
 /** The counters every audience bucket carries, read defensively off the unvalidated wire. */
 interface AudienceCounters {
@@ -79,14 +80,16 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     }
     case 'linkedin-ads': {
       const linkedIn = data as CampaignServiceLinkedInAdsAudience;
-      // LinkedIn reports cost as costInUsd, and every counter as an estimate.
-      view.currency = 'USD';
+      // LinkedIn reports cost in the ad account's own currency, named by account_currency (#825), and every counter as an estimate.
+      view.currency = readCurrency(linkedIn.account_currency);
       view.approximate = linkedIn.approximate !== false;
-      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known.
+      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known,
+      // campaign-service's value_name first for industry and country (#7483).
       pending = bucketsOf(linkedIn).map((bucket) => {
         const section = String(bucket.dimension);
         const raw = labelOf(bucket.value);
-        return { section, label: raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw), counters: bucket };
+        const label = raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw, bucket.value_name);
+        return { section, label, counters: bucket };
       });
       break;
     }
@@ -102,11 +105,12 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     case 'reddit-ads': {
       // No currency on the read: spend is in the ad account's own, which Reddit does not report.
       const reddit = data as CampaignServiceRedditAdsAudience;
-      pending = bucketsOf(reddit).map((bucket) => ({
-        section: String(bucket.dimension),
-        label: labelOf(bucket.value, PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL),
-        counters: bucket,
-      }));
+      // Placements read in words (#866); a date bucket is one UTC day, oldest first (#879).
+      pending = bucketsOf(reddit).map((bucket) => {
+        const section = String(bucket.dimension);
+        const raw = labelOf(bucket.value, PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL);
+        return { section, label: raw === PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL ? raw : redditAudienceValueLabel(section, raw), counters: bucket };
+      });
       break;
     }
     case 'twitter-ads': {

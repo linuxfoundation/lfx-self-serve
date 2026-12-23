@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { NgClass } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, output, signal, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -77,6 +78,7 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../../utils/committee
     CommitteeEngagementSummaryComponent,
     DashboardMeetingCardComponent,
     GroupJoinCtaComponent,
+    NgClass,
     SkeletonModule,
     SurveyResultsDrawerComponent,
     TagComponent,
@@ -119,10 +121,8 @@ export class CommitteeOverviewComponent {
   public canShareWeeklyBriefByEmail = input<boolean>(false);
   public shareAccessLoading = input<boolean>(false);
   public shareAccessError = input<boolean>(false);
-  /** The redesigned group page swaps in its own weekly brief. */
-  public redesignBrief = input<boolean>(false);
-  /** The group page draws its own Recent activity, so this skips the v1 feed and its request. */
-  public hideActivityFeed = input<boolean>(false);
+  /** The redesigned group page draws its own brief, meetings and activity, so the v1 blocks and their requests are skipped. */
+  public redesigned = input<boolean>(false);
   public myRole = input<string | null>(null);
   public myMemberUid = input<string | null>(null);
   public myRoleLoading = input<boolean>(true);
@@ -512,7 +512,7 @@ export class CommitteeOverviewComponent {
   private initMeetingsCount(): Signal<number> {
     return toSignal(
       toObservable(this.committee).pipe(
-        filter((c) => !!c?.uid),
+        filter((c) => !!c?.uid && !this.redesigned()),
         switchMap((c) => {
           this.meetingsLoading.set(true);
           return this.meetingService.getMeetingsCountByCommittee(c.uid).pipe(
@@ -528,7 +528,7 @@ export class CommitteeOverviewComponent {
   private initPastMeetings(): Signal<PastMeeting[]> {
     return toSignal(
       toObservable(this.committee).pipe(
-        filter((c) => !!c?.uid),
+        filter((c) => !!c?.uid && !this.redesigned()),
         switchMap((c) => {
           this.pastMeetingsLoading.set(true);
           return this.meetingService.getPastMeetingsByCommittee(c.uid, PAST_MEETING_SORT.NAME_DESC).pipe(
@@ -755,7 +755,7 @@ export class CommitteeOverviewComponent {
     // is visible to all, so the previous visitor short-circuit that returned [] early is removed.
     return toSignal(
       toObservable(computed(() => ({ committee: this.committee(), roleLoading: this.myRoleLoading(), visitor: this.isVisitor() && !this.canEdit() }))).pipe(
-        filter(({ committee }) => !!committee?.uid && !this.hideActivityFeed()),
+        filter(({ committee }) => !!committee?.uid && !this.redesigned()),
         distinctUntilChanged((a, b) => a.committee.uid === b.committee.uid && a.roleLoading === b.roleLoading && a.visitor === b.visitor),
         switchMap(({ committee, roleLoading, visitor }) => {
           if (roleLoading) {

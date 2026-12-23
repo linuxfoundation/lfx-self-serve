@@ -73,7 +73,6 @@ import {
   PastMeetingArtifactDeletedResult,
   PastMeetingArtifactKind,
   PastMeetingAttachment,
-  PastMeetingParticipant,
   PastMeetingRecording,
   PastMeetingSummary,
   PastMeetingSummaryStatusBadge,
@@ -273,8 +272,9 @@ export class MeetingJoinComponent implements OnInit {
   /** True when `zoom_redirect=false` is on the URL — suppresses automatic Zoom open. */
   private readonly zoomRedirectDisabled: Signal<boolean>;
   public showRegistrants: WritableSignal<boolean> = signal<boolean>(false);
-  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978).
-  protected rosterRequested: WritableSignal<boolean> = signal<boolean>(false);
+  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978),
+  // and only for the date it was opened on: another date waits until it is opened there (#7197).
+  protected rosterRequested: WritableSignal<boolean>;
   public showGuestForm: WritableSignal<boolean> = signal<boolean>(false);
   // Wall clock for the time-gated UI: the join window (canJoinMeeting) and "has ended" (isPastMeeting). Nothing else makes
   // those re-run as time passes, so a page left open across T-10 kept a disabled Join until reload. Deliberately NOT read by
@@ -536,30 +536,23 @@ export class MeetingJoinComponent implements OnInit {
   // The roster the child component holds is now the base count — this pad is purely optimistic,
   // covering the window between an add and the query-service refetch catching up.
   public additionalRegistrantsCount = computed(() => this.optimisticAdditional());
-  // Past meeting participants (fetched from API for attendance stats)
-  protected pastMeetingParticipants: Signal<PastMeetingParticipant[]>;
-  // Host source for the organizer chip: registrants for upcoming, participants for past (the
-  // upcoming registrants signal is empty on past join pages), so the chip and the participants
-  // drawer resolve organizers from the same people.
-  // Before the guest list loads, the meeting response's host rows stand in for it (#6978), on past pages too.
+  // Host source for the organizer chip: registrants for upcoming, the past response's participant
+  // hosts for past (the upcoming registrants signal is empty on past join pages).
+  // Before the guest list loads, the meeting response's host rows stand in for it (#6978).
   protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => {
-    if (this.isPastMeeting()) {
-      const participants = this.pastMeetingParticipants();
-      return participants.length ? participants : (this.meeting()?.roster_hosts ?? []);
-    }
+    if (this.isPastMeeting()) return this.meeting()?.roster_hosts ?? [];
     return this.rosterLoaded() ? this.registrants() : (this.meeting()?.roster_hosts ?? []);
   });
-  // Past meeting attendance stats: derived from the participants when the viewer gets them, else
-  // the server's counts — the participants endpoint hides the rows from viewers not on them.
-  protected participantCount = computed(() => this.pastMeetingParticipants().length || (this.meeting()?.participant_count ?? 0));
-  protected attendedCount = computed(() => {
-    const participants = this.pastMeetingParticipants();
-    return participants.length ? participants.filter((p) => p.is_attended).length : (this.meeting()?.attended_count ?? 0);
-  });
+  // Past meeting attendance stats come only from the server's counts, never from loading the list (#6979).
+  // Missing counts mean the server could not count, so the stats stay hidden rather than show 0.
+  protected participantCount = computed(() => this.meeting()?.participant_count ?? 0);
+  protected attendedCount = computed(() => this.meeting()?.attended_count ?? 0);
   protected absentCount = computed(() => this.participantCount() - this.attendedCount());
-  protected invitedCount = computed(() => {
-    const participants = this.pastMeetingParticipants();
-    return participants.length ? participants.filter((p) => p.is_invited).length : (this.meeting()?.individual_registrants_count ?? 0);
+  protected invitedCount = computed(() => this.meeting()?.individual_registrants_count ?? 0);
+  // The Participants drawer header names the counts only when the server sent them, never a stand-in 0 (#6979).
+  protected pastHeaderCountsKnown = computed(() => {
+    const meeting = this.meeting();
+    return meeting?.attended_count !== undefined && meeting?.individual_registrants_count !== undefined;
   });
   protected attendancePercentage = computed(() => {
     const total = this.participantCount();
@@ -589,6 +582,7 @@ export class MeetingJoinComponent implements OnInit {
   public currentUserRsvp: Signal<MeetingRsvp | null>;
   // The viewer's own RSVPs from the meeting response (#6978), or null when absent or loaded for another subject.
   protected knownViewerRsvps: Signal<MeetingRsvp[] | null>;
+  protected viewerRsvpsBound: Signal<boolean>;
   public overviewConfirmedRsvps: Signal<MeetingRsvp[]>;
   // Emits the freshly-submitted RSVP from the button-group so the chip updates immediately,
   // bypassing any query-service indexing lag that would otherwise return stale data on refetch.
@@ -617,12 +611,15 @@ export class MeetingJoinComponent implements OnInit {
     // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
     this.meeting = this.pageData.load(() => {
       this.showRegistrants.set(false);
-      this.rosterRequested.set(false);
+      // Unset on the first call, which `load` makes before the latch exists; nothing has been requested by then.
+      this.rosterRequested?.set(false);
       this.messageDrawerVisible.set(false);
       this.resendDialogVisible.set(false);
     });
+    this.viewerRsvpsBound = this.initializeViewerRsvpsBound();
     this.knownViewerRsvps = this.initializeKnownViewerRsvps();
     this.currentOccurrence = this.initializeCurrentOccurrence();
+    this.rosterRequested = this.initializeRosterRequested();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();
     this.occurrenceContext = this.initializeOccurrenceContext();
@@ -689,7 +686,6 @@ export class MeetingJoinComponent implements OnInit {
     this.primaryRecordingUrl = this.initializePrimaryRecordingUrl();
     this.pastMeetingTranscript = this.initializePastMeetingTranscript();
     this.transcriptUrl = computed(() => getPastMeetingTranscriptUrl(this.pastMeetingTranscript()));
-    this.pastMeetingParticipants = this.initializePastMeetingParticipants();
 
     // Initialize invited/registration signals
     this.isInvited = this.initializeIsInvited();
@@ -1791,11 +1787,17 @@ export class MeetingJoinComponent implements OnInit {
   // The response's RSVPs belong to the subject that loaded the meeting; after an in-place subject swap
   // (impersonation) they are dropped so the page fetches the new viewer's answer instead.
   private initializeKnownViewerRsvps(): Signal<MeetingRsvp[] | null> {
-    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    const bound = this.viewerRsvpsBound;
     return computed(() => {
       const rsvps = this.meeting()?.my_rsvps;
-      return rsvps && loadedFor() === (this.userService.user()?.sub ?? null) ? rsvps : null;
+      return rsvps && bound() ? rsvps : null;
     });
+  }
+
+  // True while the viewer's answers on the loaded meeting still belong to the current subject.
+  private initializeViewerRsvpsBound(): Signal<boolean> {
+    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    return computed(() => loadedFor() === (this.userService.user()?.sub ?? null));
   }
 
   private initializeCurrentUserRsvp(): Signal<MeetingRsvp | null> {
@@ -1971,21 +1973,6 @@ export class MeetingJoinComponent implements OnInit {
     );
   }
 
-  private initializePastMeetingParticipants(): Signal<PastMeetingParticipant[]> {
-    return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
-        switchMap(({ hasAccess, id }) => {
-          if (!hasAccess || !id || !this.authenticated()) return of([] as PastMeetingParticipant[]);
-          // The response's counts and host rows stand in for the list, so it loads only when they are missing (#6978).
-          // The guest drawer loads its own list when opened.
-          if (this.meeting()?.participant_count !== undefined) return of([] as PastMeetingParticipant[]);
-          return this.meetingService.getPastMeetingParticipants(id).pipe(catchError(() => of([] as PastMeetingParticipant[])));
-        })
-      ),
-      { initialValue: [] }
-    );
-  }
-
   private initializePrimaryRecordingUrl(): Signal<string | null> {
     return computed(() => getLargestSessionShareUrl(this.pastMeetingRecording()));
   }
@@ -2041,17 +2028,33 @@ export class MeetingJoinComponent implements OnInit {
     return `${meetingId}::${occurrenceId ?? ''}`;
   }
 
+  /**
+   * Whether the guest list was opened for the shown meeting and date (#6978).
+   * @description Kept while the meeting and date stay the same. Another date starts from whether the guest list is open
+   * now, read untracked so closing it never clears the date it was opened on (#7197).
+   */
+  private initializeRosterRequested(): WritableSignal<boolean> {
+    return linkedSignal<string, boolean>({
+      source: () => `${this.meeting()?.id ?? ''}|${this.currentOccurrence()?.occurrence_id ?? ''}`,
+      computation: (key, previous) => (previous?.source === key ? previous.value : untracked(() => this.showRegistrants())),
+    });
+  }
+
   private initializeRegistrants(): Signal<MeetingRegistrant[]> {
+    // One input for the date and the latch, so a date switch with the guest list closed emits once, already unrequested,
+    // instead of fetching the new date before the latch resets (#7197).
+    const rosterGate = computed(() => ({ occurrence: this.currentOccurrence(), requested: this.rosterRequested() }));
     return toSignal(
       combineLatest([
         toObservable(this.meeting).pipe(distinctUntilChanged((a, b) => a?.id === b?.id)),
-        toObservable(this.currentOccurrence).pipe(distinctUntilChanged((a, b) => a?.occurrence_id === b?.occurrence_id)),
+        toObservable(rosterGate).pipe(
+          distinctUntilChanged((a, b) => a.occurrence?.occurrence_id === b.occurrence?.occurrence_id && a.requested === b.requested)
+        ),
         toObservable(this.authenticated),
         this.registrantsRefresh$,
         toObservable(this.optimisticInvited),
-        toObservable(this.rosterRequested),
       ]).pipe(
-        switchMap(([meeting, occurrence, authenticated, , optimisticInvited, rosterRequested]) => {
+        switchMap(([meeting, { occurrence, requested: rosterRequested }, authenticated, , optimisticInvited]) => {
           const rosterEligible = meeting?.can_view_guests !== false || optimisticInvited;
           const canViewGuests = meeting?.organizer || (rosterEligible && (meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
           if (!meeting?.id || !authenticated || !canViewGuests || !rosterRequested || this.isPastMeeting()) {

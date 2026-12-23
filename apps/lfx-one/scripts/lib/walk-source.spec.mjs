@@ -74,3 +74,27 @@ describe('walkDocsSource front matter', () => {
     expect(record.warnings).toEqual([]);
   });
 });
+
+describe('walkDocsSource variants', () => {
+  it('skips a variant of the root landing, like the root index.md itself', () => {
+    writeFileSync(join(sourceRoot, 'index.md'), '# Root\n');
+    writeFileSync(join(sourceRoot, 'index.meetings-redesign.md'), '# Root variant\n');
+
+    expect(walkDocsSource({ sourceRoot, repoRoot })).toEqual([]);
+  });
+
+  it('reads index.<flag>.md as a variant of the article at the same slug, after the base file', () => {
+    const dir = join(sourceRoot, 'meetings', 'dashboard');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.md'), '# Base\n');
+    writeFileSync(join(dir, 'index.meetings-redesign.md'), '# Variant\n');
+    writeFileSync(join(dir, 'notes.md'), '# Ignored\n');
+
+    const records = walkDocsSource({ sourceRoot, repoRoot });
+
+    expect(records.map((r) => [r.slug, r.sourcePath, r.variantFlag])).toEqual([
+      ['meetings/dashboard', 'docs/user/meetings/dashboard/index.md', undefined],
+      ['meetings/dashboard', 'docs/user/meetings/dashboard/index.meetings-redesign.md', 'meetings-redesign'],
+    ]);
+  });
+});

@@ -84,6 +84,15 @@ describe('ProjectClaAccessService', () => {
     expect((await service.getAccess(req, PROJECT_UID, PROJECT_SFID)).isLfStaff).toBe(false);
   });
 
+  it('reads the lf-staff role once per request', async () => {
+    answer({}, { Permissions: [{ Resource: 'lf' }] });
+
+    expect(await service.isLfStaff(req)).toBe(true);
+    expect(await service.isLfStaff(req)).toBe(true);
+
+    expect(gatewayFetch.mock.calls.filter(([, url]) => url === STAFF_ROLE_URL)).toHaveLength(1);
+  });
+
   it('treats a failed lf-staff read as not LF staff and still returns the permissions', async () => {
     answer({ [VIEW]: true }, new MicroserviceError('down', 503, 'X'));
 
@@ -109,6 +118,52 @@ describe('ProjectClaAccessService', () => {
 
     expect(gatewayFetch).toHaveBeenCalledWith(req, CHECKS_URL, expect.objectContaining({ bearerToken: 'target-token' }));
     expect(gatewayFetch).toHaveBeenCalledWith(req, STAFF_ROLE_URL, expect.objectContaining({ bearerToken: 'target-token' }));
+  });
+
+  describe('canConnectGitlabGroups (#6712)', () => {
+    const GITLAB_CREATE = `gitlab_organizations:create:project:${PROJECT_SFID}`;
+
+    it('is true only when ACS allows creating GitLab groups on the project', async () => {
+      answer({ [GITLAB_CREATE]: true }, { Permissions: [] });
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(true);
+
+      answer({ [GITLAB_CREATE]: false }, { Permissions: [] });
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
+    });
+
+    it('rejects as unavailable, never as allowed, when ACS cannot answer', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+
+    it('reads view and create from one ACS answer', async () => {
+      answer({ [`gitlab_organizations:view_all:project:${PROJECT_SFID}`]: true, [GITLAB_CREATE]: false }, { Permissions: [] });
+
+      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).resolves.toEqual({ view: true, create: false });
+      expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects as unavailable rather than reading an outage as a refusal', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+  });
+
+  describe('gerritInstancePermissions (#7435)', () => {
+    it('reads gerrits view_all and gerrit remove from one ACS answer', async () => {
+      answer({ [`gerrits:view_all:project:${PROJECT_SFID}`]: true, [`gerrit:remove:project:${PROJECT_SFID}`]: false }, { Permissions: [] });
+
+      await expect(service.gerritInstancePermissions(req, PROJECT_SFID)).resolves.toEqual({ view: true, remove: false });
+      expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects as unavailable rather than reading an outage as a refusal', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.gerritInstancePermissions(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
   });
 
   it('never answers for the impersonator when the target token is missing', async () => {

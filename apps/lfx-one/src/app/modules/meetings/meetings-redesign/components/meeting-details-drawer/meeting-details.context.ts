@@ -6,7 +6,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS } from '@lfx-one/shared/constants';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
+import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_PAST_MEETING_INCLUDE_HOSTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
   MeetingDetailsState,
@@ -14,6 +15,7 @@ import {
   MeetingHomeRow,
   MeetingHostCandidate,
   MeetingOccurrence,
+  MeetingRegistrant,
   MeetingRsvp,
   PastMeeting,
 } from '@lfx-one/shared/interfaces';
@@ -31,21 +33,28 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import {
   catchError,
   combineLatest,
+  concat,
+  concatMap,
   distinctUntilChanged,
   EMPTY,
   filter,
   fromEvent,
   interval,
+  ignoreElements,
   map,
   merge,
   Observable,
   of,
+  scan,
+  shareReplay,
   startWith,
   Subject,
   Subscription,
   switchMap,
   take,
+  takeUntil,
   tap,
+  throwError,
   timer,
 } from 'rxjs';
 
@@ -60,6 +69,7 @@ export class MeetingDetailsContext {
   private readonly source = inject(MeetingDetailsSource);
   private readonly meetingService = inject(MeetingService);
   private readonly userService = inject(UserService);
+  private readonly composer = inject(MeetingComposerService);
   private readonly toast = inject(UiToastService);
   private readonly document = inject(DOCUMENT);
   private readonly router = inject(Router);
@@ -72,6 +82,11 @@ export class MeetingDetailsContext {
   private readonly registered = signal(false);
   /** Emits on `retryLoad` to fetch the meeting again. */
   private readonly reload$ = new Subject<void>();
+  /**
+   * Emits to read the invited total again, now and after 1s while the change indexes: on `markRegistered` (#7197), and on
+   * `refreshGuestTotal` after adding yourself, removing a guest or removing yourself (#7452).
+   */
+  private readonly guestFactsRefresh$ = new Subject<void>();
   private readonly loadErrorState = signal(false);
   private readonly retryingState = signal(false);
 
@@ -164,23 +179,54 @@ export class MeetingDetailsContext {
     },
   });
 
+  /** The last guest list request, shared by the RSVP section and the Guests tab while its key holds. */
+  private roster: { key: string; response: Observable<MeetingRegistrant[]> } | null = null;
+
   public constructor() {
     this.startClock();
   }
 
-  /** Records a registration made from the drawer and reloads the list behind it. */
+  /**
+   * The shown date's guest list with answers, as the Guests tab lists it; one request serves every section asking for the same date.
+   * @description A participants change, or a failed request, makes the next read fetch it again.
+   */
+  public guestRoster(meetingId: string, rsvpEnabled: boolean, occurrenceId: string | undefined, allDatesOnly: boolean): Observable<MeetingRegistrant[]> {
+    const key = [meetingId, rsvpEnabled, occurrenceId ?? '', allDatesOnly, this.participantsVersion()].join('|');
+    if (this.roster?.key === key) return this.roster.response;
+    const response = this.meetingService.getMyMeetingRegistrants(meetingId, rsvpEnabled, occurrenceId, false, allDatesOnly).pipe(
+      catchError((error: unknown) => {
+        if (this.roster?.key === key) this.roster = null;
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.roster = { key, response };
+    return response;
+  }
+
+  /** Records a registration made from the drawer, reads the invited total again and reloads the list behind it. */
   public markRegistered(): void {
     this.meetingService.clearRemovedRegistration(this.row().meeting.id);
     this.registered.set(true);
+    this.guestFactsRefresh$.next();
     this.refreshList();
   }
 
-  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, and the list behind the drawer. */
+  /** Reads the invited total again after guests change, without loading the guest list; an ended date counts participants instead (#7452). */
+  public refreshGuestTotal(): void {
+    if (this.state() === 'ended') return;
+    this.guestFactsRefresh$.next();
+  }
+
+  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, the invited total and the list behind the drawer. */
   public refreshParticipants(): void {
+    const pastMeetingId = this.pastMeetingId();
+    if (pastMeetingId) this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
     this.participantsVersion.update((version) => version + 1);
     timer(1000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.participantsVersion.update((version) => version + 1));
+    this.refreshGuestTotal();
     this.refreshList();
   }
 
@@ -278,7 +324,35 @@ export class MeetingDetailsContext {
         )
       )
     );
-    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), this.guestFacts(row.meeting).pipe(startWith({}))]).pipe(
+    // Registering, adding yourself, removing a guest or removing yourself here changes the total, so it is read again now and
+    // after 1s, as `refreshParticipants` does (#7197, #7452).
+    // The reads run in turn: a slow first read is not cancelled by the second, and cannot land after it (#7473).
+    const refreshedFacts$ = this.guestFactsRefresh$.pipe(
+      switchMap(() =>
+        timer(0, 1000).pipe(
+          take(2),
+          concatMap(() => this.readGuestFacts(row.meeting.id))
+        )
+      )
+    );
+    const openingFacts$ = this.guestFacts(row.meeting).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+    // Guests invited in Edit meeting can index after these details open, so a recent save reads the total once more (#7452).
+    // A change made here reads it again itself, so it ends that read; the opening one still fills in what a failed re-read lacks.
+    const delayedFacts$ = concat(openingFacts$.pipe(ignoreElements()), timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id)))).pipe(
+      takeUntil(this.guestFactsRefresh$)
+    );
+    const initialFacts$ = this.composer.savedRecently(row.meeting.id) ? merge(openingFacts$, delayedFacts$) : openingFacts$;
+    // A later read that omits a fact keeps the earlier one.
+    const overlay = (reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> =>
+      reads$.pipe(
+        scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
+        startWith({})
+      );
+    // Refreshed facts win whichever read lands last: a slow opening read only fills in what they lack (#7452).
+    const facts$ = combineLatest([overlay(initialFacts$), overlay(refreshedFacts$)]).pipe(
+      map(([opening, refreshed]): Partial<Meeting> => ({ ...opening, ...refreshed }))
+    );
+    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
       // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.
       map(([meeting, facts]): Meeting => (Object.keys(facts).length ? { ...meeting, ...facts } : meeting))
     );
@@ -292,8 +366,13 @@ export class MeetingDetailsContext {
    */
   private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
     if (meeting.can_view_guests !== undefined || (!meeting.organizer && !meeting.invited)) return EMPTY;
+    return this.readGuestFacts(meeting.id);
+  }
+
+  /** Reads the count-only, host-only guest facts of a meeting; a failure emits nothing, so the facts already shown stay. */
+  private readGuestFacts(meetingId: string): Observable<Partial<Meeting>> {
     // The narrower opt-in skips the join page's own RSVPs and timeline, which the drawer reads elsewhere.
-    return this.meetingService.getPublicMeeting(meeting.id, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
       map((response): Partial<Meeting> => {
         const facts: Partial<Meeting> = {};
         // Only full-access tiers return the meeting itself rather than its anonymous copy.
@@ -305,7 +384,7 @@ export class MeetingDetailsContext {
         return facts;
       }),
       catchError((error: unknown) => {
-        console.error(`Failed to load the guest facts of meeting ${meeting.id} for its details drawer:`, error);
+        console.error(`Failed to load the guest facts of meeting ${meetingId} for its details drawer:`, error);
         return EMPTY;
       })
     );
@@ -370,15 +449,27 @@ export class MeetingDetailsContext {
         // A participant change, such as a reconcile, reloads them; the shown ones stay until the new ones arrive.
         return version$.pipe(
           switchMap((version) => {
-            // The row's own date may already carry them, as on the past meeting page, until a change made here makes them stale.
-            const supplied = version === 0 && pastMeetingId === this.rowPastMeetingId ? this.suppliedPastGuestFacts() : undefined;
+            // The row's own date may already carry them, as on the past meeting page, until a change made here, or earlier in
+            // this session (a reopened list row may still hold the cached counts from before it), makes them stale (#6979). A
+            // page's row is the past detail it just read, so only a change made here makes it stale.
+            const unchanged = !!this.source.pastDetailSupplied || !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
+            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId && unchanged;
+            const supplied = ownDate ? this.suppliedPastGuestFacts() : undefined;
             if (supplied) return of(supplied);
-            return this.meetingService.getPublicPastMeeting(pastMeetingId).pipe(
+            // A list row carries the counts but never the hosts, so it reads the hosts alone rather than the whole list (#6979).
+            const rowCounts = ownDate ? this.rowPastCounts() : undefined;
+            const read$ = rowCounts
+              ? this.meetingService.getPublicPastMeeting(pastMeetingId, PUBLIC_PAST_MEETING_INCLUDE_HOSTS)
+              : this.meetingService.getPublicPastMeeting(pastMeetingId);
+            return read$.pipe(
               map((response): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | null => {
                 // Only full-access tiers return the record itself rather than its anonymous copy.
                 if (!response.full_access) return null;
                 const past = response.meeting as PastMeeting;
-                return { roster_hosts: past.roster_hosts, participant_count: past.participant_count, attended_count: past.attended_count };
+                return {
+                  roster_hosts: past.roster_hosts,
+                  ...(rowCounts ?? { participant_count: past.participant_count, attended_count: past.attended_count }),
+                };
               }),
               catchError((error: unknown) => {
                 console.error(`Failed to load the hosts and count of past meeting ${pastMeetingId} for its details drawer:`, error);
@@ -393,16 +484,25 @@ export class MeetingDetailsContext {
     return toSignal(facts$, { initialValue: undefined });
   }
 
-  /** Only a past row can seed participant hosts and both counts for its own date; live registrant hosts are not past facts. */
+  /**
+   * Only a past row can seed participant hosts and both counts for its own date; live registrant hosts are not past facts.
+   * @description A row that is the past detail itself, as on the meeting page, stands for that read even when it withholds the hosts (#6979).
+   */
   private suppliedPastGuestFacts(): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | undefined {
     const meeting = this.meeting();
-    if (!isPastMeetingCalendarRow(meeting)) return undefined;
+    const counts = this.rowPastCounts();
+    if (!counts || !isPastMeetingCalendarRow(meeting)) return undefined;
     const { roster_hosts } = meeting;
+    return roster_hosts !== undefined || this.source.pastDetailSupplied ? { roster_hosts, ...counts } : undefined;
+  }
+
+  /** A past row's own participant and attended counts, from the past detail or the past feed's summary; undefined unless both are known. */
+  private rowPastCounts(): Pick<PastMeeting, 'participant_count' | 'attended_count'> | undefined {
+    const meeting = this.meeting();
+    if (!isPastMeetingCalendarRow(meeting)) return undefined;
     const participantCount = meeting.participant_count ?? meeting.attendance_summary?.invited;
     const attendedCount = meeting.attended_count ?? meeting.attendance_summary?.attended;
-    return roster_hosts !== undefined && participantCount !== undefined && attendedCount !== undefined
-      ? { roster_hosts, participant_count: participantCount, attended_count: attendedCount }
-      : undefined;
+    return participantCount !== undefined && attendedCount !== undefined ? { participant_count: participantCount, attended_count: attendedCount } : undefined;
   }
 
   /** The meeting was deleted or the viewer lost access: close, say so and reload the list. */

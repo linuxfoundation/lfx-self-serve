@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED } from '@lfx-one/shared/constants';
 import type { OrgAddress, OrgAddressesResponse, OrgLensAddressesWarehouseRow } from '@lfx-one/shared/interfaces';
 
 import { SnowflakeService } from './snowflake.service';
@@ -32,7 +33,7 @@ export class OrgLensAddressesService {
     const result = await this.snowflakeService.execute<OrgLensAddressesWarehouseRow>(query, [accountId]);
 
     if (result.rows.length === 0) {
-      return { primaryAddress: null, billingAddress: null };
+      return { primaryAddress: null, billingAddress: null, fieldStates: ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED };
     }
 
     const row = result.rows[0];
@@ -40,6 +41,7 @@ export class OrgLensAddressesService {
     return {
       primaryAddress: this.buildAddress(row.SHIPPING_STREET, row.SHIPPING_CITY, row.SHIPPING_STATE, row.SHIPPING_POSTAL_CODE, row.SHIPPING_COUNTRY),
       billingAddress: this.buildAddress(row.BILLING_STREET, row.BILLING_CITY, row.BILLING_STATE, row.BILLING_POSTAL_CODE, row.BILLING_COUNTRY),
+      fieldStates: ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED,
     };
   }
 

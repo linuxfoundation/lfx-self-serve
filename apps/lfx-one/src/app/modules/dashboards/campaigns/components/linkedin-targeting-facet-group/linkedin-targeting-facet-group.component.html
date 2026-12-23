@@ -69,6 +69,9 @@
         </lfx-ui-select>
       }
     </div>
+    @if (extraFacetNotice(); as notice) {
+      <p class="text-xs text-gray-500" [attr.data-testid]="testId() + '-non-discrimination-notice'">{{ notice }}</p>
+    }
     @if (segmentMessage(); as message) {
       <div class="flex flex-wrap items-center gap-2" aria-live="polite">
         <p class="text-xs text-gray-500" [attr.data-testid]="testId() + '-segment-message'">{{ message }}</p>

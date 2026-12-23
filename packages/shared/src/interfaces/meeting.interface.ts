@@ -10,6 +10,7 @@ import type {
   MEETING_FEATURE_BY_KEY,
   PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+  PUBLIC_PAST_MEETING_INCLUDE_HOSTS,
 } from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
@@ -230,7 +231,7 @@ export interface MeetingOrganizerChipModel {
 }
 
 /** Visible status wording for a guest row. `Invite declined` is a calendar/Zoom invite decline, not an RSVP. */
-export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending';
+export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending' | 'Needs reconfirmation';
 
 /** Role label a guest carries in the guest panel: a listed organizer, a Meeting Host who isn't one, or neither. */
 export type MeetingGuestRole = 'organizer' | 'host' | null;
@@ -440,6 +441,9 @@ export interface Meeting {
    * no future occurrence exists. Lets recurring cards show the next scheduled date instead of the
    * series origin (`start_time`) when the list payload's `occurrences` array isn't usable. */
   next_occurrence_start_time?: string;
+  /** Schedule changes after which RSVPs recorded earlier no longer apply to the dates they cover.
+   * Present on the ITX detail payload and the indexed meeting record; absent when the schedule never changed. */
+  response_resets?: MeetingResponseReset[];
   /**
    * Cancelled occurrence IDs — the canonical `occurrence_id` keys (each the occurrence start
    * as a 10-digit Unix-second timestamp, per the upstream meeting-service contract; distinct
@@ -457,6 +461,9 @@ export interface Meeting {
    * Null confirms no response; undefined means enrichment was unavailable (or another endpoint).
    * A date-scoped response may not apply to the meeting's current/next occurrence. */
   my_rsvp?: MeetingRsvp | null;
+  /** The viewer's latest answer for the shown date that a schedule change has since made stale. Set only when `my_rsvp` is
+   * null, so the UI can say the answer needs reconfirmation and what it was. */
+  my_previous_rsvp?: MeetingRsvp | null;
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
@@ -759,6 +766,8 @@ export interface MeetingRegistrant {
   attended: boolean | null;
   /** Registrant's RSVP (only included when include_rsvp=true) */
   rsvp?: MeetingRsvp | null;
+  /** The registrant's latest answer for the requested date that a schedule change has since made stale; set only when `rsvp` is null. */
+  previous_rsvp?: MeetingRsvp | null;
 }
 
 /**
@@ -1076,6 +1085,8 @@ export interface ComposerGuestOption {
   invited: boolean;
   /** In the field as a chip. */
   selected: boolean;
+  /** Linked to an LF account: has a username. */
+  lfAccount: boolean;
   chip: ComposerGuestChip;
 }
 
@@ -1228,6 +1239,36 @@ export interface BatchRegistrantOperationResponse<T = unknown> {
     successful: number;
     failed: number;
   };
+  /**
+   * Guests added successfully but without the link to the group they were picked from.
+   * @description Present only on a registrant create that had such guests. The meeting's committee link could not be
+   * made (the group is not attached to the meeting, or has no v1 counterpart upstream), so each guest was added as a
+   * direct guest. The organizer needs to be told, because re-saving the meeting does not restore the link (PCC-1745).
+   */
+  without_group?: GuestWithoutGroup[];
+}
+
+/**
+ * A guest added to a meeting without the group link they were picked with
+ */
+export interface GuestWithoutGroup {
+  /** Email of the guest as sent in the request */
+  email: string;
+  /** v2 UID of the group the guest was picked from */
+  committee_uid: string;
+  /** Name of the group, when the meeting carries it */
+  committee_name?: string;
+}
+
+/**
+ * A guest the BFF stripped the group link from before the create, with the position and the reason.
+ * @description Server-side working shape behind `GuestWithoutGroup`; `index` lines it up with the batch results.
+ */
+export interface RegistrantWithoutGroup extends GuestWithoutGroup {
+  /** Position of the guest in the registrants sent upstream */
+  index: number;
+  /** `no_v1_mapping`: the group is on the meeting but has no v1 counterpart. `not_in_meeting`: the UID is not one of the meeting's groups. */
+  reason: 'no_v1_mapping' | 'not_in_meeting';
 }
 
 /**
@@ -2091,6 +2132,44 @@ export interface MeetingRsvpSummary {
 export type MeetingRsvpSummaries = Record<string, MeetingRsvpSummary>;
 
 /**
+ * The viewer's RSVPs and active registrations, as the BFF reads them to set `my_rsvp` on a meeting list
+ */
+export interface ViewerRsvpLookup {
+  /** Every RSVP of the viewer, by identity and by registrant id */
+  userRsvps: MeetingRsvp[];
+  /** The viewer's active registrations */
+  activeRegistrants: {
+    /** Registrant uids */
+    uids: Set<string>;
+    /** Meetings the viewer is registered to */
+    meetingIds: Set<string>;
+    /** Meetings the viewer is registered to through a committee */
+    committeeMeetingIds: Set<string>;
+    /** Registrant uids by meeting id */
+    uidsByMeeting: Map<string, string[]>;
+  };
+}
+
+/**
+ * Guest responses of one upcoming meeting the viewer organizes, for its meetings-home rows
+ * @description `rsvp_summary` is the count of the row without an occurrence; `occurrences` is keyed by occurrence id.
+ */
+export interface MeetingRsvpSummaryPatch {
+  /** Count for the series or one-off row, when the meeting has one */
+  rsvp_summary?: MeetingRsvpSummary;
+  /** Counts of the occurrence rows, by occurrence id */
+  occurrences: MeetingRsvpSummaries;
+}
+
+/**
+ * Response of GET /api/meetings/rsvp-summaries
+ * @description Keyed by meeting id; meetings the viewer does not organize, or whose lookup failed, are left out.
+ */
+export interface MeetingRsvpSummariesResponse {
+  data: Record<string, MeetingRsvpSummaryPatch>;
+}
+
+/**
  * One meetings-home row of a meeting the viewer organizes, as the BFF tallies it
  */
 export interface MeetingRsvpSummaryRow {
@@ -2131,6 +2210,30 @@ export interface RsvpCounts {
   total: number;
 }
 
+/** A meeting's `response_resets` with the date a one-off meeting's answers are judged against (its own start). */
+export interface MeetingResponseResets {
+  resets: MeetingResponseReset[];
+  /** Set for a non-recurring meeting only; recurring meetings are judged per requested occurrence. */
+  oneOffOccurrenceId?: string;
+}
+
+/**
+ * A schedule change after which RSVPs recorded before `reset_at` no longer apply to the dates it covers.
+ * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
+ * kept but ignored once a reset covers their date.
+ */
+export interface MeetingResponseReset {
+  /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
+  from_occurrence_id: string;
+  /** SEQUENCE of the updated invite that asked guests to confirm again. A response counts only if it answered an invite
+   * with at least this SEQUENCE. Absent on resets recorded before sequences were tracked, which fall back to `reset_at`. */
+  ics_sequence?: number;
+  /** When true only `from_occurrence_id` is covered; otherwise that date and every later one */
+  single_occurrence?: boolean;
+  /** RFC3339 time the reset was recorded; only used to judge resets that carry no `ics_sequence` */
+  reset_at: string;
+}
+
 /**
  * Meeting RSVP information
  * @description User's RSVP response for a meeting
@@ -2164,6 +2267,8 @@ export interface MeetingRsvp {
   updated_at?: string;
   /** Timestamp of the RSVP response */
   response_date?: string;
+  /** SEQUENCE of the invite this response answered; absent when unknown (older records, or a reply that did not say) */
+  ics_sequence?: number | null;
 }
 
 /**
@@ -2240,6 +2345,8 @@ export interface ITXMeetingResponseResult {
   created_at: string;
   /** Last update timestamp */
   updated_at: string;
+  /** SEQUENCE of the invite the response answers; absent when unknown */
+  ics_sequence?: number;
 }
 
 // ============================================================================
@@ -2318,6 +2425,9 @@ export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_AN
 
 /** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
 export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
+
+/** An `include` value of public past meeting detail: `hosts` returns only the host participants (#6979). */
+export type PublicPastMeetingInclude = typeof PUBLIC_PAST_MEETING_INCLUDE_HOSTS;
 
 /**
  * Response from the public live/upcoming meeting endpoint.
@@ -2548,6 +2658,8 @@ export interface MeetingRegistrantOperationResult {
   type: 'add' | 'update' | 'delete';
   success: number;
   failed: number;
+  /** Guests added without their group link; only set on an `add` where the server reported some (PCC-1745). */
+  withoutGroup?: GuestWithoutGroup[];
 }
 
 /** Aggregated outcome of the attachment deletions, file uploads, and link creations run on submit. */

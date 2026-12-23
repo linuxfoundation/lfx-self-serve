@@ -4,7 +4,7 @@ description: How to read the Company lens Groups page — the working groups, co
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, groups, committees, working-groups, seats, seat-holders, export, csv]
-last_updated: 2026-12-08
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -89,6 +89,18 @@ An empty list says why, and a failed load says so. An empty list is not the same
 | **No groups match the current filters**                                                                   | The search or menus match no group                                | Select **Clear filters**           |
 | **Unable to load group participation**                                                                    | The list did not load                                             | Refresh the page                   |
 | **Select a company to view group participation.**                                                         | No company is selected                                            | Select a company in the switcher   |
+
+## What does Groups show for a non-member company?
+
+LF staff can open the Groups page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/groups`. It is the same page, with a few differences:
+
+- The page says its figures are estimates: seats are credited to the company from its people's affiliations, not from company-verified data.
+- A row's number is how many different people hold a seat in the group. **Total Seats** counts seat records, so a person who holds two seats on one group counts once in the row and twice in the total.
+- A row opens no group page and links to no membership: a company like this has neither. The seat-holder panel has no **View group page** link. It names only the people it can identify, without email addresses, so it can list fewer people than the row's number, and it says so.
+- **Export to CSV** has an **ID** column in place of **Group UID**.
+- Groups in the **Board** category are left out, as for any company.
+
+A company that is listed only because of its recent activity has no group seat credited to it at all. Its **Groups** page says **Not available**, with the reason, instead of **No group participation found**, because there is nothing to count, not even zero. A company with credited records that holds no seats outside boards shows the usual empty message.
 
 ## Related sections
 

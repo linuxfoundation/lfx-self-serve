@@ -104,7 +104,7 @@ export interface UiPaginationPage {
 export interface UiAvatarStatus {
   /** Font Awesome class string for the glyph, such as `fa-solid fa-check`. */
   icon: string;
-  /** Colour role of the circle. The glyph is white, or neutral-900 on `warning` for contrast. */
+  /** Colour role of the circle. The glyph is white. */
   tone: UiTone;
   /** What the status means, such as `RSVP: Yes`. It is the tooltip and is added to the avatar's accessible name. */
   label: string;
@@ -348,6 +348,8 @@ export interface UiToastConfig {
   message: string;
   /** A second, quieter line under the message. */
   description?: string;
+  /** Lets a short message keep to one line past the toast's 420px maximum width; it still wraps in a window too narrow for it. */
+  wide?: boolean;
   /** Defaults to `default`. */
   variant?: UiToastVariant;
   /** Defaults to `bottom-center` for `dark` and `bottom-right` for every other variant. */

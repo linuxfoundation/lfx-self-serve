@@ -80,6 +80,16 @@ describe('MeetingsHomeDeleteService', () => {
     expect(userService.refreshUserPastMeetings).toHaveBeenCalledWith();
   });
 
+  it("removes a past row's parent meeting, not its past record id", () => {
+    const past = { ...SERIES, id: 'synthetic-meeting-1630560600000', meeting_id: 'synthetic-meeting' } as unknown as Meeting;
+    service.delete(row(past));
+    confirmResult.next({ withReason: false });
+
+    expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
+    expect(userService.refreshUserMeetings).toHaveBeenCalledWith();
+    expect(userService.refreshUserPastMeetings).toHaveBeenCalledWith();
+  });
+
   it('says the reason went to guests when one was sent', () => {
     service.delete(row(ONE_OFF));
     confirmResult.next({ withReason: true });

@@ -55,6 +55,13 @@
             <!-- The hover tooltip is out of reach for keyboard and screen-reader users; describe the button with it instead. -->
             <span [id]="roleDescriptionId" class="sr-only">{{ navbarRoleTooltip() }}</span>
           }
+        } @else if (selectedMembershipLabel()) {
+          <span
+            class="lfxn__org-role"
+            data-testid="org-selector-trigger-membership-label"
+            [attr.data-membership]="selectedAccount().isMember ? 'member' : 'non-member'"
+            >{{ selectedMembershipLabel() }}</span
+          >
         } @else {
           <span class="lfxn__org-role" data-testid="org-selector-trigger-lens-label">Company</span>
         }
@@ -116,6 +123,13 @@
             [attr.data-role-label]="selectedRoleLabel()"
             [attr.title]="selectedRoleTooltip() || selectedRoleLabel()"
             >{{ selectedRoleLabel() }}</span
+          >
+        } @else if (selectedMembershipLabel()) {
+          <span
+            class="text-xs font-normal text-gray-400 leading-none truncate"
+            data-testid="org-selector-trigger-membership-label"
+            [attr.data-membership]="selectedAccount().isMember ? 'member' : 'non-member'"
+            >{{ selectedMembershipLabel() }}</span
           >
         } @else {
           <span class="text-xs font-normal text-gray-400 leading-none truncate" data-testid="org-selector-trigger-lens-label">Company</span>
@@ -428,14 +442,10 @@
       <!-- CDP companies for the term, below the B2B rows and their paging; never paged. -->
       @if (cdpGroup(); as cdp) {
         <div class="mt-1 flex flex-col gap-1" data-testid="org-selector-cdp-group" [attr.data-status]="cdp.status">
-          <div role="presentation" class="h-px bg-gray-200 mx-2 mb-1"></div>
-          <p role="presentation" class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-2 pt-1 pb-1 mb-0" data-testid="org-selector-section-cdp">
-            CDP companies
-          </p>
           @if (cdp.status === 'loading') {
             <div class="flex items-center gap-2 px-2 py-2 text-gray-500 text-sm" role="status" data-testid="org-selector-cdp-loading">
               <i class="fa-light fa-spinner fa-spin" aria-hidden="true"></i>
-              <span>Searching CDP companies...</span>
+              <span>Searching non-member companies...</span>
             </div>
           } @else if (cdp.unavailable) {
             <div class="px-2 py-2 text-gray-500 text-sm" role="status" data-testid="org-selector-cdp-unavailable">{{ cdpSearchUnavailableMessage }}</div>
@@ -461,13 +471,18 @@
                     }
                   </div>
                 </div>
-                <p class="flex-1 min-w-0 font-medium text-sm text-gray-900 mb-0 truncate">{{ company.name }}</p>
-                <!-- 10px matches the B2B membership chip above: a compact tag that must not compete with the row's name. -->
-                <span
-                  class="inline-flex items-center shrink-0 text-[10px] leading-none px-1.5 py-0.5 rounded border border-gray-200 text-gray-500"
-                  [attr.data-testid]="'org-selector-cdp-row-' + company.cdpId + '-tag'"
-                  >{{ cdpSearchTag }}</span
-                >
+                <div class="flex-1 min-w-0">
+                  <p class="font-medium text-sm text-gray-900 mb-0 truncate" [attr.data-testid]="'org-selector-cdp-row-' + company.cdpId + '-name'">
+                    {{ company.name }}
+                  </p>
+                  <!-- Same placement as the B2B membership chip above: under the name, 10px so it does not compete with it. -->
+                  <span
+                    class="inline-flex items-center text-[10px] leading-none mt-1 px-1.5 py-0.5 rounded border border-gray-200 text-gray-500"
+                    [attr.data-testid]="'org-selector-cdp-row-' + company.cdpId + '-tag'"
+                    data-membership="non-member"
+                    >{{ cdpSearchTag }}</span
+                  >
+                </div>
               </button>
             }
           }

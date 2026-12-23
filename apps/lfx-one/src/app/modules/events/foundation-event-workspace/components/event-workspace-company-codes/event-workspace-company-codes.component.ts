@@ -1,0 +1,82 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { CurrencyPipe, DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { ButtonComponent } from '@components/button/button.component';
+import { EventsService } from '@services/events.service';
+import { DialogService } from 'primeng/dynamicdialog';
+import { catchError, map, of, startWith, Subject, switchMap, take, tap } from 'rxjs';
+
+import { CompanyCodeDialogComponent } from '../company-code-dialog/company-code-dialog.component';
+import { EventWorkspacePanelComponent } from '../event-workspace-panel/event-workspace-panel.component';
+
+import type { CompanyCodeDialogData, EventCompanyCodeRow } from '@lfx-one/shared/interfaces';
+
+/**
+ * The workspace's "Company codes" panel (#7720). It renders only after the list answers: a 404 (flag or switch off),
+ * a 403 (not an issuer) or any other error leaves nothing on the page. The list never holds a code.
+ */
+@Component({
+  selector: 'lfx-event-workspace-company-codes',
+  imports: [ButtonComponent, CurrencyPipe, DatePipe, DecimalPipe, EventWorkspacePanelComponent],
+  templateUrl: './event-workspace-company-codes.component.html',
+})
+export class EventWorkspaceCompanyCodesComponent {
+  private readonly eventsService = inject(EventsService);
+  private readonly dialogService = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
+
+  public readonly foundationSlug = input.required<string>();
+  public readonly eventId = input.required<string>();
+
+  /** Null until the list answers, and after any error: the panel is then not shown. */
+  protected readonly codes = signal<EventCompanyCodeRow[] | null>(null);
+  private readonly reload$ = new Subject<void>();
+
+  public constructor() {
+    if (!isPlatformBrowser(this.platformId)) return;
+
+    toObservable(computed(() => ({ slug: this.foundationSlug(), eventId: this.eventId() })))
+      .pipe(
+        tap(() => this.codes.set(null)),
+        switchMap(({ slug, eventId }) =>
+          this.reload$.pipe(
+            startWith(undefined),
+            switchMap(() =>
+              this.eventsService.getCompanyCodes(slug, eventId).pipe(
+                map((list) => list.codes),
+                catchError((error: HttpErrorResponse) => {
+                  // Fail closed (#7720): any answer but 2xx hides the panel. A refusal is expected; an outage is worth a line.
+                  if (error.status !== 403 && error.status !== 404) console.error('Company codes could not be read', error.status);
+                  return of(null);
+                })
+              )
+            )
+          )
+        ),
+        takeUntilDestroyed()
+      )
+      .subscribe((codes) => this.codes.set(codes));
+  }
+
+  protected issue(): void {
+    const data: CompanyCodeDialogData = { foundationSlug: this.foundationSlug(), eventId: this.eventId() };
+    const ref = this.dialogService.open(CompanyCodeDialogComponent, {
+      header: 'Issue a company code',
+      width: '32rem',
+      style: { maxWidth: '95vw' },
+      modal: true,
+      // Only the dialog's own buttons close it, so the one view of a code is not lost to a stray click or Escape.
+      closable: false,
+      closeOnEscape: false,
+      dismissableMask: false,
+      data,
+    });
+    // Read again however it closed: a code may exist even when the answer to its creation was lost.
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.reload$.next());
+  }
+}

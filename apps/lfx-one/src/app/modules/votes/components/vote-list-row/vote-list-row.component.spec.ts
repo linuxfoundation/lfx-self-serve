@@ -60,6 +60,7 @@ const rowView = (overrides: Partial<VoteListRowView<VoteTableRow>> = {}): VoteLi
   action: VOTE_LIST_ROW_ACTION.VIEW,
   remindCount: null,
   needsBallot: false,
+  outcome: null,
   ...overrides,
 });
 
@@ -379,6 +380,56 @@ describe('VoteListRowComponent', () => {
       // The static layout classes stay alongside the accent binding.
       expect(row.classList).toContain('cursor-pointer');
       expect(row.classList).toContain('grid');
+    });
+  });
+
+  describe('closed-vote outcome (#6221, #7338)', () => {
+    const ended = tableRow({ status: PollStatus.ENDED });
+
+    it('shows the tally line in place of turnout, with no verdict pill', async () => {
+      await render(rowView({ row: ended, outcome: { pendingLabel: null, line: '11 Yes · 1 abstain · 92% turnout' } }));
+
+      expect(el('votes-outcome-pending-v1')).toBeNull();
+      expect(text('votes-outcome-line-v1')).toBe('11 Yes · 1 abstain · 92% turnout');
+      expect(el('votes-participation-label-v1')).toBeNull();
+      expect(el('votes-participation-bar-v1')).toBeNull();
+    });
+
+    it('keeps a long tally to one truncated line, with the full text on hover and focus', async () => {
+      const line = 'Winner: No, keep the current cadence for the next release cycle · 92% turnout';
+      await render(rowView({ row: ended, outcome: { pendingLabel: null, line } }));
+
+      const span = el('votes-outcome-line-v1')!;
+      expect(span.classList).toContain('truncate');
+      expect(span.classList).toContain('max-w-full');
+      expect(span.getAttribute('tabindex')).toBe('0');
+      expect(span.getAttribute('aria-label')).toBe(line);
+      expect(tooltip('votes-outcome-line-v1')).toBe(line);
+    });
+
+    it('shows the gray Results pending pill while results are held', async () => {
+      await render(rowView({ row: ended, outcome: { pendingLabel: 'Results pending', line: 'you voted' } }));
+
+      const pill = el('votes-outcome-pending-v1')!;
+      expect(pill.textContent?.trim()).toBe('Results pending');
+      expect(pill.classList).toContain('bg-gray-100');
+      expect(pill.classList).toContain('text-gray-600');
+      expect(pill.classList).toContain('rounded-full');
+      expect(text('votes-outcome-line-v1')).toBe('you voted');
+    });
+
+    it('shows no line for held results without a suffix', async () => {
+      await render(rowView({ row: ended, outcome: { pendingLabel: 'Results pending', line: null } }));
+
+      expect(text('votes-outcome-pending-v1')).toBe('Results pending');
+      expect(el('votes-outcome-line-v1')).toBeNull();
+    });
+
+    it('keeps the turnout line while there is no outcome', async () => {
+      await render(rowView({ row: ended, outcome: null }));
+
+      expect(el('votes-outcome-line-v1')).toBeNull();
+      expect(text('votes-participation-label-v1')).toBe('3 of 9 voted');
     });
   });
 

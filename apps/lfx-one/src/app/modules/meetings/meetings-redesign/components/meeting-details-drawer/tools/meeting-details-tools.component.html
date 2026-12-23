@@ -63,29 +63,43 @@
     @if (artifactsService.artifacts(); as artifacts) {
       <!-- Full width: the main half grows and the menu half stays square. -->
       @if (artifactsService.recordingDeleted()) {
-        <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
-        <span
-          class="flex w-full"
-          tabindex="0"
-          role="group"
-          [attr.aria-label]="deletedTooltip.recording"
-          [lfxUiTooltip]="deletedTooltip.recording"
-          lfxUiTooltipNoWrap
-          data-testid="meeting-details-recording-deleted">
-          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
-        </span>
         @if (context.organizer()) {
-          <lfx-ui-button
+          <!-- The button stays, disabled, and its menu offers the restore. -->
+          <lfx-ui-split-button
             class="w-full"
-            variant="tertiary"
-            size="small"
-            icon="fa-light fa-rotate-left"
-            fullWidth
-            [loading]="restoring().recording"
-            (click)="restoreArtifact('recording')"
-            data-testid="meeting-details-recording-restore"
-            >Restore recording</lfx-ui-button
-          >
+            label="Recording"
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-play"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More recording actions"
+            mainDisabled
+            mainStruck
+            [mainDisabledReason]="deletedTooltip.recording"
+            [menuLoading]="restoring().recording"
+            [menu]="deletedRecordingMenu"
+            data-testid="meeting-details-recording-deleted" />
+          <ng-template #deletedRecordingMenu>
+            <lfx-ui-menu ariaLabel="Recording actions">
+              <lfx-ui-menu-item icon="fa-light fa-rotate-left" (triggered)="restoreArtifact('recording')" data-testid="meeting-details-recording-restore"
+                >Restore recording</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else {
+          <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+          <span
+            class="flex w-full"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="deletedTooltip.recording"
+            [lfxUiTooltip]="deletedTooltip.recording"
+            lfxUiTooltipNoWrap
+            data-testid="meeting-details-recording-deleted">
+            <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled
+              ><span class="line-through">Recording</span></lfx-ui-button
+            >
+          </span>
         }
       } @else if (artifactsService.recordingLinkPending()) {
         <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
@@ -142,7 +156,9 @@
           [lfxUiTooltip]="deletedTooltip.summary"
           lfxUiTooltipNoWrap
           data-testid="meeting-details-summary-deleted">
-          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-sparkles" fullWidth disabled>AI Summary</lfx-ui-button>
+          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-sparkles" fullWidth disabled
+            ><span class="line-through">AI Summary</span></lfx-ui-button
+          >
         </span>
       } @else if (artifactsService.summaryContent() && artifactsService.summary(); as summary) {
         @if (context.organizer()) {
@@ -182,28 +198,42 @@
       }
 
       @if (artifactsService.transcriptDeleted()) {
-        <span
-          class="flex w-full"
-          tabindex="0"
-          role="group"
-          [attr.aria-label]="deletedTooltip.transcript"
-          [lfxUiTooltip]="deletedTooltip.transcript"
-          lfxUiTooltipNoWrap
-          data-testid="meeting-details-transcript-deleted">
-          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled>Transcript</lfx-ui-button>
-        </span>
         @if (context.organizer()) {
-          <lfx-ui-button
+          <!-- The button stays, disabled, and its menu offers the restore. -->
+          <lfx-ui-split-button
             class="w-full"
-            variant="tertiary"
-            size="small"
-            icon="fa-light fa-rotate-left"
-            fullWidth
-            [loading]="restoring().transcript"
-            (click)="restoreArtifact('transcript')"
-            data-testid="meeting-details-transcript-restore"
-            >Restore transcript</lfx-ui-button
-          >
+            label="Transcript"
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-file-lines"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More transcript actions"
+            mainDisabled
+            mainStruck
+            [mainDisabledReason]="deletedTooltip.transcript"
+            [menuLoading]="restoring().transcript"
+            [menu]="deletedTranscriptMenu"
+            data-testid="meeting-details-transcript-deleted" />
+          <ng-template #deletedTranscriptMenu>
+            <lfx-ui-menu ariaLabel="Transcript actions">
+              <lfx-ui-menu-item icon="fa-light fa-rotate-left" (triggered)="restoreArtifact('transcript')" data-testid="meeting-details-transcript-restore"
+                >Restore transcript</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else {
+          <span
+            class="flex w-full"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="deletedTooltip.transcript"
+            [lfxUiTooltip]="deletedTooltip.transcript"
+            lfxUiTooltipNoWrap
+            data-testid="meeting-details-transcript-deleted">
+            <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled
+              ><span class="line-through">Transcript</span></lfx-ui-button
+            >
+          </span>
         }
       } @else if (artifacts.transcriptUrl) {
         @if (context.organizer()) {

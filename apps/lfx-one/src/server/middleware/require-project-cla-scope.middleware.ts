@@ -4,15 +4,17 @@
 import {
   CLA_GROUP_ID_PATTERN,
   PROJECT_CLA_ERROR_CODES,
+  PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH,
+  PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH,
   PROJECT_LENS_CLA_M4_ENABLED_DEFAULT,
   PROJECT_LENS_CLA_M4_ENABLED_FLAG,
 } from '@lfx-one/shared/constants';
-import type { ServerFlagUserContext } from '@lfx-one/shared/interfaces';
-import { isSameClaGroup, isUuid } from '@lfx-one/shared/utils';
+import type { ProjectIclaInvalidate, ServerFlagUserContext } from '@lfx-one/shared/interfaces';
+import { iclaInvalidationReasonFrom, isSameClaGroup, isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_READ_METHODS, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
+import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_READ_METHODS, PROJECT_CLA_SFID_LOCALS_KEY, PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY } from '../constants';
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { ProjectClaService } from '../services/project-cla.service';
@@ -91,4 +93,31 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
   } catch (error) {
     next(error);
   }
+}
+
+/** Runs ahead of `requireProjectClaGroup`, so a caller without the `lf-staff` role never reaches EasyCLA. */
+export async function requireProjectClaLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    await projectClaService.requireLfStaff(req, 'require_project_cla_lf_staff');
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Runs ahead of `requireProjectClaGroup`, so an invalid reason is refused before EasyCLA is called. */
+export function requireIclaInvalidationReason(req: Request, res: Response, next: NextFunction): void {
+  const reason = iclaInvalidationReasonFrom((req.body as Partial<ProjectIclaInvalidate> | undefined)?.reason);
+  if (reason === null) {
+    next(
+      ServiceValidationError.forField(
+        'reason',
+        `reason must be ${PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH} to ${PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH} characters`,
+        { operation: 'require_icla_invalidation_reason' }
+      )
+    );
+    return;
+  }
+  res.locals[PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY] = reason;
+  next();
 }

@@ -103,6 +103,7 @@
         [composerLayout]="true"
         [form]="formService.form()"
         [committeeContext]="formService.committeeContext()"
+        [projectUid]="formService.effectiveProjectUid()"
         [contextLoading]="formService.committeeContextLoading()"
         [contextFailed]="formService.committeeContextFailed()"
         (committeeMembersChange)="onCommitteeMembersChange($event)"

@@ -1,34 +1,88 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GITHUB_CONNECTION_STATUSES, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
+import {
+  GITHUB_CONNECTION_STATUSES,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES,
+  PROJECT_CCLA_CONTRIBUTORS_MAX,
+  PROJECT_CCLA_SIGNATURES_PAGE_SIZE,
+  PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_ICLA_SIGNATURE_ERRORS,
+  PROJECT_ICLA_SIGNATURES_PAGE_SIZE,
+  SALESFORCE_ID_PATTERN,
+} from '@lfx-one/shared/constants';
 import type {
+  ProjectCclaContributor,
+  ProjectCclaContributorList,
+  ProjectCclaManager,
+  ProjectCclaSignature,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
+  ProjectClaDownloadLink,
   ProjectClaGroup,
   ProjectClaGroupDetail,
   ProjectClaGroupProject,
+  ProjectGerritInstance,
   ProjectGithubConnectionStatus,
   ProjectGithubOrganization,
   ProjectGithubOrganizationConfig,
   ProjectGithubRepository,
   ProjectGithubRepositoryOwnership,
+  ProjectGitlabGroup,
+  ProjectGitlabRepository,
+  ProjectIclaSignature,
+  ProjectIclaSignaturePage,
+  ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { githubOrgDisassociateBlock, isHttpsUrl } from '@lfx-one/shared/utils';
+import {
+  cclaApprovalCriteriaFrom,
+  githubOrgDisassociateBlock,
+  githubRepoLockReason,
+  gitlabGroupRejectionCopy,
+  gitlabGroupUrl,
+  iclaInvalidationReasonText,
+  isHttpsUrl,
+  isSameClaGroup,
+  isSameGitlabGroupPath,
+  rowsToCsv,
+  toGitlabInstallUrl,
+} from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import type {
+  EasyClaCclaSignature,
+  EasyClaCclaSignatureList,
+  EasyClaCorporateContributor,
+  EasyClaCorporateContributorList,
+  EasyClaGerrit,
+  EasyClaGerritList,
   EasyClaGithubOrganization,
   EasyClaGroupProject,
   EasyClaGroupSummary,
   EasyClaGroupSummaryList,
+  EasyClaIclaSignature,
+  EasyClaIclaSignatureList,
   EasyClaProjectGithubOrganization,
   EasyClaProjectGithubOrganizationList,
   EasyClaProjectGithubRepository,
+  EasyClaProjectGitlabOrganization,
+  EasyClaProjectGitlabOrganizationList,
+  EasyClaProjectGitlabRepository,
+  EasyClaSignatureAclUser,
+  EasyClaSignatureRecord,
+  EasyClaSignedDocument,
   EasyClaTemplate,
+  EasyClaUrlObject,
 } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
+import { gatewayFetchBinary } from '../helpers/gateway-fetch-binary.helper';
 import { isImpersonating } from '../utils/auth-helper';
 import { producerMessageFrom } from './cla.service';
 import { logger } from './logger.service';
@@ -56,6 +110,33 @@ export function toProjectClaError(error: unknown, operation: string): unknown {
     return mapped(error.statusCode === 504 ? 504 : 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_ERROR_MESSAGES.unavailable);
   }
   return mapped(error.statusCode, error.code, undefined);
+}
+
+function toGitlabGroupError(error: unknown, operation: string): unknown {
+  const mapped = toProjectClaError(error, operation);
+  if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected || !(error instanceof MicroserviceError)) return mapped;
+  // EasyCLA's rejection text can name another project that owns the group, which this caller may not be allowed to see.
+  const clientMessage = gitlabGroupRejectionCopy(producerMessageFrom(error.errorBody));
+  if (clientMessage === PROJECT_GITLAB_GROUP_COPY.disassociateBlocked) {
+    return new MicroserviceError(mapped.message, 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, { operation, service: SERVICE, clientMessage });
+  }
+  return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+    operation,
+    service: SERVICE,
+    clientMessage,
+    transportFailure: mapped.transportFailure,
+  });
+}
+
+function toGerritInstanceError(error: unknown, operation: string, clientMessage: string): unknown {
+  const mapped = toProjectClaError(error, operation);
+  if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected) return mapped;
+  return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+    operation,
+    service: SERVICE,
+    clientMessage,
+    transportFailure: mapped.transportFailure,
+  });
 }
 
 function toProjectClaGroupProject(project: EasyClaGroupProject): ProjectClaGroupProject {
@@ -132,6 +213,60 @@ export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganizatio
   };
 }
 
+export function toProjectGitlabRepository(repository: EasyClaProjectGitlabRepository, projectSfid: string): ProjectGitlabRepository {
+  const ownership = toRepositoryOwnership(repository.project_id, projectSfid);
+  const gitlabId = repository.repository_gitlab_id ?? 0;
+  const url = repository.repository_url ?? '';
+  return {
+    gitlabId: Number.isSafeInteger(gitlabId) && gitlabId > 0 ? String(gitlabId) : '',
+    name: repository.repository_name ?? '',
+    url: isHttpsUrl(url) && new URL(url).hostname === 'gitlab.com' ? url : '',
+    enforced: repository.enabled ?? false,
+    reachable: repository.connection_status !== 'connection_failure',
+    ownership,
+    claGroupId: ownership === 'this-project' && repository.cla_group_id ? repository.cla_group_id : null,
+  };
+}
+
+export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, projectSfid: string, canInstall: boolean): ProjectGitlabGroup {
+  const connectionStatus = toGithubConnectionStatus(org.connection_status);
+  const ownedByProject = org.project_sfid === projectSfid;
+  const fullPath = org.organization_full_path ?? '';
+  const groupId = org.organization_external_id ?? 0;
+  // A sibling project's group is listed for context only; its repositories are that project's to manage.
+  const repositories = ownedByProject ? (org.repositories ?? []).map((repository) => toProjectGitlabRepository(repository, projectSfid)) : [];
+  return {
+    groupId: Number.isSafeInteger(groupId) && groupId > 0 ? groupId : 0,
+    fullPath,
+    url: gitlabGroupUrl(fullPath),
+    installed: connectionStatus !== 'no_connection',
+    connectionStatus,
+    autoEnabled: org.auto_enabled ?? false,
+    autoEnabledClaGroupId: ownedByProject ? (org.auto_enable_cla_group_id ?? '') : '',
+    autoEnabledClaGroupName: ownedByProject ? (org.auto_enabled_cla_group_name ?? '') : '',
+    branchProtectionEnabled: org.branch_protection_enabled ?? false,
+    repositoryCount: (org.repositories ?? []).length,
+    ownedByProject,
+    installUrl: canInstall && ownedByProject ? toGitlabInstallUrl(org.installation_url) : null,
+    repositories,
+  };
+}
+
+export function toProjectGerritInstance(gerrit: EasyClaGerrit, projectSfid: string): ProjectGerritInstance {
+  const url = typeof gerrit.gerritUrl === 'string' ? gerrit.gerritUrl : '';
+  const repoList = gerrit['gerrit-repo-list'];
+  return {
+    gerritId: gerrit.gerritId ?? '',
+    name: typeof gerrit.gerritName === 'string' ? gerrit.gerritName : '',
+    url: isHttpsUrl(url) ? url : '',
+    ownedByProject: gerrit.projectSFID === projectSfid,
+    repositoriesReadable: isRecord(repoList),
+    repositories: (repoList?.repos ?? [])
+      .filter((repository) => typeof repository?.name === 'string' && repository.name !== '')
+      .map((repository) => ({ name: repository.name ?? '', claEnabled: repository.claEnabled === true })),
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -162,6 +297,168 @@ function isWellFormedGithubOrganizationList(upstream: unknown): upstream is Easy
 
 function isWellFormedGithubRepository(repository: unknown): boolean {
   return isRecord(repository) && typeof repository['repository_name'] === 'string' && repository['repository_name'] !== '';
+}
+
+function acsForbidden(operation: string, message: string): MicroserviceError {
+  return new MicroserviceError(message, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.forbidden,
+  });
+}
+
+function isWellFormedGitlabOrganizationList(upstream: unknown): upstream is EasyClaProjectGitlabOrganizationList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  if (list === undefined || list === null) return true;
+  if (!Array.isArray(list)) return false;
+
+  return list.every((org: unknown) => {
+    if (!isRecord(org)) return false;
+    const fullPath = org['organization_full_path'];
+    if (fullPath !== undefined && fullPath !== null && typeof fullPath !== 'string') return false;
+    const repositories = org['repositories'];
+    return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isRecord));
+  });
+}
+
+function isWellFormedGerritList(upstream: unknown): upstream is EasyClaGerritList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  if (list === undefined || list === null) return true;
+  if (!Array.isArray(list)) return false;
+
+  return list.every((gerrit: unknown) => {
+    if (!isRecord(gerrit)) return false;
+    if (typeof gerrit['gerritId'] !== 'string' || gerrit['gerritId'] === '') return false;
+    const repoList = gerrit['gerrit-repo-list'];
+    if (repoList === undefined || repoList === null) return true;
+    if (!isRecord(repoList)) return false;
+    const repos = repoList['repos'];
+    return repos === undefined || repos === null || (Array.isArray(repos) && repos.every(isRecord));
+  });
+}
+
+export function toProjectIclaSignature(row: EasyClaIclaSignature): ProjectIclaSignature {
+  const invalidated = row.signatureApproved === false || !!row.invalidatedAt;
+  return {
+    signatureId: row.signature_id ?? '',
+    userId: row.user_id ?? '',
+    lfUsername: row.lf_username ?? '',
+    githubUsername: row.github_username ?? '',
+    gitlabUsername: row.gitlab_username ?? '',
+    name: row.user_name ?? '',
+    docusignName: row.userDocusignName ?? '',
+    email: row.user_email ?? '',
+    signedOn: row.signed_on || row.userDocusignDateSigned || '',
+    status: invalidated ? 'invalidated' : 'active',
+    invalidatedAt: invalidated ? row.invalidatedAt || null : null,
+    invalidatedBy: invalidated ? row.invalidatedBy || null : null,
+    invalidationReason: invalidated ? iclaInvalidationReasonText(row.invalidationNote, row.invalidationReason) : null,
+  };
+}
+
+function isWellFormedIclaSignatureList(upstream: unknown): upstream is EasyClaIclaSignatureList {
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  const lastKey = upstream['lastKeyScanned'];
+  return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (lastKey === undefined || typeof lastKey === 'string');
+}
+
+function trimmedText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function toProjectCclaManager(user: EasyClaSignatureAclUser): ProjectCclaManager {
+  const lfUsername = trimmedText(user.lfUsername);
+  return { name: trimmedText(user.username) || lfUsername, lfUsername, email: trimmedText(user.lfEmail) };
+}
+
+export function toProjectCclaSignature(row: EasyClaCclaSignature): ProjectCclaSignature {
+  const acl: unknown[] = Array.isArray(row.signatureACL) ? row.signatureACL : [];
+  return {
+    signatureId: trimmedText(row.signatureID),
+    companyId: trimmedText(row.signatureReferenceID),
+    companyName: trimmedText(row.signingEntityName) || trimmedText(row.companyName) || trimmedText(row.signatureReferenceName),
+    signedOn: trimmedText(row.signedOn) || trimmedText(row.userDocusignDateSigned) || trimmedText(row.signatureCreated),
+    managers: acl
+      .filter((user): user is EasyClaSignatureAclUser => isRecord(user))
+      .map(toProjectCclaManager)
+      .filter((manager) => manager.name !== '' || manager.email !== ''),
+    approvalCriteria: cclaApprovalCriteriaFrom({
+      domain: row.domainApprovalList,
+      email: row.emailApprovalList,
+      'github-org': row.githubOrgApprovalList,
+      'github-username': row.githubUsernameApprovalList,
+      'gitlab-group': row.gitlabOrgApprovalList,
+      'gitlab-username': row.gitlabUsernameApprovalList,
+    }),
+  };
+}
+
+function isActiveCcla(row: EasyClaCclaSignature): boolean {
+  return row.signatureType === 'ccla' && row.signatureSigned === true && row.signatureApproved === true;
+}
+
+function isWellFormedCclaSignatureList(upstream: unknown): upstream is EasyClaCclaSignatureList {
+  if (!isRecord(upstream)) return false;
+  const signatures = upstream['signatures'];
+  const lastKey = upstream['lastKeyScanned'];
+  return (
+    (signatures === undefined || signatures === null || (Array.isArray(signatures) && signatures.every(isRecord))) &&
+    (lastKey === undefined || typeof lastKey === 'string')
+  );
+}
+
+export function toProjectCclaContributor(row: EasyClaCorporateContributor): ProjectCclaContributor {
+  return {
+    signatureId: trimmedText(row.signatureID),
+    name: trimmedText(row.name),
+    lfUsername: trimmedText(row.linux_foundation_id),
+    githubUsername: trimmedText(row.github_id),
+    gitlabUsername: trimmedText(row.gitlab_id),
+    email: trimmedText(row.email),
+    signedOn: trimmedText(row.userDocusignDateSigned) || trimmedText(row.timestamp),
+  };
+}
+
+function isApprovedCclaContributor(row: EasyClaCorporateContributor): boolean {
+  return row.signatureSigned === true && row.signatureApproved !== false;
+}
+
+function incompleteContributorsCsv(operation: string, reason: string): MicroserviceError {
+  return new MicroserviceError(`Failed to export project CCLA contributors: ${reason}`, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+  });
+}
+
+function approvedCclaContributors(rows: EasyClaCorporateContributor[]): ProjectCclaContributor[] {
+  return rows
+    .filter(isApprovedCclaContributor)
+    .map(toProjectCclaContributor)
+    .filter((contributor) => contributor.signatureId !== '');
+}
+
+function isWellFormedCorporateContributorList(upstream: unknown): upstream is EasyClaCorporateContributorList {
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  const nextKey = upstream['nextKey'];
+  return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (nextKey === undefined || typeof nextKey === 'string');
+}
+
+function httpsDownloadUrl(url: unknown, operation: string): ProjectClaDownloadLink {
+  if (typeof url !== 'string' || !isHttpsUrl(url)) {
+    throw new MicroserviceError('Failed to fetch the signed CLA download: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+      operation,
+      service: SERVICE,
+      clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+    });
+  }
+  return { url };
 }
 
 export class ProjectClaService {
@@ -353,6 +650,552 @@ export class ProjectClaService {
     );
   }
 
+  public async listGitlabGroups(req: Request, projectSfid: string): Promise<ProjectGitlabGroup[]> {
+    const operation = 'list_project_gitlab_groups';
+    const permissions = await this.projectClaAccessService.gitlabGroupPermissions(req, projectSfid);
+    if (!permissions.view) {
+      throw acsForbidden(operation, 'Failed to fetch project GitLab groups: ACS does not allow viewing GitLab groups');
+    }
+
+    const groups = await this.fetchGitlabOrganizations(req, projectSfid, operation);
+    const canInstall = permissions.create && !isImpersonating(req);
+    return groups.map((org) => toProjectGitlabGroup(org, projectSfid, canInstall));
+  }
+
+  public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
+    const operation = 'add_project_gitlab_group';
+    if (!(await this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to add project GitLab group: ACS does not allow connecting GitLab groups');
+    }
+
+    let groups: EasyClaProjectGitlabOrganization[];
+    try {
+      groups = await this.fetchGitlabOrganizations(req, projectSfid, operation);
+    } catch (error: unknown) {
+      if (error instanceof MicroserviceError && error.statusCode === 504) {
+        throw new MicroserviceError(error.message, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+      }
+      throw error;
+    }
+
+    const existing = groups.find((org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath));
+    if (existing) {
+      return toProjectGitlabGroup(existing, projectSfid, true);
+    }
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        method: 'POST',
+        body: { organization_full_path: fullPath, auto_enabled: false, branch_protection_enabled: false },
+        errorMessage: 'Failed to add project GitLab group',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+
+    const group = this.gitlabListFrom(upstream, operation).find(
+      (org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath)
+    );
+    if (!group) {
+      throw new MicroserviceError(
+        'Failed to add project GitLab group: the group is missing from the project in the upstream answer',
+        502,
+        PROJECT_CLA_ERROR_CODES.unavailable,
+        {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        }
+      );
+    }
+    return toProjectGitlabGroup(group, projectSfid, true);
+  }
+
+  public async listGerritInstances(req: Request, projectSfid: string, claGroupId: string): Promise<ProjectGerritInstance[]> {
+    const operation = 'list_project_gerrit_instances';
+    const permissions = await this.projectClaAccessService.gerritInstancePermissions(req, projectSfid);
+    if (!permissions.view) {
+      throw acsForbidden(operation, 'Failed to fetch project Gerrit instances: ACS does not allow viewing Gerrit instances');
+    }
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gerritsUrl(projectSfid, claGroupId), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project Gerrit instances',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toGerritInstanceError(error, operation, PROJECT_GERRIT_INSTANCE_COPY.loadFailed);
+    }
+
+    if (!isWellFormedGerritList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project Gerrit instances: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    return (upstream?.list ?? []).map((gerrit) => toProjectGerritInstance(gerrit, projectSfid)).filter((instance) => instance.name.trim() !== '');
+  }
+
+  public async unlinkGerritInstance(req: Request, projectSfid: string, claGroupId: string, gerritId: string): Promise<void> {
+    const operation = 'unlink_project_gerrit_instance';
+    const permissions = await this.projectClaAccessService.gerritInstancePermissions(req, projectSfid);
+    if (!permissions.remove) {
+      throw acsForbidden(operation, 'Failed to unlink project Gerrit instance: ACS does not allow removing Gerrit instances');
+    }
+
+    try {
+      await gatewayFetch<unknown>(req, `${this.gerritsUrl(projectSfid, claGroupId)}/${encodeURIComponent(gerritId)}`, {
+        operation,
+        service: SERVICE,
+        method: 'DELETE',
+        errorMessage: 'Failed to unlink project Gerrit instance',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toGerritInstanceError(error, operation, PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed);
+    }
+  }
+
+  public async setGitlabRepositoriesEnforced(req: Request, projectSfid: string, claGroupId: string, gitlabIds: string[], enforced: boolean): Promise<void> {
+    const operation = enforced ? 'enforce_project_gitlab_repositories' : 'unenforce_project_gitlab_repositories';
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabRepositoriesUpdate'))) {
+      throw acsForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
+    }
+
+    // EasyCLA updates a repository by its GitLab id alone, so only repositories this project owns are sent.
+    const repositories = new Map<string, ProjectGitlabRepository>();
+    for (const org of await this.fetchGitlabOrganizations(req, projectSfid, operation)) {
+      for (const repository of toProjectGitlabGroup(org, projectSfid, false).repositories) {
+        if (repository.gitlabId) repositories.set(repository.gitlabId, repository);
+      }
+    }
+
+    const ids: number[] = [];
+    for (const gitlabId of gitlabIds) {
+      const repository = repositories.get(gitlabId);
+      if (!repository) {
+        throw new ResourceNotFoundError('GitLab repository in this project', gitlabId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+      }
+      const lockReason = githubRepoLockReason(repository, claGroupId);
+      if (lockReason) {
+        throw new MicroserviceError('GitLab repository is locked by another project or CLA Group', 409, PROJECT_CLA_ERROR_CODES.rejected, {
+          operation,
+          service: SERVICE,
+          clientMessage: lockReason,
+        });
+      }
+      if (repository.enforced !== enforced) ids.push(Number(gitlabId));
+    }
+    if (ids.length === 0) return;
+
+    await this.writeGitlab(req, operation, 'Failed to update CLA enforcement on GitLab repositories', `${this.gitlabProjectUrl(projectSfid)}/repositories`, {
+      method: 'PUT',
+      body: enforced ? { cla_group_id: claGroupId, enroll: ids } : { cla_group_id: claGroupId, unenroll: ids },
+    });
+  }
+
+  public async updateGitlabGroupConfig(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    groupId: number,
+    config: ProjectGithubOrganizationConfig
+  ): Promise<void> {
+    const operation = 'update_project_gitlab_group_config';
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationsConfigure'))) {
+      throw acsForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
+    }
+    const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
+    // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
+    const autoEnabledClaGroupId = config.autoEnabled && !group.autoEnabled ? claGroupId : group.autoEnabledClaGroupId || claGroupId;
+    // Settings go through the group's config endpoint: adding the group again would reset them.
+    await this.writeGitlab(req, operation, 'Failed to update GitLab group settings', `${this.gitlabProjectUrl(projectSfid)}/group/${groupId}/config`, {
+      method: 'PUT',
+      body: { auto_enabled: config.autoEnabled, auto_enabled_cla_group_id: autoEnabledClaGroupId, branch_protection_enabled: config.branchProtectionEnabled },
+    });
+  }
+
+  public async disassociateGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<void> {
+    const operation = 'disassociate_project_gitlab_group';
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationDelete'))) {
+      throw acsForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
+    }
+    // Keyed by full path, as PCC is: a group that is not authorized yet has no GitLab id.
+    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
+      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_full_path === fullPath
+    );
+    if (!org) {
+      throw new ResourceNotFoundError('GitLab group in this project', fullPath, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    const group = toProjectGitlabGroup(org, projectSfid, false);
+    const block = githubOrgDisassociateBlock(group.repositories, PROJECT_GITLAB_GROUP_COPY.disassociateBlocked);
+    if (block) {
+      throw new MicroserviceError('GitLab group still has enforced repositories', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, {
+        operation,
+        service: SERVICE,
+        clientMessage: block,
+      });
+    }
+    await this.writeGitlab(
+      req,
+      operation,
+      'Failed to disassociate GitLab group',
+      `${this.gitlabProjectUrl(projectSfid)}/organization?organization_full_path=${encodeURIComponent(group.fullPath)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  public async listIclaSignatures(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    query: ProjectIclaSignatureQuery
+  ): Promise<Pick<ProjectIclaSignaturePage, 'signatures' | 'nextKey'>> {
+    const operation = 'list_project_icla_signatures';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project ICLA signatures: ACS does not allow viewing project signatures');
+    }
+
+    // signed=true alone keeps invalidated ICLAs; with neither flag EasyCLA returns active ones only.
+    const params = new URLSearchParams({ signed: 'true', pageSize: String(PROJECT_ICLA_SIGNATURES_PAGE_SIZE) });
+    if (query.searchTerm) params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params.set('nextKey', query.nextKey);
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/icla/signatures?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project ICLA signatures',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedIclaSignatureList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project ICLA signatures: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    const signatures = (upstream.list ?? []).map(toProjectIclaSignature).filter((signature) => signature.signatureId !== '' && signature.userId !== '');
+    return { signatures, nextKey: upstream.lastKeyScanned || null };
+  }
+
+  public async invalidateIcla(req: Request, projectSfid: string, claGroupId: string, userId: string, reason: string): Promise<void> {
+    const operation = 'invalidate_project_icla';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to invalidate project ICLA: ACS does not allow viewing project signatures');
+    }
+
+    try {
+      await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/user/${encodeURIComponent(userId)}/icla`, {
+        operation,
+        service: SERVICE,
+        method: 'PUT',
+        body: { note: reason },
+        errorMessage: 'Failed to invalidate project ICLA',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      const mapped = toProjectClaError(error, operation);
+      // EasyCLA answers every refusal with a generic 400, including an ICLA that is already invalidated.
+      if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.invalidateRejected,
+        });
+      }
+      throw mapped;
+    }
+  }
+
+  public async getIclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
+    return this.getSignedDocument(req, claGroupId, signatureId, 'get_project_icla_signed_document', 'ICLA signature in this CLA Group', () => true);
+  }
+
+  public async getIclaSignedPdfsZip(req: Request, claGroupId: string): Promise<ProjectClaDownloadLink> {
+    const operation = 'get_project_icla_signed_pdfs';
+    await this.requireLfStaff(req, operation);
+    const upstream = await this.fetchDownload<EasyClaUrlObject>(req, operation, `${this.signaturesProjectUrl(claGroupId)}/icla/pdfs`);
+    return httpsDownloadUrl(upstream?.url, operation);
+  }
+
+  public async getIclaSignaturesCsv(req: Request, claGroupId: string): Promise<Buffer> {
+    const operation = 'get_project_icla_signatures_csv';
+    await this.requireLfStaff(req, operation);
+    return this.fetchCsv(req, operation, 'Failed to export project ICLA signatures', `${this.signaturesProjectUrl(claGroupId)}/icla/csv`);
+  }
+
+  public async listCclaSignatures(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    query: ProjectCclaSignatureQuery
+  ): Promise<Pick<ProjectCclaSignaturePage, 'signatures' | 'nextKey'>> {
+    const operation = 'list_project_ccla_signatures';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project CCLA signatures: ACS does not allow viewing project signatures');
+    }
+
+    const params = new URLSearchParams({
+      signatureType: 'ccla',
+      claType: 'ccla',
+      signed: 'true',
+      approved: 'true',
+      pageSize: String(PROJECT_CCLA_SIGNATURES_PAGE_SIZE),
+    });
+    if (query.searchTerm) params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params.set('nextKey', query.nextKey);
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.signaturesProjectUrl(claGroupId)}?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project CCLA signatures',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedCclaSignatureList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project CCLA signatures: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    const signatures = (upstream.signatures ?? [])
+      .filter(isActiveCcla)
+      .map(toProjectCclaSignature)
+      .filter((signature) => signature.signatureId !== '');
+    return { signatures, nextKey: upstream.lastKeyScanned || null };
+  }
+
+  public async listCclaContributors(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    companyId: string
+  ): Promise<Pick<ProjectCclaContributorList, 'contributors' | 'truncated'>> {
+    const operation = 'list_project_ccla_contributors';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project CCLA contributors: ACS does not allow viewing project signatures');
+    }
+
+    const upstream = await this.fetchCclaContributorPage(req, operation, claGroupId, companyId);
+    return { contributors: approvedCclaContributors(upstream.list ?? []), truncated: !!upstream.nextKey };
+  }
+
+  public async getCclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
+    return this.getSignedDocument(
+      req,
+      claGroupId,
+      signatureId,
+      'get_project_ccla_signed_document',
+      'CCLA signature in this CLA Group',
+      (record) => record.signatureType === 'ccla'
+    );
+  }
+
+  public async getCclaSignedPdfsZip(req: Request, claGroupId: string): Promise<ProjectClaDownloadLink> {
+    const operation = 'get_project_ccla_signed_pdfs';
+    await this.requireLfStaff(req, operation);
+    const upstream = await this.fetchDownload<EasyClaUrlObject>(req, operation, `${this.signaturesProjectUrl(claGroupId)}/ccla/pdfs`);
+    return httpsDownloadUrl(upstream?.url, operation);
+  }
+
+  public async getCclaSignaturesCsv(req: Request, claGroupId: string): Promise<Buffer> {
+    const operation = 'get_project_ccla_signatures_csv';
+    await this.requireLfStaff(req, operation);
+    return this.fetchCsv(req, operation, 'Failed to export project CCLA signatures', `${this.signaturesProjectUrl(claGroupId)}/ccla/csv`);
+  }
+
+  public async getCclaContributorsCsv(req: Request, claGroupId: string, companyId: string): Promise<Buffer> {
+    const operation = 'get_project_ccla_contributors_csv';
+    await this.requireLfStaff(req, operation);
+
+    const rows: EasyClaCorporateContributor[] = [];
+    let nextKey: string | undefined;
+    for (let page = 0; ; page++) {
+      if (page === PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES) {
+        throw incompleteContributorsCsv(operation, 'too many pages from upstream');
+      }
+      const upstream = await this.fetchCclaContributorPage(req, operation, claGroupId, companyId, nextKey);
+      rows.push(...(upstream.list ?? []));
+      if (!upstream.nextKey) break;
+      if (upstream.nextKey === nextKey) {
+        throw incompleteContributorsCsv(operation, 'upstream repeated its next key');
+      }
+      nextKey = upstream.nextKey;
+    }
+
+    const csv = rowsToCsv([
+      PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
+      ...approvedCclaContributors(rows).map((contributor) => [
+        contributor.name,
+        contributor.lfUsername,
+        contributor.githubUsername,
+        contributor.gitlabUsername,
+        contributor.email,
+        contributor.signedOn,
+      ]),
+    ]);
+    return Buffer.from(`\ufeff${csv}`, 'utf8');
+  }
+
+  public async requireLfStaff(req: Request, operation: string): Promise<void> {
+    if (!(await this.projectClaAccessService.isLfStaff(req))) {
+      throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
+      });
+    }
+  }
+
+  private async fetchCclaContributorPage(
+    req: Request,
+    operation: string,
+    claGroupId: string,
+    companyId: string,
+    nextKey?: string
+  ): Promise<EasyClaCorporateContributorList> {
+    const params = new URLSearchParams({ companyID: companyId, pageSize: String(PROJECT_CCLA_CONTRIBUTORS_MAX) });
+    if (nextKey) params.set('nextKey', nextKey);
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/corporate-contributors?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project CCLA contributors',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedCorporateContributorList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project CCLA contributors: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return upstream;
+  }
+
+  private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
+    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
+      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_external_id === groupId
+    );
+    if (!org) {
+      throw new ResourceNotFoundError('GitLab group in this project', String(groupId), { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    return toProjectGitlabGroup(org, projectSfid, false);
+  }
+
+  private async writeGitlab(
+    req: Request,
+    operation: string,
+    errorMessage: string,
+    url: string,
+    request: { method: 'PUT' | 'DELETE'; body?: unknown }
+  ): Promise<void> {
+    try {
+      await gatewayFetch<unknown>(req, url, {
+        operation,
+        service: SERVICE,
+        method: request.method,
+        body: request.body,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+  }
+
+  private gerritsUrl(projectSfid: string, claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}/project/${encodeURIComponent(projectSfid)}/gerrits`;
+  }
+
+  private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project GitLab groups',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+    return this.gitlabListFrom(upstream, operation);
+  }
+
+  private gitlabListFrom(upstream: unknown, operation: string): EasyClaProjectGitlabOrganization[] {
+    if (!isWellFormedGitlabOrganizationList(upstream)) {
+      throw new MicroserviceError('Failed to read project GitLab groups: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return (upstream?.list ?? []).filter((org) => !!org.organization_full_path);
+  }
+
+  private gitlabProjectUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab`;
+  }
+
+  private gitlabOrganizationsUrl(projectSfid: string): string {
+    return `${this.gitlabProjectUrl(projectSfid)}/organizations`;
+  }
+
   private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {
     const lower = organizationName.toLowerCase();
     const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
@@ -395,6 +1238,71 @@ export class ProjectClaService {
 
   private githubOrganizationsUrl(projectSfid: string): string {
     return `${this.githubProjectUrl(projectSfid)}/organizations`;
+  }
+
+  private async getSignedDocument(
+    req: Request,
+    claGroupId: string,
+    signatureId: string,
+    operation: string,
+    resource: string,
+    isExpectedType: (record: EasyClaSignatureRecord) => boolean
+  ): Promise<ProjectClaDownloadLink> {
+    await this.requireLfStaff(req, operation);
+    const signature = await this.fetchDownload<EasyClaSignatureRecord>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/id/${encodeURIComponent(signatureId)}`
+    );
+    if (!signature || !isSameClaGroup(signature.projectID, claGroupId) || !isExpectedType(signature)) {
+      throw new ResourceNotFoundError(resource, signatureId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    const upstream = await this.fetchDownload<EasyClaSignedDocument>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/${encodeURIComponent(signatureId)}/signed-document`
+    );
+    return httpsDownloadUrl(upstream?.signed_cla_url, operation);
+  }
+
+  private async fetchCsv(req: Request, operation: string, errorMessage: string, url: string): Promise<Buffer> {
+    try {
+      return await gatewayFetchBinary(req, url, {
+        operation,
+        service: SERVICE,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  private async fetchDownload<T>(req: Request, operation: string, url: string): Promise<T | null> {
+    try {
+      return await gatewayFetch<T>(req, url, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch the signed CLA download',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  private claGroupUrl(claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}`;
+  }
+
+  private signaturesProjectUrl(claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/signatures/project/${encodeURIComponent(claGroupId)}`;
   }
 
   private async getTemplateName(req: Request, templateId: string): Promise<string> {

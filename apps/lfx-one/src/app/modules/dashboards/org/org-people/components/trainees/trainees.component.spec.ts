@@ -232,7 +232,7 @@ describe('TraineesComponent', () => {
         ORG,
         { range: '730d', foundation: null, project: null, course: null, level: null, format: null },
         '',
-        false
+        undefined
       );
 
       TestBed.resetTestingModule();
@@ -254,7 +254,7 @@ describe('TraineesComponent', () => {
           format: null,
         },
         '',
-        false
+        undefined
       );
       expect(stat('courses-taken')).toBe('4');
       expect(stat('certifications')).toBe('1');
@@ -295,7 +295,7 @@ describe('TraineesComponent', () => {
       await settle();
 
       expect(getTrainees).toHaveBeenLastCalledWith(ORG, '90d');
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '90d' }), '', false);
+      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '90d' }), '', undefined);
       expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -428,7 +428,7 @@ describe('TraineesComponent', () => {
       );
       await mount('/?tab=training&range=30d&foundation=no-rows-in-range');
 
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '30d', foundation: 'no-rows-in-range' }), '', false);
+      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '30d', foundation: 'no-rows-in-range' }), '', undefined);
       expect(el().querySelector('[data-testid="org-people-trainees-stats-error"]')).toBeNull();
       for (const name of ['courses-taken', 'certifications', 'certified-people', 'trainings-completed', 'courses-in-progress'])
         expect(stat(name), name).toBe('0');

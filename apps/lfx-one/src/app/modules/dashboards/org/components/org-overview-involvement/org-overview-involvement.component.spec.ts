@@ -410,13 +410,13 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
 // The real template, without the chart cards jsdom cannot draw: each Education card is clickable and opens Training & Certification
 // with no query. The card's own Enter/Space entry point is covered by the metric-card spec.
 describe('OrgOverviewInvolvementComponent Education tooltips of a CDP company', () => {
-  // A CDP company has no people list: its tiles count people credited by work email domain, so no tooltip may define them by a list.
-  it('describes all three Education tiles by the work email domain, never by the people list the account definitions name', async () => {
+  // A CDP company's Overview reads the same people-list figures as its Training page, so it defines them the same way.
+  it('describes all three Education tiles by the people list, as for an account company', async () => {
     const metrics = await buildMetrics(undefined, of(TRAINING_STATS), true);
 
     for (const card of [peopleCard(metrics), certifiedCard(metrics), trainingCard(metrics)]) {
-      expect(card.tooltipText).toContain('work email domain');
-      expect(card.tooltipText).not.toMatch(/on (this|the) company's people list|for people on/i);
+      expect(card.tooltipText).toContain('people list');
+      expect(card.tooltipText).not.toContain('work email domain');
     }
   });
 

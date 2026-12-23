@@ -19,6 +19,7 @@ describe('linkedInConfigKeyRefusal', () => {
     [{ ...config, objective: 'conversions', conversions: ['104012'] }, null],
     [{ ...config, objective: 'lead_generation', leadGenForm: '6755260984438374400', leadGenCallToAction: 'REGISTER' }, null],
     [{ ...config, variants: [{ introText: 'Join us', headline: 'KubeCon', videoAssetId: 'v1' }] }, null],
+    [{ ...config, objective: 'engagement', locationFacet: 'profileLocations' }, null],
   ])('accepts %j', (raw, expected) => {
     expect(linkedInConfigKeyRefusal(raw)).toBe(expected);
   });
@@ -28,6 +29,8 @@ describe('linkedInConfigKeyRefusal', () => {
     [{ ...config, jobFunctions: ['urn:li:function:8'] }, 'linkedInConfig'],
     [{ ...config, Objective: 'conversions' }, 'linkedInConfig.objective'],
     [{ ...config, LeadGenForm: '1' }, 'linkedInConfig.leadGenForm'],
+    // Two spellings of the facet would let one override the other (campaign-service#837).
+    [{ ...config, locationFacet: 'locations', locationfacet: 'profileLocations' }, 'linkedInConfig.locationFacet'],
     // Another spelling of a known key names the key; Go folds U+017F (long s) to s.
     [{ ...config, DailyCapUsd: 20 }, 'linkedInConfig.dailyCapUsd'],
     [{ ...config, ['ſelectedAdAccountId']: '1' }, 'linkedInConfig.selectedAdAccountId'],

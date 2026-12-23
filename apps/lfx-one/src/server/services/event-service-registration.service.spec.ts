@@ -242,4 +242,51 @@ describe('EventServiceRegistrationService', () => {
     const { service } = make({}, { notServed: undefined }, { eventUrl: null, registrationUrl: 'https://warehouse.example/reg' });
     expect(await service.getPageState(req, 's')).toEqual({ kind: 'unavailable', fallbackUrl: 'https://warehouse.example/reg' });
   });
+
+  it('checks a discount with the code in the body, never the path', async () => {
+    const result = { valid: true, route: 'native' };
+    const { service, proxyRequest } = make({ '/events/uid-1/registration-discount-check': result });
+    expect(await service.checkDiscount(req, 'summit', { registrationTypeId: 't', admissionItemId: 'a', discountCode: 'SECRET' })).toBe(result);
+    const [, , path, method, , body] = proxyRequest.mock.calls[0] as unknown[];
+    expect([path, method]).toEqual(['/events/uid-1/registration-discount-check', 'POST']);
+    expect(body).toEqual({ registration_type_id: 't', admission_item_id: 'a', discount_code: 'SECRET' });
+  });
+
+  it('sends discount_code on create only when there is one', async () => {
+    const { service, proxyRequest } = make({ '/events/uid-1/registrations': { registration_uid: 'r' } });
+    const input = { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [] };
+    await service.register(req, 'summit', 'key', input);
+    await service.register(req, 'summit', 'key', { ...input, discountCode: 'SECRET' });
+    const bodies = proxyRequest.mock.calls.map((c) => (c as unknown[])[5]);
+    expect(bodies[0]).not.toHaveProperty('discount_code');
+    expect(bodies[1]).toMatchObject({ discount_code: 'SECRET' });
+  });
+
+  it('for someone else skips the own-registration read and drops the caller’s profile contact', async () => {
+    const { service, proxyRequest } = make({
+      '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
+      '/events/uid-1/registration-form': { ...form, contact: { first_name: 'Caller' } },
+    });
+    expect(await service.getPageState(req, 'summit', true)).toEqual({ kind: 'form', form });
+    expect(proxyRequest.mock.calls.map((c) => c[2])).not.toContain('/events/uid-1/registration');
+  });
+
+  it('registers someone else on the on-behalf path and never returns a confirmation number', async () => {
+    const { service, proxyRequest } = make({
+      '/events/uid-1/registrations/on-behalf': { registration_uid: 'r', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' },
+    });
+    const input = {
+      attendeeEmail: 'attendee@acme-motors.example',
+      registrationTypeId: 't',
+      admissionItemId: 'a',
+      formRevision: 'r1',
+      answers: [],
+      contact: { first_name: 'Sam', last_name: 'Rivera' },
+    };
+    expect(await service.registerOnBehalf(req, 'summit', 'key-1', input)).toEqual({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+    const call = proxyRequest.mock.calls[0] as unknown[];
+    expect(call[3]).toBe('POST');
+    expect(call[5]).toMatchObject({ attendee_email: 'attendee@acme-motors.example', contact: input.contact, form_revision: 'r1' });
+    expect(call[6]).toEqual({ 'Idempotency-Key': 'key-1' });
+  });
 });

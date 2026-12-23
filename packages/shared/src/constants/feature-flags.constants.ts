@@ -10,6 +10,7 @@ export const WG_ENGAGEMENT_METRICS_FLAG = 'wg-engagement-metrics';
  * b2b_org is the authorization boundary.
  */
 export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
+export const ORG_LENS_AUDIT_LOG_FLAG = 'org-lens-audit-log';
 /**
  * Dark-launch gate for the Projects and Foundation lens **Mentorship Programs** sidebar entries (lfx-mentorship#398).
  * Default false. **Sidebar only**: the `/project/mentorship` and `/foundation/mentorship` routes stay reachable by URL, the
@@ -234,6 +235,14 @@ export const INSIGHTS_PUBLIC_API_TOKEN_ACCESS_FLAG = 'insights-public-api-token-
  * Remove the flag once the feature is stable.
  */
 export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
+
+/**
+ * Server-side LaunchDarkly flag: when on, a governing board's meeting shows the files emailed to the board's mailing
+ * lists in its materials. Off, the endpoints answer an empty list. Evaluated per user by the BFF, so the flag must
+ * exist in LaunchDarkly before the feature can be turned on; until then the default keeps it off.
+ */
+export const BOARD_MAILING_LIST_MATERIALS_FLAG = 'board-mailing-list-materials';
+export const BOARD_MAILING_LIST_MATERIALS_DEFAULT = false;
 
 export const PROJECT_LENS_CLA_M4_ENABLED_FLAG = 'project-lens-cla-m4-enabled';
 export const PROJECT_LENS_CLA_M4_ENABLED_DEFAULT = false;

@@ -22,6 +22,9 @@ const MANIFEST_SCHEMA_VERSION = 1;
  * coverage check (T051) catches drift between the markdown source tree and
  * the manifest.
  */
+/** Mirrors `DOCS_VARIANT_FLAGS` (topic and flag) for the same reason; `build-manifest.spec.mjs` fails if they drift. */
+export const DOCS_VARIANT_FLAG_TOPICS = [{ topic: 'meetings', flag: 'meetings-redesign' }];
+
 const DOCS_TAXONOMY_ORDER = [
   'dashboards',
   'meetings',
@@ -75,6 +78,7 @@ export function buildDocsManifest({ records }) {
   // 2. Render each article body and capture headings.
   /** @type {Map<string, import('@lfx-one/shared').DocsArticle>} */
   const partialArticles = new Map();
+  const variants = [];
   for (const record of records) {
     /** @type {{ slug: string, sourcePath: string, topic: string }} */
     const articleStub = {
@@ -139,8 +143,25 @@ export function buildDocsManifest({ records }) {
       displayOrder,
     });
 
-    partialArticles.set(article.slug, article);
+    if (record.variantFlag) {
+      variants.push({ record, article });
+    } else {
+      partialArticles.set(article.slug, article);
+    }
     for (const w of record.warnings) warnings.push(w);
+  }
+
+  // 2b. Attach each `index.<flag>.md` to its article; search and the sitemap read only the article itself.
+  for (const { record, article } of variants) {
+    const base = partialArticles.get(article.slug);
+    if (!base) {
+      throw new Error(`${record.sourcePath}: variant has no index.md beside it`);
+    }
+    if (!DOCS_VARIANT_FLAG_TOPICS.some((entry) => entry.flag === record.variantFlag && entry.topic === article.topic)) {
+      warnings.push(`${record.sourcePath}: flag "${record.variantFlag}" is not in DOCS_VARIANT_FLAGS for topic "${article.topic}", so this variant is never shown`);
+    }
+    const { title, description, bodyHtml, headings, lastUpdated } = article;
+    base.variants = [...(base.variants ?? []), { flag: record.variantFlag, title, description, bodyHtml, headings, lastUpdated }];
   }
 
   // 3. Synthesize the root /docs landing if no explicit root article exists.

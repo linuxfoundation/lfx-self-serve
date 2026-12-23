@@ -36,7 +36,7 @@ export interface MentorshipProgramStats {
  * Program status as the admin list shows it (upstream `admin_status`, `_` written as `-`). A published program reads
  * from its terms (deleted terms ignored), the first match winning:
  * - `completed` — a closed term and no open one
- * - `accepting` — an open term inside its application window (UTC calendar days, both included)
+ * - `accepting` — an open term inside its application window (from its start date until its end date has ended in UTC−12)
  * - `in-progress` — an open term inside its term window
  * - `upcoming` — an open term whose application window has not opened, or no terms yet
  * - `in-progress` — any other open term (applications closed but not started, ended but not closed, or undated)

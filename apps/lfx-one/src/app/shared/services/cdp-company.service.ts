@@ -4,14 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, PLATFORM_ID } from '@angular/core';
-import type {
-  CdpCompanyAudienceSignal,
-  CdpCompanyAvailability,
-  CdpCompanyResponse,
-  CdpCompanySearchResponse,
-  CdpCompanySectionPayloads,
-  CdpDataSectionKey,
-} from '@lfx-one/shared/interfaces';
+import type { CdpCompanyAudienceSignal, CdpCompanyAvailability, CdpCompanyResponse, CdpCompanySearchResponse } from '@lfx-one/shared/interfaces';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import { catchError, map, Observable, of, shareReplay, throwError } from 'rxjs';
 
@@ -21,8 +14,8 @@ const BASE_URL = '/api/companies';
  * HTTP client for CDP company pages and search.
  *
  * The browser learns only whether CDP pages and results are available to it: `availability()` is the one
- * audience signal, asked once per load and shared. Page and section reads propagate their errors, so a page can tell
- * `NOT_FOUND`, `ROLE_GRANTS_UNAVAILABLE` and the section refusals apart by the body's `code`.
+ * audience signal, asked once per load and shared. Page reads propagate their errors, so a page can tell
+ * `NOT_FOUND` and `ROLE_GRANTS_UNAVAILABLE` apart by the body's `code`.
  */
 @Injectable({ providedIn: 'root' })
 export class CdpCompanyService {
@@ -65,13 +58,6 @@ export class CdpCompanyService {
       .pipe(catchError((error: unknown) => this.logAndRethrow('getCompany', { cdpId, error })));
   }
 
-  /** One section's payload. Errors propagate with the refusal `code`. */
-  public getSection<K extends CdpDataSectionKey>(cdpId: string, section: K): Observable<CdpCompanySectionPayloads[K]> {
-    return this.http
-      .get<CdpCompanySectionPayloads[K]>(`${BASE_URL}/${encodeURIComponent(cdpId)}/sections/${section}`)
-      .pipe(catchError((error: unknown) => this.logAndRethrow('getSection', { cdpId, section, error })));
-  }
-
   /**
    * CDP rows for one search term. Never errors: a failed request reads as "CDP search unavailable".
    * Unsubscribing cancels the request, which is how a superseded search is dropped.
@@ -86,8 +72,8 @@ export class CdpCompanyService {
     );
   }
 
-  /** Logs a failed page/section read, then rethrows it. 403/404 are expected refusals, so they log as warnings. */
-  private logAndRethrow(operation: string, context: { cdpId: string; section?: CdpDataSectionKey; error: unknown }): Observable<never> {
+  /** Logs a failed page read, then rethrows it. 403/404 are expected refusals, so they log as warnings. */
+  private logAndRethrow(operation: string, context: { cdpId: string; error: unknown }): Observable<never> {
     const expected = context.error instanceof HttpErrorResponse && (context.error.status === 403 || context.error.status === 404);
     (expected ? console.warn : console.error)(`[cdp-company] ${operation} failed`, context);
     return throwError(() => context.error);

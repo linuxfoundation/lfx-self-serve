@@ -3,7 +3,7 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LATEST_PAST_MEETINGS_FETCH_SIZE } from '@lfx-one/shared/constants';
+import { LATEST_PAST_MEETINGS_FETCH_SIZE, MEETINGS_HOME_NO_PAST_FILTERS } from '@lfx-one/shared/constants';
 import { Committee, PastMeeting } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
@@ -72,8 +72,14 @@ describe('CommitteeMeetingsHomeFeed', () => {
     expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('p-1', '', undefined, LATEST_PAST_MEETINGS_FETCH_SIZE, scope);
   });
 
+  it('reads the same five most recent ended meetings on every poll', async () => {
+    await expect(firstValueFrom(feed.recentPast())).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'a' })]));
+    expect((await firstValueFrom(feed.recentPast())).map((meeting) => meeting.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(feed.lastMeetingCard).toBe(true);
+  });
+
   it('has no past list and no filter options', async () => {
-    expect(await firstValueFrom(feed.past())).toEqual({ meetings: [] });
+    expect(await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS))).toEqual({ meetings: [] });
     expect(await firstValueFrom(feed.filterOptions())).toEqual({ projects: [], groups: [], complete: false });
   });
 });

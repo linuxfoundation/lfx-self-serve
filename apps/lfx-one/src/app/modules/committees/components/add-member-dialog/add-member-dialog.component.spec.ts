@@ -3,7 +3,8 @@
 
 // Which existing invitations block a new one in the Add Member dialog. Synthetic data only.
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -11,17 +12,20 @@ import {
   AddMemberDialogMode,
   Committee,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeMember,
   DecoratedCommitteeSearchResult,
   MeetingRegistrant,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -47,6 +51,8 @@ describe('AddMemberDialogComponent existing invitations', () => {
         { provide: CommitteeService, useValue: {} },
         { provide: MeetingService, useValue: {} },
         { provide: SearchService, useValue: {} },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
         {
           provide: DynamicDialogConfig,
@@ -87,11 +93,13 @@ describe('AddMemberDialogComponent existing invitations', () => {
 describe('AddMemberDialogComponent member names', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false) {
+  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, retainedRun = false) {
+    const importDialog = { openWithPastedList: vi.fn((): Observable<boolean> => of(true)) };
     const committeeService = {
       createCommitteeMember: vi.fn(() => of({} as CommitteeMember)),
       createCommitteeInvite: vi.fn(() => of({} as CommitteeInvite)),
       revokeCommitteeInvite: vi.fn(() => of(undefined)),
+      reconcileAccountInvites: vi.fn(() => of({ revoked: 0, unresolved: 0, failed: 0 })),
     };
     const meetingService = { getMeetingRegistrants: vi.fn(() => of([] as MeetingRegistrant[])) };
     const close = vi.fn();
@@ -100,10 +108,15 @@ describe('AddMemberDialogComponent member names', () => {
       imports: [AddMemberDialogComponent],
       providers: [
         provideNoopAnimations(),
+        // The company search a company-required group renders reads over HTTP.
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: MessageService, useValue: { add: message } },
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: meetingService },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: CommitteeMemberImportDialogService, useValue: importDialog },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => (retainedRun ? {} : undefined) } },
         { provide: DynamicDialogRef, useValue: { close } },
         {
           provide: DynamicDialogConfig,
@@ -111,7 +124,7 @@ describe('AddMemberDialogComponent member names', () => {
             data: {
               mode,
               collectOnly,
-              committee: { uid: 'committee-1', name: 'Example Group' },
+              committee: { uid: 'committee-1', name: 'Example Group', ...group },
               existingMembers: [{ email: 'existing@example.com' }],
               existingInvites: [{ uid: 'invite-1', invitee_email: 'first.last@example.com', status: 'pending', expires_at: '2999-01-01T00:00:00Z' }],
             },
@@ -121,8 +134,92 @@ describe('AddMemberDialogComponent member names', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(AddMemberDialogComponent);
     fixture.detectChanges();
-    return { fixture, component: fixture.componentInstance, committeeService, meetingService, close, message };
+    return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message };
   }
+
+  it('sends notification emails by default', async () => {
+    const { component } = await setup();
+
+    expect(component.form.get('send_notification')!.value).toBe(true);
+  });
+
+  const people = (count: number): string => Array.from({ length: count }, (_, i) => `person${i}@example.com`).join('\n');
+
+  it('adds 5 addresses one request each, with notification emails on', async () => {
+    const { component, fixture, committeeService, importDialog } = await setup();
+    component.form.controls.emails.setValue(people(5));
+    component.memberNamesForm.controls.forEach((row) => row.patchValue({ first_name: 'First', last_name: 'Last' }));
+    fixture.detectChanges();
+
+    expect(component.handsOffToImport()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-handoff"]')).toBeNull();
+    component.onSubmit();
+
+    expect(committeeService.createCommitteeMember).toHaveBeenCalledTimes(5);
+    expect(committeeService.createCommitteeMember).toHaveBeenCalledWith('committee-1', expect.anything(), { skipNotification: false });
+    expect(importDialog.openWithPastedList).not.toHaveBeenCalled();
+  });
+
+  it('hands 6 addresses to the import preview without asking for names or writing anything', async () => {
+    const { component, fixture, committeeService, importDialog, close } = await setup();
+    component.form.controls.emails.setValue(people(6));
+    component.memberNamesForm.at(0).patchValue({ first_name: ' Ada ', last_name: 'Example' });
+    component.form.controls.role.setValue('Chair');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-handoff"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-names"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-send-notification"]')).toBeNull();
+    expect(component.submitLabel()).toBe('Review 6 addresses');
+    expect(component.canSubmit()).toBe(true);
+    component.onSubmit();
+
+    expect(importDialog.openWithPastedList).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uid: 'committee-1' }), {
+      text: people(6),
+      names: { 'person0@example.com': { first_name: 'Ada', last_name: 'Example' } },
+      role: 'Chair',
+    });
+    expect(committeeService.createCommitteeMember).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ['the snapshots fail to load', (): Observable<boolean> => throwError(() => new HttpErrorResponse({ status: 503 }))],
+    ['an import view is already open', (): Observable<boolean> => of(false)],
+  ])('stays open with the list when %s', async (_label, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { component, importDialog, close, message } = await setup();
+    importDialog.openWithPastedList.mockImplementation(answer);
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(close).not.toHaveBeenCalled();
+    expect(component.submitting()).toBe(false);
+    expect(component.form.controls.emails.value).toBe(people(6));
+    expect(message).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unable to Open Import' }));
+    vi.restoreAllMocks();
+  });
+
+  it('blocks the hand-off while the group has an import report', async () => {
+    const { component, fixture, importDialog } = await setup('direct-add', false, {}, true);
+    component.form.controls.emails.setValue(people(6));
+    fixture.detectChanges();
+
+    expect(component.canSubmit()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]')).not.toBeNull();
+    component.onSubmit();
+    expect(importDialog.openWithPastedList).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an invitation', 'invite' as const, false, {}],
+    ['a group that requires a company', 'direct-add' as const, false, { business_email_required: true }],
+  ])('never hands off %s', async (_label, mode, collectOnly, group) => {
+    const { component } = await setup(mode, collectOnly, group);
+    component.form.controls.emails.setValue(people(6));
+
+    expect(component.handsOffToImport()).toBe(false);
+  });
 
   it.each([
     ['', ''],
@@ -153,10 +250,12 @@ describe('AddMemberDialogComponent member names', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-submit"] button').disabled).toBe(false);
     component.onSubmit();
     expect(committeeService.createCommitteeMember.mock.calls).toEqual([
-      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: true }],
-      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: true }],
+      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: false }],
+      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: false }],
     ]);
     expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    // The only pending invite matched a submitted member, so there is no other invite to check (#7277).
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledWith(2);
   });
 
@@ -302,6 +401,8 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: {} },
         { provide: SearchService, useValue: searchService },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
         {
           provide: DynamicDialogConfig,
@@ -462,11 +563,11 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
 
   it('offers the full-email hint only to writers', async () => {
     const writer = await setup();
-    expect(writer.component.searchPlaceholder()).toBe('Search by name, or enter a full email…');
+    expect(writer.component.searchPlaceholder()).toBe('Search groups you can see by name or LF username, or enter a full email…');
     TestBed.resetTestingModule();
 
     const member = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite' });
-    expect(member.component.searchPlaceholder()).toBe('Search people in your groups…');
+    expect(member.component.searchPlaceholder()).toBe('Search groups you can see by name, LF username or email…');
   });
 
   it('renders the writer’s helper line and placeholder, wired to the search box', async () => {
@@ -474,10 +575,10 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     const element: HTMLElement = fixture.nativeElement;
 
     expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Searches people in groups you can see. Enter a full email to also find their LF account.'
+      'Searches people in groups you can see, by name, LF username or email. Enter a full email to also find their LF account.'
     );
     const input = element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]');
-    expect(input?.placeholder).toBe('Search by name, or enter a full email…');
+    expect(input?.placeholder).toBe('Search groups you can see by name or LF username, or enter a full email…');
   });
 
   it('renders the group-only helper line and placeholder for a non-writer', async () => {
@@ -485,9 +586,11 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     const element: HTMLElement = fixture.nativeElement;
 
     expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Searches people in groups you can see.'
+      'Searches people in groups you can see, by name, LF username or email.'
     );
-    expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe('Search people in your groups…');
+    expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe(
+      'Search groups you can see by name, LF username or email…'
+    );
   });
 
   it('masks directory matches from Session Replay and keeps member emails out of test ids and action names', async () => {
@@ -534,7 +637,196 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     search('Nobody Here');
 
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'No one in groups you can see matches "Nobody Here". That doesn\'t mean they have no LF account. You can still add them by typing their email below.'
+      "No one you can see matches “Nobody Here”. That doesn't mean they have no LF account. You can still add them by their email."
     );
+  });
+
+  it('offers inviting by email in the no-results state of invite mode', async () => {
+    const { fixture, search } = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite', render: true });
+
+    search('Nobody Here');
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent).toContain('You can still invite them by their email.');
+  });
+
+  it('says a result is not linked to an LF account, and leaves an LF Account row without the note', async () => {
+    const unlinked = row({ uid: 'member-4', email: 'grace@acme-motors.example', first_name: 'Grace', username: null });
+    const { fixture, search } = await setup({ groupRows: [unlinked], render: true });
+
+    search(OUTSIDER_EMAIL);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    const unlinkedIndex = rows.findIndex((option) => option.textContent?.includes('grace@acme-motors.example'));
+    const linkedIndex = rows.findIndex((option) => option.textContent?.includes('LF Account'));
+    expect(unlinkedIndex).toBeGreaterThanOrEqual(0);
+    expect(linkedIndex).toBeGreaterThanOrEqual(0);
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${unlinkedIndex}"]`)?.textContent?.trim()).toBe(
+      'Not linked to an LF account. Add them by their account email to link it.'
+    );
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${linkedIndex}"]`)).toBeNull();
+    // The linked row carries the shared LF Account badge (#7612); the unlinked row has none.
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${linkedIndex}"]`)?.textContent?.trim()).toBe('LF Account');
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${linkedIndex}"] [data-testid="ui-badge"]`)).not.toBeNull();
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${unlinkedIndex}"]`)).toBeNull();
+  });
+
+  it('tells an invite-only member to invite an unlinked result by email, not add them', async () => {
+    const unlinked = row({ uid: 'member-4', email: 'grace@acme-motors.example', first_name: 'Grace', username: null });
+    const { fixture, search } = await setup({
+      committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false },
+      mode: 'invite',
+      groupRows: [unlinked],
+      render: true,
+    });
+
+    search('Grace');
+
+    const element: HTMLElement = fixture.nativeElement;
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    const unlinkedIndex = rows.findIndex((option) => option.textContent?.includes('grace@acme-motors.example'));
+    expect(unlinkedIndex).toBeGreaterThanOrEqual(0);
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${unlinkedIndex}"]`)?.textContent?.trim()).toBe(
+      'Not linked to an LF account. Invite them by their account email to link it.'
+    );
+  });
+});
+
+describe('AddMemberDialogComponent account invite reconcile (#7277)', () => {
+  const SAME_EMAIL_INVITE = {
+    uid: 'invite-1',
+    invitee_email: 'first.last@example.com',
+    status: 'pending',
+    expires_at: '2999-01-01T00:00:00Z',
+  } as CommitteeInvite;
+  const ALT_EMAIL_INVITE = {
+    uid: 'invite-alt',
+    invitee_email: 'first.alt@example.com',
+    status: 'pending',
+    expires_at: '2999-01-01T00:00:00Z',
+  } as CommitteeInvite;
+  const ACCEPTED_INVITE = { uid: 'invite-accepted', invitee_email: 'accepted@example.com', status: 'accepted' } as CommitteeInvite;
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function setup(
+    existingInvites: CommitteeInvite[],
+    reconcile: Observable<CommitteeInviteAccountReconcileResponse | null> = of({ revoked: 1, unresolved: 0, failed: 0 })
+  ) {
+    const committeeService = {
+      createCommitteeMember: vi.fn((_uid: string, member: { email: string }) =>
+        member.email === 'fails@example.com' ? throwError(() => new HttpErrorResponse({ status: 500 })) : of({} as CommitteeMember)
+      ),
+      revokeCommitteeInvite: vi.fn(() => of(undefined)),
+      reconcileAccountInvites: vi.fn(() => reconcile),
+    };
+    const close = vi.fn();
+    const message = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [AddMemberDialogComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: message } },
+        { provide: CommitteeService, useValue: committeeService },
+        { provide: MeetingService, useValue: { getMeetingRegistrants: vi.fn(() => of([])) } },
+        { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
+        { provide: DynamicDialogRef, useValue: { close } },
+        {
+          provide: DynamicDialogConfig,
+          useValue: { data: { mode: 'direct-add', committee: { uid: 'committee-1', name: 'Example Group' }, existingMembers: [], existingInvites } },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AddMemberDialogComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    function submit(emails: string[]): void {
+      component.form.controls.emails.setValue(emails.join('\n'));
+      emails.forEach((_, index) => component.memberNamesForm.at(index).patchValue({ first_name: 'Synthetic', last_name: `Person ${index}` }));
+      component.onSubmit();
+    }
+
+    const warnings = (): { summary?: string; detail?: string }[] =>
+      message.mock.calls.map(([toast]) => toast).filter((toast) => toast.summary === 'Invitation Check Incomplete');
+
+    return { committeeService, close, message, submit, warnings };
+  }
+
+  it('sends the other pending invite with only the added emails, then closes with the success count', async () => {
+    const { committeeService, close, submit, warnings } = await setup([SAME_EMAIL_INVITE, ALT_EMAIL_INVITE, ACCEPTED_INVITE]);
+
+    submit(['first.last@example.com', 'second.member@example.com']);
+
+    expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com', 'second.member@example.com'],
+      invite_uids: ['invite-alt'],
+    });
+    expect(warnings()).toEqual([]);
+    expect(close).toHaveBeenCalledWith(2);
+  });
+
+  it('never sends a failed add', async () => {
+    const { committeeService, close, submit } = await setup([ALT_EMAIL_INVITE]);
+
+    submit(['first.last@example.com', 'fails@example.com']);
+
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com'],
+      invite_uids: ['invite-alt'],
+    });
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it('still sends the pending invite of an email whose add failed (mixed results)', async () => {
+    const failedEmailInvite = { ...ALT_EMAIL_INVITE, uid: 'invite-failed', invitee_email: 'fails@example.com' };
+    const { committeeService, close, submit } = await setup([failedEmailInvite]);
+
+    submit(['first.last@example.com', 'fails@example.com']);
+
+    // The failed add never ran its same-email cleanup, so only the account check can revoke this invite.
+    expect(committeeService.revokeCommitteeInvite).not.toHaveBeenCalled();
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com'],
+      invite_uids: ['invite-failed'],
+    });
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it('makes no call when every add failed', async () => {
+    const { committeeService, close, submit } = await setup([ALT_EMAIL_INVITE]);
+
+    submit(['fails@example.com']);
+
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('makes no call when no other pending invite exists', async () => {
+    const { committeeService, close, submit, warnings } = await setup([SAME_EMAIL_INVITE, ACCEPTED_INVITE]);
+
+    submit(['first.last@example.com']);
+
+    expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([]);
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it.each([
+    ['a failed or timed-out check', null],
+    ['an unresolved lookup', { revoked: 0, unresolved: 1, failed: 0 }],
+    ['a failed revoke', { revoked: 0, unresolved: 0, failed: 1 }],
+  ])('warns without naming any address after %s and still closes', async (_label, response) => {
+    const { close, submit, warnings } = await setup([ALT_EMAIL_INVITE], of(response));
+
+    submit(['first.last@example.com']);
+
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0].detail).not.toContain('@');
+    expect(close).toHaveBeenCalledWith(1);
   });
 });

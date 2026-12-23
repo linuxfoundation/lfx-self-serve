@@ -26,13 +26,21 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import type { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
+import { ProjectClaGroupSignaturesComponent } from '../components/project-cla-group-signatures/project-cla-group-signatures.component';
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
-import { ProjectGithubOrganizationsComponent } from '../components/project-github-organizations/project-github-organizations.component';
+import { ProjectRepositoriesComponent } from '../components/project-repositories/project-repositories.component';
 import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
-  imports: [BreadcrumbComponent, EmptyStateComponent, TagComponent, ProjectClaGroupTemplateComponent, ProjectGithubOrganizationsComponent],
+  imports: [
+    BreadcrumbComponent,
+    EmptyStateComponent,
+    TagComponent,
+    ProjectClaGroupSignaturesComponent,
+    ProjectClaGroupTemplateComponent,
+    ProjectRepositoriesComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-detail.component.html',
 })

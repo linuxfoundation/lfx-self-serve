@@ -19,12 +19,14 @@ import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '../enums/pol
 import type {
   Vote,
   VoteListGroupingContext,
+  VoteListOutcomeEntry,
   VoteListRowActionContext,
   VoteListRowActionKind,
   VoteListRowMiddle,
   VotesListTab,
 } from '../interfaces/poll.interface';
 import {
+  collectVoteSummaryFollowUps,
   formatVoteListBallotDate,
   formatVoteListDeadlineDate,
   getVoteDeadlineGroup,
@@ -32,9 +34,13 @@ import {
   getVoteListDeadlineMs,
   getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowOutcome,
   getVoteListRowRemindCount,
+  getVoteSavedLabel,
   groupVotesForList,
   isVoteNew,
+  toVoteDraftSummary,
+  toVoteRecentlyClosedSummary,
 } from './vote-list.utils';
 import { computeVoteRowParticipation } from './vote-participation.utils';
 
@@ -582,5 +588,124 @@ describe('formatVoteListBallotDate (#7101)', () => {
 
   it.each([undefined, '', 'not-a-date'])('is null for %s', (value) => {
     expect(formatVoteListBallotDate(value, 'UTC')).toBeNull();
+  });
+});
+
+describe('getVoteListRowOutcome (#6221, #7338)', () => {
+  const ended = (overrides: Partial<Vote> = {}): Vote =>
+    vote({ status: PollStatus.ENDED, num_response_received: 3, total_voting_request_invitations: 9, ...overrides });
+  const final: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'final', tag: 'passed', tally: '3 Yes' };
+  const held: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'held', tag: null, tally: null };
+  const unavailable: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'unavailable', tag: null, tally: null };
+  const outcome = (row: Vote, meLens: boolean, entry: VoteListOutcomeEntry | null | undefined) =>
+    getVoteListRowOutcome(row, computeVoteRowParticipation(row), meLens, entry);
+
+  it.each([
+    ['a voter who voted', VoteResponseStatus.RESPONDED, '3 Yes · you voted'],
+    ['a voter who did not vote', VoteResponseStatus.AWAITING_RESPONSE, "3 Yes · you didn't vote"],
+    ['an unknown ballot', undefined, '3 Yes'],
+  ])('appends the Me lens suffix for %s', (_case, responseStatus, line) => {
+    expect(outcome(ended({ response_status: responseStatus }), true, final)).toEqual({ pendingLabel: null, line });
+  });
+
+  it.each(['passed', 'did_not_pass', 'decided'] as const)('shows no verdict for a final %s entry, only its tally (#7338)', (tag) => {
+    expect(outcome(ended(), false, { ...final, tag })).toEqual({ pendingLabel: null, line: '3 Yes · 33% turnout' });
+  });
+
+  it('appends turnout in the project and foundation lenses when counts are known', () => {
+    expect(outcome(ended({ response_status: VoteResponseStatus.RESPONDED }), false, final)?.line).toBe('3 Yes · 33% turnout');
+  });
+
+  it('leaves turnout out when counts are unknown', () => {
+    expect(outcome(ended({ num_response_received: undefined, total_voting_request_invitations: undefined }), false, final)?.line).toBe('3 Yes');
+  });
+
+  it('shows held results as Results pending, keeping the suffix', () => {
+    expect(outcome(ended({ response_status: VoteResponseStatus.RESPONDED }), true, held)).toEqual({ pendingLabel: 'Results pending', line: 'you voted' });
+    expect(outcome(ended(), true, held)).toEqual({ pendingLabel: 'Results pending', line: null });
+  });
+
+  it.each([
+    ['an unavailable entry', ended(), unavailable],
+    ['a missing entry', ended(), undefined],
+    ['an open vote', vote(), final],
+    ['a draft', vote({ status: PollStatus.DISABLED }), final],
+    [
+      'a final entry with neither a tally nor a suffix',
+      ended({ num_response_received: undefined, total_voting_request_invitations: undefined }),
+      { ...final, tally: null },
+    ],
+  ])('keeps the middle column for %s', (_case, row, entry) => {
+    expect(outcome(row, false, entry)).toBeNull();
+  });
+});
+
+describe('toVoteRecentlyClosedSummary (#7445)', () => {
+  it.each<[string, Partial<Vote>, number | null]>([
+    ['a scheduled close', { end_time: iso(NOW - DAY) }, NOW - DAY],
+    ['an early close, from the day it was closed', { early_end_time: iso(NOW - 2 * DAY), end_time: iso(NOW + 20 * DAY) }, NOW - 2 * DAY],
+    ['an early close outside the window with a deadline inside it', { early_end_time: iso(NOW - 8 * DAY), end_time: iso(NOW - DAY) }, null],
+    ['just inside 7 days', { end_time: iso(NOW - 7 * DAY + 1) }, NOW - 7 * DAY + 1],
+    ['exactly 7 days', { end_time: iso(NOW - 7 * DAY) }, null],
+    ['a future deadline and no early close', { end_time: iso(NOW + DAY) }, null],
+    ['an unparseable early close', { early_end_time: 'not-a-date', end_time: iso(NOW - DAY) }, null],
+    ['a mixed-case ended status', { status: 'Ended' as PollStatus, end_time: iso(NOW - DAY) }, NOW - DAY],
+    ['an open vote past its deadline', { status: PollStatus.ACTIVE, end_time: iso(NOW - DAY) }, null],
+    ['a draft', { status: PollStatus.DISABLED, end_time: iso(NOW - DAY) }, null],
+  ])('%s', (_case, overrides, closedMs) => {
+    const expected = closedMs === null ? null : { uid: 'synthetic-vote', name: 'Synthetic election', closed_at: iso(closedMs) };
+    expect(toVoteRecentlyClosedSummary(vote({ status: PollStatus.ENDED, ...overrides }), NOW)).toEqual(expected);
+  });
+});
+
+describe('toVoteDraftSummary (#7445)', () => {
+  const saved = iso(NOW - DAY);
+  const created = iso(NOW - 3 * DAY);
+  it.each<[string, Partial<Vote>, string | null]>([
+    ['the last save', { last_modified_time: saved, creation_time: created }, saved],
+    ['the creation without a last save', { creation_time: created }, created],
+    ['the creation with an unparseable last save', { last_modified_time: 'not-a-date', creation_time: created }, created],
+    ['the creation with an unset (year 1) last save', { last_modified_time: '0001-01-01T00:00:00Z', creation_time: created }, created],
+    ['nothing without either', {}, null],
+  ])('dates a draft by %s', (_case, overrides, expected) => {
+    expect(toVoteDraftSummary(vote({ status: PollStatus.DISABLED, ...overrides })).saved_at).toBe(expected);
+  });
+});
+
+describe('collectVoteSummaryFollowUps (#7445)', () => {
+  it('lists drafts oldest first with undated ones last, and closes newest first, breaking ties by uid', () => {
+    const draft = (uid: string, days?: number): Vote =>
+      vote({ uid, status: 'Disabled' as PollStatus, last_modified_time: days === undefined ? undefined : iso(NOW - days * DAY) });
+    const closed = (uid: string, days: number): Vote => vote({ uid, status: PollStatus.ENDED, end_time: iso(NOW - days * DAY) });
+    const { drafts, recentlyClosed } = collectVoteSummaryFollowUps(
+      [
+        draft('undated'),
+        draft('new', 1),
+        closed('older', 3),
+        draft('tie-b', 6),
+        closed('tie-b', 1),
+        draft('tie-a', 6),
+        closed('tie-a', 1),
+        closed('old', 9),
+        vote(),
+      ],
+      NOW
+    );
+    expect(drafts.map((entry) => entry.uid)).toEqual(['tie-a', 'tie-b', 'new', 'undated']);
+    expect(recentlyClosed.map((entry) => entry.uid)).toEqual(['tie-a', 'tie-b', 'older']);
+  });
+});
+
+describe('getVoteSavedLabel (#7445)', () => {
+  it.each<[string, string | null, string, string | null]>([
+    ['earlier today', iso(NOW - HOUR), 'UTC', 'saved today'],
+    ['a clock slightly ahead', iso(NOW + HOUR), 'UTC', 'saved today'],
+    ["the viewer's previous local day", iso(NOW - 11 * HOUR), 'America/Los_Angeles', 'saved 1 day ago'],
+    ['one day', iso(NOW - DAY), 'UTC', 'saved 1 day ago'],
+    ['six days', iso(NOW - 6 * DAY), 'UTC', 'saved 6 days ago'],
+    ['an unparseable time', 'not-a-date', 'UTC', null],
+    ['no time', null, 'UTC', null],
+  ])('%s', (_case, savedAt, timeZone, expected) => {
+    expect(getVoteSavedLabel(savedAt, NOW, timeZone)).toBe(expected);
   });
 });

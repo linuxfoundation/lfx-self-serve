@@ -160,7 +160,7 @@ describe('OrgPeopleComponent', () => {
     beforeEach(() => {
       const cdp = TestBed.inject(CdpCompanyContextService);
       cdp.enter(CDP_ID);
-      cdp.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Acme Motors', lastActiveMonth: '2026-11' }, sections: [] });
+      cdp.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Acme Motors', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     });
 
     for (const tab of ['contacts', 'access']) {

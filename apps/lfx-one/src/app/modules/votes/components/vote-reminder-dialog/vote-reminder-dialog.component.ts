@@ -28,7 +28,7 @@ import { finalize, take } from 'rxjs';
   templateUrl: './vote-reminder-dialog.component.html',
 })
 export class VoteReminderDialogComponent {
-  private readonly config = inject<DynamicDialogConfig<{ vote: Vote }>>(DynamicDialogConfig);
+  private readonly config = inject<DynamicDialogConfig<{ vote: Pick<Vote, 'uid'> }>>(DynamicDialogConfig);
   private readonly ref = inject(DynamicDialogRef);
   private readonly voteService = inject(VoteService);
   private readonly messageService = inject(MessageService);

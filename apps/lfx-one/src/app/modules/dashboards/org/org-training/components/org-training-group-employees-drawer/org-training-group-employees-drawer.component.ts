@@ -3,7 +3,7 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, model, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -25,7 +25,7 @@ import { catchError, finalize, map, of, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-org-training-group-employees-drawer',
-  imports: [ReactiveFormsModule, DrawerModule, DrawerOverlayDirective, DecimalPipe, ButtonComponent, InputTextComponent],
+  imports: [ReactiveFormsModule, DrawerModule, DrawerOverlayDirective, DecimalPipe, NgTemplateOutlet, ButtonComponent, InputTextComponent],
   templateUrl: './org-training-group-employees-drawer.component.html',
 })
 export class OrgTrainingGroupEmployeesDrawerComponent {
@@ -78,6 +78,7 @@ export class OrgTrainingGroupEmployeesDrawerComponent {
   protected readonly isRosterCapped = computed<boolean>(() => (this.employeesData()?.data.length ?? 0) >= MAX_ORG_TRAINING_GROUP_EMPLOYEES);
 
   protected onPersonClick(employee: OrgTrainingGroupEmployeeVm): void {
+    if (employee.openable === false) return;
     const company = this.params()?.company;
     this.drawer.open({
       personKey: employee.contactId,

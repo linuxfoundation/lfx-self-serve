@@ -44,18 +44,61 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 // Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
+// Project Lens ICLA search: `searchTerm` is a name, email or username. Mirrors the incoming route in credential-redaction.utils.ts.
+const ICLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i;
+// The EasyCLA request ProjectClaService.listIclaSignatures makes carries the same term.
+export const ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/cla-group\/[^/]+\/icla\/signatures\/?$/;
+
+export function isUpstreamIclaSignatureSearch(url) {
+  return ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
+}
+
+const CCLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i;
+export const CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/signatures\/project\/[^/]+\/?$/;
+
+export function isUpstreamCclaSignatureSearch(url) {
+  return CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
+}
 
 // Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
 // personal data, so those requests keep their outbound span.
 const PEOPLE_SEARCH_TAG = /^(email|username):/i;
+// The registrant name lookup for a pasted member list matches addresses with `filters_or` (#7154).
+const PEOPLE_EMAIL_FILTER = /^(email|case_insensitive_email):/i;
 
 export function isUpstreamPeopleSearch(url) {
   const type = url.searchParams.get('type');
   return (
     /\/query\/resources\/?$/.test(url.pathname) &&
     (type === 'committee_member' || type === 'v1_meeting_registrant') &&
-    (url.searchParams.has('name') || url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)))
+    (url.searchParams.has('name') ||
+      url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)) ||
+      url.searchParams.getAll('filters_or').some((filter) => PEOPLE_EMAIL_FILTER.test(filter)))
   );
+}
+
+// The register page's `?code=` pre-fills a discount code (#6555). Mirrors REGISTER_PAGE_PATH_PATTERN in
+// packages/shared/src/utils/credential-redaction.utils.ts.
+const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
+
+// The sign-in callback's `state` carries the page to return to, discount code included (#7722). Mirrors SIGN_IN_CALLBACK_PATH_PATTERN there.
+const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
+
+// `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. Mirrors routedPath in
+// packages/shared/src/utils/credential-redaction.utils.ts.
+function routedPath(pathname) {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
 }
 
 /**
@@ -74,7 +117,14 @@ function redactCredentialUrlAt(rawUrl, depth) {
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
-      if ((isCredentialPath && key === 'token') || (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags'))) {
+      if (
+        (isCredentialPath && key === 'token') ||
+        (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
+        (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
+        (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
+        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
+      ) {
         redacted = true;
         return [key, 'redacted'];
       }
@@ -93,7 +143,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
     url.search = new URLSearchParams(entries).toString();
     return `${url.pathname}${url.search}`;
   } catch {
-    return rawUrl.includes('token') ? rawUrl.split('?')[0] : rawUrl;
+    return rawUrl.includes('token') || rawUrl.includes('/register') ? rawUrl.split('?')[0] : rawUrl;
   }
 }
 
@@ -313,7 +363,9 @@ if (!otlpEndpoint) {
               MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
-              isUpstreamPeopleSearch(url)
+              isUpstreamPeopleSearch(url) ||
+              isUpstreamIclaSignatureSearch(url) ||
+              isUpstreamCclaSignatureSearch(url)
             );
           } catch {
             return false;

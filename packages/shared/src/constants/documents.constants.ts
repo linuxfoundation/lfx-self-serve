@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { TagSeverity } from '../interfaces/components.interface';
-import { MyDocumentSource } from '../interfaces/my-document.interface';
+import { DocumentPrimaryAction, MyDocumentSource } from '../interfaces/my-document.interface';
 import { DocumentKind, DocumentKindTag, ProjectDocumentType } from '../interfaces/project.interface';
 
 /** Label constant for the documents feature — follows the existing COMMITTEE_LABEL, MAILING_LIST_LABEL pattern. */
@@ -92,3 +92,30 @@ export const DOCUMENT_KIND_TAGS: Record<DocumentKind, DocumentKindTag> = {
   transcript: { value: 'Transcript', severity: 'secondary', icon: 'fa-light fa-file-lines' },
   summary: { value: 'Summary', severity: 'secondary', icon: 'fa-light fa-list-check' },
 };
+
+/** Main row action labels and icons; "open" is keyed by what is opened. */
+export const DOCUMENT_PRIMARY_ACTIONS: Record<'folder' | 'link' | 'recording' | 'open' | 'download' | 'preview', Omit<DocumentPrimaryAction, 'disabled'>> = {
+  folder: { kind: 'folder', label: 'Open folder', icon: 'fa-light fa-folder-open' },
+  link: { kind: 'open', label: 'Open link', icon: 'fa-light fa-arrow-up-right-from-square' },
+  recording: { kind: 'open', label: 'Play recording', icon: 'fa-light fa-circle-play' },
+  open: { kind: 'open', label: 'Open', icon: 'fa-light fa-arrow-up-right-from-square' },
+  download: { kind: 'download', label: 'Download', icon: 'fa-light fa-arrow-down-to-line' },
+  preview: { kind: 'preview', label: 'Preview', icon: 'fa-light fa-eye' },
+};
+
+/** Name-column icon colour of a group document, keyed by its icon; other icons stay neutral. */
+export const GROUP_DOCUMENT_ICON_CLASS: Record<string, string> = {
+  'fa-solid fa-folder': 'text-ui-warning-500',
+  'fa-light fa-file-pdf': 'text-ui-danger-600',
+  'fa-light fa-file-excel': 'text-ui-success-600',
+  'fa-light fa-file-word': 'text-ui-accent-600',
+  'fa-light fa-file-lines': 'text-ui-accent-600',
+  'fa-light fa-file-powerpoint': 'text-ui-warning-600',
+  'fa-light fa-image': 'text-ui-warning-600',
+  'fa-light fa-link': 'text-ui-accent-600',
+  'fa-light fa-video': 'text-ui-accent-600',
+  'fa-light fa-list-check': 'text-ui-feature-600',
+};
+
+/** Rows per page of the redesigned group Documents table. */
+export const GROUP_DOCUMENTS_PAGE_SIZE = 10;

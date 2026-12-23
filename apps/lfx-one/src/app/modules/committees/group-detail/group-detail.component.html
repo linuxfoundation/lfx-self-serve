@@ -73,38 +73,18 @@
             </div>
           </div>
         }
-        <!-- Arrived from a Me lens list: explains the switch to the group's own context. -->
-        @if (fromMeLens && group.project_name) {
-          <div
-            class="flex items-center gap-[8px] rounded-ui-sm bg-gray-50 px-[16px] py-[10px] text-[14px] text-gray-600 shadow-[inset_0_0_0_1px_var(--ui-neutral-alpha-200)]"
-            role="note"
-            data-testid="group-detail-context-notice">
-            <i class="fa-light fa-circle-info text-gray-400" aria-hidden="true"></i>
-            <span class="min-w-0 flex-1">
-              You're viewing this group in its {{ group.is_foundation ? 'foundation' : 'project' }} context:
-              <span class="font-medium text-gray-800">{{ group.project_name }}</span
-              >. Some options may differ from your personal view.
-            </span>
-            <lfx-ui-button
-              size="small"
-              variant="tertiary-accent"
-              icon="fa-light fa-angle-left"
-              (click)="goBack()"
-              data-testid="group-detail-context-notice-back"
-              >Back to {{ backLabel() }}</lfx-ui-button
-            >
-          </div>
-        }
-
         <!-- Sticky header; its negative margins cancel the padding above so it spans the column. -->
         <div
+          #header
           class="sticky z-[6] -mx-[20px] flex flex-col gap-[16px] bg-white px-[20px] pt-[24px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
           [style.top.px]="stickyTop()"
           [style.margin-top.px]="headerFirst() ? -24 : -16"
           data-testid="group-detail-header">
+          <!-- The fade drops 44px, the pinned day label's height in lfx-meetings-day-group, while one is stuck. -->
           <span
             class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
             [class.opacity-0]="!scrolled()"
+            [class.mt-[44px]]="dayHeadingStuck() && activeTab() === 'meetings'"
             aria-hidden="true"></span>
           <div class="flex flex-wrap items-center justify-between gap-[12px]">
             <lfx-ui-button class="-ml-[8px]" size="small" variant="tertiary" icon="fa-light fa-angle-left" (click)="goBack()" data-testid="group-detail-back">{{
@@ -157,19 +137,17 @@
                   [loading]="preparingAdd()"
                   data-testid="group-detail-add-icon" />
               }
-              @if (activeTab() !== 'about') {
-                <lfx-ui-button
-                  #infoButton
-                  class="gd-info-btn"
-                  variant="secondary"
-                  icon="fa-light fa-info"
-                  iconOnly
-                  ariaLabel="Group info"
-                  ariaHaspopup="dialog"
-                  [ariaExpanded]="infoOpen()"
-                  (click)="openInfo()"
-                  data-testid="group-detail-info-button" />
-              }
+              <lfx-ui-button
+                #infoButton
+                class="gd-info-btn"
+                variant="secondary"
+                icon="fa-light fa-info"
+                iconOnly
+                ariaLabel="Group info"
+                ariaHaspopup="dialog"
+                [ariaExpanded]="infoOpen()"
+                (click)="openInfo()"
+                data-testid="group-detail-info-button" />
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -189,8 +167,27 @@
               <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="group-detail-name">{{ group.name }}</h1>
               @if (group.description) {
                 <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
-                  <!-- Two lines keep the sticky header short; About shows the full text. -->
-                  <span class="line-clamp-2">{{ group.description }}</span>
+                  <!-- Two lines keep the sticky header short; the toggle shows the rest. -->
+                  <!-- Expanded text scrolls inside a viewport-bound box so the sticky header never outgrows the screen. -->
+                  <span
+                    [id]="idPrefix + '-description'"
+                    #description
+                    [class]="descriptionExpanded() ? 'block max-h-[30vh] overflow-y-auto' : 'line-clamp-2'"
+                    [attr.tabindex]="descriptionExpanded() ? 0 : null"
+                    >{{ group.description }}</span
+                  >
+                  @if (descriptionClamped()) {
+                    <lfx-ui-button
+                      class="flex-none"
+                      size="tiny"
+                      variant="tertiary-accent"
+                      [ariaExpanded]="descriptionExpanded()"
+                      [ariaControls]="idPrefix + '-description'"
+                      (click)="descriptionExpanded.set(!descriptionExpanded())"
+                      data-testid="group-detail-description-toggle"
+                      >{{ descriptionExpanded() ? 'Show less' : 'Show more' }}</lfx-ui-button
+                    >
+                  }
                   @if (canEdit()) {
                     <lfx-ui-button
                       size="tiny"
@@ -278,11 +275,8 @@
               }
               <lfx-committee-overview
                 [committee]="group"
-                [members]="members()"
-                [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
-                [redesignBrief]="true"
-                [hideActivityFeed]="true"
+                [redesigned]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -292,12 +286,9 @@
                 [myRoleLoading]="myRoleLoading()"
                 [hasPendingInvite]="!!pendingInvitation()"
                 [hasPendingApplication]="hasPendingApplication()"
-                [meetings]="upcomingMeetings()"
-                [upcomingMeetingsLoading]="meetingsLoading()"
                 [engagementAccessible]="canAccessEngagement()"
                 (joinRequested)="handleJoinRequest()"
-                (tabNavigated)="handleTabNavigation($event)"
-                (committeeUpdated)="refreshMembers()" />
+                (tabNavigated)="handleTabNavigation($event)" />
               <lfx-group-recent-activity
                 class="mt-[24px] block"
                 [committee]="group"
@@ -305,27 +296,6 @@
                 [roleLoading]="myRoleLoading()"
                 [canEdit]="canEdit()"
                 (tabNavigated)="handleTabNavigation($event)" />
-            }
-            @case ('about') {
-              <lfx-committee-about
-                [committee]="group"
-                [canEdit]="canEdit()"
-                [isVisitor]="isVisitorForPrivacy()"
-                [hasPendingInvite]="!!pendingInvitation()"
-                [hasPendingApplication]="hasPendingApplication()"
-                [associatedMailingLists]="associatedMailingLists()"
-                [subGroups]="subGroups()"
-                [subGroupsLoading]="subGroupsLoading()"
-                [parentGroup]="parentGroup()"
-                [hasChannels]="hasChannels()"
-                [upcomingMeetings]="upcomingMeetings()"
-                [meetingsLoading]="meetingsLoading()"
-                (joinRequested)="handleJoinRequest()"
-                (editDescriptionRequested)="openEditDescription()"
-                (editCharterRequested)="openEditCharter()"
-                (parentProjectNavigationRequested)="navigateToParentProject()"
-                (parentGroupNavigationRequested)="navigateToParentGroup()"
-                (subGroupNavigationRequested)="navigateToSubGroup($event)" />
             }
             @case ('members') {
               @if (isMembersTabVisible()) {
@@ -353,7 +323,7 @@
             }
             @case ('votes') {
               @if (isVotesTabVisible()) {
-                <lfx-committee-votes
+                <lfx-group-votes
                   [committee]="group"
                   [canEdit]="canEdit()"
                   [votes]="votes()"
@@ -364,24 +334,28 @@
               }
             }
             @case ('meetings') {
-              <lfx-committee-meetings
+              <lfx-group-meetings
                 [committee]="group"
                 [canEdit]="canEdit()"
                 [isVisitor]="isVisitorForPrivacy()"
                 [initialTimeFilter]="meetingsTimeFilter()"
-                [meetings]="upcomingMeetingsFiltered()"
-                [meetingsLoading]="meetingsLoading()" />
+                [meetingsLoading]="meetingsLoading()"
+                [stickyTop]="dayHeadingTop()" />
             }
             @case ('surveys') {
-              <lfx-committee-surveys
-                [committee]="group"
-                [canEdit]="canEdit()"
-                [surveys]="surveys()"
-                [surveysLoading]="surveysLoading()"
+              <lfx-group-surveys
+                [surveys]="shownSurveys()"
+                [hasPMOAccess]="canEdit()"
+                [loading]="surveysLoading()"
+                [committeeUid]="group.uid"
+                [creating]="preparingAdd()"
+                (create)="createSurvey()"
+                [deleting]="deletingSurvey()"
+                (delete)="deleteSurvey($event)"
                 (refresh)="onSurveysRefreshed()" />
             }
             @case ('documents') {
-              <lfx-committee-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
+              <lfx-group-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
             }
             @case ('settings') {
               <lfx-committee-settings-tab [committee]="group" [canEdit]="canEdit()" (committeeUpdated)="onSettingsSaved()" />
@@ -392,8 +366,8 @@
     </div>
   </div>
 
-  <!-- Right column; at 1080px and below it moves into the info drawer. About shows the same channels and details itself. -->
-  @if (!accessFinalizing() && !error() && !loading() && activeTab() !== 'about') {
+  <!-- Right column; at 1080px and below it moves into the info drawer. -->
+  @if (!accessFinalizing() && !error() && !loading()) {
     @if (committee(); as group) {
       <aside
         class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
@@ -404,6 +378,21 @@
     }
   }
 </div>
+
+<ng-template #voteMethodsMenu>
+  <lfx-ui-menu ariaLabel="Voting method" data-testid="group-detail-add-vote-menu">
+    @for (method of voteMethods; track method.value) {
+      <lfx-ui-menu-item
+        [icon]="method.icon"
+        [disabled]="!!method.disabled"
+        disabledReason="Coming soon"
+        (triggered)="createVote(method.value)"
+        [attr.data-testid]="'group-detail-add-vote-' + method.value"
+        >{{ method.label }}</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
 
 <ng-template #addMenu>
   <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
@@ -420,7 +409,9 @@
     }
     <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
     @if (committee()?.enable_voting) {
-      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" [cdkMenuTriggerFor]="voteMethodsMenu" data-testid="group-detail-add-vote"
+        >Create Vote</lfx-ui-menu-item
+      >
     }
     <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
     <lfx-ui-menu-separator />
@@ -479,6 +470,8 @@
     [engagementWindow]="engagementWindow()"
     (engagementWindowChange)="onEngagementWindowChange($event)"
     (editChairsRequested)="editChairs()"
+    (editCharterRequested)="editCharter()"
+    (subscribeRequested)="subscribeToCalendar()"
     (addChannelRequested)="addChannel()"
     (projectNavigationRequested)="navigateToParentProject()"
     (parentGroupNavigationRequested)="navigateToParentGroup()"

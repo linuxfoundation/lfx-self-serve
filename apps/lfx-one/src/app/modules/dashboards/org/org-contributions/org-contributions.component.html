@@ -16,7 +16,7 @@
       [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
-  } @else if (!emptyState.settled()) {
+  } @else if (!settled()) {
     <div class="flex flex-col gap-6" data-testid="org-contributions-skeleton">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         @for (slot of [1, 2, 3, 4]; track slot) {
@@ -145,7 +145,7 @@
               size="small"
               styleClass="w-full" />
           </div>
-          @if (!isEmployeeView()) {
+          @if (!hidesPeople()) {
             <div class="w-full sm:w-52">
               <lfx-multi-select
                 [form]="filterForm"
@@ -192,26 +192,29 @@
               ariaLabel="Count all commits, only main branch commits or all code contributions"
               dataTest="org-contributions-metric-filter" />
           </div>
-          <div class="w-full sm:w-60">
-            <lfx-org-scope-select
-              [form]="filterForm"
-              [scope]="isRollUp() ? orgScopeInfo() : undefined"
-              [rollUp]="isRollUpFamily()"
-              [note]="orgScopeNote()"
-              dataTest="org-contributions-org-scope-filter" />
-          </div>
-          <div class="w-full sm:w-52">
-            <lfx-select
-              [form]="filterForm"
-              control="teamMembers"
-              size="small"
-              [options]="teamMembersOptions"
-              styleClass="w-full"
-              [ariaLabel]="teamMembersLabel"
-              [tooltip]="teamMembersTooltip"
-              tooltipPosition="top"
-              dataTest="org-contributions-team-members-filter" />
-          </div>
+          <!-- A CDP company is one organization whose tables already leave out CDP team members: neither filter applies. -->
+          @if (!isCdp()) {
+            <div class="w-full sm:w-60">
+              <lfx-org-scope-select
+                [form]="filterForm"
+                [scope]="isRollUp() ? orgScopeInfo() : undefined"
+                [rollUp]="isRollUpFamily()"
+                [note]="orgScopeNote()"
+                dataTest="org-contributions-org-scope-filter" />
+            </div>
+            <div class="w-full sm:w-52">
+              <lfx-select
+                [form]="filterForm"
+                control="teamMembers"
+                size="small"
+                [options]="teamMembersOptions"
+                styleClass="w-full"
+                [ariaLabel]="teamMembersLabel"
+                [tooltip]="teamMembersTooltip"
+                tooltipPosition="top"
+                dataTest="org-contributions-team-members-filter" />
+            </div>
+          }
         </div>
       </div>
 
@@ -460,7 +463,7 @@
                     </span>
                   }
                   <span class="flex min-w-0 flex-col items-start">
-                    @if (commit.personKey) {
+                    @if (commit.personKey && !hidesPeople()) {
                       <button
                         type="button"
                         class="truncate bg-transparent p-0 text-left text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
@@ -534,7 +537,7 @@
     </lfx-card>
   }
 
-  @if (!isEmployeeView()) {
+  @if (!hidesPeople()) {
     <lfx-person-detail-drawer />
   }
 </div>

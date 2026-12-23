@@ -164,6 +164,20 @@ describe('fetchCurrentUserVoteResponses', () => {
     );
   });
 
+  it('passes request options to every page request, and leaves the call unchanged without them (#7344)', async () => {
+    const requestOptions = { deadlineAt: 1234 };
+    proxyRequest.mockResolvedValueOnce(page([], 'cursor-2')).mockResolvedValueOnce(page([]));
+
+    await fetchCurrentUserVoteResponses(req, proxy, { requestOptions });
+
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    expect(proxyRequest.mock.calls.map((call) => call[7])).toEqual([requestOptions, requestOptions]);
+
+    proxyRequest.mockClear();
+    await fetchCurrentUserVoteResponses(req, proxy);
+    expect(proxyRequest.mock.calls[0]).toHaveLength(5);
+  });
+
   it('sends the raw email casing as a second user_email clause when it differs from the lowercased one', async () => {
     // The query service matches filters_or with case-sensitive exact `term` clauses and the
     // index stores the invitee email as entered, so the lowercased value alone can miss a

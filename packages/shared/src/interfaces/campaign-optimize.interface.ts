@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import type { LINKEDIN_AUDIENCE_WINDOWS, TWITTER_AUDIENCE_WINDOWS } from '../constants/campaign-optimize.constants';
-import type { CampaignMetricsWindow, CampaignServiceCampaign, CampaignServiceCampaignRef, MicrosoftKeywordsWindow } from './campaign.interface';
+import type {
+  CampaignAdReviewBadge,
+  CampaignMetricsWindow,
+  CampaignServiceCampaign,
+  CampaignServiceCampaignRef,
+  MicrosoftKeywordsWindow,
+} from './campaign.interface';
+import type { TagSeverity } from './components.interface';
 
 // ---------------------------------------------------------------------------
 // Optimize-tab reads and levers proxied to lfx-v2-campaign-service
@@ -94,21 +101,47 @@ export interface CampaignServiceMicrosoftAdsAudience {
   data_incomplete: boolean;
 }
 
+/**
+ * A Reddit audience breakdown campaign-service reads (`dimensions`): gender, country and community by default;
+ * placement, region, dma and interest behind its `REDDIT_AUDIENCE_EXTRA_DIMENSIONS_ENABLED` (#866); and date, a daily
+ * trend, behind `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879); and ad_group and ad, one bucket per ad group or ad with
+ * its Reddit id as the value, behind `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` (#890). A switched-off one is refused with a 400.
+ */
+export type RedditAudienceDimension = 'gender' | 'country' | 'community' | 'placement' | 'region' | 'dma' | 'interest' | 'date' | 'ad_group' | 'ad';
+
+/** The Reddit audience panel's breakdown sets (`REDDIT_AUDIENCE_BREAKDOWN_OPTIONS`). */
+export type RedditAudienceBreakdown = 'audience' | 'location' | 'interest' | 'trend' | 'ads';
+
+/** One set of Reddit breakdowns the audience panel reads together (at most 3, campaign-service's cap). */
+export interface RedditAudienceBreakdownOption {
+  value: RedditAudienceBreakdown;
+  label: string;
+  /** The `dimensions` to send; empty sends none, so campaign-service reads its default three. */
+  dimensions: readonly RedditAudienceDimension[];
+}
+
 /** One Reddit audience bucket (`reddit-ads-audience-bucket`, campaign-service #306). No age dimension: Reddit has none. */
 export interface CampaignServiceRedditAdsAudienceBucket {
-  dimension: 'gender' | 'country' | 'community';
-  /** ABSENT when Reddit reported an explicit null: unattributed traffic, not a read failure. */
+  dimension: RedditAudienceDimension;
+  /** ABSENT when Reddit reported an explicit null: unattributed traffic, not a read failure. Never absent for date. */
   value?: string;
+  /** Date buckets only (#879): the UTC day, `YYYY-MM-DD`. Date buckets arrive oldest first, and a day with no delivery is absent. */
+  date?: string;
   impressions: number;
   clicks: number;
   cost_micros: number;
   ctr: number;
 }
 
-/** `reddit-ads-audience`: all three breakdowns, or a 503. Spend is in the account's own (unreported) currency. */
+/** `reddit-ads-audience`: every requested breakdown, or a 503. Spend is in the account's own (unreported) currency. */
 export interface CampaignServiceRedditAdsAudience {
   window: RedditAudienceWindow;
   buckets: CampaignServiceRedditAdsAudienceBucket[];
+  /**
+   * Added by the BFF, never sent by campaign-service: whether this deployment reads results by ad group and by ad
+   * (`LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS`, #7494). The panel offers that breakdown set only when true.
+   */
+  adResultsEnabled?: boolean;
   bucket_count: number;
 }
 
@@ -125,11 +158,17 @@ export type LinkedInAudienceWindow = (typeof LINKEDIN_AUDIENCE_WINDOWS)[number];
  */
 export interface CampaignServiceLinkedInAdsAudienceBucket {
   dimension: LinkedInAudienceDimension;
-  /** LinkedIn's pivot value VERBATIM: a URN such as `urn:li:function:8`, never resolved to a name. */
+  /** LinkedIn's pivot value VERBATIM: a URN such as `urn:li:function:8`, never replaced by a name. */
   value: string;
+  /**
+   * LinkedIn's display name for an industry or country `value` (lfx-v2-campaign-service#887). ABSENT on the other
+   * dimensions, while campaign-service's `LINKEDIN_ADS_AUDIENCE_VALUE_NAMES_ENABLED` is off, when LinkedIn does not name
+   * the URN, or when its lookup failed.
+   */
+  value_name?: string;
   impressions: number;
   clicks: number;
-  /** Micro-units of USD (LinkedIn's `costInUsd`); there is no account currency. */
+  /** Micro-units of the ad account's own currency (`costInLocalCurrency`), named by the read's `account_currency`. */
   cost_micros: number;
   ctr: number;
 }
@@ -139,6 +178,8 @@ export interface CampaignServiceLinkedInAdsAudience {
   window: LinkedInAudienceWindow;
   buckets: CampaignServiceLinkedInAdsAudienceBucket[];
   bucket_count: number;
+  /** The ad account's ISO 4217 code (#825). ABSENT when LinkedIn was not contacted or the currency could not be read. */
+  account_currency?: string;
   /** Always true: every counter is an estimate, privacy-thresholded and delayed 12-24 hours. */
   approximate: boolean;
 }
@@ -209,6 +250,25 @@ export interface CampaignServiceMetaAdSet {
    * so it must be re-read; always false on an adopted campaign.
    */
   deliberately_paused: boolean;
+  /** lfx-v2-campaign-service#919: what Meta says keeps the ad set from delivering. ABSENT when none, or from an older campaign-service. */
+  issues?: CampaignServiceMetaDeliveryIssue[];
+}
+
+/** One `issues_info` entry of a Meta ad or ad set (`meta-delivery-issue`, #919). Texts are Meta's, bounded. */
+export interface CampaignServiceMetaDeliveryIssue {
+  error_code?: number;
+  error_summary?: string;
+  error_message?: string;
+  /** HARD_ERROR (cannot deliver) or SOFT_ERROR (delivery limited). */
+  error_type?: string;
+  level?: string;
+}
+
+/** One `ad_review_feedback` entry of a Meta ad (`meta-ad-review-reason`, #919): `scope` is `global` or a placement. */
+export interface CampaignServiceMetaAdReviewReason {
+  scope: string;
+  key: string;
+  description?: string;
 }
 
 /** `meta-ad-sets`: one Meta campaign's ad sets, read live. */
@@ -238,9 +298,26 @@ export interface CampaignServiceMetaAd {
   clicks: number;
   cost_micros: number;
   ctr: number;
+  /**
+   * true when this is an ad of the campaign's recorded ad set and campaign-service holds a
+   * DELIBERATE pause of it (made through `toggle-meta-ad-status`): resuming the campaign then leaves
+   * it PAUSED. campaign-service's record, not Meta's. Read three-valued: absent is unknown.
+   */
+  deliberately_paused?: boolean;
+  /** #919: why Meta's review disapproved the ad. ABSENT when none, or from an older campaign-service. */
+  review_reasons?: CampaignServiceMetaAdReviewReason[];
+  /** #919: what Meta says keeps the ad from delivering. ABSENT on the same terms. */
+  issues?: CampaignServiceMetaDeliveryIssue[];
+  /**
+   * #919: Meta's ad relevance rankings over the window, verbatim (e.g. ABOVE_AVERAGE, BELOW_AVERAGE_35, UNKNOWN).
+   * ABSENT when Meta ranked nothing (too few impressions) or from an older campaign-service.
+   */
+  quality_ranking?: string;
+  engagement_rate_ranking?: string;
+  conversion_rate_ranking?: string;
 }
 
-/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. Strictly read-only upstream. */
+/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. The read changes nothing; `toggle-meta-ad-status` pauses or resumes one ad. */
 export interface CampaignServiceMetaAds {
   campaign_id: string;
   platform_campaign_id: string;
@@ -282,6 +359,16 @@ export interface MetaAdSetStatusParams extends MetaAdSetStatusRequest {
   projectSlug: string;
   campaignId: string;
   adSetId: string;
+}
+
+/** The pause or resume of ONE ad (`toggle-meta-ad-status`): the ad-set lever's params plus the ad. */
+export interface MetaAdStatusParams extends MetaAdSetStatusParams {
+  adId: string;
+}
+
+/** The outcome of `toggle-meta-ad-status` (`meta-ad-status-change`). */
+export interface CampaignServiceMetaAdStatusChange extends CampaignServiceMetaAdSetStatusChange {
+  ad_id?: string;
 }
 
 /**
@@ -697,12 +784,19 @@ export type PlatformAudienceErrorKind = 'no-connection' | 'conflict' | 'unavaila
  */
 export type MetaAdSetActionKind = 'toggle' | 'record';
 
-/** The pause or resume the ad-set panel asks its parent to send. */
-export interface MetaAdSetToggleRequest {
-  adSetId: string;
-  adSetName: string;
+/** The pause or resume of ONE ad that its Ads section asks the ad-set panel to send. */
+export interface MetaAdToggleChange {
+  ad: { id: string; name: string };
   status: MetaAdSetStatus;
   kind: MetaAdSetActionKind;
+}
+
+/** The pause or resume the ad-set panel asks its parent to send. */
+export interface MetaAdSetToggleRequest extends Omit<MetaAdToggleChange, 'ad'> {
+  adSetId: string;
+  adSetName: string;
+  /** Set when the change is to ONE ad of the ad set (`toggle-meta-ad-status`), not the ad set. */
+  ad?: MetaAdToggleChange['ad'];
 }
 
 /**
@@ -724,6 +818,8 @@ export interface CampaignValidatorHold {
 export interface MetaAdSetPendingChange {
   adSetId: string;
   kind: MetaAdSetActionKind;
+  /** The ad whose change is in flight, when it is a per-ad change. */
+  adId?: string;
 }
 
 /**
@@ -756,6 +852,8 @@ export interface MetaAdSetToggleOutcome {
   adSetId: string;
   adSetName: string;
   requestedStatus: MetaAdSetStatus;
+  /** The ad the change was to, when it was a per-ad change. */
+  adId?: string;
 }
 
 /** One ad set as the panel renders it. */
@@ -797,7 +895,7 @@ export interface MetaAdSetDisplayRow {
   budgetNote: string;
 }
 
-/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`). Read-only: no action. */
+/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`), with the Pause/Resume and record actions it offers. */
 export interface MetaAdDisplayRow {
   id: string;
   /** The ad's name, or its id when Meta reported none. */
@@ -816,11 +914,69 @@ export interface MetaAdDisplayRow {
   ctr: number | null;
   /** Whole units of the read's currency (`cost_micros / 1e6`). */
   spend: number | null;
+  /** The action offered (Pause or Resume), or `null` when none can be sent from here. */
+  action: MetaAdSetStatus | null;
+  /** The button's visible word. */
+  actionLabel: string;
+  /** Why no action is offered, or `''`. */
+  noActionReason: string;
+  /** The re-send that records or clears a deliberate pause without changing Meta (see `MetaAdSetDisplayRow.recordAction`). */
+  recordAction: MetaAdSetStatus | null;
+  /** The second action's visible words, or `''`. */
+  recordActionLabel: string;
+  /** Why `action` cannot be sent while the CAMPAIGN is in its current state, or `''`. */
+  actionBlockedReason: string;
+  /** Why `recordAction` cannot be sent while the campaign is in its current state, or `''`. */
+  recordActionBlockedReason: string;
+  /** campaign-service's record of a deliberate pause: only an explicit `true` shows it. */
+  deliberatelyPaused: boolean;
 }
 
 /**
+ * One row of the Optimize Meta ads list: `MetaAdDisplayRow` plus Meta's review and rankings (#919), built by
+ * `toMetaAdListRow`, which is deep-imported by convention (historical; see package-architecture.md § "Shared files have no import-time side effects").
+ */
+export interface MetaAdListRow extends MetaAdDisplayRow {
+  /** The ad's review and delivery state (`metaAdReviewView`). */
+  review: MetaAdReviewView;
+  /** Meta's three rankings in words (`metaAdRankings`). */
+  rankings: MetaAdRankingsView;
+}
+
+/** One Meta ad's review and delivery state in the Optimize ads list (lfx-v2-campaign-service#919). */
+export interface MetaAdReviewView {
+  /** "Disapproved", "In review" or "Delivery issues", or `null` when there is nothing to flag. */
+  badge: CampaignAdReviewBadge | null;
+  /** The badge's tag severity (danger, warn or info), `secondary` with no badge. */
+  severity: TagSeverity;
+  /** Each review reason or issue as one line, e.g. "Alcohol: Ads must not promote alcohol". At most a few. */
+  reasons: string[];
+  /** What to do about it, or `''` when there is no badge. */
+  action: string;
+}
+
+/** Meta's three ad rankings (#919) as the ads list shows them. */
+export interface MetaAdRankingsView {
+  /** false when Meta sent none of the three (too few impressions, or an older campaign-service). */
+  reported: boolean;
+  /** Quality, Engagement and Conversion, in that order; an absent one reads "Not ranked". */
+  items: MetaAdRankingView[];
+}
+
+/** One ranking in words, with its tone. */
+export interface MetaAdRankingView {
+  name: string;
+  label: string;
+  /** How the ranking reads, for its colour; the component maps it to a class, so Tailwind sees the class names. */
+  tone: MetaAdRankingTone;
+}
+
+/** A Meta ranking's tone (#919): `none` for an absent or unknown token. */
+export type MetaAdRankingTone = 'above' | 'average' | 'below' | 'none';
+
+/**
  * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's read-only Ads section is expanded.
+ * or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
   actionDescribedBy: string | null;
@@ -1000,6 +1156,28 @@ export interface CampaignLiveCounters {
   conversions: string | null;
   /** Whether `conversions` is a measured total (shown as a number) rather than a reason. */
   conversionsReported: boolean;
+  /**
+   * The conversion value (#7381), in whole units of the ad account's own currency, to two decimals and
+   * without a symbol. `null` hides the counter: conversions not `reported`, or the read carried no value
+   * (every platform but Google Ads today). Never a 0 standing in for an absent value.
+   */
+  conversionValue: string | null;
+  /** Return on ad spend as a ratio (`2.41x`); `null`, so hidden, whenever campaign-service sent none. */
+  roas: string | null;
+  /**
+   * Platform-specific counters after the shared ones, in display order (#7470): Reddit's CPA, reach,
+   * frequency, engaged clicks and video counters. Only measured values are listed, so an absent one
+   * is hidden rather than shown as 0. Empty on every other platform.
+   */
+  extras: CampaignLiveCounterExtra[];
+}
+
+/** One platform-specific live counter, already formatted for display. */
+export interface CampaignLiveCounterExtra {
+  /** Stable kebab-case key, used for the counter's test id (`optimization-campaign-live-<key>-<id>`). */
+  key: string;
+  label: string;
+  value: string;
 }
 
 /**
@@ -1063,4 +1241,199 @@ export interface CampaignAdoptionInFlight {
   failure: CampaignAdoptFailure | null;
   /** For `adopted`: when the success landed (ISO 8601). */
   adoptedAt?: string;
+}
+
+/** One LinkedIn bid-currency settings read waiting in the Optimize tab's page-scoped cache (#7397). */
+export interface CampaignLinkedInBidCurrencyRead {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Reddit keyword add on Optimize (#7495, campaign-service `add-keyword-targeting`, cs#891)
+// ---------------------------------------------------------------------------
+
+/** Body of `POST /api/campaigns/:campaignId/keyword-targeting/additions?project=`. */
+export interface RedditKeywordAddRequest {
+  briefId: string;
+  /** 1 to 20 distinct keywords, as `redditKeywordAddRequestKeywords` builds them. */
+  keywords: string[];
+}
+
+/** One add's outcome (`keyword-targeting-addition-result`); `results[i]` answers `keywords[i]`. */
+export interface CampaignServiceKeywordTargetingAdditionResult {
+  keyword: string;
+  /** X and Google Ads. */
+  criterion_id?: string;
+  /** Google Ads only: `Exact`, `Phrase` or `Broad`. */
+  match_type?: string;
+  outcome: 'APPLIED' | 'ALREADY_PRESENT' | 'FAILED' | 'UNCONFIRMED';
+  error_code?: string;
+}
+
+/** `keyword-targeting-additions`. */
+export interface CampaignServiceKeywordTargetingAdditions {
+  campaign_id: string;
+  /** Google Ads only: the ad group the keywords went to. */
+  ad_group_id?: string;
+  results: CampaignServiceKeywordTargetingAdditionResult[];
+  applied_count: number;
+}
+
+/** One SENT keyword joined, by position, to the outcome the add gave it. */
+export interface RedditKeywordAddOutcomeRow {
+  keyword: string;
+  outcome: CampaignServiceKeywordTargetingAdditionResult['outcome'];
+  label: string;
+  /** What to tell the operator beyond the label, or `''`. */
+  detail: string;
+}
+
+/** An add that produced no per-keyword results. `unconfirmed`: any of them may have been added. */
+export interface RedditKeywordAddBatchOutcome {
+  state: 'failed' | 'unconfirmed';
+  /** A fixed sentence, never upstream text. */
+  message: string;
+}
+
+/** One campaign's latest add, as `CampaignKeywordTargetingService` keeps it across the panel's lifetime. */
+export interface RedditKeywordAddState {
+  pending: boolean;
+  outcomeRows: RedditKeywordAddOutcomeRow[];
+  batchOutcome: RedditKeywordAddBatchOutcome | null;
+  /** The keywords sent, in order. */
+  sent: string[];
+}
+
+/** One add, as the panel hands it to `CampaignKeywordTargetingService`. */
+export interface RedditKeywordAddSubmission {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  campaignName: string;
+  keywords: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Google keyword add on Optimize (G28, #7543; campaign-service #926)
+// ---------------------------------------------------------------------------
+
+/** A Google keyword match type, in campaign-service's `keyword-addition-input.match_type` vocabulary. */
+export type GoogleKeywordMatchType = 'Exact' | 'Phrase' | 'Broad';
+
+/** One keyword staged for a Google add: `cpcBid` is the keyword's own max CPC, `null` for the ad group's bid. */
+export interface GoogleKeywordAddEntry {
+  text: string;
+  matchType: GoogleKeywordMatchType;
+  cpcBid: number | null;
+}
+
+/** campaign-service's `keyword-addition-input`. */
+export interface CampaignServiceKeywordAdditionInput {
+  text: string;
+  match_type: GoogleKeywordMatchType;
+  cpc_bid?: number;
+}
+
+/** The BFF's reading of a Google add's body. `adGroupId` omitted: campaign-service uses the campaign's only ad group. */
+export interface GoogleKeywordAddRequest {
+  briefId: string;
+  adGroupId?: string;
+  entries: GoogleKeywordAddEntry[];
+}
+
+/** One SENT keyword joined, by position, to the outcome the add gave it. */
+export interface GoogleKeywordAddOutcomeRow {
+  keyword: string;
+  matchType: GoogleKeywordMatchType;
+  outcome: CampaignServiceKeywordTargetingAdditionResult['outcome'];
+  label: string;
+  /** What to tell the operator beyond the label, or `''`. */
+  detail: string;
+}
+
+/** One campaign's latest Google add, as `CampaignKeywordTargetingService` keeps it across the panel's lifetime. */
+export interface GoogleKeywordAddState {
+  pending: boolean;
+  outcomeRows: GoogleKeywordAddOutcomeRow[];
+  batchOutcome: RedditKeywordAddBatchOutcome | null;
+  /** The keywords sent, in order. */
+  sent: GoogleKeywordAddEntry[];
+  /**
+   * The ad group: while pending or after a whole-add failure, the one the request named; after an answer, the one
+   * campaign-service says it added to. Absent when neither names one.
+   */
+  adGroupId?: string;
+  /** The campaign's Google id, so a pause or removal of its keywords can wait for this add whatever brief is open. */
+  platformCampaignId?: string;
+}
+
+/** One Google add, as the panel hands it to `CampaignKeywordTargetingService`. */
+export interface GoogleKeywordAddSubmission {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  campaignName: string;
+  adGroupId?: string;
+  /** The campaign's Google id (`platform_campaign_id`), kept with the add's state. */
+  platformCampaignId?: string;
+  entries: GoogleKeywordAddEntry[];
+}
+
+/** One ad group a Google keyword add can target, as the Optimize tab's keyword read names it. */
+export interface GoogleKeywordAddAdGroupOption {
+  id: string;
+  name: string;
+}
+
+/**
+ * A Google Ads bidding strategy, in campaign-service's create-path vocabulary (`googleAdsConfig.biddingStrategy`), as the
+ * Optimize bid strategy card reads and changes it (G27, #7572).
+ */
+export type GoogleBidStrategyName = 'manual-cpc' | 'maximize-clicks' | 'maximize-conversions' | 'target-cpa' | 'maximize-conversion-value' | 'target-roas';
+
+/** campaign-service's `google-bid-strategy` (cs#957): a Google Ads campaign's bidding as Google reports it. */
+export interface CampaignServiceGoogleBidStrategy {
+  campaign_id: string;
+  platform_campaign_id: string;
+  channel_type: string;
+  google_type?: string;
+  /** Absent for a strategy the create path does not offer, or a portfolio strategy. */
+  strategy?: GoogleBidStrategyName;
+  portfolio: boolean;
+  target_cpa?: number;
+  target_roas?: number;
+  /** The strategies a change may set on this campaign's channel; empty when it cannot be changed here. */
+  allowed_strategies: string[];
+}
+
+/** The BFF's reading of a bid strategy change body (G27). A target is sent only with the strategy that carries it. */
+export interface GoogleBidStrategyUpdateRequest {
+  briefId: string;
+  strategy: GoogleBidStrategyName;
+  targetCpa?: number;
+  targetRoas?: number;
+}
+
+/** A field a Google bid strategy change names wrongly, and what to say about it (G27). */
+export interface GoogleBidStrategyFieldError {
+  field: 'strategy' | 'targetCpa' | 'targetRoas' | 'briefId';
+  message: string;
+}
+
+/** A Google bid strategy change as the card holds it: the strategy and the two targets, `undefined` when blank (G27). */
+export interface GoogleBidStrategyChange {
+  strategy: string;
+  targetCpa?: number;
+  targetRoas?: number;
+}
+
+/**
+ * How a campaign's last bid strategy change settled (G27), kept per campaign on the Optimize tab's write state so a
+ * reopened card still shows it: applied, refused (`failed`), or possibly applied (`unconfirmed`), with what to say.
+ */
+export interface GoogleBidStrategySaveOutcome {
+  state: 'saved' | 'failed' | 'unconfirmed';
+  message: string;
 }

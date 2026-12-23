@@ -30,7 +30,7 @@
   <!-- On phones the name takes the full width and the links drop below it. -->
   <div class="mt-[16px] flex flex-row flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px]" data-testid="hero-head">
     <h1
-      class="m-0 min-w-0 font-display text-[32px] font-light leading-[1.2] tracking-[-0.01em] text-ui-neutral-900 max-[640px]:basis-full"
+      class="m-0 min-w-0 font-display text-[32px] font-light leading-[1.2] tracking-[-0.01em] text-ui-neutral-900 [overflow-wrap:anywhere] max-[640px]:basis-full"
       data-testid="hero-name">
       {{ name() }}
     </h1>
@@ -63,7 +63,7 @@
   @if (title() || company()) {
     <div class="mt-[8px] flex flex-row flex-wrap items-center gap-x-[6px] gap-y-[4px] text-[13px] leading-[18px] text-ui-neutral-600" data-testid="hero-meta">
       @if (title()) {
-        <span>{{ title() }}{{ company() ? ' at ' : '' }}</span>
+        <span class="min-w-0 [overflow-wrap:anywhere]" data-testid="hero-title">{{ title() }}{{ company() ? ' at ' : '' }}</span>
       }
       @if (company()) {
         <span class="inline-flex items-center gap-[6px]">
@@ -74,7 +74,7 @@
               class="block size-[18px] rounded-[4px] object-contain [[data-theme='dark']_&]:bg-white"
               data-testid="hero-company-logo" />
           }
-          <span>{{ company() }}</span>
+          <span class="min-w-0 [overflow-wrap:anywhere]" data-testid="hero-company-name">{{ company() }}</span>
         </span>
       }
     </div>
@@ -84,12 +84,12 @@
   @if (bio()) {
     <!-- Bound as text so the template's own line breaks never show: pre-line keeps only the bio's. -->
     <p
-      class="m-0 mt-[16px] max-w-[75%] whitespace-pre-line text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full"
+      class="m-0 mt-[16px] max-w-[75%] whitespace-pre-line break-words text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full"
       [textContent]="bio()"
       data-testid="hero-bio"></p>
   } @else if (about()) {
     <!-- The renderer's prose sizing and colours give way here (`.hero-about` in the stylesheet), so About reads at 14px/1.55 in the page's theme, like the Bio. -->
-    <div class="hero-about mt-[16px] max-w-[75%] text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full" data-testid="hero-bio">
+    <div class="hero-about mt-[16px] max-w-[75%] break-words text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full" data-testid="hero-bio">
       <lfx-markdown-renderer [content]="about()"></lfx-markdown-renderer>
     </div>
   }

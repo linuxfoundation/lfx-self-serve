@@ -29,6 +29,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { orgRollUpAccount } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
@@ -73,6 +74,7 @@ async function render(
     rollUp = false,
     rollUpScope = null as OrgLensOrgScope | null,
     failing = false,
+    cdp = false,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
@@ -95,6 +97,23 @@ async function render(
       MessageService,
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: queryParamMap.value }, queryParamMap } },
       { provide: AccountContextService, useValue: { selectedAccount, isRollUp } },
+      {
+        provide: OrgOverviewCompanyService,
+        useValue: {
+          company: computed(() =>
+            cdp
+              ? { kind: 'cdp', key: CDP_ID, lensKey: CDP_ID, name: 'PostHog', membershipTier: null }
+              : {
+                  kind: 'account',
+                  key: selectedAccount().accountId,
+                  lensKey: selectedAccount().uid ?? '',
+                  name: selectedAccount().accountName,
+                  membershipTier: null,
+                }
+          ),
+          isCdp: signal(cdp),
+        },
+      },
       { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null), loaded } },
       {
         provide: OrgLensEmptyStateService,
@@ -130,6 +149,7 @@ async function render(
 }
 
 const ROLL_UP_ROOT = '0014100000MgaAAAAA';
+const CDP_ID = '09c808b0-525b-11ee-a05a-0977a94b79a3';
 const ROLL_UP_UID = `family-${ROLL_UP_ROOT}`;
 const ACME = { accountId: '0014100000AcmeAAAA', name: 'Acme Motors, Inc.' };
 const BETA = { accountId: '0014100000BetaAAAA', name: 'Beta Labs' };
@@ -231,6 +251,42 @@ describe('OrgContributionsComponent all employee view (epic #5845)', () => {
 
     expect(el.querySelector('[data-testid="org-contributions-tabs"]')).not.toBeNull();
     expect(el.querySelector('lfx-person-detail-drawer')).not.toBeNull();
+  });
+});
+
+describe('OrgContributionsComponent CDP company (lfx-self-serve#6612)', () => {
+  it('reads by the CDP id without waiting for role grants, with the Commits tab but no Employees, team-member or scope filter, or person drawer', async () => {
+    const { fixture, getContributions } = await render('contractor-no-grant', {
+      cdp: true,
+      settled: false,
+      grantsLoaded: false,
+      queryParams: { view: 'commits', employees: 'm1' },
+      response: { ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, accountId: CDP_ID, commits: [commitRow()], commitsTotalRecords: 1 },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-contributions-tabs"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-commits-table"]')?.textContent).toContain('Mary Somerville');
+    for (const id of ['org-contributions-team-members-filter', 'org-contributions-org-scope-filter']) {
+      expect(el.querySelector(`[data-testid="${id}"]`), id).toBeNull();
+    }
+    // The committer is named, but opens no person panel.
+    expect(el.querySelector('[data-testid^="org-contributions-committer-abc123"]')).toBeNull();
+    expect(el.querySelector('lfx-person-detail-drawer')).toBeNull();
+    expect(el.textContent).not.toContain('All Employees');
+    expect(getContributions).toHaveBeenCalled();
+    for (const call of getContributions.mock.calls as unknown as [string, { view: string; employees: string[] }][]) {
+      expect(call[0]).toBe(CDP_ID);
+      expect(call[1]).toMatchObject({ view: 'commits', employees: [] });
+    }
+  });
+
+  it('counts neither team-member nor scope links as filters, and captions the Insights-counted activity', async () => {
+    const { fixture } = await render(null, { cdp: true, queryParams: { teamMembers: 'include', orgScope: 'all' } });
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-contributions-filter-bar-clear-filters"]')).toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-window-caption"]')?.textContent).toContain('PostHog');
   });
 });
 

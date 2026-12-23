@@ -18,12 +18,17 @@ import {
   VOTE_LIST_NEW_WINDOW_HOURS,
   VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_RESULTS_PENDING_LABEL,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_MET_LABEL,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_LIST_WAITING_LABEL,
+  VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX,
   VOTE_LIST_YOU_VOTED_LABEL,
+  VOTE_LIST_YOU_VOTED_SUFFIX,
+  VOTE_RESULTS_READY_DAYS,
   VOTE_STATUS_GROUP,
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
@@ -32,15 +37,20 @@ import type {
   Vote,
   VoteDeadlineGroupKey,
   VoteDeadlineLabel,
+  VoteDraftSummary,
   VoteListGroup,
   VoteListGroupingContext,
   VoteListGroupKey,
+  VoteListOutcomeEntry,
   VoteListRowActionContext,
   VoteListRowActionKind,
   VoteListRowMiddle,
+  VoteListRowOutcome,
   VoteListRowQuorum,
   VoteQuorumProgress,
+  VoteRecentlyClosedSummary,
   VoteRowParticipation,
+  VoteSummaryFollowUps,
 } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
@@ -192,6 +202,32 @@ export function getVoteListRowMiddle(
 }
 
 /**
+ * Outcome of a closed redesigned votes-list row (#6221), shown in place of its middle column.
+ * @description Set only for an ended vote whose entry is `final` (its tally, with no verdict pill: the entry's tag is not shown, #7338)
+ * or `held` (the Results pending pill, no tally); a missing, `unavailable` or not-yet-loaded entry, or a `final` one with neither a
+ * tally nor a suffix, keeps the middle column. Like the middle column it follows the lens: the Me lens appends
+ * "you voted" or "you didn't vote" from the viewer's `response_status` (nothing when unknown), the project and foundation lenses append
+ * "N% turnout" when the row's counts are known.
+ * @param participation - The row's `computeVoteRowParticipation` summary, which owns the turnout percentage
+ * @param entry - The vote's entry from `GET /api/votes/outcomes`, if loaded
+ */
+export function getVoteListRowOutcome(
+  vote: Vote,
+  participation: VoteRowParticipation,
+  meLens: boolean,
+  entry: VoteListOutcomeEntry | null | undefined
+): VoteListRowOutcome | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ENDED || !entry) return null;
+
+  const suffix = outcomeSuffix(vote, participation, meLens);
+  if (entry.state === VOTE_LIST_OUTCOME_STATE.HELD) return { pendingLabel: VOTE_LIST_RESULTS_PENDING_LABEL, line: suffix };
+  if (entry.state !== VOTE_LIST_OUTCOME_STATE.FINAL) return null;
+
+  const line = [entry.tally, suffix].filter((part): part is string => !!part).join(' · ');
+  return line ? { pendingLabel: null, line } : null;
+}
+
+/**
  * Primary action button of a redesigned votes-list row (#7201).
  * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
  * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Review.
@@ -251,6 +287,42 @@ export function formatVoteListDeadlineDate(ms: number | null, timeZone: string):
 export function formatVoteListBallotDate(iso: string | undefined, timeZone: string): string | null {
   const ms = Date.parse(iso ?? '');
   return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
+}
+
+/**
+ * A closed vote's `recently_closed_votes` entry (#7445), or null when it is not one: it must have ended, with a trusted closure
+ * (`voteActualClosureMs`, the rule of the Closed tab) later than `VOTE_RESULTS_READY_DAYS` before `nowMs`.
+ */
+export function toVoteRecentlyClosedSummary(vote: Vote, nowMs: number): VoteRecentlyClosedSummary | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return null;
+  const closedMs = voteActualClosureMs(vote, nowMs);
+  if (closedMs === null || closedMs <= nowMs - VOTE_RESULTS_READY_DAYS * MS_IN_DAY) return null;
+  return { uid: vote.uid, name: vote.name, closed_at: new Date(closedMs).toISOString() };
+}
+
+/** A draft's `draft_votes` entry (#7445): saved at its last change, else its creation, else unknown. */
+export function toVoteDraftSummary(vote: Vote): VoteDraftSummary {
+  // Upstream can store an unset time as year 1, which parses to a negative epoch.
+  const savedAt = [vote.last_modified_time, vote.creation_time].find((value) => Date.parse(value ?? '') > 0);
+  return { uid: vote.uid, name: vote.name, saved_at: savedAt ?? null };
+}
+
+/** Drafts and recently closed votes of the votes summary's scope (#7445), sorted for the next-step banner; uid breaks ties. */
+export function collectVoteSummaryFollowUps(votes: readonly Vote[], nowMs: number): VoteSummaryFollowUps {
+  const drafts = votes.filter((vote) => normalizePollStatus(vote.status) === PollStatus.DISABLED).map(toVoteDraftSummary);
+  const recentlyClosed = votes.flatMap((vote) => toVoteRecentlyClosedSummary(vote, nowMs) ?? []);
+  const savedMs = (draft: VoteDraftSummary): number => (draft.saved_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(draft.saved_at));
+  drafts.sort((a, b) => savedMs(a) - savedMs(b) || compareUids(a, b));
+  recentlyClosed.sort((a, b) => Date.parse(b.closed_at) - Date.parse(a.closed_at) || compareUids(a, b));
+  return { drafts, recentlyClosed };
+}
+
+/** How long ago a draft was saved (#7445): "saved today" on the viewer's local day in `timeZone`, else "saved N days ago"; null when unknown. */
+export function getVoteSavedLabel(savedAt: string | null, nowMs: number, timeZone: string): string | null {
+  const savedMs = Date.parse(savedAt ?? '');
+  if (!Number.isFinite(savedMs)) return null;
+  if (savedMs >= nowMs || getStartOfNextDayInTimezone(savedMs, timeZone) === getStartOfNextDayInTimezone(nowMs, timeZone)) return 'saved today';
+  return `saved ${formatDays(Math.max(1, Math.round((nowMs - savedMs) / MS_IN_DAY)))} ago`;
 }
 
 /** The turnout bar's quorum label, tone and marker (#6781). */
@@ -317,6 +389,20 @@ function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolea
   return null;
 }
 
+function compareUids(a: { uid: string }, b: { uid: string }): number {
+  return a.uid < b.uid ? -1 : Number(a.uid > b.uid);
+}
+
 function formatDays(days: number): string {
   return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** After-tally part of a closed row's outcome line (#6221): the viewer's own ballot in the Me lens, turnout elsewhere. */
+function outcomeSuffix(vote: Vote, participation: VoteRowParticipation, meLens: boolean): string | null {
+  if (meLens) {
+    if (vote.response_status === VoteResponseStatus.RESPONDED) return VOTE_LIST_YOU_VOTED_SUFFIX;
+    if (vote.response_status === VoteResponseStatus.AWAITING_RESPONSE) return VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX;
+    return null;
+  }
+  return participation.state === VoteRowParticipationState.PROGRESS && participation.percent !== null ? `${participation.percent}% turnout` : null;
 }

@@ -9,7 +9,7 @@ import { provideRouter } from '@angular/router';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER } from 'rxjs';
 import { beforeEach, vi } from 'vitest';
@@ -27,7 +27,7 @@ import { ImplementationTabComponent } from './implementation-tab.component';
  * A subclass with its own `@Component`, not `TestBed.overrideTemplate` on the tab: an override is
  * dropped after every test and forces the whole tab to recompile each time (about 250 ms per test),
  * while this empty template compiles once. `@Component` metadata is not inherited, so the tab's own
- * component-scoped `DialogService` is declared again.
+ * component-scoped `DialogService` and `ConfirmationService` are declared again.
  *
  * Keep DOM tests on `ImplementationTabComponent`. With no DOM, an "is absent" or "is null" query is
  * trivially true, so a test that asserts something is NOT rendered must stay on the full template.
@@ -35,7 +35,7 @@ import { ImplementationTabComponent } from './implementation-tab.component';
 @Component({
   selector: 'lfx-implementation-tab-state-only',
   template: '',
-  providers: [DialogService],
+  providers: [DialogService, ConfirmationService],
 })
 export class StateOnlyImplementationTab extends ImplementationTabComponent {}
 

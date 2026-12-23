@@ -266,9 +266,13 @@ export class UserController {
    * of the sort for this user.
    * @query projectUid - Optional project UID to filter meetings
    * @query foundation_uid - Optional foundation UID to filter meetings (OR across child projects)
+   * @query include - Optional, as on `/api/user/past-meetings`; `attendance` also sets `user_attended`
    */
   public async getUserLatestPastMeetings(req: Request, res: Response, next: NextFunction): Promise<void> {
     const projectUid = getStringQueryParam(req, 'projectUid');
+    const include = (getStringQueryParam(req, 'include') ?? '').split(',');
+    const includeArtifacts = include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS);
+    const includeAttendance = include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE);
     const foundationUidParam = req.query['foundation_uid'];
     if (!validateFoundationUidParameter(foundationUidParam, req, next, { operation: 'get_user_latest_past_meetings' })) {
       return;
@@ -278,12 +282,18 @@ export class UserController {
     const startTime = logger.startOperation(req, 'get_user_latest_past_meetings', {
       project_uid: projectUid,
       foundation_uid: foundationUid,
+      include_artifacts: includeArtifacts,
+      include_attendance: includeAttendance,
     });
 
     try {
       // No email extraction needed — the service uses req.bearerToken (via filter_grants=direct
       // server-side FGA lookup). Auth middleware has already ensured the user is authenticated.
-      const pastMeetings = await this.userService.getUserLatestPastMeetings(req, projectUid, foundationUid);
+      const pastMeetings = await this.userService.getUserLatestPastMeetings(req, projectUid, foundationUid, {
+        includeArtifacts,
+        includeAttendance,
+        email: getEffectiveEmail(req) ?? undefined,
+      });
 
       // Past meetings never surface the Zoom host key.
       pastMeetings.forEach((meeting) => stripHostKey(meeting));
@@ -297,34 +307,6 @@ export class UserController {
       // Private, revalidate-every-time — see getUserMeetings for full rationale.
       res.set('Cache-Control', 'private, no-cache');
       res.json(pastMeetings);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * GET /api/user/salesforce-id - Returns the current user's Salesforce ID
-   * Proxies GET ${API_GW_AUDIENCE}/user-service/v1/me?basic=true and returns only
-   * an object containing the profile ID in the shape `{ id: profile.ID }`.
-   * The ID field is used by downstream operations such as visa letter and travel
-   * fund applications.
-   */
-  public async getSalesforceId(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const startTime = logger.startOperation(req, 'get_salesforce_id', {});
-
-    try {
-      const profile = await this.userService.getApiGatewayProfile(req);
-
-      if (!profile.ID) {
-        throw new ServiceValidationError(
-          [{ field: 'id', message: 'Salesforce ID not found for this user', code: 'SALESFORCE_ID_NOT_FOUND' }],
-          'Salesforce ID not found'
-        );
-      }
-
-      logger.success(req, 'get_salesforce_id', startTime, {});
-
-      res.json({ id: profile.ID });
     } catch (error) {
       next(error);
     }

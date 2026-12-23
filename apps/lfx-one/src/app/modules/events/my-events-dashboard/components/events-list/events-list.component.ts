@@ -37,6 +37,8 @@ export class EventsListComponent {
   private readonly statsUpcomingRegisteredLoading = signal(true);
   private readonly statsPastLoading = signal(true);
 
+  private readonly hasListedUpcomingRows = signal(false);
+
   protected readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   protected readonly pastEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
 
@@ -57,6 +59,13 @@ export class EventsListComponent {
   public readonly registeredCount = computed(() => this.statsUpcomingRegistered()?.total ?? 0);
   public readonly attendedCount = computed(() => this.statsPast().total);
   public readonly nextEventName = computed(() => this.statsUpcomingRegistered()?.data[0]?.name ?? '');
+  /**
+   * True only once the count has loaded as zero; a loading or failed count never claims the user has none. The count is read once,
+   * so any row the upcoming list has returned overrides it for good, including after a filter that matches nothing.
+   */
+  public readonly hasNoUpcomingRegistrations = computed(
+    () => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0 && !this.hasListedUpcomingRows()
+  );
   public readonly tabCounts = computed(() => ({
     upcoming: this.registeredCount(),
     past: this.statsPast().total,
@@ -73,7 +82,7 @@ export class EventsListComponent {
     const tab = this.activeTab();
     const hasFilters = !!(this.foundation() || this.searchQuery() || this.role() || this.status());
     if (hasFilters) return true;
-    if (tab === 'upcoming') return this.upcomingEventsLoading() || this.upcomingEvents().data.length > 0;
+    if (tab === 'upcoming') return !this.hasNoUpcomingRegistrations() && (this.upcomingEventsLoading() || this.upcomingEvents().data.length > 0);
     if (tab === 'past') return this.pastEventsLoading() || this.pastEvents().data.length > 0;
     // For visa-letters / travel-funding tabs — delegate to the rendered request list
     return this.requestListRef()?.hasData() ?? true;
@@ -150,7 +159,7 @@ export class EventsListComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail: 'Failed to load registration totals. Upcoming defaults to My Registrations.',
+            detail: 'Failed to load registration totals.',
           });
           return of(null);
         }),
@@ -197,6 +206,9 @@ export class EventsListComponent {
         tap(() => loadingSignal.set(true)),
         switchMap(({ offset, pageSize, projectName, searchQuery, role, status, sortField, sortOrder, registeredOnly }) =>
           this.eventsService.getMyEvents({ isPast, offset, pageSize, projectName, searchQuery, role, status, sortField, sortOrder, registeredOnly }).pipe(
+            tap(({ data }) => {
+              if (!isPast && data.length > 0) this.hasListedUpcomingRows.set(true);
+            }),
             catchError(() => {
               this.messageService.add({
                 severity: 'error',

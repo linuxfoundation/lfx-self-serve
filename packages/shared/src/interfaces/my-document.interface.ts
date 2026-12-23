@@ -52,11 +52,73 @@ export interface GroupsIOArtifactQueryResult {
   download_url?: string;
   media_type?: string;
   last_posted_at?: string;
+  /** Groups.io IDs of the messages that carried this artifact; each is the `message_id` of a `groupsio_mailing_list_message`. */
+  message_ids?: number[];
+  /** Groups.io ID of the most recent message that carried this artifact. */
+  last_posted_message_id?: number;
   created_at: string;
   /** Last change in LFX (a rename, for instance); used to tell whether a rename made on this page is newer than the fetched row. */
   updated_at?: string;
   /** Set when the artifact was soft deleted in LFX. Soft-deleted artifacts stay indexed, so lists must skip them. */
   deleted_at?: string;
+}
+
+/** Raw shape returned by query service for `groupsio_mailing_list_message` resource type */
+export interface GroupsIOMessageQueryResult {
+  message_id: string;
+  group_id?: number;
+  subject?: string;
+  sender_name?: string;
+  /** Position of the message within its group; the number in the Groups.io message URL. */
+  msg_num?: number;
+  /** Groups.io host of the list, e.g. `groups.io`; a custom domain for lists hosted on one. */
+  group_domain?: string;
+  /** Groups.io group name of the list; a subgroup is `parent+subgroup`. */
+  group_name?: string;
+  /** When the email was sent (RFC3339). */
+  created_at?: string;
+}
+
+/** The email an emailed file arrived in. Every field is optional: the message record can lag the artifact. */
+export interface MailingListMaterialEmail {
+  subject?: string;
+  sender_name?: string;
+  /** When the email was sent (RFC3339). */
+  sent_at?: string;
+  /** Link to the message on Groups.io; readable only by people who can read that list there. */
+  url?: string;
+}
+
+/**
+ * A file or link emailed to a governing board's mailing list, shown with the meeting occurrence it arrived for.
+ * It is a read-time view of a `groupsio_artifact`, not a copy: deleting the artifact removes it here.
+ */
+export interface MailingListMeetingMaterial {
+  artifact_id: string;
+  name: string;
+  type: 'file' | 'link';
+  /** Where to open the file or link. */
+  url?: string;
+  media_type?: string;
+  /** Title of the mailing list it was sent to. */
+  mailing_list_name?: string;
+  /** When it was emailed (RFC3339), the time the window rule used. */
+  received_at: string;
+  email?: MailingListMaterialEmail;
+}
+
+/** The materials of one meeting occurrence, and how many more were left out by the display limit. */
+export interface MailingListMeetingMaterials {
+  materials: MailingListMeetingMaterial[];
+  omitted_count: number;
+}
+
+/** Which of an artifact's emails put it in a meeting's window. */
+export interface MailingListArtifactMatch {
+  /** When that email was received (RFC3339). */
+  received_at: string;
+  /** Whether it is the latest send of the artifact rather than its first. */
+  latest_send: boolean;
 }
 
 /** Raw shape returned by query service for `v1_meeting_registrant` resource type */
@@ -195,4 +257,55 @@ export interface DocumentSourceLink {
 export interface MyDocumentTableRow extends MyDocumentItem {
   /** Null when the row has no named source to open, or the table is already on that group's page. */
   sourceLink: DocumentSourceLink | null;
+}
+
+/** What a document row's main action does: open a folder, open a URL, download, or preview a summary. */
+export type DocumentPrimaryActionKind = 'folder' | 'open' | 'download' | 'preview';
+
+/** The first item of a document row's "…" menu. */
+export interface DocumentPrimaryAction {
+  kind: DocumentPrimaryActionKind;
+  label: string;
+  icon: string;
+  /** True for a summary with no text to preview yet. */
+  disabled: boolean;
+}
+
+/** Row of the redesigned group Documents table, precomputed for the template. */
+export interface GroupDocumentRow extends Record<string, unknown> {
+  id: string;
+  doc: MyDocumentItem;
+  icon: string;
+  iconClass: string;
+  /** A link's URL or a folder's item count; empty for none. */
+  detail: string;
+  sourceLink: DocumentSourceLink | null;
+  /** Source tag; null for folders. */
+  sourceLabel: string | null;
+  /** Recording, transcript or summary, shown beside the "Meeting" source; null otherwise. */
+  kindLabel: string | null;
+  sharedBy: string;
+  primary: DocumentPrimaryAction | null;
+  /** Rename and Delete are offered. */
+  manageable: boolean;
+  /** "Move to…" is offered. */
+  movable: boolean;
+}
+
+/** The span of time, `from` exclusive and `to` inclusive, whose emailed files belong to one meeting occurrence. */
+export interface MailingListMaterialsWindow {
+  from: number;
+  to: number;
+}
+
+/** What the mailing-list materials section reads: a past meeting, or one occurrence of a scheduled meeting. */
+export interface MailingListMaterialsSource {
+  pastMeetingId?: string;
+  meetingId?: string;
+  occurrenceId?: string;
+}
+
+/** One emailed material as the section renders it, with its icon resolved once instead of in the template. */
+export interface MailingListMaterialRow extends MailingListMeetingMaterial {
+  icon: string;
 }

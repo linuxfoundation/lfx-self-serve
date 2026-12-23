@@ -18,6 +18,7 @@ import { BehaviorSubject, NEVER, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../../meeting-composer-form.service';
+import { ComposerGroupPickerComponent } from './composer-group-picker.component';
 import { ComposerGuestsRedesignComponent } from './composer-guests-redesign.component';
 
 describe('ComposerGuestsRedesignComponent', () => {
@@ -107,13 +108,22 @@ describe('ComposerGuestsRedesignComponent', () => {
 
   it('shows the empty list with the search, its hint and the actions', () => {
     expect(fixture.nativeElement.querySelector('#composer-guest-search')?.getAttribute('aria-label')).toBe('Search and add guests');
-    expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
+    expect(text('composer-guests-input-hint')).toBe(
+      'Searches people in meetings you can see, by name, LF username or email. Select people, or type/paste emails separated by commas.'
+    );
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('ui-tab-count-people')).toBe('0');
     // Filling the row keeps the tab list from overflowing into a scrollbar.
     expect(Array.from(el('composer-guests-tabs')?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
+  });
+
+  it("gives the group picker the draft's project, not the globally active one", () => {
+    const picker = fixture.debugElement.query(By.directive(ComposerGroupPickerComponent)).componentInstance as ComposerGroupPickerComponent;
+
+    expect(picker.projectUid()).toBe(formService.effectiveProjectUid());
+    expect(picker.projectUid()).toBe('project-1');
   });
 
   it('opens the manual guest dialog from Add manually', () => {

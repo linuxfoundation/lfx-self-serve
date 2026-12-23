@@ -19,6 +19,25 @@ const {
   unenforceGithubRepository,
   updateGithubOrganizationConfig,
   disassociateGithubOrganization,
+  listGitlabGroups,
+  addGitlabGroup,
+  listGerritInstances,
+  unlinkGerritInstance,
+  setGitlabRepositoriesEnforced,
+  updateGitlabGroupConfig,
+  disassociateGitlabGroup,
+  listIclaSignatures,
+  invalidateIcla,
+  getIclaSignedDocument,
+  getIclaSignedPdfsZip,
+  getIclaSignaturesCsv,
+  listCclaSignatures,
+  listCclaContributors,
+  getCclaSignedDocument,
+  getCclaSignedPdfsZip,
+  getCclaSignaturesCsv,
+  getCclaContributorsCsv,
+  requireLfStaff,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -35,6 +54,25 @@ const {
   unenforceGithubRepository: vi.fn(),
   updateGithubOrganizationConfig: vi.fn(),
   disassociateGithubOrganization: vi.fn(),
+  listGitlabGroups: vi.fn(),
+  addGitlabGroup: vi.fn(),
+  listGerritInstances: vi.fn(),
+  unlinkGerritInstance: vi.fn(),
+  setGitlabRepositoriesEnforced: vi.fn(),
+  updateGitlabGroupConfig: vi.fn(),
+  disassociateGitlabGroup: vi.fn(),
+  listIclaSignatures: vi.fn(),
+  invalidateIcla: vi.fn(),
+  getIclaSignedDocument: vi.fn(),
+  getIclaSignedPdfsZip: vi.fn(),
+  getIclaSignaturesCsv: vi.fn(),
+  listCclaSignatures: vi.fn(),
+  listCclaContributors: vi.fn(),
+  getCclaSignedDocument: vi.fn(),
+  getCclaSignedPdfsZip: vi.fn(),
+  getCclaSignaturesCsv: vi.fn(),
+  getCclaContributorsCsv: vi.fn(),
+  requireLfStaff: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -54,6 +92,25 @@ vi.mock('../services/project-cla.service', () => ({
     public unenforceGithubRepository = unenforceGithubRepository;
     public updateGithubOrganizationConfig = updateGithubOrganizationConfig;
     public disassociateGithubOrganization = disassociateGithubOrganization;
+    public listGitlabGroups = listGitlabGroups;
+    public addGitlabGroup = addGitlabGroup;
+    public listGerritInstances = listGerritInstances;
+    public unlinkGerritInstance = unlinkGerritInstance;
+    public setGitlabRepositoriesEnforced = setGitlabRepositoriesEnforced;
+    public updateGitlabGroupConfig = updateGitlabGroupConfig;
+    public disassociateGitlabGroup = disassociateGitlabGroup;
+    public listIclaSignatures = listIclaSignatures;
+    public invalidateIcla = invalidateIcla;
+    public getIclaSignedDocument = getIclaSignedDocument;
+    public getIclaSignedPdfsZip = getIclaSignedPdfsZip;
+    public getIclaSignaturesCsv = getIclaSignaturesCsv;
+    public listCclaSignatures = listCclaSignatures;
+    public listCclaContributors = listCclaContributors;
+    public getCclaSignedDocument = getCclaSignedDocument;
+    public getCclaSignedPdfsZip = getCclaSignedPdfsZip;
+    public getCclaSignaturesCsv = getCclaSignaturesCsv;
+    public getCclaContributorsCsv = getCclaContributorsCsv;
+    public requireLfStaff = requireLfStaff;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -70,7 +127,17 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
-import type { ProjectClaAccess, ProjectClaGroup, ProjectClaGroupDetail, ProjectClaPermissions, ProjectGithubOrganization } from '@lfx-one/shared/interfaces';
+import type {
+  ProjectCclaContributor,
+  ProjectCclaSignature,
+  ProjectClaAccess,
+  ProjectClaGroup,
+  ProjectClaGroupDetail,
+  ProjectClaPermissions,
+  ProjectGithubOrganization,
+  ProjectGitlabGroup,
+  ProjectIclaSignature,
+} from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -119,6 +186,22 @@ const ORGANIZATION: ProjectGithubOrganization = {
 
 const REPOSITORY_ID = '00000000-0000-4000-8000-0000000000f1';
 
+const GITLAB_GROUP: ProjectGitlabGroup = {
+  groupId: 101,
+  fullPath: 'synthetic-group/sub',
+  url: 'https://gitlab.com/synthetic-group/sub',
+  installed: false,
+  connectionStatus: 'no_connection',
+  autoEnabled: false,
+  branchProtectionEnabled: false,
+  repositoryCount: 0,
+  ownedByProject: true,
+  installUrl: null,
+  repositories: [],
+  autoEnabledClaGroupId: '',
+  autoEnabledClaGroupName: '',
+};
+
 const ACCESS: ProjectClaAccess = {
   projectUid: PROJECT_UID,
   permissions: { ...(Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions), claGroupView: true },
@@ -153,6 +236,55 @@ async function call(path: string, method = 'GET', projectUid = PROJECT_UID, payl
   return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
+const GERRIT_ID = '00000000-0000-4000-8000-0000000000e1';
+const GERRIT_INSTANCE = {
+  gerritId: GERRIT_ID,
+  name: 'Synthetic Gerrit',
+  url: 'https://gerrit.example.org',
+  ownedByProject: true,
+  repositoriesReadable: true,
+  repositories: [{ name: 'synthetic/core', claEnabled: true }],
+};
+
+const SIGNATURE_ID = '00000000-0000-4000-8000-0000000000d1';
+const USER_ID = '00000000-0000-4000-8000-0000000000b1';
+const ICLA_SIGNATURE: ProjectIclaSignature = {
+  signatureId: SIGNATURE_ID,
+  userId: USER_ID,
+  lfUsername: 'contributor',
+  githubUsername: 'contributor-gh',
+  gitlabUsername: '',
+  name: 'Sample Contributor',
+  docusignName: 'S. Contributor',
+  email: 'contributor@example.org',
+  signedOn: '2026-03-01T10:00:00Z',
+  status: 'active',
+  invalidatedAt: null,
+  invalidatedBy: null,
+  invalidationReason: null,
+};
+
+const CCLA_SIGNATURE_ID = '00000000-0000-4000-8000-0000000000e2';
+const COMPANY_ID = '00000000-0000-4000-8000-0000000000f1';
+const CCLA_NEXT_KEY = 'eyJzaWduYXR1cmVfaWQiOnsiUyI6ImFiYyJ9fQ==';
+const CCLA_SIGNATURE: ProjectCclaSignature = {
+  signatureId: CCLA_SIGNATURE_ID,
+  companyId: COMPANY_ID,
+  companyName: 'Example Corp',
+  signedOn: '2026-05-02T09:10:00Z',
+  managers: [{ name: 'Sample Manager', lfUsername: 'manager', email: 'manager@example.org' }],
+  approvalCriteria: [{ kind: 'domain', value: 'example.org' }],
+};
+const CCLA_CONTRIBUTOR: ProjectCclaContributor = {
+  signatureId: '00000000-0000-4000-8000-0000000000e3',
+  name: 'Sample Contributor',
+  lfUsername: 'contributor',
+  githubUsername: 'contributor-gh',
+  gitlabUsername: '',
+  email: 'contributor@example.org',
+  signedOn: '2026-05-04T11:00:00Z',
+};
+
 describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -171,6 +303,25 @@ describe('project lens EasyCLA routes (#6709)', () => {
     unenforceGithubRepository.mockResolvedValue(undefined);
     updateGithubOrganizationConfig.mockResolvedValue(undefined);
     disassociateGithubOrganization.mockResolvedValue(undefined);
+    listGitlabGroups.mockResolvedValue([GITLAB_GROUP]);
+    addGitlabGroup.mockResolvedValue(GITLAB_GROUP);
+    listGerritInstances.mockResolvedValue([GERRIT_INSTANCE]);
+    unlinkGerritInstance.mockResolvedValue(undefined);
+    setGitlabRepositoriesEnforced.mockResolvedValue(undefined);
+    updateGitlabGroupConfig.mockResolvedValue(undefined);
+    disassociateGitlabGroup.mockResolvedValue(undefined);
+    listIclaSignatures.mockResolvedValue({ signatures: [ICLA_SIGNATURE], nextKey: null });
+    invalidateIcla.mockResolvedValue(undefined);
+    getIclaSignedDocument.mockResolvedValue({ url: 'https://files.example.org/icla-signed.pdf' });
+    getIclaSignedPdfsZip.mockResolvedValue({ url: 'https://files.example.org/icla.zip' });
+    getIclaSignaturesCsv.mockResolvedValue(Buffer.from('name,email\n'));
+    listCclaSignatures.mockResolvedValue({ signatures: [CCLA_SIGNATURE], nextKey: null });
+    listCclaContributors.mockResolvedValue({ contributors: [CCLA_CONTRIBUTOR], truncated: false });
+    getCclaSignedDocument.mockResolvedValue({ url: 'https://files.example.org/ccla-signed.pdf' });
+    getCclaSignedPdfsZip.mockResolvedValue({ url: 'https://files.example.org/ccla.zip' });
+    getCclaSignaturesCsv.mockResolvedValue(Buffer.from('company\n'));
+    getCclaContributorsCsv.mockResolvedValue(Buffer.from('name,email\n'));
+    requireLfStaff.mockResolvedValue(undefined);
   });
 
   describe('feature flag (#6710)', () => {
@@ -180,6 +331,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, '/cla-groups'],
         [method, `/cla-groups/${GROUP_ID}`],
         [method, '/github/organizations'],
+        [method, '/gitlab/groups'],
       ])
     )('answers EASYCLA_PROJECT_LENS_DISABLED to %s %s while the flag is off, before any lookup', async (method, path) => {
       isFlagEnabled.mockResolvedValue(false);
@@ -317,17 +469,27 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, `/github/repositories/${REPOSITORY_ID}`],
         [method, `/cla-groups/${GROUP_ID}/github/repositories`],
         [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
+        [method, '/gitlab/groups'],
+        [method, '/gitlab/groups?fullPath=synthetic-group'],
+        [method, `/cla-groups/${GROUP_ID}/gitlab/repositories`],
+        [method, `/cla-groups/${GROUP_ID}/gitlab/groups/101/config`],
+        [method, `/cla-groups/${GROUP_ID}/icla/users/${USER_ID}/invalidate`],
       ])
     )('refuses %s %s before the project lookup', async (method, path) => {
-      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org' });
+      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org', groupUrl: 'https://gitlab.com/synthetic-group' });
 
       expect(status).toBe(403);
       expect(body['code']).toBe('IMPERSONATION_READ_ONLY');
       expect(resolveProjectSfid).not.toHaveBeenCalled();
       expect(addGithubOrganization).not.toHaveBeenCalled();
+      expect(addGitlabGroup).not.toHaveBeenCalled();
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
+      expect(invalidateIcla).not.toHaveBeenCalled();
     });
 
-    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations'])('still serves reads on %s', async (path) => {
+    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations', '/gitlab/groups'])('still serves reads on %s', async (path) => {
       const { status } = await call(path);
       expect(status).toBe(200);
     });
@@ -443,6 +605,342 @@ describe('project lens EasyCLA routes (#6709)', () => {
     });
   });
 
+  describe('GitLab groups (#6712)', () => {
+    it('lists the project’s GitLab groups for its Salesforce id', async () => {
+      const { status, body } = await call('/gitlab/groups');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, groups: [GITLAB_GROUP] });
+      expect(listGitlabGroups).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+    });
+
+    it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking EasyCLA', async () => {
+      resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+      const { status, body } = await call('/gitlab/groups');
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+      expect(listGitlabGroups).not.toHaveBeenCalled();
+    });
+
+    it('connects the group by its full path and answers 201 with it', async () => {
+      const { status, body } = await call('/gitlab/groups', 'POST', PROJECT_UID, { groupUrl: ' https://gitlab.com/synthetic-group/sub/ ' });
+
+      expect(status).toBe(201);
+      expect(body).toEqual(GITLAB_GROUP);
+      expect(addGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-group/sub');
+    });
+
+    it.each([
+      ['no URL', {}],
+      ['a URL that is not a string', { groupUrl: 42 }],
+      ['a URL on another host', { groupUrl: 'https://example.org/synthetic-group' }],
+      ['a URL with no group', { groupUrl: 'https://gitlab.com/' }],
+      ['a bare path', { groupUrl: 'synthetic-group' }],
+    ])('rejects %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call('/gitlab/groups', 'POST', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(addGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('relays EasyCLA’s rejection of the group', async () => {
+      addGitlabGroup.mockRejectedValue(new MicroserviceError('rejected', 409, PROJECT_CLA_ERROR_CODES.rejected));
+
+      const { status, body } = await call('/gitlab/groups', 'POST', PROJECT_UID, { groupUrl: 'https://gitlab.com/synthetic-group' });
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+  });
+
+  describe('Gerrit instances (#7435)', () => {
+    it("lists the CLA Group's Gerrit instances", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, instances: [GERRIT_INSTANCE] });
+      expect(listGerritInstances).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID);
+    });
+
+    it('unlinks an instance by its EasyCLA id', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(unlinkGerritInstance).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, GERRIT_ID);
+    });
+
+    it('rejects a Gerrit id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/not-a-uuid`, 'DELETE');
+
+      expect(status).toBe(400);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
+    });
+
+    it('refuses to unlink while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(403);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ICLA signatures (#6713)', () => {
+    const SIGNATURES = `/cla-groups/${GROUP_ID}/icla/signatures`;
+
+    it('lists a page of ICLA signatures with the next key', async () => {
+      listIclaSignatures.mockResolvedValue({ signatures: [ICLA_SIGNATURE], nextKey: SIGNATURE_ID });
+
+      const { status, body } = await call(SIGNATURES);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [ICLA_SIGNATURE], nextKey: SIGNATURE_ID });
+      expect(listIclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, {});
+    });
+
+    it('passes a trimmed search term and the next key through', async () => {
+      await call(`${SIGNATURES}?searchTerm=${encodeURIComponent('  contributor@example.org ')}&nextKey=${SIGNATURE_ID}`);
+
+      expect(listIclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, {
+        searchTerm: 'contributor@example.org',
+        nextKey: SIGNATURE_ID,
+      });
+    });
+
+    it('drops a blank search term', async () => {
+      await call(`${SIGNATURES}?searchTerm=%20%20`);
+
+      expect(listIclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, {});
+    });
+
+    it.each([
+      ['a next key that is not a UUID', '?nextKey=not-a-uuid'],
+      ['a repeated search term', '?searchTerm=a&searchTerm=b'],
+      ['a search term over 100 characters', `?searchTerm=${'a'.repeat(101)}`],
+    ])('rejects %s without asking EasyCLA', async (_label, query) => {
+      const { status } = await call(`${SIGNATURES}${query}`);
+
+      expect(status).toBe(400);
+      expect(listIclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it('relays a 403 from the service rather than an empty list', async () => {
+      listIclaSignatures.mockRejectedValue(new MicroserviceError('forbidden', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(SIGNATURES);
+
+      expect(status).toBe(403);
+    });
+
+    it('invalidates an ICLA with the trimmed reason', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/icla/users/${USER_ID}/invalidate`, 'PUT', PROJECT_UID, {
+        reason: '  Covered by the company CCLA  ',
+        note: 'ignored',
+      });
+
+      expect(status).toBe(204);
+      expect(invalidateIcla).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, USER_ID, 'Covered by the company CCLA');
+    });
+
+    it.each([
+      ['a missing reason', {}],
+      ['a reason under 5 characters', { reason: 'Typo' }],
+      ['a reason over 500 characters', { reason: 'a'.repeat(501) }],
+      ['a reason that is not a string', { reason: ['Covered by the company CCLA'] }],
+    ])('rejects %s without asking EasyCLA', async (_label, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/icla/users/${USER_ID}/invalidate`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(invalidateIcla).not.toHaveBeenCalled();
+    });
+
+    it('rejects a user id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/icla/users/not-a-uuid/invalidate`, 'PUT', PROJECT_UID, { reason: 'Covered by the company CCLA' });
+
+      expect(status).toBe(400);
+      expect(invalidateIcla).not.toHaveBeenCalled();
+    });
+
+    it('refuses an ICLA route on a CLA Group outside the project', async () => {
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}/icla/signatures`);
+
+      expect(status).toBe(404);
+      expect(listIclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it("returns a signed ICLA's download link", async () => {
+      const { status, body } = await call(`${SIGNATURES}/${SIGNATURE_ID}/document`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
+      expect(getIclaSignedDocument).toHaveBeenCalledWith(expect.anything(), GROUP_ID, SIGNATURE_ID);
+    });
+
+    it('rejects a signature id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`${SIGNATURES}/not-a-uuid/document`);
+
+      expect(status).toBe(400);
+      expect(getIclaSignedDocument).not.toHaveBeenCalled();
+    });
+
+    it("returns the signed PDFs zip link for the route's CLA Group", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/icla/pdfs`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/icla.zip' });
+      expect(getIclaSignedPdfsZip).toHaveBeenCalledWith(expect.anything(), GROUP_ID);
+    });
+
+    it('serves the CSV export as an attachment named after the CLA Group', async () => {
+      const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla/cla-groups/${GROUP_ID}/icla/csv`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/csv');
+      expect(response.headers.get('content-disposition')).toContain('filename="Synthetic CLA Group ICLA signatures.csv"');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe('name,email\n');
+      expect(getIclaSignaturesCsv).toHaveBeenCalledWith(expect.anything(), GROUP_ID);
+    });
+
+    it.each([
+      ['the signed document', `/cla-groups/${GROUP_ID}/icla/signatures/${SIGNATURE_ID}/document`],
+      ['the signed PDFs zip', `/cla-groups/${GROUP_ID}/icla/pdfs`],
+      ['the CSV export', `/cla-groups/${GROUP_ID}/icla/csv`],
+    ])('answers 403 for %s to a caller who is not LF staff, before the CLA Group lookup', async (_label, path) => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(path);
+
+      expect(status).toBe(403);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(getIclaSignedDocument).not.toHaveBeenCalled();
+      expect(getIclaSignedPdfsZip).not.toHaveBeenCalled();
+      expect(getIclaSignaturesCsv).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('CCLA signatures (#7760)', () => {
+    const SIGNATURES = `/cla-groups/${GROUP_ID}/ccla/signatures`;
+    const CONTRIBUTORS = `/cla-groups/${GROUP_ID}/ccla/companies/${COMPANY_ID}/contributors`;
+
+    it('lists a page of CCLA signatures with the next key', async () => {
+      listCclaSignatures.mockResolvedValue({ signatures: [CCLA_SIGNATURE], nextKey: CCLA_NEXT_KEY });
+
+      const { status, body } = await call(SIGNATURES);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [CCLA_SIGNATURE], nextKey: CCLA_NEXT_KEY });
+      expect(listCclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, {});
+    });
+
+    it('passes a trimmed search term and a base64 next key through, + and / intact', async () => {
+      await call(`${SIGNATURES}?searchTerm=${encodeURIComponent('  Example Corp ')}&nextKey=${encodeURIComponent('ab+cd/ef==')}`);
+
+      expect(listCclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' });
+    });
+
+    it.each([
+      ['a next key that is not base64', '?nextKey=not%20base64'],
+      ['a next key over 2048 characters', `?nextKey=${'a'.repeat(2049)}`],
+      ['a repeated next key', '?nextKey=abc&nextKey=def'],
+      ['a repeated search term', '?searchTerm=a&searchTerm=b'],
+      ['a search term over 100 characters', `?searchTerm=${'a'.repeat(101)}`],
+    ])('rejects %s without asking EasyCLA', async (_label, query) => {
+      const { status } = await call(`${SIGNATURES}${query}`);
+
+      expect(status).toBe(400);
+      expect(listCclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it('refuses a CCLA route on a CLA Group outside the project', async () => {
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}/ccla/signatures`);
+
+      expect(status).toBe(404);
+      expect(listCclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it("lists a company's approved contributors", async () => {
+      const { status, body } = await call(CONTRIBUTORS);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, companyId: COMPANY_ID, contributors: [CCLA_CONTRIBUTOR], truncated: false });
+      expect(listCclaContributors).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, COMPANY_ID);
+    });
+
+    it('rejects a company id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/ccla/companies/not-a-uuid/contributors`);
+
+      expect(status).toBe(400);
+      expect(listCclaContributors).not.toHaveBeenCalled();
+    });
+
+    it('relays a 403 from the service rather than an empty list', async () => {
+      listCclaContributors.mockRejectedValue(new MicroserviceError('forbidden', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(CONTRIBUTORS);
+
+      expect(status).toBe(403);
+    });
+
+    it("returns a signed CCLA's download link", async () => {
+      const { status, body } = await call(`${SIGNATURES}/${CCLA_SIGNATURE_ID}/document`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/ccla-signed.pdf' });
+      expect(getCclaSignedDocument).toHaveBeenCalledWith(expect.anything(), GROUP_ID, CCLA_SIGNATURE_ID);
+    });
+
+    it("returns the signed CCLA PDFs zip link for the route's CLA Group", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/ccla/pdfs`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/ccla.zip' });
+      expect(getCclaSignedPdfsZip).toHaveBeenCalledWith(expect.anything(), GROUP_ID);
+    });
+
+    it.each([
+      [`/cla-groups/${GROUP_ID}/ccla/csv`, 'Synthetic CLA Group CCLA signatures.csv', 'company\n'],
+      [`${CONTRIBUTORS}/csv`, 'Synthetic CLA Group CCLA contributors.csv', 'name,email\n'],
+    ])('serves %s as an attachment named after the CLA Group', async (path, fileName, text) => {
+      const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla${path}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/csv');
+      expect(response.headers.get('content-disposition')).toContain(`filename="${fileName}"`);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe(text);
+    });
+
+    it.each([
+      ['the signed document', `${SIGNATURES}/${CCLA_SIGNATURE_ID}/document`],
+      ['the signed PDFs zip', `/cla-groups/${GROUP_ID}/ccla/pdfs`],
+      ['the CSV export', `/cla-groups/${GROUP_ID}/ccla/csv`],
+      ['the contributors CSV', `${CONTRIBUTORS}/csv`],
+    ])('answers 403 for %s to a caller who is not LF staff, before the CLA Group lookup', async (_label, path) => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(path);
+
+      expect(status).toBe(403);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(getCclaSignedDocument).not.toHaveBeenCalled();
+      expect(getCclaSignedPdfsZip).not.toHaveBeenCalled();
+      expect(getCclaSignaturesCsv).not.toHaveBeenCalled();
+      expect(getCclaContributorsCsv).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for the LF staff role on the list or the contributors', async () => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      expect((await call(SIGNATURES)).status).toBe(200);
+      expect((await call(CONTRIBUTORS)).status).toBe(200);
+    });
+  });
+
   describe('GitHub repositories and organization writes (#6711)', () => {
     it('enforces repositories for the canonical CLA Group id, deduplicating the ids', async () => {
       const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/github/repositories`, 'POST', PROJECT_UID, {
@@ -536,6 +1034,121 @@ describe('project lens EasyCLA routes (#6709)', () => {
       disassociateGithubOrganization.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
 
       const { status, body } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);
+    });
+  });
+
+  describe('GitLab repository and group writes (#7436)', () => {
+    const REPOSITORIES = `/cla-groups/${GROUP_ID}/gitlab/repositories`;
+
+    it.each([true, false])('sets enforcement to %s for the canonical CLA Group id, deduplicating the ids', async (enforced) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/gitlab/repositories`, 'PUT', PROJECT_UID, {
+        gitlabIds: ['7', '8', '7'],
+        enforced,
+      });
+
+      expect(status).toBe(204);
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, ['7', '8'], enforced);
+    });
+
+    it.each([
+      ['a missing enforced flag', { gitlabIds: ['7'] }],
+      ['a string enforced flag', { gitlabIds: ['7'], enforced: 'true' }],
+      ['no ids', { gitlabIds: [], enforced: true }],
+      ['ids that are not a list', { gitlabIds: '7', enforced: true }],
+      ['an id that is not digits', { gitlabIds: ['7', 'abc'], enforced: true }],
+      ['a numeric id', { gitlabIds: [7], enforced: true }],
+      ['a zero id', { gitlabIds: ['0'], enforced: true }],
+      ['too many ids', { gitlabIds: Array.from({ length: 501 }, (_, index) => String(index + 1)), enforced: true }],
+    ])('rejects an enforcement change with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(REPOSITORIES, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+    });
+
+    it('refuses an enforcement change for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status, body } = await call(REPOSITORIES, 'PUT', PROJECT_UID, { gitlabIds: ['7'], enforced: true });
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+    });
+
+    it('relays a refusal for a locked repository', async () => {
+      setGitlabRepositoriesEnforced.mockRejectedValue(new MicroserviceError('locked', 409, PROJECT_CLA_ERROR_CODES.rejected));
+
+      const { status, body } = await call(REPOSITORIES, 'PUT', PROJECT_UID, { gitlabIds: ['7'], enforced: true });
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+
+    it('saves group settings for the CLA Group by GitLab group id', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/101/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(204);
+      expect(updateGitlabGroupConfig).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 101, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+    });
+
+    it.each([
+      ['a missing flag', '101', { autoEnabled: true }],
+      ['a string flag', '101', { autoEnabled: 'true', branchProtectionEnabled: false }],
+      ['a group id that is not digits', 'abc', { autoEnabled: true, branchProtectionEnabled: false }],
+      ['a zero group id', '0', { autoEnabled: true, branchProtectionEnabled: false }],
+    ])('rejects group settings with %s without asking EasyCLA', async (_case, groupId, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/${groupId}/config`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+    });
+
+    it('refuses group settings for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/101/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(404);
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+    });
+
+    it('disassociates a group by its full path', async () => {
+      const { status } = await call(`/gitlab/groups?fullPath=${encodeURIComponent('synthetic-group/sub')}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-group/sub');
+    });
+
+    it.each([
+      ['no full path', '/gitlab/groups'],
+      ['an empty full path', '/gitlab/groups?fullPath='],
+      ['a padded full path', `/gitlab/groups?fullPath=${encodeURIComponent(' synthetic-group ')}`],
+      ['a repeated full path', '/gitlab/groups?fullPath=synthetic-group&fullPath=other-group'],
+      ['an overlong full path', `/gitlab/groups?fullPath=${'a'.repeat(256)}`],
+    ])('rejects %s without asking EasyCLA', async (_, path) => {
+      const { status } = await call(path, 'DELETE');
+
+      expect(status).toBe(400);
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('relays the refusal while repositories are still enforced', async () => {
+      disassociateGitlabGroup.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
+
+      const { status, body } = await call('/gitlab/groups?fullPath=synthetic-group', 'DELETE');
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);

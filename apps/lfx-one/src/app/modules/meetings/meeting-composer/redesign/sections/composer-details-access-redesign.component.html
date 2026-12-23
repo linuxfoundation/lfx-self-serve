@@ -137,9 +137,14 @@
       } @else {
         <lfx-ui-combobox
           ariaLabel="Meeting organizer"
-          placeholder="Search for a user…"
-          emptyText="No people match"
+          [placeholder]="organizerPlaceholder"
+          [hint]="organizerGroupsHelp"
+          [emptyText]="organizerEmptyText()"
+          [emptyHint]="organizerEmptyHint()"
+          [echoQueryInEmpty]="!organizerTooShort()"
+          [maskEmpty]="true"
           [serverSearch]="true"
+          [reportDroppedQuery]="true"
           [loading]="organizerLoading()"
           (queryChange)="organizerQuery.set($event)"
           (valueChange)="pickOrganizer($event)"
@@ -151,6 +156,16 @@
                 <span class="flex min-w-0 flex-col">
                   <span class="truncate text-sm font-medium text-gray-900">{{ user | fullName }}</span>
                   <span class="truncate text-xs font-normal text-gray-500" [attr.title]="user.email">{{ user.email }}</span>
+                  @if (user.lfAccount) {
+                    <lfx-lf-account-badge class="self-start" [attr.data-testid]="'composer-organizer-option-lf-account-' + user.uid" />
+                  } @else {
+                    <span
+                      class="truncate text-xs font-normal text-gray-500"
+                      [attr.title]="unlinkedNote"
+                      [attr.data-testid]="'composer-organizer-option-unlinked-' + user.uid">
+                      {{ unlinkedNote }}
+                    </span>
+                  }
                 </span>
               </span>
             </lfx-ui-option>

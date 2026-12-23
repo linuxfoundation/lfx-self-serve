@@ -18,13 +18,15 @@ import {
   RECURRENCE_WEEKLY_ORDINALS,
   SURVEY_COLOR,
   VOTE_COLOR,
+  ZOOM_EXPIRY_REFUSAL_MARKER,
 } from '../constants';
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
 import { PollStatus } from '../enums/poll.enum';
-import { isSameOccurrenceId, selectApplicableRsvp } from './rsvp-calculator.util';
+import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
+  GuestWithoutGroup,
   BuildMeetingOccurrenceRouteOptions,
   CalendarColor,
   CardSelectorOption,
@@ -1277,6 +1279,52 @@ export function getApplicableMeetingRsvp(meeting: Meeting | null | undefined): M
 }
 
 /**
+ * The SEQUENCE of the newest invite that asked guests to answer again, if any reset recorded one.
+ * @description An answer the viewer has just saved answers the latest invite, so a save that came back
+ * without its own SEQUENCE can be treated as made at this one instead of being judged against the reset.
+ */
+export function getLatestResetSequence(meeting: Pick<Meeting, 'response_resets'>): number | undefined {
+  const sequences = (meeting.response_resets ?? [])
+    .map((reset) => reset.ics_sequence)
+    .filter((sequence): sequence is number => typeof sequence === 'number' && sequence > 0);
+  return sequences.length > 0 ? Math.max(...sequences) : undefined;
+}
+
+/**
+ * The occurrence an answer is checked against for staleness after a schedule change. A recurring meeting uses the
+ * occurrence {@link resolveRsvpOccurrenceId} resolves (none for a series view, which is never judged stale). A
+ * non-recurring meeting has exactly one occurrence, which starts at the meeting start, so answers to it are checked
+ * against that date even though no occurrence id is ever named.
+ *
+ * Use it for staleness checks only: answer selection still takes {@link resolveRsvpOccurrenceId}, because a one-off
+ * meeting's answers are stored without an occurrence id.
+ */
+export function resolveRsvpFreshnessOccurrenceId(
+  meeting: Meeting,
+  options?: { occurrence?: MeetingOccurrence | null; occurrenceId?: string | null }
+): string | undefined {
+  const resolved = resolveRsvpOccurrenceId(meeting, options);
+  if (resolved || meeting.recurrence) return resolved;
+  const startMs = Date.parse(meeting.start_time);
+  return Number.isFinite(startMs) ? String(startMs) : undefined;
+}
+
+/**
+ * {@link selectApplicableRsvp} over a meeting's answers, ignoring the ones a schedule change has made stale for the
+ * occurrence. Takes the meeting so a one-off meeting is judged against its own start (see
+ * {@link resolveRsvpFreshnessOccurrenceId}).
+ */
+export function selectMeetingRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  const fresh = filterStaleRsvps(rsvps, occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), meeting.response_resets);
+  return selectApplicableRsvp(occurrenceId, fresh);
+}
+
+/** {@link selectPreviousRsvp} for a meeting: the answer a schedule change made stale for the occurrence, if any. */
+export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  return selectPreviousRsvp(occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), rsvps, meeting.response_resets);
+}
+
+/**
  * True when the viewer's RSVP for the current/next occurrence is an acceptance.
  * @description `my_rsvp` is not enough on its own: the BFF falls back to the newest series RSVP when
  * none applies to the current/next date (so Pending RSVP can tell "never answered" apart), which
@@ -1877,9 +1925,42 @@ export function mergeBatchRegistrantResponses<T>(responses: BatchRegistrantOpera
         successful: merged.summary.successful + response.summary.successful,
         failed: merged.summary.failed + response.summary.failed,
       },
+      // Only present once a chunk reports one, so a batch without any keeps the exact shape it had before.
+      ...(merged.without_group || response.without_group ? { without_group: [...(merged.without_group ?? []), ...(response.without_group ?? [])] } : {}),
     }),
     { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } }
   );
+}
+
+/** How many guests the group notice names before it falls back to a count. */
+const GUESTS_WITHOUT_GROUP_NAMED_LIMIT = 5;
+
+/**
+ * The organizer-facing sentence for guests who were added without their group link.
+ * @description Names each group and its guests (up to `GUESTS_WITHOUT_GROUP_NAMED_LIMIT` per group, then a count),
+ * and says the guests are on the meeting as direct guests. Returns null when there is nothing to report.
+ */
+export function describeGuestsWithoutGroup(guests: GuestWithoutGroup[] | undefined): string | null {
+  if (!guests || guests.length === 0) {
+    return null;
+  }
+
+  const byGroup = new Map<string, { name: string; emails: string[] }>();
+  for (const guest of guests) {
+    const entry = byGroup.get(guest.committee_uid) ?? { name: guest.committee_name?.trim() || 'a group', emails: [] };
+    if (!entry.emails.includes(guest.email)) {
+      entry.emails.push(guest.email);
+    }
+    byGroup.set(guest.committee_uid, entry);
+  }
+
+  const parts = [...byGroup.values()].map(({ name, emails }) => {
+    const named = emails.slice(0, GUESTS_WITHOUT_GROUP_NAMED_LIMIT).join(', ');
+    const rest = emails.length - GUESTS_WITHOUT_GROUP_NAMED_LIMIT;
+    return `${name}: ${rest > 0 ? `${named} and ${rest} more` : named}`;
+  });
+
+  return `Added to the meeting as direct guests, without being linked to their group (${parts.join('; ')}). They still receive the invitation, but will not show under the group.`;
 }
 
 /**
@@ -1929,4 +2010,12 @@ export function getMeetingSelfRemovalNotes(options: { viaCommittee?: boolean; or
 /** The question of the Resend Your Invitation dialog shown before an invitee resends their own invite, with curly quotes. */
 export function getMeetingOwnResendQuestion(title: string): string {
   return `Resend your invitation to “${title}”? We'll email it to your own address again.`;
+}
+
+/**
+ * Whether an API error message is the meetings API refusing a start beyond Zoom's 12-month expiry (PCC-1739).
+ * @description The API's reason is a sentence, so the shared sentence in `ZOOM_EXPIRY_REFUSAL_MARKER` is what is matched.
+ */
+export function isZoomExpiryRefusal(message: string | null | undefined): boolean {
+  return !!message && message.includes(ZOOM_EXPIRY_REFUSAL_MARKER);
 }

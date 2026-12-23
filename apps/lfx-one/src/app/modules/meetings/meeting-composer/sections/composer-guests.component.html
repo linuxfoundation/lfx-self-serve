@@ -33,7 +33,8 @@
       lastNameControl="last_name"
       jobTitleControl="job_title"
       organizationNameControl="org_name"
-      placeholder="Search people by name or email"
+      [placeholder]="guestSearchPlaceholder"
+      describedBy="composer-guest-search-help"
       styleClass="w-full"
       inputStyleClass="w-full text-sm"
       panelStyleClass="w-full"
@@ -44,6 +45,7 @@
       [waitForSearchableQuery]="true"
       (onUserSelect)="onUserSelected()"
       (onManualEntry)="onOpenManualDialog()" />
+    <p id="composer-guest-search-help" class="text-xs text-gray-500" data-testid="composer-guest-search-help">{{ guestSearchHelp }}</p>
   </div>
 
   <!-- Groups: the right rail from `lg` up; below it, right after the search, in a light grey panel that sets
@@ -63,6 +65,7 @@
         [form]="form()"
         [savedAttendeeVisibility]="savedAttendeeVisibility()"
         [committeeContext]="formService.committeeContext()"
+        [projectUid]="formService.effectiveProjectUid()"
         [contextLoading]="formService.committeeContextLoading()"
         [contextFailed]="formService.committeeContextFailed()"
         (committeeMembersChange)="onCommitteeMembersChange($event)"

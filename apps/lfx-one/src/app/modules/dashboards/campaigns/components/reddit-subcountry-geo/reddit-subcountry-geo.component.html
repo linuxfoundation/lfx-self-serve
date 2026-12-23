@@ -2,15 +2,48 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <div class="flex flex-col gap-2" data-testid="reddit-subcountry-geo">
-  <lfx-ui-combobox
-    #box
-    freeText
-    size="small"
-    [label]="heading()"
-    placeholder="Enter a Reddit geolocation id, e.g. US-CA, CA:6167865 or 662"
-    emptyText="Press Enter to add"
-    (valueChange)="onAdd($event, box)"
-    data-testid="reddit-subcountry-geo-add" />
+  @if (lookupEnabled()) {
+    @if (searchCountry(); as country) {
+      <lfx-reddit-targeting-search
+        type="location"
+        [label]="heading()"
+        [projectSlug]="projectSlug()"
+        [country]="country"
+        [placeholder]="'Search regions, cities and DMAs in ' + country"
+        testId="reddit-subcountry-geo-search"
+        (picked)="onPick($event)" />
+    } @else {
+      <span class="text-xs font-medium text-gray-700">{{ heading() }}</span>
+      <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-no-country">
+        Add a country to the geo targets above to search its regions and cities.
+      </p>
+    }
+    @if (countries().length > 1) {
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Country to search in" data-testid="reddit-subcountry-geo-countries">
+        @for (country of countries(); track country) {
+          <button
+            type="button"
+            class="rounded-full border px-3 py-1 text-xs font-medium"
+            [class]="country === searchCountry() ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-300 text-gray-700'"
+            [attr.aria-pressed]="country === searchCountry()"
+            (click)="onCountry(country)"
+            [attr.data-testid]="'reddit-subcountry-geo-country-' + country">
+            {{ country }}
+          </button>
+        }
+      </div>
+    }
+  } @else {
+    <lfx-ui-combobox
+      #box
+      freeText
+      size="small"
+      [label]="heading()"
+      placeholder="Enter a Reddit geolocation id, e.g. US-CA, CA:6167865 or 662"
+      emptyText="Press Enter to add"
+      (valueChange)="onAdd($event, box)"
+      data-testid="reddit-subcountry-geo-add" />
+  }
   <div class="flex flex-wrap items-center gap-2">
     @for (chip of chips(); track chip.id) {
       <span
@@ -28,10 +61,14 @@
       </span>
     }
   </div>
-  <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-hint">
-    A region (US-CA), a city (CA:6167865) or a DMA, a US metro area (662). A location replaces its whole country in the geo targets above. Reddit checks each id
-    when the campaign is created.
-  </p>
+  @if (!lookupEnabled()) {
+    <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-hint">
+      A region (US-CA), a city (CA:6167865) or a DMA, a US metro area (662). A location replaces its whole country in the geo targets above. Reddit checks each
+      id when the campaign is created.
+    </p>
+  } @else {
+    <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-hint">A location replaces its whole country in the geo targets above.</p>
+  }
   @if (addError(); as error) {
     <p role="alert" class="text-xs text-red-600" data-testid="reddit-subcountry-geo-add-error">{{ error }}</p>
   }

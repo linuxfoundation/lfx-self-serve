@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, terms, schedule, open, closed, application window]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-21
 intercom_collection: Mentorship
 ---
 
@@ -39,7 +39,7 @@ The tab is paged ten terms at a time.
 
 ## Application window
 
-- **Both dates count in full, in UTC.** Applications open at 00:00 UTC on the start date and close at the end of the end date, UTC.
+- **Both dates count in full.** Applications open at 00:00 UTC on the start date. They close once the end date is over everywhere, in the last timezone on Earth (UTC−12): at 12:00 UTC the day after the end date. Mentees in any timezone can apply until the end date is over on their own clock.
 - **The window can run into the term**, but must close by the last day of the term's end month.
 - **A window that runs past the term's start month shows a warning.** While applications are open the program shows as **Accepting** here and as "Accepting Applications" on the public mentorship site, so mentees can still apply to a term that is well under way. The warning appears below the application dates as soon as you pick the dates, including when you edit a saved term, and recommends an **Application End Date** before the term starts. It does not stop you saving.
 - **A new term's application dates cannot be in the past.** When you edit a saved term, past dates are allowed, because the term may already be under way.

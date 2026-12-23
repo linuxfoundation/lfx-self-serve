@@ -4,7 +4,7 @@ description: How to add, organize, and find files and links for a meeting in LFX
 audience: [all]
 product_area: Meetings
 tags: [meetings, materials, files, links, documents, attachments, agenda]
-last_updated: 2026-11-23
+last_updated: 2026-12-21
 intercom_collection: Meetings
 ---
 
@@ -77,6 +77,17 @@ On a recurring meeting, materials apply to **one occurrence** or to **all occurr
 - **On the meeting card.** The **Materials** area lists the files and links, with a count. On a recurring meeting, they are grouped under **This occurrence** and **All occurrences**.
 - **On the join page.** The **Meeting Materials** panel lists **Primary Materials** (files you can download) and **Supporting Materials** (links). An **Updated** tag appears when something was added or changed in the last 7 days.
 - **On a past meeting.** The **Resources** panel on the meeting's details page lists its files and links. Organizers always see this panel, so they can add to it. Everyone else sees it only when it has something in it.
+
+## Files emailed to a board's mailing list
+
+When a meeting belongs to a governing board whose mailing list receives attachments, the meeting can also show a **From the mailing list** section, below its own materials. It lists the files and links that were emailed to the board's list, so you don't have to look for them in your inbox. This section is being rolled out gradually, so you may not see it yet.
+
+- **What appears.** A file or link shows on a meeting date if it arrived after the previous meeting started and up to the start of this one. For the first meeting of a series, it looks back 60 days. A cancelled date doesn't count as a meeting, so what arrived before it shows on the next date that is held. Something emailed more than once shows with the meeting it was first sent for and the one it was most recently sent for. For files already on the list when they were first imported into LFX, only the most recent time they were sent counts.
+- **How many.** A meeting date shows at most 25, with files ahead of links and the most recent first in line. The section says when there are more; find the rest on the mailing list.
+- **What each row shows.** The file or link, the mailing list it came from, the date it was emailed, and the email's subject and sender. Select the subject to open the original message on Groups.io.
+- **Where you see it.** On a meeting's details drawer and on a past meeting's details page, for governing boards only.
+- **Who sees it.** Only people who can see the mailing list. Being invited to the meeting isn't enough: a guest who isn't on the list doesn't see these files, even though they see the meeting's own materials. The mailing list's own permissions decide, not the meeting's.
+- **Read-only.** These files stay on the mailing list. Organizers can't add, change, or remove them from the meeting's **Manage Materials** panel. Removing a file from the mailing list removes it from the meeting too.
 
 ## After the meeting runs
 

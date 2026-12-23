@@ -40,6 +40,12 @@ export class LinkedInTargetingEditorComponent {
   public readonly accountId = input<string | null>(null);
   /** Who segment picks are made for (`linkedInSegmentsOwnerKey`): the foundation and ad account the create uses. */
   public readonly segmentsOwner = input<string>('');
+  /** Prefix for the facet groups' ids, so two editors on one page (one per Optimize row) do not share them. */
+  public readonly idPrefix = input('linkedin-targeting-editor');
+  /** Why ad segments are not offered here, or `null` to read and offer them: the reason shows where the segments would. */
+  public readonly segmentsWithheld = input<string | null>(null);
+  /** Whether age ranges, genders and years of experience are offered (campaign-service#975): a create only, while on. */
+  public readonly extraFacets = input(false);
   public readonly draft = model.required<LinkedInTargetingDraft>();
 
   /** Bumped by a group's "Try again", so a failed segment read runs again. */
@@ -49,7 +55,7 @@ export class LinkedInTargetingEditorComponent {
 
   protected readonly maxClauses = LINKEDIN_TARGETING_LIMITS.clauses;
   protected readonly canAddClause = computed(() => linkedInTargetingCanAddClause(this.draft()));
-  protected readonly refusal = computed(() => linkedInTargetingDraftRefusal(this.draft()));
+  protected readonly refusal = computed(() => linkedInTargetingDraftRefusal(this.draft(), this.extraFacets()));
   /** Why the segments picked cannot go to this account: they were picked for another one (the tab holds Create on it). */
   protected readonly segmentsRefusal = computed(() => linkedInTargetingSegmentsAccountRefusal(this.draft(), this.segmentsOwner()));
   /** What the clauses include, which the exclusions do not offer. */
@@ -106,10 +112,16 @@ export class LinkedInTargetingEditorComponent {
    */
   private initAudiences(): Signal<LinkedInAudiencesState> {
     const loading: LinkedInAudiencesState = { status: 'loading', audiences: [], failure: null };
-    const trigger = computed(() => ({ projectSlug: this.projectSlug(), accountId: this.accountId(), attempt: this.audiencesAttempt() }));
+    const trigger = computed(() => ({
+      projectSlug: this.projectSlug(),
+      accountId: this.accountId(),
+      withheld: this.segmentsWithheld(),
+      attempt: this.audiencesAttempt(),
+    }));
     return toSignal(
       toObservable(trigger).pipe(
-        switchMap(({ projectSlug, accountId }) => {
+        switchMap(({ projectSlug, accountId, withheld }) => {
+          if (withheld !== null) return of<LinkedInAudiencesState>({ status: 'restricted', audiences: [], failure: withheld });
           if (projectSlug === '') return of(loading);
           return this.campaignService.getLinkedInAudiences(projectSlug, accountId ?? undefined).pipe(
             map((result): LinkedInAudiencesState => ({ status: 'loaded', audiences: result.audiences, failure: null })),

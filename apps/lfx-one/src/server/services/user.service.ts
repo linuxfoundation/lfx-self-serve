@@ -50,11 +50,13 @@ import {
   UserServiceEmailSyncRequest,
   UserServicePreference,
   UserServicePreferenceList,
+  ViewerRsvpLookup,
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
   buildInvitationActions,
   codePointLength,
+  filterStaleRsvps,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
@@ -67,8 +69,10 @@ import {
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
   parseToInt,
+  resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
+  selectPreviousRsvp,
   selectPrimaryPastMeetingSummary,
   votePermalinkPath,
 } from '@lfx-one/shared/utils';
@@ -770,21 +774,38 @@ export class UserService {
   }
 
   /**
+   * The viewer's RSVPs and active registrations for {@link attachViewerRsvps}, which a caller can start before its meetings load.
+   * @returns null without a viewer identity or when the lookup fails; never rejects
+   */
+  public async loadViewerRsvps(req: Request, operation: string): Promise<ViewerRsvpLookup | null> {
+    const rawUsername = await getUsernameFromAuth(req);
+    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
+    const email = getEffectiveEmail(req) ?? '';
+    if (!email && !username) return null;
+    try {
+      return await this.fetchUserRsvpsAndRegistrants(req, email, username);
+    } catch (error) {
+      logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });
+      return null;
+    }
+  }
+
+  /**
    * Sets `my_rsvp`, `my_rsvps` and `my_registrant_ids` on each meeting from the viewer's active registrations.
+   * @param lookup - The viewer's RSVPs from {@link loadViewerRsvps}, when the caller started it early; else it loads here
    * @description Each meeting's response is resolved against its current/next occurrence with the meeting page's
    * scope rules, falling back to the newest series response. A successful empty lookup confirms null/[]; a failed
    * lookup, or no viewer identity, leaves the fields undefined so the client treats the response as unknown.
    * @returns The ids of meetings the viewer is registered to through a committee; empty when the lookup fails
    */
-  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string): Promise<Set<string>> {
+  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string, lookup?: Promise<ViewerRsvpLookup | null>): Promise<Set<string>> {
     const committeeMeetingIds = new Set<string>();
-    const rawUsername = await getUsernameFromAuth(req);
-    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
-    const email = getEffectiveEmail(req) ?? '';
-    if ((!email && !username) || meetings.length === 0) return committeeMeetingIds;
+    if (meetings.length === 0) return committeeMeetingIds;
+    const found = await (lookup ?? this.loadViewerRsvps(req, operation));
+    if (!found) return committeeMeetingIds;
 
     try {
-      const { userRsvps, activeRegistrants } = await this.fetchUserRsvpsAndRegistrants(req, email, username);
+      const { userRsvps, activeRegistrants } = found;
       activeRegistrants.committeeMeetingIds.forEach((id) => committeeMeetingIds.add(id));
 
       // RSVPs of removed registrations would otherwise mark meetings as answered.
@@ -806,8 +827,16 @@ export class UserService {
           continue;
         }
         const occurrenceId = resolveRsvpOccurrenceId(meeting);
-        const candidates = meeting.recurrence && !occurrenceId ? meetingRsvps.filter((rsvp) => rsvp.scope === 'all') : meetingRsvps;
-        meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, meetingRsvps);
+        // Answers a schedule change has since made stale for this date are ignored, including by the series fallback.
+        // A one-off meeting has no occurrence id but one date, which is judged too.
+        const judgedAt = resolveRsvpFreshnessOccurrenceId(meeting);
+        const currentRsvps = filterStaleRsvps(meetingRsvps, judgedAt, meeting.response_resets);
+        const candidates = meeting.recurrence && !occurrenceId ? currentRsvps.filter((rsvp) => rsvp.scope === 'all') : currentRsvps;
+        const applicable = selectApplicableRsvp(occurrenceId, candidates);
+        const previous = applicable ? null : selectPreviousRsvp(judgedAt, meetingRsvps, meeting.response_resets);
+        // With a stale answer for this date, an answer for some other date must not stand in for it.
+        meeting.my_rsvp = applicable ?? (previous ? null : selectApplicableRsvp(undefined, currentRsvps));
+        meeting.my_previous_rsvp = previous;
       }
     } catch (error) {
       logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });
@@ -857,15 +886,21 @@ export class UserService {
    * `sort_name` with the RFC3339 UTC `start_time`, so the top rows are the most recent. We
    * request more than 5 so that when the first rows are ongoing (scheduled end still in the
    * future), we can drop them and still return up to 5 truly-past meetings in one request.
-   * Skips the participant/attendance scan since the card does not surface `user_attended`.
+   * Skips the participant/attendance scan unless `includeAttendance` comes with an email.
    *
    * Cross-service dependency: the `sort_name = start_time` contract is owned by the
    * `lfx-v2-meeting-service` indexer. If that field is ever repurposed (e.g. to alphabetical
    * meeting name), this endpoint would silently return lexicographically-ordered results
    * instead of the most-recent-first. Pin the contract via the indexer doc in that repo:
    * https://github.com/linuxfoundation/lfx-v2-meeting-service/blob/main/docs/indexer-contract.md
+   * @param options - As on {@link getUserPastMeetings}; `includeAttendance` with an `email` also sets `user_attended`
    */
-  public async getUserLatestPastMeetings(req: Request, projectUid?: string, foundationUid?: string): Promise<PastMeeting[]> {
+  public async getUserLatestPastMeetings(
+    req: Request,
+    projectUid?: string,
+    foundationUid?: string,
+    options?: { includeArtifacts?: boolean; includeAttendance?: boolean; email?: string }
+  ): Promise<PastMeeting[]> {
     logger.debug(req, 'get_user_latest_past_meetings', 'Fetching user latest past meetings via filter_grants=direct + sort=name_desc', {
       has_project_filter: !!projectUid,
       has_foundation_filter: !!foundationUid,
@@ -947,7 +982,13 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    // Both enrichments write onto the rows in place, so they finish before the summaries copy them.
+    await Promise.all([
+      options?.includeArtifacts ? this.attachPastMeetingArtifacts(req, accessed, 'get_user_latest_past_meetings') : undefined,
+      options?.includeAttendance && options.email ? this.applyLatestPastUserAttendance(req, options.email, accessed) : undefined,
+    ]);
+    return options?.includeAttendance ? attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
   }
 
   /**
@@ -1295,7 +1336,8 @@ export class UserService {
   private async fetchUserParticipantRecords(
     req: Request,
     email: string,
-    operation: string
+    operation: string,
+    occurrenceIds?: string[]
   ): Promise<{ participants: PastMeetingParticipant[]; loaded: boolean }> {
     const normalizedEmail = email.toLowerCase();
     const username = await getUsernameFromAuth(req);
@@ -1314,6 +1356,7 @@ export class UserService {
         this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'v1_past_meeting_participant',
           filters_or: filtersOr,
+          ...(occurrenceIds && { tags: occurrenceIds.map((id) => `meeting_and_occurrence_id:${id}`) }),
           page_size: 500,
           ...(pageToken && { page_token: pageToken }),
         }),
@@ -1446,6 +1489,13 @@ export class UserService {
         ? { ...meeting, committees: meeting.committees.map((committee) => ({ ...committee, name: names.get(committee.uid) || committee.name })) }
         : meeting
     );
+  }
+
+  /** Sets `user_attended` on a few past meetings, reading only the viewer's participant records for those occurrences. */
+  private async applyLatestPastUserAttendance(req: Request, email: string, meetings: PastMeeting[]): Promise<void> {
+    const ids = meetings.map((meeting) => meeting.meeting_and_occurrence_id ?? meeting.id);
+    const { participants, loaded } = await this.fetchUserParticipantRecords(req, email, 'get_user_latest_past_meetings', ids);
+    if (loaded) this.applyUserAttendance(meetings, participants);
   }
 
   /**
@@ -1817,14 +1867,7 @@ export class UserService {
    * response. The identity and registrant lookups still run in parallel; the extra query only
    * covers registrants with no RSVP found yet.
    */
-  private async fetchUserRsvpsAndRegistrants(
-    req: Request,
-    email: string | null,
-    username: string | null
-  ): Promise<{
-    userRsvps: MeetingRsvp[];
-    activeRegistrants: { uids: Set<string>; meetingIds: Set<string>; committeeMeetingIds: Set<string>; uidsByMeeting: Map<string, string[]> };
-  }> {
+  private async fetchUserRsvpsAndRegistrants(req: Request, email: string | null, username: string | null): Promise<ViewerRsvpLookup> {
     const [identityRsvps, activeRegistrants] = await Promise.all([
       this.fetchAllUserRsvps(req, email, username),
       this.fetchUserActiveRegistrantIdentities(req, email, username),

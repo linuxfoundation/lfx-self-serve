@@ -49,7 +49,13 @@ export * from './campaign.interface';
 export * from './campaign-email-hero-image.interface';
 export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
+export * from './campaign-reddit-entity-status.interface';
+export * from './campaign-reddit-ad-creative.interface';
 export * from './campaign-keyword-history.interface';
+export * from './campaign-linkedin-schedule.interface';
+export * from './campaign-schedule-update.interface';
+export * from './campaign-reddit-targeting-update.interface';
+export * from './campaign-reddit-retargeting-audience.interface';
 
 // Permissions interfaces
 export * from './permissions.interface';
@@ -217,6 +223,7 @@ export * from './health-metrics-engagement.interface';
 
 // Foundation lens event workspace (#6720) interfaces
 export * from './event-workspace.interface';
+export * from './event-company-codes.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
@@ -428,6 +435,7 @@ export * from './weekly-brief.interface';
 export * from './profile-visibility.interface';
 
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
+export * from './org-audit-log.interface';
 export * from './org-lens-roi.interface';
 export * from './org-lens-employer-affiliation-probe.interface';
 export * from './org-lens-employer-affiliation.internal.interface';

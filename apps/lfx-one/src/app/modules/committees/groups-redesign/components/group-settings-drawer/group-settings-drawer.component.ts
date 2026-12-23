@@ -228,9 +228,9 @@ export class GroupSettingsDrawerComponent {
     this.drawerRef?.close();
   }
 
-  /** Cancel in the footer: the same as Escape or the close button, so unsaved edits ask first. */
-  protected async cancel(): Promise<void> {
-    if (await this.canClose()) this.drawerRef?.close();
+  /** Cancel is an explicit choice to leave, so it closes without the discard question; X and Escape still ask. */
+  protected cancel(): void {
+    if (!this.saving() && !this.listsBusy()) this.drawerRef?.close();
   }
 
   protected onTabChange(tab: string): void {
@@ -289,7 +289,11 @@ export class GroupSettingsDrawerComponent {
     if (this.saving() || this.listsBusy()) return false;
     if (!this.committee() || !Object.keys(this.changes()).length) return true;
     if (this.discardAnswer) return this.discardAnswer;
-    const ref = this.modal.open<boolean>(this.discardDialog(), { role: 'alertdialog', describedBy: true });
+    const ref = this.modal.open<boolean>(this.discardDialog(), {
+      role: 'alertdialog',
+      describedBy: true,
+      autoFocus: '[data-autofocus] button',
+    });
     // The prompt goes with the drawer, which then keeps nothing to discard.
     const closePrompt = this.destroyRef.onDestroy(() => ref.close(false));
     this.discardAnswer = firstValueFrom(ref.closed.pipe(map((discard) => discard === true))).finally(() => {

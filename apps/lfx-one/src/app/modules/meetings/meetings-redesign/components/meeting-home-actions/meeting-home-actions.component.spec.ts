@@ -28,6 +28,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { defer, finalize, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
@@ -81,6 +82,9 @@ describe('MeetingHomeActionsComponent', () => {
   let retrySelfInvites: ReturnType<typeof vi.fn>;
   let openMessage: ReturnType<typeof vi.fn>;
   let openResend: ReturnType<typeof vi.fn>;
+  let restoreArtifact: ReturnType<typeof vi.fn>;
+  let restoring: WritableSignal<boolean>;
+  let applyArtifactRestored: ReturnType<typeof vi.fn>;
 
   const settle = async (): Promise<void> => {
     await fixture.whenStable();
@@ -147,6 +151,9 @@ describe('MeetingHomeActionsComponent', () => {
     retrySelfInvites = vi.fn();
     openMessage = vi.fn();
     openResend = vi.fn();
+    restoreArtifact = vi.fn((_id: string, _kind: string, onRestored: () => void) => onRestored());
+    restoring = signal(false);
+    applyArtifactRestored = vi.fn();
 
     TestBed.configureTestingModule({
       providers: [
@@ -162,13 +169,20 @@ describe('MeetingHomeActionsComponent', () => {
         { provide: MeetingsHomeEditService, useValue: { edit, duplicate, isChecking: () => checkingEdit() } },
         { provide: MeetingsHomeDeleteService, useValue: { delete: deleteMeeting, cancelOccurrence } },
         { provide: MeetingMessageDialogsService, useValue: { openMessage, openResend } },
+        { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => restoring() } },
         {
           provide: MeetingSelfInviteService,
           useValue: { add$, isPending: () => addingSelf(), describeFailure: () => 'Unable to add you to this meeting. Please try again.' },
         },
         {
           provide: MeetingsHomeStore,
-          useValue: { markSelfInvited, forgetSelfInvite, retrySelfInvites, selfInviteOf: (meetingId: string) => selfInvites.get(meetingId) },
+          useValue: {
+            applyArtifactRestored,
+            markSelfInvited,
+            forgetSelfInvite,
+            retrySelfInvites,
+            selfInviteOf: (meetingId: string) => selfInvites.get(meetingId),
+          },
         },
       ],
     });
@@ -222,7 +236,7 @@ describe('MeetingHomeActionsComponent', () => {
     it('never offers Add Myself on a past meeting', async () => {
       await render(row({ ...INVITEE, organizer: true, invited: false, my_registrant_ids: [] }), 'past');
 
-      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting']);
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Delete Meeting']);
     });
 
     it('offers a registered organizer the attendee actions', async () => {
@@ -318,6 +332,49 @@ describe('MeetingHomeActionsComponent', () => {
     });
   });
 
+  describe('Restore recording', () => {
+    const past = row({ ...INVITEE, organizer: true }, { key: 'synthetic-past-key' });
+    const renderRestorable = async (): Promise<void> => {
+      await render(past, 'past');
+      fixture.componentRef.setInput('restorableRecordingRow', past);
+      await settle();
+    };
+
+    it('is offered only while the row has a recording to restore', async () => {
+      await render(past, 'past');
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Delete Meeting']);
+      fixture.destroy();
+
+      await renderRestorable();
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Restore recording', 'Delete Meeting']);
+    });
+
+    it('restores the recording and records it for the list', async () => {
+      await renderRestorable();
+      await choose('meetings-home-row-actions-restore-recording');
+
+      expect(restoreArtifact).toHaveBeenCalledWith('synthetic-past-key', 'recording', expect.any(Function));
+      expect(applyArtifactRestored).toHaveBeenCalledWith('synthetic-past-key', 'recording');
+    });
+
+    it('restores nothing for a viewer who does not organize the meeting', async () => {
+      await render(past, 'past');
+      fixture.componentRef.setInput('restorableRecordingRow', row({ ...INVITEE, organizer: false }, { key: 'synthetic-past-key' }));
+      await settle();
+      await choose('meetings-home-row-actions-restore-recording');
+
+      expect(restoreArtifact).not.toHaveBeenCalled();
+    });
+
+    it('shows the trigger busy and keeps the menu closed while the restore runs', async () => {
+      restoring.set(true);
+      await renderRestorable();
+
+      expect(trigger().getAttribute('aria-busy')).toBe('true');
+      expect(await openMenu()).toEqual([]);
+    });
+  });
+
   describe('Delete Meeting', () => {
     it('goes last, after a separator', async () => {
       await render(row({ ...INVITEE, organizer: true }));
@@ -326,10 +383,16 @@ describe('MeetingHomeActionsComponent', () => {
       expect(find('meetings-home-row-actions-delete')?.previousElementSibling?.tagName.toLowerCase()).toBe('lfx-ui-menu-separator');
     });
 
-    it('is not offered on a past meeting, even to an organizer', async () => {
+    it('is offered to an organizer on a past meeting, without Cancel Occurrence', async () => {
       await render(row({ ...INVITEE, organizer: true }), 'past');
 
-      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting']);
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Delete Meeting']);
+    });
+
+    it('is not offered on a past meeting to a viewer who is not an organizer', async () => {
+      await render(row({ ...INVITEE, organizer: false }), 'past');
+      await openMenu();
+
       expect(find('meetings-home-row-actions-delete')).toBeNull();
     });
 

@@ -56,7 +56,7 @@ ROI routes return modelled portfolio figures with no person-level rows (#6682). 
 
 | Id                                       | Where shown                                                                                | Endpoint                                                                 | Field                                                         | Example                   | Source    | Allowed?                     | Enforcement        | Status   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------- | --------- | ---------------------------- | ------------------ | -------- |
-| `overview.foundations.board-seat-counts` | Foundations and Projects stat strip                                                        | `GET /api/orgs/:orgUid/lens/foundations-and-projects`                    | `statStrip.governanceRoles.boardMembers / committeeMembers`   | `boardMembers: 1`         | snowflake | No, count only               | by-construction    | enforced |
+| `overview.foundations.board-seat-counts` | Governance Roles tile                                                                      | `GET /api/orgs/:orgUid/lens/governance-roles`                            | `boardMembers / committeeMembers / total`                     | `boardMembers: 1`         | lfx       | No, count only               | blocked-403        | enforced |
 | `overview.foundations.role-badges`       | Foundations and Projects rows                                                              | `GET /api/orgs/:orgUid/lens/foundations-and-projects`                    | `rows[].badges / membershipTierDisplayName / governanceSeats` | `orgRole: 'Director'`     | snowflake | Not personal (company level) | by-construction    | enforced |
 | `overview.analytics.involvement-charts`  | Involvement section (contributors, maintainers, event attendance, foundation coverage)     | `GET /api/analytics/org-involvement-*-monthly, /org-foundation-coverage` | `monthlyData / monthlyLabels / totals`                        | `monthlyData: [4, 6, 5]`  | snowflake | No, count only               | by-construction    | enforced |
 | `overview.analytics.key-members`         | Maintainers drawer key members list                                                        | `GET /api/analytics/org-maintainers-key-members`                         | `members[].fullName / title / photoUrl / userId`              | `fullName: 'Ada Example'` | snowflake | No, count only               | refused-by-default | enforced |
@@ -170,9 +170,12 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/events`                                             | events             | counts            |
 | GET    | `/:p/lens/events/:p/attendees`                                | events             | blocked           |
 | GET    | `/:p/lens/events/:p/speakers`                                 | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes`                               | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes/:p/code`                       | events             | blocked           |
 | GET    | `/:p/lens/events/foundations`                                 | events             | counts            |
 | GET    | `/:p/lens/events/summary`                                     | events             | counts            |
 | GET    | `/:p/lens/foundations-and-projects`                           | overview           | redacted          |
+| GET    | `/:p/lens/governance-roles`                                   | overview           | blocked           |
 | GET    | `/:p/lens/groups`                                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/employees`                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/membership/:p`                         | hidden             | blocked           |

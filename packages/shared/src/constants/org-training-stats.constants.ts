@@ -7,6 +7,9 @@ import type { OrgTrainingStatDefinition, OrgTrainingStatKey, OrgTrainingStatTile
 // Overview tile all read their label, unit, window and tooltip definition from here, so one number carries one label
 // everywhere. Definitions: lfx-self-serve#4286.
 
+/** Shown for a CDP learner with no name: the person key is never shown in its place. */
+export const ORG_TRAINING_NEUTRAL_LEARNER_LABEL = 'Learner';
+
 /** Caption and tooltip suffix of the roster stat for a company with no LF Education training program (no roster row). */
 export const ORG_TRAINING_NO_ROSTER_NOTE = 'No LF Education training program on record for this company';
 
@@ -115,19 +118,6 @@ export const ORG_TRAINEES_OUTSIDE_LEARNERS_FILTERED_NOTE =
 /** Note in the open Trainees list of learners not on the people list: one person can appear more than once, and who can recognize them (lfx-self-serve#5304). */
 export const ORG_TRAINEES_OUTSIDE_LEARNERS_REVIEW_NOTE =
   'These learners have training linked to this company but are not on its people list. One person can appear more than once, for example with several training accounts under different emails. A company admin can review this list if a name looks familiar.';
-
-/**
- * Tooltips of the Overview's people tiles for a CDP company: it has no people list, so its people are those credited
- * to it by work email domain (the engagement credit layer). Same window and counting as the account tiles.
- */
-export const CDP_OVERVIEW_TRAINING_TOOLTIPS: Readonly<Record<'peopleWithTrainingActivity' | 'certifiedPeople' | 'coursesTaken', string>> = {
-  peopleWithTrainingActivity:
-    'Distinct people credited to this company by their work email domain with at least one training or certification enrollment, or a certificate, dated in the past 2 years. This company has no people list.',
-  certifiedPeople:
-    'Distinct people credited to this company by their work email domain holding a certification certificate dated in the past 2 years. Certifications: their courses taken of certification products that ended in a certificate in the same window. A course retaken counts once. This company has no people list.',
-  coursesTaken:
-    'Distinct person-and-course pairs with an enrollment or a certificate dated in the past 2 years, for people credited to this company by their work email domain. A course retaken counts once. Courses taken = certifications + trainings completed + courses in progress. This company has no people list.',
-};
 
 /** Why an Overview Education headline can be lower than the sum of its chart's monthly points (company wording, never "organization"). */
 export const ORG_OVERVIEW_TRAINING_MONTHLY_NOTE =

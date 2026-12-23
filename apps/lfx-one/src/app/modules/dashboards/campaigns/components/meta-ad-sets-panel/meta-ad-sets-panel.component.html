@@ -145,11 +145,11 @@
                         (click)="toggle(row)"
                         [disabled]="locked() || row.actionBlockedReason !== ''"
                         [attr.aria-label]="row.actionLabel + ' ' + row.name"
-                        [attr.aria-busy]="pending()?.adSetId === row.adSet.id && pending()?.kind === 'toggle' ? 'true' : null"
+                        [attr.aria-busy]="pending()?.adSetId === row.adSet.id && !pending()?.adId && pending()?.kind === 'toggle' ? 'true' : null"
                         [attr.aria-describedby]="row.actionDescribedBy"
                         class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                         [attr.data-testid]="'meta-ad-set-toggle-' + row.adSet.id">
-                        @if (pending()?.adSetId === row.adSet.id && pending()?.kind === 'toggle') {
+                        @if (pending()?.adSetId === row.adSet.id && !pending()?.adId && pending()?.kind === 'toggle') {
                           <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
                         }
                         {{ row.actionLabel }}
@@ -167,11 +167,11 @@
                         (click)="recordAction(row)"
                         [disabled]="locked() || row.recordActionBlockedReason !== ''"
                         [attr.aria-label]="row.recordActionLabel + ' ' + row.name"
-                        [attr.aria-busy]="pending()?.adSetId === row.adSet.id && pending()?.kind === 'record' ? 'true' : null"
+                        [attr.aria-busy]="pending()?.adSetId === row.adSet.id && !pending()?.adId && pending()?.kind === 'record' ? 'true' : null"
                         [attr.aria-describedby]="row.recordActionDescribedBy"
                         class="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50"
                         [attr.data-testid]="'meta-ad-set-record-action-' + row.adSet.id">
-                        @if (pending()?.adSetId === row.adSet.id && pending()?.kind === 'record') {
+                        @if (pending()?.adSetId === row.adSet.id && !pending()?.adId && pending()?.kind === 'record') {
                           <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
                         }
                         {{ row.recordActionLabel }}
@@ -180,7 +180,7 @@
                   </div>
                 </td>
               </tr>
-              <!-- Read-only: mounted only while expanded, so the ad set's ads are read lazily. -->
+              <!-- Mounted only while expanded, so the ad set's ads are read lazily. -->
               @if (row.adsExpanded) {
                 <tr class="border-b border-gray-100 bg-gray-50 last:border-0" [attr.data-testid]="'meta-ad-set-ads-row-' + row.adSet.id">
                   <td colspan="4" class="px-3 py-2" [id]="'meta-ad-set-ads-region-' + campaignId() + '-' + row.adSet.id">
@@ -190,7 +190,12 @@
                       [campaignId]="campaignId()"
                       [adSetId]="row.adSet.id"
                       [adSetName]="row.name"
-                      [reloadToken]="reloadToken()" />
+                      [reloadToken]="reloadToken()"
+                      [adSetRecorded]="row.adSet.recorded === true"
+                      [eligibility]="eligibility()"
+                      [pending]="pending()"
+                      [locked]="locked()"
+                      (toggleAd)="toggleAd(row, $event)" />
                   </td>
                 </tr>
               }

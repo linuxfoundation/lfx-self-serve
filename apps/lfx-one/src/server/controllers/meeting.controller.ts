@@ -14,6 +14,8 @@ import {
   MIN_CUSTOM_DURATION,
   MEETING_ROLLUP_PROJECTS_PREFERENCE_APP_NAME,
   MEETING_ROLLUP_PROJECTS_PREFERENCE_NAME,
+  MEETING_ID_PATTERN,
+  MEETING_RSVP_SUMMARIES_MAX_IDS,
   MEETINGS_INCLUDE_VIEWER_RSVP,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
 } from '@lfx-one/shared/constants';
@@ -29,10 +31,13 @@ import {
   CreateMeetingRequest,
   CreateMeetingRsvpRequest,
   GenerateAgendaResponse,
+  GuestWithoutGroup,
   Meeting,
   MeetingCommittee,
   MeetingRegistrant,
+  MeetingRsvpSummariesResponse,
   PresignAttachmentRequest,
+  RegistrantWithoutGroup,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
@@ -51,7 +56,7 @@ import {
 import { resolveCommitteeV2UidMappings, resolveCommitteeV2UidsToV1Ids } from '../helpers/committee-v1-mapping.helper';
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { addInvitedStatusToMeeting, applyOrganizerAndHostKeyResult, enrichMeetingsWithCreatedBy, stripHostKey } from '../helpers/meeting.helper';
-import { attachMeetingRsvpSummaries } from '../helpers/meeting-attendance.helper';
+import { attachMeetingRsvpSummaries, loadMeetingRsvpSummaryPatches } from '../helpers/meeting-attendance.helper';
 import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from '../helpers/meeting-message.helper';
 import { parseRollupProjectsPreference, readRollupProjectsPreferenceRequest, setRollupProjectsPreference } from '../helpers/meeting-rollup-preference.helper';
 import { readRollupRootUid } from '../helpers/meeting-rollup.helper';
@@ -61,6 +66,7 @@ import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
 import { MeetingMessageService } from '../services/meeting-message.service';
+import { MailingListMaterialsService } from '../services/mailing-list-materials.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -78,6 +84,7 @@ export class MeetingController {
   private natsService: NatsService = new NatsService();
   private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
+  private mailingListMaterialsService: MailingListMaterialsService = new MailingListMaterialsService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
   /**
@@ -91,7 +98,8 @@ export class MeetingController {
    * per-meeting invite checks.
    *
    * `include` (comma-separated, opt-in) adds the meetings home fields: `viewer_rsvp` sets the viewer's `my_rsvp` /
-   * `my_rsvps` / `my_registrant_ids`, `attendance` sets `rsvp_summary` on the meetings the viewer organizes.
+   * `my_rsvps` / `my_registrant_ids`, `attendance` sets `rsvp_summary` on the meetings the viewer organizes. The meetings
+   * home reads `rsvp_summary` from `/meetings/rsvp-summaries` instead, for the rows on screen.
    */
   public async getMeetings(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_meetings', {
@@ -104,6 +112,8 @@ export class MeetingController {
       // Strip controller-only params: `skip_registrants` is a legacy client flag and `include` is read here, neither is valid upstream.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { skip_registrants: _skipRegistrants, include: _include, ...meetingQuery } = req.query as Record<string, any>;
+      // The viewer's RSVP walk runs alongside the list; it resolves to null rather than rejecting.
+      const viewerRsvps = include.includes(MEETINGS_INCLUDE_VIEWER_RSVP) ? this.userService.loadViewerRsvps(req, 'get_meetings') : undefined;
       const [{ data: meetings, page_token }, registrations] = await Promise.all([
         this.meetingService.getMeetings(req, meetingQuery, 'v1_meeting', true),
         this.userService.getUserMeetingRegistrations(req, userEmail),
@@ -116,7 +126,7 @@ export class MeetingController {
         return meeting;
       });
       // shortcut: each page re-walks the viewer's registrations and RSVPs. revisit: when a client pages viewer_rsvp past one page.
-      if (include.includes(MEETINGS_INCLUDE_VIEWER_RSVP)) await this.userService.attachViewerRsvps(req, result, 'get_meetings');
+      if (viewerRsvps) await this.userService.attachViewerRsvps(req, result, 'get_meetings', viewerRsvps);
       if (include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) result = await attachMeetingRsvpSummaries(req, result);
 
       logger.success(req, 'get_meetings', startTime, {
@@ -126,6 +136,44 @@ export class MeetingController {
       });
 
       res.json({ data: result, page_token });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /meetings/rsvp-summaries?meeting_ids=
+   *
+   * Guest response counts of the listed upcoming meetings the viewer organizes, keyed by meeting id, for the rows a
+   * meetings home shows. The meetings are read again with the viewer's token, so the ids decide nothing on their own.
+   */
+  public async getMeetingRsvpSummaries(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_meeting_rsvp_summaries', {
+      query_params: logger.sanitize(req.query as Record<string, any>),
+    });
+
+    try {
+      const ids = [
+        ...new Set(
+          (getStringQueryParam(req, 'meeting_ids') ?? '')
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        ),
+      ];
+      if (ids.length === 0 || ids.length > MEETING_RSVP_SUMMARIES_MAX_IDS || !ids.every((id) => MEETING_ID_PATTERN.test(id))) {
+        throw ServiceValidationError.forField('meeting_ids', `meeting_ids must list 1 to ${MEETING_RSVP_SUMMARIES_MAX_IDS} meeting ids`, {
+          operation: 'get_meeting_rsvp_summaries',
+        });
+      }
+
+      const meetings = await this.meetingService.getMeetingsByIds(req, ids);
+      const patches = await loadMeetingRsvpSummaryPatches(req, meetings);
+
+      logger.success(req, 'get_meeting_rsvp_summaries', startTime, { requested: ids.length, found: meetings.length, counted: patches.size });
+
+      const response: MeetingRsvpSummariesResponse = { data: Object.fromEntries(patches) };
+      res.json(response);
     } catch (error) {
       next(error);
     }
@@ -1021,8 +1069,8 @@ export class MeetingController {
       // committees can be stripped — the client is the only source of that field, and nothing
       // downstream re-checks it.
       const hasCommitteeAttribution = registrantData.some((registrant: CreateMeetingRegistrantRequest) => !!registrant.committee_uid);
-      const allowedCommitteeUids = hasCommitteeAttribution ? await this.getMeetingCommitteeUids(req, uid) : new Set<string>();
-      const resolvedRegistrants = await this.resolveRegistrantCommitteeUids(req, registrantData, allowedCommitteeUids);
+      const meetingCommittees = hasCommitteeAttribution ? await this.getMeetingCommittees(req, uid) : { names: new Map<string, string | undefined>() };
+      const { registrants: resolvedRegistrants, withoutGroup } = await this.resolveRegistrantCommitteeUids(req, registrantData, meetingCommittees.names);
 
       // Process registrants with fail-fast for 403 errors
       // This will stop the processing if a 403 error is encountered
@@ -1035,6 +1083,35 @@ export class MeetingController {
 
       // Create batch response
       const batchResponse = this.createBatchResponse(results, registrantData, req, startTime, 'add_meeting_registrants', uid, (registrant) => registrant.email);
+
+      // Tell the organizer which guests landed without their group. Only guests that were actually
+      // added count: a failed row is already reported in `failures`. `results` is index-aligned with
+      // the registrants that were sent, and `withoutGroup` carries that same index.
+      const addedWithoutGroup = withoutGroup.filter((guest) => results[guest.index]?.status === 'fulfilled');
+      const guestsWithoutGroup: GuestWithoutGroup[] = addedWithoutGroup.map((guest) => ({
+        email: guest.email,
+        committee_uid: guest.committee_uid,
+        ...(guest.committee_name ? { committee_name: guest.committee_name } : {}),
+      }));
+
+      if (addedWithoutGroup.length > 0) {
+        batchResponse.without_group = guestsWithoutGroup;
+
+        // One stable message per occurrence so the count of affected meetings can be read straight off
+        // the logs. Every field comes from `addedWithoutGroup`, so a guest whose add failed (and the group
+        // only they picked) never shows up here. Group UIDs are logged only where the server confirmed them
+        // (the lookup answered "no v1 counterpart"); a `not_in_meeting` UID is unvalidated client content,
+        // so it is counted.
+        const noV1Mapping = addedWithoutGroup.filter((guest) => guest.reason === 'no_v1_mapping');
+        logger.warning(req, 'add_meeting_registrants', 'Guests added without their group', {
+          meeting_id: uid,
+          project_uid: meetingCommittees.projectUid,
+          guest_count: addedWithoutGroup.length,
+          no_v1_mapping_count: noV1Mapping.length,
+          not_in_meeting_count: addedWithoutGroup.length - noV1Mapping.length,
+          group_uids: [...new Set(noV1Mapping.map((guest) => guest.committee_uid))],
+        });
+      }
 
       // Log the success
       logger.success(req, 'add_meeting_registrants', startTime, {
@@ -1735,6 +1812,44 @@ export class MeetingController {
       });
 
       res.status(200).json(attachments);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /meetings/:uid/mailing-list-materials?occurrence_id=
+   * Files emailed to a governing board's mailing lists that belong to one occurrence. Read-only; an empty list when
+   * the meeting has no governing board, nothing arrived for it, or the feature is off.
+   */
+  public async getMeetingMailingListMaterials(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
+
+    const startTime = logger.startOperation(req, 'get_meeting_mailing_list_materials', {
+      meeting_id: uid,
+      occurrence_id: occurrenceId,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_meeting_mailing_list_materials',
+          service: 'meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const materials = await this.mailingListMaterialsService.getForMeeting(req, uid, occurrenceId);
+
+      logger.success(req, 'get_meeting_mailing_list_materials', startTime, {
+        meeting_id: uid,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
+      });
+
+      res.status(200).json(materials);
     } catch (error) {
       next(error);
     }
@@ -2631,7 +2746,7 @@ export class MeetingController {
   }
 
   /**
-   * The v2 UIDs of the committees actually attached to a meeting — the allowlist that
+   * The committees actually attached to a meeting (v2 UID → name) — the allowlist that
    * `resolveRegistrantCommitteeUids` checks a client-supplied `committee_uid` against.
    *
    * A read failure propagates rather than resolving to an empty set. Swallowing it would answer 201
@@ -2645,10 +2760,13 @@ export class MeetingController {
    * pay an FGA access check that is discarded. It does *not* skip `getCommitteeNameMap` — that runs
    * unconditionally inside `getMeetingById` — so this saves the access check, not the name query.
    */
-  private async getMeetingCommitteeUids(req: Request, meetingUid: string): Promise<Set<string>> {
+  private async getMeetingCommittees(req: Request, meetingUid: string): Promise<{ names: Map<string, string | undefined>; projectUid?: string }> {
     const meeting = await this.meetingService.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
 
-    return new Set((meeting.committees || []).map((committee) => committee.uid));
+    return {
+      names: new Map((meeting.committees || []).map((committee) => [committee.uid, committee.name])),
+      projectUid: meeting.project_uid,
+    };
   }
 
   /**
@@ -2681,14 +2799,14 @@ export class MeetingController {
    * "Unresolvable" means *confirmed* unresolvable — the lookup answered, and this committee has no v1
    * counterpart. An allowlisted UID the lookup could not answer for (a NATS timeout, an `error:`
    * reply, the batch budget cutting the loop short) fails the whole request instead, for the same
-   * reason `getMeetingCommitteeUids` lets its own read error out: nothing has been written yet, so
+   * reason `getMeetingCommittees` lets its own read error out: nothing has been written yet, so
    * failing here is recoverable by a retry, whereas downgrading writes a `direct` row and answers
    * 201, and `UpdateMeetingRegistrantRequest` declares no `committee_uid` to repair it with. Two
    * outcomes that read identically as "absent from the map" are opposite decisions once a write
    * depends on them, which is why this path reads the batch's `confirmedUnresolved` set rather than
    * the map-only wrapper the read paths use.
    *
-   * `allowedV2Uids` is the meeting's own `committees[].uid` set, and a UID outside it is stripped
+   * `allowedV2Uids` is the meeting's own `committees[]` (uid → name), and a UID outside it is stripped
    * before any lookup. Without that gate the resolver would happily resolve any committee UID the
    * caller cared to send — `resolveCommitteeV2UidMappings` goes over NATS with the BFF's own
    * credentials and applies no authorization of its own — and upstream derives `type: 'committee'`
@@ -2698,8 +2816,8 @@ export class MeetingController {
   private async resolveRegistrantCommitteeUids(
     req: Request,
     registrants: CreateMeetingRegistrantRequest[],
-    allowedV2Uids: Set<string>
-  ): Promise<CreateMeetingRegistrantRequest[]> {
+    allowedV2Uids: Map<string, string | undefined>
+  ): Promise<{ registrants: CreateMeetingRegistrantRequest[]; withoutGroup: RegistrantWithoutGroup[] }> {
     const requestedUids = [...new Set(registrants.map((registrant) => registrant.committee_uid).filter((value): value is string => !!value))];
     const v2Uids = requestedUids.filter((uid) => allowedV2Uids.has(uid));
 
@@ -2744,7 +2862,11 @@ export class MeetingController {
       });
     }
 
-    return registrants.map((registrant) => {
+    // Every guest that asked for a group and did not get one, with the reason. A bare `null` or empty
+    // `committee_uid` asked for nothing, so it is dropped without being reported.
+    const withoutGroup: RegistrantWithoutGroup[] = [];
+
+    const resolved = registrants.map((registrant, index) => {
       const isResolvable = !!registrant.committee_uid && allowedV2Uids.has(registrant.committee_uid) && v2ToV1Map.has(registrant.committee_uid);
 
       if (isResolvable) {
@@ -2752,10 +2874,22 @@ export class MeetingController {
         return registrant;
       }
 
+      if (registrant.committee_uid) {
+        withoutGroup.push({
+          index,
+          email: registrant.email,
+          committee_uid: registrant.committee_uid,
+          committee_name: allowedV2Uids.get(registrant.committee_uid),
+          reason: allowedV2Uids.has(registrant.committee_uid) ? 'no_v1_mapping' : 'not_in_meeting',
+        });
+      }
+
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructure-to-strip: the key is deleted, not read
       const { committee_uid: _dropped, ...withoutCommittee } = registrant;
       return withoutCommittee;
     });
+
+    return { registrants: resolved, withoutGroup };
   }
 
   /**

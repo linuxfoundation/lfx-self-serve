@@ -1,7 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import express from 'express';
 import type { Request, Response } from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -9,6 +12,7 @@ const {
   getVotes,
   getVotesSummary,
   getVoteStatusCounts,
+  getVoteOutcomes,
   getMyVotes,
   getVoteReminderRecipients,
   getVoteSummaryPreview,
@@ -29,6 +33,7 @@ const {
   getVotes: vi.fn(),
   getVotesSummary: vi.fn(),
   getVoteStatusCounts: vi.fn(),
+  getVoteOutcomes: vi.fn(),
   getMyVotes: vi.fn(),
   getVoteReminderRecipients: vi.fn(),
   getVoteSummaryPreview: vi.fn(),
@@ -51,6 +56,7 @@ vi.mock('../services/vote.service', () => ({
     public getVotes = getVotes;
     public getVotesSummary = getVotesSummary;
     public getVoteStatusCounts = getVoteStatusCounts;
+    public getVoteOutcomes = getVoteOutcomes;
     public getMyVotes = getMyVotes;
     public getVoteReminderRecipients = getVoteReminderRecipients;
     public getVoteSummaryPreview = getVoteSummaryPreview;
@@ -69,10 +75,13 @@ vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, hasVote
 vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(), success, sanitize: vi.fn((value: unknown) => value) } }));
 vi.mock('@lfx-one/shared/utils', async () => {
   const { normalizeVoteGroupNames } = await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
-  return { codePointLength: (value: string) => [...value].length, normalizeVoteGroupNames };
+  const { countVoteListOutcomeStates } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list-outcome.utils')>(
+    '@lfx-one/shared/utils/vote-list-outcome.utils'
+  );
+  return { codePointLength: (value: string) => [...value].length, countVoteListOutcomeStates, normalizeVoteGroupNames };
 });
 
-import { VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
+import { VOTE_LIST_OUTCOMES_MAX, VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
 import { VoteVoterStatus } from '@lfx-one/shared/enums';
 
 import { ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -163,7 +172,19 @@ describe('VoteController management reads', () => {
     ],
     [Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`), Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`)],
   ])('forwards only the validated scope and summary: %j', async (group, groups) => {
-    const summary = { active_votes: 3, closing_soon: 1, as_of: '2026-10-09T12:00:00Z', below_quorum_closing_soon: [] };
+    const summary = {
+      active_votes: 3,
+      closing_soon: 1,
+      as_of: '2026-10-09T12:00:00Z',
+      below_quorum_closing_soon: [],
+      closing_soon_awaiting_votes: [],
+      closing_soon_unknown_counts: 0,
+      closing_soon_unmanaged: 0,
+      open_turnout: { responses: 0, invited: 0 },
+      next_close_time: null,
+      draft_votes: [],
+      recently_closed_votes: [],
+    };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic', ...(group && { group }) });
     await controller.getVotesSummary(req, res, next);
@@ -172,7 +193,7 @@ describe('VoteController management reads', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('logs the below-quorum count, never the names (#6781)', async () => {
+  it('logs how many votes each list names, never the names (#6781, #6223, #7445)', async () => {
     const summary = {
       active_votes: 3,
       closing_soon: 1,
@@ -180,11 +201,39 @@ describe('VoteController management reads', () => {
       below_quorum_closing_soon: [
         { uid: 'v1', name: 'Synthetic vote', end_time: '2026-10-10T12:00:00Z', quorum_percentage: 50, votes_needed: 2, not_responded: 4 },
       ],
+      closing_soon_awaiting_votes: [
+        { uid: 'v1', name: 'Synthetic vote', end_time: '2026-10-10T12:00:00Z', responses: 6, invited: 10, not_responded: 4, votes_needed_for_quorum: 2 },
+        {
+          uid: 'v2',
+          name: 'Synthetic ranked vote',
+          end_time: '2026-10-11T12:00:00Z',
+          responses: 1,
+          invited: 3,
+          not_responded: 2,
+          votes_needed_for_quorum: null,
+        },
+      ],
+      closing_soon_unknown_counts: 0,
+      closing_soon_unmanaged: 0,
+      open_turnout: { responses: 7, invited: 13 },
+      next_close_time: '2026-10-10T12:00:00Z',
+      draft_votes: [{ uid: 'draft', name: 'Synthetic draft', saved_at: null }],
+      recently_closed_votes: [
+        { uid: 'closed-a', name: 'Synthetic result A', closed_at: '2026-10-08T12:00:00Z' },
+        { uid: 'closed-b', name: 'Synthetic result B', closed_at: '2026-10-07T12:00:00Z' },
+      ],
     };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic' });
     await controller.getVotesSummary(req, res, next);
-    expect(success).toHaveBeenCalledWith(req, 'get_votes_summary', undefined, { active_votes: 3, closing_soon: 1, below_quorum_closing_soon: 1 });
+    expect(success).toHaveBeenCalledWith(req, 'get_votes_summary', undefined, {
+      active_votes: 3,
+      closing_soon: 1,
+      below_quorum_closing_soon: 1,
+      closing_soon_awaiting_votes: 2,
+      draft_votes: 1,
+      recently_closed_votes: 2,
+    });
   });
 
   it('propagates summary failure via next(error)', async () => {
@@ -211,7 +260,7 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', group: ['A', ''] },
     { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
-    // Express (qs arrayLimit 20) parses 21 repeated `group` keys as an index-keyed object (#6971).
+    // An index-keyed object `group` and 21 repeated keys (an array since Express 4.22.2) are both rejected (#6971).
     { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
     { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     { parent: 'project:a', poll_type: '' },
@@ -230,6 +279,12 @@ describe('VoteController management reads', () => {
     expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
     expect(getVoteStatusCounts).not.toHaveBeenCalled();
     expect(json).not.toHaveBeenCalled();
+  });
+
+  it('parses 21 repeated group keys as an array with the real Express query parser (#6971)', () => {
+    const parse = express().get('query parser fn') as (query: string) => Record<string, unknown>;
+    const groups = Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`);
+    expect(parse(groups.map((group) => `group=${encodeURIComponent(group)}`).join('&'))['group']).toEqual(groups);
   });
 
   it.each([
@@ -317,6 +372,85 @@ describe('VoteController management reads', () => {
     expect(getVotes).toHaveBeenCalledWith(req, req.query);
     expect(json).toHaveBeenCalledExactlyOnceWith(result);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('VoteController list outcomes (#6221)', () => {
+  const controller = new VoteController();
+  const json = vi.fn();
+  const res = { json } as unknown as Response;
+  const next = vi.fn();
+  const request = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([
+    {},
+    { uid: '' },
+    { uid: 'bad:uid' },
+    { uid: 'x'.repeat(129) },
+    { uid: [] },
+    { uid: ['valid', ' '] },
+    { uid: { 0: 'valid' } },
+    { uid: Array.from({ length: VOTE_LIST_OUTCOMES_MAX + 1 }, (_, i) => `vote-${i}`) },
+    { uid: 'valid', status: 'ended' },
+    { uids: 'valid' },
+  ])('rejects a malformed or unsupported outcomes query %j', async (query) => {
+    await controller.getVoteOutcomes(request(query), res, next);
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(getVoteOutcomes).not.toHaveBeenCalled();
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one id', 'vote-a', ['vote-a']],
+    ['repeated ids, deduplicated in order', ['vote-b', 'vote-a', 'vote-b'], ['vote-b', 'vote-a']],
+    [
+      'the most ids allowed',
+      Array.from({ length: VOTE_LIST_OUTCOMES_MAX }, (_, i) => `vote-${i}`),
+      Array.from({ length: VOTE_LIST_OUTCOMES_MAX }, (_, i) => `vote-${i}`),
+    ],
+  ])('forwards %s and returns the outcomes', async (_case, uid, expected) => {
+    const response = { outcomes: [{ uid: 'vote-a', state: 'final', tag: 'passed', tally: '3 Yes' }] };
+    getVoteOutcomes.mockResolvedValue(response);
+    const req = request({ uid });
+
+    await controller.getVoteOutcomes(req, res, next);
+
+    expect(getVoteOutcomes).toHaveBeenCalledWith(req, expected);
+    expect(json).toHaveBeenCalledWith(response);
+    expect(success).toHaveBeenCalledWith(req, 'get_vote_outcomes', undefined, {
+      vote_count: expected.length,
+      state_counts: { final: 1, held: 0, unavailable: 0 },
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([21, 25, VOTE_LIST_OUTCOMES_MAX])('accepts %i repeated uid keys as parsed by the real Express query parser', async (count) => {
+    const ids = Array.from({ length: count }, (_, i) => `vote-${i}`);
+    getVoteOutcomes.mockResolvedValue({ outcomes: [] });
+    const app = express();
+    app.get('/outcomes', (req, response, nextFn) => controller.getVoteOutcomes(req, response, nextFn));
+    const server = await new Promise<Server>((resolve) => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/outcomes?${ids.map((id) => `uid=${id}`).join('&')}`);
+      expect(response.status).toBe(200);
+      expect(getVoteOutcomes).toHaveBeenCalledWith(expect.anything(), ids);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('propagates a service failure via next(error)', async () => {
+    const error = new MicroserviceError("Couldn't verify your access", 503, 'ACCESS_CHECK_UNAVAILABLE', { operation: 'get_vote_outcomes' });
+    getVoteOutcomes.mockRejectedValue(error);
+
+    await controller.getVoteOutcomes(request({ uid: 'vote-a' }), res, next);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(json).not.toHaveBeenCalled();
   });
 });
 

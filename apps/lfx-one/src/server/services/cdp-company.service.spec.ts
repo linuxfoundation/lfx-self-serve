@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_SECTION_KEYS, ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE } from '@lfx-one/shared/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { withCache, execute } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn() }));
@@ -73,6 +73,7 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
       isSearchable: false,
       isSmallGroup: true,
       hasActivity730d: true,
+      creditEligible: true,
     },
   };
 
@@ -91,7 +92,7 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
   it('admits a published small group to the Overview', async () => {
     const result = await service.getOverviewCompany(req, CDP_ID);
 
-    expect(result).toEqual({ ok: true, value: { cdpId: CDP_ID, name: 'Solo Co' }, outcome: 'ok' });
+    expect(result).toEqual({ ok: true, value: { cdpId: CDP_ID, name: 'Solo Co', creditEligible: true }, outcome: 'ok' });
   });
 
   it('links a small group while the warehouse publishes it', async () => {
@@ -135,11 +136,70 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
     await service.getPage(req, CDP_ID);
 
     const accept = withCache.mock.calls[0][3] as (value: unknown) => boolean;
-    const current = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true } };
+    const current = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true, creditEligible: false } };
     const oldShape = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false } };
+    const beforeCreditEligibility = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true } };
 
     expect(accept(current)).toBe(true);
     expect(accept(oldShape)).toBe(false);
+    // Served as "not eligible", an entry cached before the flag existed would hide Meetings and Groups from an eligible company.
+    expect(accept(beforeCreditEligibility)).toBe(false);
+  });
+
+  it('reads the profile under a cache key that no entry cached before the credit flag can answer', async () => {
+    await service.getPage(req, CDP_ID);
+
+    expect(withCache.mock.calls[0][0]).toBe(`${CDP_ID}:profile:v2`);
+  });
+});
+
+describe('CdpCompanyService credit eligibility', () => {
+  const service = new CdpCompanyService();
+  const profileRow = {
+    NAME: 'Acme',
+    LOGO_URL: null,
+    TOP_PROJECT_SLUG: null,
+    TOP_PROJECT_NAME: null,
+    LAST_ACTIVE_MONTH: '2026-11-01',
+    IS_SEARCHABLE: true,
+    IS_SMALL_GROUP: false,
+    IS_ADDRESSABLE: true,
+    HAS_ACTIVITY_730D: true,
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+    execute.mockReset();
+    // Run the cache fetcher, so the real profile read and mapping are exercised.
+    withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher());
+  });
+
+  it.each([
+    ['a company the credit layer can credit', true, true],
+    ['a company admitted only by the activity lane', false, false],
+    ['a build without the column, which answers NULL', null, false],
+  ])('answers %s with creditEligible %s', async (_label, flag, expected) => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: flag }] });
+
+    const result = await service.getOverviewCompany(req, CDP_ID);
+
+    expect(result).toMatchObject({ ok: true, value: { creditEligible: expected } });
+  });
+
+  it('reads the flag out of the row itself, so a build without the column still loads the profile', async () => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: null }] });
+
+    await service.getOverviewCompany(req, CDP_ID);
+
+    expect(execute.mock.calls[0][0]).toContain("GET(OBJECT_CONSTRUCT_KEEP_NULL(*), 'IS_CREDIT_ELIGIBLE')");
+  });
+
+  it('carries the flag to the page the browser decides Meetings and Groups from', async () => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: false }] });
+
+    const result = await service.getPage(req, CDP_ID);
+
+    expect(result.ok && 'company' in result.value ? result.value.company.creditEligible : null).toBe(false);
   });
 });
 
@@ -171,7 +231,93 @@ describe('CdpCompanyService.getOverviewCompany', () => {
   });
 });
 
-describe('CdpCompanyService Meetings and Groups', () => {
+describe('CdpCompanyService.getProfile', () => {
+  const service = new CdpCompanyService();
+  const listed = {
+    kind: 'profile',
+    profile: {
+      name: 'Acme',
+      logoUrl: 'https://cdn.example.com/acme.png',
+      topProjectSlug: null,
+      topProjectName: null,
+      lastActiveMonth: '2026-11',
+      isSearchable: true,
+      isSmallGroup: false,
+      hasActivity730d: true,
+      creditEligible: true,
+    },
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+  });
+
+  it('answers the shared profile record of a listed company, with account fields unavailable and no top project when none is viewable', async () => {
+    withCache.mockResolvedValue(listed);
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result).toEqual({
+      ok: true,
+      outcome: 'ok',
+      value: {
+        uid: CDP_ID,
+        accountId: CDP_ID,
+        name: 'Acme',
+        description: null,
+        website: null,
+        primaryDomain: null,
+        logoUrl: 'https://cdn.example.com/acme.png',
+        industry: null,
+        sector: null,
+        numberOfEmployees: null,
+        crunchBaseUrl: null,
+        updatedAt: null,
+        parentUid: null,
+        slug: null,
+        isMember: false,
+        companyKind: 'cdp',
+        fieldStates: ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
+        cdpFacts: {
+          topProjectName: null,
+          topProjectState: 'unavailable',
+          lastActiveMonth: '2026-11',
+          lastActiveState: 'measured',
+        },
+      },
+    });
+  });
+
+  it('marks an absent last active month unavailable, never measured empty', async () => {
+    withCache.mockResolvedValue({ kind: 'profile', profile: { ...listed.profile, lastActiveMonth: null } });
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result.ok && result.value.cdpFacts).toMatchObject({ lastActiveMonth: null, lastActiveState: 'unavailable' });
+  });
+
+  it.each([
+    ['a company below the search rule', { kind: 'profile', profile: { name: 'Quiet Co', isSearchable: false, isSmallGroup: false, hasActivity730d: true } }],
+    ['a redirected id', { kind: 'redirect', targetKind: 'cdp', targetId: OTHER_CDP_ID }],
+    ['an unknown id', { kind: 'unknown' }],
+  ])('refuses %s with 404 and names no company', async (_label, entry) => {
+    withCache.mockResolvedValue(entry);
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result).toEqual({ ok: false, status: 404, code: 'NOT_FOUND', outcome: 'not_found' });
+  });
+
+  it('answers 503 when the profile cannot be read', async () => {
+    withCache.mockRejectedValue(new Error('warehouse down'));
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result).toMatchObject({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD' });
+  });
+});
+
+describe('CdpCompanyService page sections', () => {
   const service = new CdpCompanyService();
   const searchable = {
     kind: 'profile',
@@ -184,25 +330,13 @@ describe('CdpCompanyService Meetings and Groups', () => {
       isSearchable: true,
       isSmallGroup: false,
       hasActivity730d: true,
+      creditEligible: true,
     },
-  };
-  const rowsByKey: Record<string, unknown> = {
-    [`${CDP_ID}:profile`]: searchable,
-    [`${CDP_ID}:meetings`]: [{ PROJECT_NAME: 'Proj', MEETING_TYPE: 'TSC', ATTENDANCE: 12 }],
-    [`${CDP_ID}:groups`]: [{ COMMITTEE_NAME: 'TSC', PROJECT_NAME: 'Proj', ACTIVE_SEATS: 5 }],
   };
 
   beforeEach(() => {
     withCache.mockReset();
-    withCache.mockImplementation(async (key: string) => rowsByKey[key]);
-  });
-
-  it('serves the rows', async () => {
-    const meetings = await service.getSection(req, CDP_ID, 'meetings');
-    const groups = await service.getSection(req, CDP_ID, 'groups');
-
-    expect(meetings).toMatchObject({ ok: true, value: { rows: [{ projectName: 'Proj', meetingType: 'TSC', attendance: 12 }] } });
-    expect(groups).toMatchObject({ ok: true, value: { rows: [{ committeeName: 'TSC', projectName: 'Proj', activeSeats: 5 }] } });
+    withCache.mockResolvedValue(searchable);
   });
 
   it('lists every CDP section on, with no environment setting', async () => {
@@ -210,98 +344,5 @@ describe('CdpCompanyService Meetings and Groups', () => {
 
     const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
     expect(sections).toEqual(CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' })));
-  });
-});
-
-describe('CdpCompanyService contributions', () => {
-  const service = new CdpCompanyService();
-  const searchable = {
-    kind: 'profile',
-    profile: {
-      name: 'Active Co',
-      logoUrl: null,
-      topProjectSlug: null,
-      topProjectName: null,
-      lastActiveMonth: '2026-10',
-      isSearchable: true,
-      isSmallGroup: false,
-      hasActivity730d: true,
-    },
-  };
-
-  const contributions = [
-    {
-      PROJECT_SLUG: 'kubernetes',
-      PROJECT_NAME: ' Kubernetes ',
-      REPOSITORY_PATH: 'kubernetes/kubernetes',
-      SOURCE: 'github',
-      CONTRIBUTORS: 320,
-      CODE_ACTIVITIES: 2100,
-      COMMITS: 1800,
-      LAST_ACTIVITY_DATE: '2026-10-30',
-    },
-    {
-      PROJECT_SLUG: 'envoy',
-      PROJECT_NAME: 'Envoy',
-      REPOSITORY_PATH: 'envoyproxy/envoy',
-      SOURCE: 'github',
-      CONTRIBUTORS: 40,
-      CODE_ACTIVITIES: 90,
-      COMMITS: 80,
-      LAST_ACTIVITY_DATE: '2026-10-28',
-    },
-  ];
-
-  const stubViewerCheck = (answer: Set<string> | Error) => {
-    const spy = vi.spyOn(
-      service as unknown as { viewableProjectSlugs: (req: Request, slugs: readonly string[]) => Promise<Set<string>> },
-      'viewableProjectSlugs'
-    );
-    if (answer instanceof Error) spy.mockRejectedValue(answer);
-    else spy.mockResolvedValue(answer);
-    return spy;
-  };
-
-  beforeEach(() => {
-    withCache.mockReset();
-    execute.mockReset();
-    withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) => (key.endsWith(':profile') ? searchable : fetcher()));
-  });
-
-  it('returns only the projects the caller can view, with no person column read', async () => {
-    execute.mockResolvedValue({ rows: contributions });
-    const viewer = stubViewerCheck(new Set(['kubernetes']));
-
-    const result = await service.getSection(req, CDP_ID, 'contributions');
-
-    expect(viewer).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
-    expect(result).toEqual({
-      ok: true,
-      outcome: 'ok',
-      value: {
-        rows: [
-          {
-            projectName: 'Kubernetes',
-            repositoryPath: 'kubernetes/kubernetes',
-            source: 'github',
-            contributors: 320,
-            codeActivities: 2100,
-            commits: 1800,
-            lastActivityDate: '2026-10-30',
-          },
-        ],
-      },
-    });
-    expect(execute.mock.calls[0][0]).toContain('CDP_COMPANY_CONTRIBUTIONS');
-    expect(execute.mock.calls[0][0]).not.toMatch(/member_id|person/i);
-  });
-
-  it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails', async () => {
-    execute.mockResolvedValue({ rows: contributions });
-    stubViewerCheck(new Error('authorizer unavailable'));
-
-    const result = await service.getSection(req, CDP_ID, 'contributions');
-
-    expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_VERIFY', outcome: 'could_not_verify' });
   });
 });

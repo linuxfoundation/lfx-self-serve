@@ -6,6 +6,11 @@ import type { Impersonator } from './impersonation.interface';
 import type { EnrichedPersonaProject, PersonaProject } from './persona-detection.interface';
 import type { PersonaType } from './persona.interface';
 
+export interface DirectoryLookupOptions {
+  /** Suppresses the per-address logs of a directory lookup; a bulk caller logs counts instead. */
+  quiet?: boolean;
+}
+
 /**
  * OIDC name claims used as a per-part fallback when stored profile metadata lacks a first or last name
  */

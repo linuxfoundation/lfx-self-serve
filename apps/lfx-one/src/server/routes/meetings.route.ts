@@ -24,6 +24,9 @@ router.get('/', (req, res, next) => meetingController.getMeetings(req, res, next
 // GET /meetings/count - get meetings count
 router.get('/count', (req, res, next) => meetingController.getMeetingsCount(req, res, next));
 
+// Guest response counts of the meetings a meetings home shows (before '/:uid').
+router.get('/rsvp-summaries', (req, res, next) => meetingController.getMeetingRsvpSummaries(req, res, next));
+
 // Roll-up filter options for a foundation or parent project's meetings list (before '/:uid').
 router.get('/rollup-filters', (req, res, next) => meetingController.getRollupFilterOptions(req, res, next));
 
@@ -95,6 +98,9 @@ router.post('/:uid/messages', blockDuringImpersonation, meetingMessageRateLimite
 
 // Meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => meetingController.getMeetingAttachments(req, res, next));
+
+// Files emailed to a governing board's mailing lists for one occurrence (read-only)
+router.get('/:uid/mailing-list-materials', (req, res, next) => meetingController.getMeetingMailingListMaterials(req, res, next));
 
 router.post('/:uid/attachments', (req, res, next) => meetingController.createMeetingAttachment(req, res, next));
 

@@ -21,6 +21,9 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const actual = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/events.constants')>(
     '../../../../../packages/shared/src/constants/events.constants'
   );
+  const { getCountryByCode } = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/countries.constants')>(
+    '../../../../../packages/shared/src/constants/countries.constants'
+  );
   const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = actual;
 
   return {
@@ -47,7 +50,9 @@ vi.mock('@lfx-one/shared/constants', async () => {
     YES_NO_OPTIONS: actual.YES_NO_OPTIONS,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
+    VIRTUAL_REGISTRATION_COLUMN: actual.VIRTUAL_REGISTRATION_COLUMN,
     WHOLE_NUMBER_PATTERN: /^\d+$/,
+    getCountryByCode,
   };
 });
 vi.mock('@lfx-one/shared/utils', async () => {
@@ -1146,6 +1151,126 @@ describe('EventsService event request eligibility', () => {
   });
 });
 
+describe('EventsService visa letters exclude virtual registrations (#7318)', () => {
+  const IN_PERSON_FILTER = 'AND COALESCE(IS_VIRTUAL_REGISTRATION, FALSE) = FALSE';
+  const EXPECT_MISSING_COLUMN = { expectInvalidIdentifier: 'IS_VIRTUAL_REGISTRATION' };
+  const VISA = { isPast: false, pageSize: 10, offset: 0, registeredOnly: true, isVisaRequestAccepted: true };
+  const missingColumn = (): Error =>
+    Object.assign(new Error("SQL compilation error: error line 40 at position 48\ninvalid identifier 'IS_VIRTUAL_REGISTRATION'"), { code: '000904' });
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  const pickVisaEvents = (options: Record<string, unknown> = VISA) => service.getMyEvents({} as never, REGISTRANT, options as never);
+  const checkVisaEligibility = () => service.getVisaRequestEventId({} as never, REGISTRANT, 'evt-1');
+  const call = (index: number): [string, string[], unknown] => snowflakeMocks.execute.mock.calls[index] as [string, string[], unknown];
+
+  describe('visa picker', () => {
+    it("drops the user's virtual rows in registered_events and user_reg, and nowhere else", async () => {
+      await pickVisaEvents();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, , options] = call(0);
+      // registered_events: a virtual row on one platform event must not win the visa dedupe over an in-person row on a
+      // sibling platform event that shares its Salesforce ID.
+      expect(sql).toMatch(
+        /AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*QUALIFY ROW_NUMBER\(\) OVER \(PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE\) = 1\s*\),\s*user_reg AS/
+      );
+      // user_reg: on its Accepted line, just above its one-row-per-event QUALIFY.
+      expect(sql).toMatch(/AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*-- Matching on ID/);
+      // Not affiliated_upcoming, whose rows stand for the event, not the user.
+      expect(sql.match(/IS_VIRTUAL_REGISTRATION/g)).toHaveLength(2);
+      // A virtual-only user then has no user_reg row, which the visa filter removes.
+      expect(sql).toContain('AND r.IS_VISA_REQUEST_ACCEPTED = TRUE');
+      expect(options).toEqual(EXPECT_MISSING_COLUMN);
+    });
+
+    it.each([
+      ['the upcoming list', { isPast: false, pageSize: 10, offset: 0 }],
+      ['registered upcoming events', { isPast: false, pageSize: 10, offset: 0, registeredOnly: true }],
+    ])('leaves %s without the column', async (_label, options) => {
+      await pickVisaEvents(options);
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, , queryOptions] = call(0);
+      expect(sql).not.toContain('IS_VIRTUAL_REGISTRATION');
+      expect(queryOptions).toBeUndefined();
+    });
+
+    it('reads without the filter while the warehouse has no column, and logs it', async () => {
+      snowflakeMocks.execute
+        .mockRejectedValueOnce(missingColumn())
+        .mockResolvedValueOnce({ rows: [buildRow({ EVENT_ID: 'sf-1', PLATFORM_EVENT_ID: 'platform-1', IS_REGISTERED: true })] });
+
+      const result = await pickVisaEvents();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(2);
+      const [withFilter, withFilterBinds] = call(0);
+      const [withoutFilter, withoutFilterBinds, fallbackOptions] = call(1);
+      expect(withoutFilter).not.toContain('IS_VIRTUAL_REGISTRATION');
+      // Only the filter differs: the fallback is the same read as before #7318.
+      expect(withoutFilter).toBe(withFilter.replaceAll(` ${IN_PERSON_FILTER}`, ''));
+      expect(withoutFilterBinds).toEqual(withFilterBinds);
+      expect(fallbackOptions).toBeUndefined();
+      expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
+      expect(logger.warning).toHaveBeenCalledWith(
+        expect.anything(),
+        'get_my_events',
+        'IS_VIRTUAL_REGISTRATION is not in the warehouse yet; reading visa eligibility without the in-person filter',
+        expect.objectContaining({ err: expect.any(Error) })
+      );
+    });
+
+    it('does not retry on any other error', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(Object.assign(new Error("SQL compilation error:\ninvalid identifier 'OTHER_COLUMN'"), { code: '000904' }));
+
+      await expect(pickVisaEvents()).rejects.toThrow('OTHER_COLUMN');
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('submit check', () => {
+    it('refuses a virtual registration', async () => {
+      await checkVisaEligibility();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, binds, options] = call(0);
+      expect(sql).toContain(`AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE ${IN_PERSON_FILTER}`);
+      expect(binds).toEqual([USER_EMAIL, 'evt-1']);
+      expect(options).toEqual(EXPECT_MISSING_COLUMN);
+    });
+
+    it('checks as before while the warehouse has no column', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(missingColumn()).mockResolvedValueOnce({ rows: [{ EVENT_ID: 'platform-1' }] });
+
+      await expect(checkVisaEligibility()).resolves.toBe('platform-1');
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(2);
+      const [withoutFilter, binds] = call(1);
+      expect(withoutFilter).not.toContain('IS_VIRTUAL_REGISTRATION');
+      expect(withoutFilter).toContain("AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE\n");
+      expect(binds).toEqual([USER_EMAIL, 'evt-1']);
+    });
+
+    it('throws on any other error instead of deciding eligibility', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(new Error('snowflake down'));
+
+      await expect(checkVisaEligibility()).rejects.toThrow('snowflake down');
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws when the read without the filter fails too', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(missingColumn()).mockRejectedValueOnce(new Error('snowflake down'));
+
+      await expect(checkVisaEligibility()).rejects.toThrow('snowflake down');
+    });
+  });
+});
+
 describe('EventsService.getVisaRequests event-ended gate', () => {
   let service: InstanceType<typeof EventsService>;
 
@@ -1193,7 +1318,7 @@ describe('EventsService.getVisaRequests event-ended gate', () => {
 
 // #6052: user-service keeps only the UTC day of the value it gets, so the picked calendar day must go
 // out as UTC midnight rather than the applicant's local midnight.
-describe('EventsService.submitVisaRequestApplication dates', () => {
+describe('EventsService.submitVisaRequestApplication', () => {
   let service: InstanceType<typeof EventsService>;
   const fetchMock = vi.fn();
 
@@ -1213,20 +1338,28 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
     vi.unstubAllGlobals();
   });
 
-  async function submit(dates: { birthDate: string | null; passportExpiryDate: string | null }): Promise<Record<string, unknown>> {
+  async function submit(overrides: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const applicantInfo = {
       firstName: 'Ada',
       lastName: 'Example',
       email: USER_EMAIL,
+      nameAsPerPassport: 'Ada Middle Example',
       passportNumber: 'X0000000',
-      citizenshipCountry: 'Example Country',
-      embassyCity: 'Example City',
+      birthDate: '1990-05-10',
+      birthCountry: 'India',
+      phone: '+1 555 0100',
+      jobTitle: 'Engineer',
       organizationID: 'org-1',
       company: 'Example Account',
-      mailingAddress: '1 Example Street',
+      addressLine1: '1 Example Street',
+      addressLine2: 'Unit 2',
+      city: 'Example City',
+      state: 'Example State',
+      zip: '00000',
+      addressCountry: 'Canada',
       attendeeAccommodationPaidBy: 'delegate',
       attendeeType: 'attendee',
-      ...dates,
+      ...overrides,
     };
     await service.submitVisaRequestApplication(
       { apiGatewayToken: 'token' } as never,
@@ -1243,36 +1376,62 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
   }
 
   it('sends the server-resolved event ID, not the client event ID', async () => {
-    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: null });
+    const body = await submit();
 
     expect(body['eventID']).toBe('platform-1');
   });
 
-  it('sends calendar dates as UTC midnight', async () => {
-    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-01-31' });
+  it('sends the birth date as UTC midnight', async () => {
+    const body = await submit();
 
     expect(body['birthDate']).toBe('1990-05-10T00:00:00.000Z');
-    expect(body['passportExpiryDate']).toBe('2030-01-31T00:00:00.000Z');
     expect(logger.warning).not.toHaveBeenCalled();
   });
 
   it('rejects an impossible birth date instead of rolling it into the next month', async () => {
-    await expect(submit({ birthDate: '1990-02-31', passportExpiryDate: null })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS' });
+    await expect(submit({ birthDate: '1990-02-31' })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('rejects an impossible passport expiry instead of sending it as null', async () => {
-    await expect(submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-02-31' })).rejects.toMatchObject({
-      code: 'INVALID_REQUEST_FIELDS',
+  it('sends each letter detail from its own form field', async () => {
+    const body = await submit({ jobTitle: '  Engineer ' });
+
+    expect(body).toMatchObject({
+      nameAsPerPassport: 'Ada Middle Example',
+      jobTitle: 'Engineer',
+      contactNumber: '+1 555 0100',
+      birthCountry: 'India',
+      addressLine01: '1 Example Street',
+      addressLine02: 'Unit 2',
+      City: 'Example City',
+      State: 'Example State',
+      PostalCode: '00000',
+      Country: 'Canada',
     });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('sends a country code as its full name', async () => {
+    expect(await submit({ birthCountry: 'IN', addressCountry: 'CA' })).toMatchObject({ birthCountry: 'India', Country: 'Canada' });
+  });
+
+  it('leaves out an empty address line 2', async () => {
+    expect(await submit({ addressLine2: ' ' })).not.toHaveProperty('addressLine02');
+  });
+
+  it.each(['nameAsPerPassport', 'birthCountry', 'phone', 'jobTitle', 'addressLine1', 'city', 'state', 'zip', 'addressCountry'])(
+    'rejects a missing, blank or non-text %s',
+    async (field) => {
+      for (const value of [undefined, '  ', 42]) {
+        await expect(submit({ [field]: value })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS', errorBody: { missingFields: [field] } });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
 
   it('still accepts a full timestamp from an older client and warns without logging the value', async () => {
-    const body = await submit({ birthDate: '1990-05-09T23:00:00.000Z', passportExpiryDate: null });
+    const body = await submit({ birthDate: '1990-05-09T23:00:00.000Z' });
 
     expect(body['birthDate']).toBe('1990-05-09T23:00:00.000Z');
-    expect(body).not.toHaveProperty('passportExpiryDate');
     expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'submit_visa_request_application', expect.any(String), { field: 'birthDate' });
   });
 });
@@ -1968,7 +2127,6 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     // The user's projects are never matched by name; the twin check compares the two event rows' own PROJECT_NAME columns.
     expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*(=\s*\?|IN\b)/);
     expect(sqlOf()).toContain('LIMIT 3');
-    expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
     expect(sqlOf()).toContain('D.EVENT_IS_PAST = FALSE');
     expect(bindsOf()).toEqual(['example', USER_EMAIL]);
     expect(result.data).toHaveLength(1);
@@ -1985,22 +2143,26 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 
-  it('collapses Gatewaze/warehouse twins after the scope filter and excludes an event registered through either twin', async () => {
+  // The warehouse is mocked, so these pin the predicates that drop a second `Pending` Cvent event and a Bevy sample event (#7701).
+  it('recommends only open Cvent events, without comparing names', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(sqlOf()).toContain("D.EVENT_STATUS = 'Active'");
+    expect(sqlOf()).toContain("D.SOURCE = 'cvent'");
+    expect(sqlOf()).not.toContain("'Pending'");
+    expect(sqlOf()).not.toMatch(/EVENT_NAME\s*(=|<>|LIKE|ILIKE|NOT)/i);
+  });
+
+  it('excludes an event registered through its Gatewaze twin', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
     await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
 
-    const sql = sqlOf();
-    // The collapse runs in QUALIFY over the rows that already passed the scope filter, so a twin that is out of scope never hides an in-scope row.
-    const whereEnd = sql.indexOf('QUALIFY');
-    expect(whereEnd).toBeGreaterThan(sql.indexOf('D.PROJECT_ID IN ('));
-    expect(sql.slice(whereEnd)).toContain('PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)');
-    expect(sql.slice(whereEnd)).toContain("D.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
-    expect(sql.slice(0, whereEnd)).not.toContain('W.EVENT_ID');
-    // A registration on either twin excludes the event.
-    expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
-    expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
-    expect(sql).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
+    expect(sqlOf()).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
+    expect(sqlOf()).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
+    expect(sqlOf()).toContain("T.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 

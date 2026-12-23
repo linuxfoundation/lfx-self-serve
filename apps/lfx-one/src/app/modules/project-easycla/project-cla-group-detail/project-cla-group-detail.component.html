@@ -133,7 +133,22 @@
             aria-labelledby="project-cla-group-detail-tab-repositories"
             data-testid="project-cla-group-detail-panel-repositories">
             @if (project(); as activeProject) {
-              <lfx-project-github-organizations [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
+              <lfx-project-repositories [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
+            }
+          </div>
+        } @else if (activeTab() === 'signatures') {
+          <div
+            id="project-cla-group-detail-panel-signatures"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-signatures"
+            data-testid="project-cla-group-detail-panel-signatures">
+            @if (project(); as activeProject) {
+              <lfx-project-cla-group-signatures
+                [projectUid]="activeProject.uid"
+                [claGroupId]="view.group.claGroupId"
+                [iclaEnabled]="view.group.iclaEnabled"
+                [cclaEnabled]="view.group.cclaEnabled"
+                [isLfStaff]="view.isLfStaff" />
             }
           </div>
         } @else {

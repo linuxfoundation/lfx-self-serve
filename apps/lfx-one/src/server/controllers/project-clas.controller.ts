@@ -1,21 +1,38 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GITHUB_REPOSITORY_ENFORCE_MAX, GITHUB_REPOSITORY_ID_PATTERN } from '@lfx-one/shared/constants';
+import {
+  GITHUB_REPOSITORY_ENFORCE_MAX,
+  GITHUB_REPOSITORY_ID_PATTERN,
+  GITLAB_GROUP_PATH_MAX_LENGTH,
+  PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH,
+  PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH,
+} from '@lfx-one/shared/constants';
 import type {
+  ProjectCclaContributorList,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
+  ProjectClaDownloadLink,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
+  ProjectGerritInstanceList,
   ProjectGithubOrganizationConfig,
   ProjectGithubOrganizationCreate,
   ProjectGithubOrganizationList,
   ProjectGithubRepositoriesEnforce,
+  ProjectGitlabGroupCreate,
+  ProjectGitlabGroupList,
+  ProjectGitlabRepositoriesEnforce,
+  ProjectIclaSignaturePage,
+  ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import { gitlabGroupPathFromUrl, isCclaNextKey, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
+import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY, PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY } from '../constants';
 import { ServiceValidationError } from '../errors';
+import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { logger } from '../services/logger.service';
 import { ProjectClaAccessService } from '../services/project-cla-access.service';
 import { ProjectClaService } from '../services/project-cla.service';
@@ -40,8 +57,100 @@ function githubIdsFrom(raw: unknown, operation: string): string[] {
   return ids;
 }
 
+function gitlabIdsFrom(raw: unknown, operation: string): string[] {
+  const ids: unknown[] = Array.isArray(raw) ? [...new Set<unknown>(raw)] : [];
+  const valid =
+    ids.length > 0 &&
+    ids.length <= GITHUB_REPOSITORY_ENFORCE_MAX &&
+    ids.every((id) => typeof id === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0);
+  if (!valid) {
+    throw ServiceValidationError.forField('gitlabIds', `gitlabIds must hold 1 to ${GITHUB_REPOSITORY_ENFORCE_MAX} GitLab repository ids`, { operation });
+  }
+  return ids as string[];
+}
+
+function gitlabGroupIdFrom(raw: unknown, operation: string): number {
+  const id = typeof raw === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(raw) ? Number(raw) : 0;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw ServiceValidationError.forField('groupId', 'Invalid GitLab group id', { operation });
+  }
+  return id;
+}
+
+function gitlabGroupFullPathFrom(raw: unknown, operation: string): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > GITLAB_GROUP_PATH_MAX_LENGTH || raw.trim() !== raw) {
+    throw ServiceValidationError.forField('fullPath', 'Invalid GitLab group full path', { operation });
+  }
+  return raw;
+}
+
+function githubConfigFrom(raw: unknown, operation: string): ProjectGithubOrganizationConfig {
+  const body = raw as Partial<ProjectGithubOrganizationConfig> | undefined;
+  if (typeof body?.autoEnabled !== 'boolean' || typeof body.branchProtectionEnabled !== 'boolean') {
+    throw ServiceValidationError.forField('autoEnabled', 'autoEnabled and branchProtectionEnabled must be booleans', { operation });
+  }
+  return { autoEnabled: body.autoEnabled, branchProtectionEnabled: body.branchProtectionEnabled };
+}
+
 function toSnakeConfig(config: ProjectGithubOrganizationConfig): { auto_enabled: boolean; branch_protection_enabled: boolean } {
   return { auto_enabled: config.autoEnabled, branch_protection_enabled: config.branchProtectionEnabled };
+}
+
+function uuidParamFrom(raw: unknown, field: string, operation: string): string {
+  if (typeof raw !== 'string' || !isUuid(raw)) {
+    throw ServiceValidationError.forField(field, `Invalid ${field} format`, { operation });
+  }
+  return raw;
+}
+
+function iclaSignatureQueryFrom(query: Request['query'], operation: string): ProjectIclaSignatureQuery {
+  const rawSearch = query['searchTerm'] ?? '';
+  const rawNextKey = query['nextKey'] ?? '';
+  if (typeof rawSearch !== 'string') {
+    throw ServiceValidationError.forField('searchTerm', 'searchTerm must be given once', { operation });
+  }
+  if (typeof rawNextKey !== 'string') {
+    throw ServiceValidationError.forField('nextKey', 'nextKey must be given once', { operation });
+  }
+
+  const searchTerm = rawSearch.trim();
+  if ([...searchTerm].length > PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH) {
+    throw ServiceValidationError.forField('searchTerm', `searchTerm must be at most ${PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH} characters`, { operation });
+  }
+  const nextKey = rawNextKey ? uuidParamFrom(rawNextKey, 'nextKey', operation) : '';
+
+  return { ...(searchTerm ? { searchTerm } : {}), ...(nextKey ? { nextKey } : {}) };
+}
+
+function iclaCsvFileName(claGroupName: string | undefined): string {
+  const name = (claGroupName ?? '').trim();
+  return name ? `${name} ICLA signatures.csv` : 'ICLA signatures.csv';
+}
+
+function cclaSignatureQueryFrom(query: Request['query'], operation: string): ProjectCclaSignatureQuery {
+  const rawSearch = query['searchTerm'] ?? '';
+  const rawNextKey = query['nextKey'] ?? '';
+  if (typeof rawSearch !== 'string') {
+    throw ServiceValidationError.forField('searchTerm', 'searchTerm must be given once', { operation });
+  }
+  if (typeof rawNextKey !== 'string') {
+    throw ServiceValidationError.forField('nextKey', 'nextKey must be given once', { operation });
+  }
+
+  const searchTerm = rawSearch.trim();
+  if ([...searchTerm].length > PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH) {
+    throw ServiceValidationError.forField('searchTerm', `searchTerm must be at most ${PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH} characters`, { operation });
+  }
+  if (rawNextKey && !isCclaNextKey(rawNextKey)) {
+    throw ServiceValidationError.forField('nextKey', 'Invalid nextKey format', { operation });
+  }
+
+  return { ...(searchTerm ? { searchTerm } : {}), ...(rawNextKey ? { nextKey: rawNextKey } : {}) };
+}
+
+function cclaCsvFileName(claGroupName: string | undefined, suffix: string): string {
+  const name = (claGroupName ?? '').trim();
+  return name ? `${name} ${suffix}.csv` : `${suffix}.csv`;
 }
 
 export class ProjectClasController {
@@ -122,6 +231,114 @@ export class ProjectClasController {
       logger.success(req, 'add_project_github_organization', startTime, { project_uid: projectUid, installed: organization.installed });
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json(organization);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listGitlabGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'list_project_gitlab_groups');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+
+      const groups = await this.projectClaService.listGitlabGroups(req, projectSfid);
+      const body: ProjectGitlabGroupList = { projectUid, groups };
+
+      logger.success(req, 'list_project_gitlab_groups', startTime, { project_uid: projectUid, group_count: groups.length });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async addGitlabGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'add_project_gitlab_group');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const raw = (req.body as Partial<ProjectGitlabGroupCreate> | undefined)?.groupUrl;
+      const fullPath = typeof raw === 'string' ? gitlabGroupPathFromUrl(raw) : null;
+      if (!fullPath) {
+        throw ServiceValidationError.forField('groupUrl', 'Invalid GitLab group URL', { operation: 'add_project_gitlab_group' });
+      }
+
+      const group = await this.projectClaService.addGitlabGroup(req, projectSfid, fullPath);
+
+      logger.success(req, 'add_project_gitlab_group', startTime, { project_uid: projectUid, installed: group.installed });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json(group);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async setGitlabRepositoriesEnforced(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'set_project_gitlab_repositories_enforced';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const body = req.body as Partial<ProjectGitlabRepositoriesEnforce> | undefined;
+      if (typeof body?.enforced !== 'boolean') {
+        throw ServiceValidationError.forField('enforced', 'enforced must be a boolean', { operation });
+      }
+      const gitlabIds = gitlabIdsFrom(body.gitlabIds, operation);
+
+      await this.projectClaService.setGitlabRepositoriesEnforced(req, projectSfid, summary.cla_group_id ?? '', gitlabIds, body.enforced);
+
+      logger.success(req, operation, startTime, {
+        project_uid: req.params['projectUid'],
+        cla_group_id: summary.cla_group_id,
+        enforced: body.enforced,
+        repository_count: gitlabIds.length,
+      });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async updateGitlabGroupConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'update_project_gitlab_group_config';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const groupId = gitlabGroupIdFrom(req.params['groupId'], operation);
+      const config = githubConfigFrom(req.body, operation);
+
+      await this.projectClaService.updateGitlabGroupConfig(req, projectSfid, summary.cla_group_id ?? '', groupId, config);
+
+      logger.success(req, operation, startTime, {
+        project_uid: req.params['projectUid'],
+        cla_group_id: summary.cla_group_id,
+        group_id: groupId,
+        ...toSnakeConfig(config),
+      });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async disassociateGitlabGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'disassociate_project_gitlab_group';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const fullPath = gitlabGroupFullPathFrom(req.query['fullPath'], operation);
+
+      await this.projectClaService.disassociateGitlabGroup(req, projectSfid, fullPath);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], group_full_path: fullPath });
+      res.status(204).end();
     } catch (error: unknown) {
       next(error);
     }
@@ -211,6 +428,267 @@ export class ProjectClasController {
     }
   }
 
+  public async listGerritInstances(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_gerrit_instances';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+
+      const instances = await this.projectClaService.listGerritInstances(req, projectSfid, claGroupId);
+      const body: ProjectGerritInstanceList = { projectUid, claGroupId, instances };
+
+      logger.success(req, operation, startTime, { project_uid: projectUid, cla_group_id: claGroupId, instance_count: instances.length });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async unlinkGerritInstance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'unlink_project_gerrit_instance';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const gerritId = req.params['gerritId'];
+      if (typeof gerritId !== 'string' || !isUuid(gerritId)) {
+        throw ServiceValidationError.forField('gerritId', 'Invalid Gerrit instance id format', { operation });
+      }
+
+      await this.projectClaService.unlinkGerritInstance(req, projectSfid, summary.cla_group_id ?? '', gerritId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: summary.cla_group_id, gerrit_id: gerritId });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listIclaSignatures(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_icla_signatures';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const query = iclaSignatureQueryFrom(req.query, operation);
+
+      const page = await this.projectClaService.listIclaSignatures(req, projectSfid, claGroupId, query);
+      const body: ProjectIclaSignaturePage = { projectUid, claGroupId, ...page };
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: claGroupId,
+        searched: query.searchTerm !== undefined,
+        signature_count: page.signatures.length,
+        has_more: page.nextKey !== null,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async invalidateIcla(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'invalidate_project_icla';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const userId = uuidParamFrom(req.params['userId'], 'userId', operation);
+      const reason = res.locals[PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY] as string;
+
+      await this.projectClaService.invalidateIcla(req, projectSfid, claGroupId, userId, reason);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, user_id: userId });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getIclaSignedDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_icla_signed_document';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const signatureId = uuidParamFrom(req.params['signatureId'], 'signatureId', operation);
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getIclaSignedDocument(req, claGroupId, signatureId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, signature_id: signatureId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getIclaSignedPdfs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_icla_signed_pdfs';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getIclaSignedPdfsZip(req, claGroupId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getIclaSignaturesCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_icla_signatures_csv';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+      const csv = await this.projectClaService.getIclaSignaturesCsv(req, claGroupId);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', contentDispositionAttachment(iclaCsvFileName(summary.cla_group_name)));
+      res.setHeader('Content-Length', csv.length);
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, bytes: csv.length });
+      res.send(csv);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listCclaSignatures(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_ccla_signatures';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const query = cclaSignatureQueryFrom(req.query, operation);
+
+      const page = await this.projectClaService.listCclaSignatures(req, projectSfid, claGroupId, query);
+      const body: ProjectCclaSignaturePage = { projectUid, claGroupId, ...page };
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: claGroupId,
+        searched: query.searchTerm !== undefined,
+        signature_count: page.signatures.length,
+        has_more: page.nextKey !== null,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listCclaContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_ccla_contributors';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const companyId = uuidParamFrom(req.params['companyId'], 'companyId', operation);
+
+      const result = await this.projectClaService.listCclaContributors(req, projectSfid, claGroupId, companyId);
+      const body: ProjectCclaContributorList = { projectUid, claGroupId, companyId, ...result };
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: claGroupId,
+        company_id: companyId,
+        contributor_count: result.contributors.length,
+        truncated: result.truncated,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignedDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signed_document';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const signatureId = uuidParamFrom(req.params['signatureId'], 'signatureId', operation);
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getCclaSignedDocument(req, claGroupId, signatureId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, signature_id: signatureId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignedPdfs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signed_pdfs';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getCclaSignedPdfsZip(req, claGroupId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignaturesCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signatures_csv';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+      const csv = await this.projectClaService.getCclaSignaturesCsv(req, claGroupId);
+
+      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA signatures'));
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, bytes: csv.length });
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaContributorsCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_contributors_csv';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+      const companyId = uuidParamFrom(req.params['companyId'], 'companyId', operation);
+      const csv = await this.projectClaService.getCclaContributorsCsv(req, claGroupId, companyId);
+
+      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA contributors'));
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, company_id: companyId, bytes: csv.length });
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
   public async getClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_project_cla_group');
 
@@ -228,5 +706,13 @@ export class ProjectClasController {
     } catch (error: unknown) {
       next(error);
     }
+  }
+
+  private sendCsv(res: Response, csv: Buffer, fileName: string): void {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', contentDispositionAttachment(fileName));
+    res.setHeader('Content-Length', csv.length);
+    res.send(csv);
   }
 }

@@ -454,7 +454,7 @@ export const MENTORSHIP_MENTEE_TASK_STATUS_ERROR_MESSAGES: Readonly<Record<numbe
 
 /**
  * Error code on the BFF's 400 when a mentee submits a task after its due date. Upstream enforces no
- * deadline, so the BFF checks the task's own `due_date` (the end of that UTC day) before forwarding.
+ * deadline, so the BFF checks the task's own `due_date` (the end of that date in UTC−12) before forwarding.
  */
 export const MENTORSHIP_MENTEE_TASK_PAST_DUE_ERROR_CODE = 'TASK_PAST_DUE';
 export const MENTORSHIP_MENTEE_TASK_PAST_DUE_MESSAGE = 'The due date for this task has passed, so it can no longer be submitted or reopened.';

@@ -20,6 +20,21 @@
         [id]="'votes-list-panel-' + redesignTab()"
         [attr.aria-labelledby]="'votes-list-tab-' + redesignTab()"
         data-testid="votes-redesign-panel">
+        @if (nextStep(); as step) {
+          <lfx-votes-next-step-banner
+            [step]="step"
+            [nowMs]="listNowMs()"
+            [timeZone]="viewerTimezone"
+            [outcomes]="nextStepOutcomes()"
+            (startVoting)="onNextStepStartVoting($event)"
+            (remind)="onNextStepRemind($event)"
+            (extend)="onNextStepExtend($event)"
+            (reviewDrafts)="onNextStepReviewDrafts()"
+            (seeResults)="onNextStepSeeResults($event)"
+            (retry)="retryManagementSummary()"
+            data-testid="votes-next-step-banner" />
+        }
+
         <lfx-votes-toolbar
           #toolbar
           [search]="filters().search"
@@ -157,7 +172,7 @@
             (viewVote)="onViewVote($event)"
             (viewResults)="onViewResults($event)"
             (refresh)="refreshVotes()"
-            (voteExtended)="onVoteExtended()"
+            (voteExtended)="onVoteExtended($event)"
             (voteClosed)="onVoteClosed($event)"
             (pageChange)="onPageChange($event)"
             (sortSelected)="onSortSelected($event)"

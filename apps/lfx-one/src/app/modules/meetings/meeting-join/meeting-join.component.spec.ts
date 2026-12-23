@@ -707,9 +707,13 @@ describe('MeetingJoinComponent', () => {
     // the test means it to (a fixed once/once pairing here previously let setup silently consume
     // both mocks, leaving the switch to fall through to the default `of([])` mock instead).
     getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(10)));
+    // The guest list stays open across the switch, so the new date loads its own list (#7197); the open drawer's
+    // PrimeNG template needs the animation providers.
+    TestBed.configureTestingModule({ providers: [provideNoopAnimations()] });
 
     const component = await createComponent();
-    await openGuestList(component);
+    component.openRegistrants();
+    await TestBed.inject(ApplicationRef).whenStable();
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     getMyMeetingRegistrants.mockReturnValueOnce(throwError(() => new Error('roster fetch failed')));
@@ -1184,7 +1188,7 @@ describe('MeetingJoinComponent', () => {
       expect(component.meeting()?.id).toBe(MEETING_ID);
     });
 
-    it('dedupes the five past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
+    it('dedupes the four past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
       const PAST_COMPOSITE_ID = '1-1700000000000';
       paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
       getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
@@ -1195,8 +1199,9 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledWith(MEETING_ID);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      // The attendance stats read the response's counts, never the participant list (#6979).
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
 
       // Re-trigger `meeting$` for the SAME resource — `map` in `initializeMeeting()` builds a new
       // object on every emission, so this reproduces the "meeting re-emits a new object for the
@@ -1208,7 +1213,6 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
 
       // A materials change still forces a refetch of attachments specifically, via the dedicated
@@ -1218,12 +1222,12 @@ describe('MeetingJoinComponent', () => {
       await TestBed.inject(ApplicationRef).whenStable();
 
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(2);
-      // The other four fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
+      // The other three fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
       // unaffected by the attachments-specific refresh subject.
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
     });
 
     it("does not keep the previous occurrence's recording while the next one's lookup is still waiting", async () => {
@@ -1282,6 +1286,24 @@ describe('MeetingJoinComponent', () => {
       expect(summary?.textContent).toContain('6');
       expect(summary?.textContent).toContain('2');
       expect(summary?.textContent).toContain('75%');
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(true);
+    });
+
+    // The server leaves the counts out only when it could not count; the page shows no stats rather than load the list (#6979).
+    it('shows no attendance block and loads no participants when the response has no counts', async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+      expect((fixture.componentInstance as unknown as { hasAttendanceData: () => boolean }).hasAttendanceData()).toBe(false);
+      // The Participants drawer header shows no "0 attended / 0 invited" either.
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(false);
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]')).toBeNull();
     });
 
     it('names the hosts from the past meeting response before the participant list loads', async () => {
@@ -3101,6 +3123,78 @@ describe('MeetingJoinComponent', () => {
       expect(component.totalInvitees()).toBe(5);
       expect(component.organizerChipHosts()).toEqual([host]);
       expect(card(fixture).breakdownDeferred()).toBe(true);
+    });
+
+    // #7197: a closed guest list stays closed on another date; only opening it there loads that date's list.
+    describe('switching dates after the guest list was opened', () => {
+      const OCCURRENCE_A = { occurrence_id: 'occurrence-a', start_time: FUTURE_START_TIME, duration: 60 } as unknown as MeetingOccurrence;
+      const OCCURRENCE_B = { occurrence_id: 'occurrence-b', start_time: '2099-01-02T00:00:00.000Z', duration: 60 } as unknown as MeetingOccurrence;
+      const renderSeries = () => renderOrganizer({ occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+      // The meeting-fetch pipeline debounces route changes on a real timer (see the navigation tests above).
+      const showDate = async (occurrence: MeetingOccurrence) => {
+        queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(occurrence.start_time).getTime()) }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settle();
+      };
+      const fetchedOccurrences = () => getMyMeetingRegistrants.mock.calls.map((call) => call[2]);
+      const total = (fixture: ComponentFixture<MeetingJoinComponent>) =>
+        (fixture.componentInstance as unknown as { totalInvitees: () => number | null }).totalInvitees();
+
+      it('loads no guest list on another date after it was opened and closed', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+        expect(total(fixture)).toBe(3);
+
+        fixture.componentInstance.onDrawerHide();
+        await settle();
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.currentOccurrence()?.occurrence_id).toBe('occurrence-b');
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+        expect(total(fixture)).toBe(5);
+        expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="total-invitees"]')?.textContent).toContain('5 invited');
+      });
+
+      it("loads the new date's guest list once it is opened there", async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onDrawerHide();
+        await showDate(OCCURRENCE_B);
+
+        fixture.componentInstance.onRegistrantsToggle();
+        await settle();
+
+        expect(fetchedOccurrences()).toEqual(['occurrence-a', 'occurrence-b']);
+        expect(total(fixture)).toBe(3);
+      });
+
+      it('loads nothing again when the guest list is closed and reopened on the same date', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onDrawerHide();
+        await settle();
+        fixture.componentInstance.onRegistrantsToggle();
+        await settle();
+
+        expect(fixture.componentInstance.showRegistrants()).toBe(true);
+        expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+      });
+
+      it('still loads the new date while the guest list is open', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.showRegistrants()).toBe(true);
+        expect(fetchedOccurrences()).toEqual(['occurrence-a', 'occurrence-b']);
+        expect(total(fixture)).toBe(3);
+      });
     });
 
     it('falls back to its own requests when the meeting response lacks the fields', async () => {

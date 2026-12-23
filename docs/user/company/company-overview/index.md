@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 intercom_collection: Company
 ---
 
@@ -42,14 +42,31 @@ On **Active Contributors** and **Maintainer roles**, the information icon next t
 
 ## What do the Foundations and Projects tiles show?
 
-The four tiles at the top of the Foundations and Projects section total the selected company's foundation memberships, projects, governance seats and this week's meetings. **Foundations** counts only the foundations it is a member of, so it can be lower than the number of rows in the table below. The section heading names the company, such as **Acme's Foundations and Projects**. Under each total, a line breaks it down. A category with nothing to count is left off that line, and a dash (**—**) means no category has anything to count.
+The four tiles at the top of the Foundations and Projects section summarize the selected company's foundation memberships, projects, governance roles and this week's meetings. **Foundations** counts only the foundations it is a member of, so it can be lower than the number of rows in the table below. The section heading names the company, such as **Acme's Foundations and Projects**. Under each total, a line breaks it down. A category with nothing to count is left off that line, and a dash (**—**) means no category has anything to count.
 
 | Tile                   | What it counts                                                                                                                                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Foundations**        | The foundations where the company is a member with a membership tier, broken down by that tier, such as **Gold (2), Silver (1)**. **Non-member** foundations and the **Outside LF** row are listed in the table but not counted here |
 | **Projects**           | The projects the company is involved in, broken down by influence: **Leading**, **Contributing**, **Participating** and **Silent**                                                                                                   |
-| **Governance Roles**   | Seats held by the company's people, broken down into **Board members** and **Committee members**                                                                                                                                     |
+| **Governance Roles**   | Company-wide counts from People: Board members plus Committee individuals. Someone in both groups counts in both.                                                                                                                    |
 | **Meetings This Week** | This week's meetings in the company's foundations, broken down into **Board**, **Technical**, **Marketing**, **Working Group** and **Other**                                                                                         |
+
+**Governance Roles** loads separately, so you can read the rest of the section while you wait. In a company family, each company's count loads as you scroll to it. **Not available** means the count could not be read or you do not have access, not that the count is zero. If the request times out, you can retry.
+
+In the all employee view, **Governance Roles** shows **Not available**. The **Board** and **Committee** Yes/No columns cover only each active foundation's own committees.
+
+## What do the tile panels show?
+
+Select a tile to open a panel on the right. Close it with **Esc**, the **X**, or by selecting outside it; focus returns to the tile.
+
+| Panel                  | What it lists                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Foundations**        | The foundations the company is a member of, with tier, voting status and whether it holds a Board seat. Footer link: **View all on Memberships page ›**                                                                                                                                                                                                                                              |
+| **Projects**           | Every project counted by the tile, with its foundation, influence, maintainer roles (a dash for a project outside LF), contributors and commits over the last 12 months, 50 to a page. An LF project opens its project page. Footer link: **View all on Projects page ›**                                                                                                                            |
+| **Governance Roles**   | Names load when you open the panel. Each row shows a named seat: person, foundation, committee, role, voting status, and a **Board** or **Committee** label. The row count can differ from the tile because one person can hold several seats and seats without names are left out. Switch on **Group by person** to see each person's seats together. Footer link: **View all on People › Board ›** |
+| **Meetings This Week** | The tile's number, its breakdown by meeting type, and a **By foundation** list of the foundations the meetings are on, busiest first. Both add up to the tile. Footer link: **View all on Meetings page ›**                                                                                                                                                                                          |
+
+In a company family, each company's section opens its own panels. **Foundations** and **Governance Roles** have no panel in the all employee view. **Foundations** also has no panel for a company with no linked membership account.
 
 ## What does the foundations table show?
 

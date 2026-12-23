@@ -4,7 +4,7 @@ description: Browse LFX events and manage your attendance in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, attendance, conferences, browse, registration, company, foundation]
-last_updated: 2026-12-11
+last_updated: 2026-12-22
 intercom_collection: Events
 ---
 
@@ -12,7 +12,7 @@ The Events section shows Linux Foundation events relevant to you, your company, 
 
 ## Your personal events
 
-Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you've registered for or attended._ On the **Upcoming** tab, a **Recommended for you** card sits above the list.
+Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you've registered for or attended._ The **Registered** tab (the default) also has a **Recommended for you** card. Once you are registered for an upcoming event, **Your upcoming events** comes first and the card sits below it; until then the card comes first, with the line _Events you register for will appear here._ under it.
 
 ### What you see
 
@@ -21,7 +21,7 @@ Two stat cards sit above the list:
 - **Registered Events** — how many upcoming events you are registered for, with a **Next:** line naming your next one
 - **Attended Events** — how many past events you registered for (the **Past** tab count)
 
-Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Upcoming** tab lists only events you are registered for. Events you could join are in the **Recommended for you** card above it. See [Browse Events](./browse-events/).
+Below them, the **Registered**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Registered** tab lists only upcoming events you are registered for. Events you could join are in the **Recommended for you** card. See [Browse Events](./browse-events/).
 
 ### Can't see an event you registered for?
 

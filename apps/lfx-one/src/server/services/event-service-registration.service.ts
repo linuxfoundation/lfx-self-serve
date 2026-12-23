@@ -3,8 +3,13 @@
 
 import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
 import {
+  EventRegisterDiscountCheckRequest,
+  EventRegisterOnBehalfRequest,
   EventRegisterPageState,
   EventRegisterSubmitRequest,
+  EventServiceDiscountCheckRequest,
+  EventServiceDiscountCheckResult,
+  EventServiceRegisterOnBehalfRequest,
   EventServiceRegisterRequest,
   EventServiceRegistrationForm,
   EventServiceRegistrationResponse,
@@ -39,7 +44,7 @@ export class EventServiceRegistrationService {
    * the person's own registration is asked only when the lookup is on; the form is read last. Errors that mean "not for this person right
    * now" (impersonation, rate limit, outage) propagate so the page never says "not registered" for a read that did not happen.
    */
-  public async getPageState(req: Request, slug: string): Promise<EventRegisterPageState> {
+  public async getPageState(req: Request, slug: string, forOther = false): Promise<EventRegisterPageState> {
     // No key for this slug is an answer ("not open in LFX"), never an error state; the event service's `not_served` also brings the event's Cvent
     // page for the fallback link. A warehouse failure is not an answer and keeps propagating (the page says "temporarily unavailable" for those only).
     const resolution = await this.resolver.resolveDetailed(req, slug);
@@ -58,7 +63,7 @@ export class EventServiceRegistrationService {
     }
 
     // The two settings are independent: a person can hold an accepted registration (and need its QR) while native registration is off.
-    if (settings.registration_lookup === true) {
+    if (settings.registration_lookup === true && !forOther) {
       const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
         return {
@@ -78,7 +83,13 @@ export class EventServiceRegistrationService {
 
     try {
       const form = await this.call<EventServiceRegistrationForm>(req, `${base}/registration-form`, 'GET');
-      return { kind: 'form', form };
+      if (!forOther) {
+        return { kind: 'form', form };
+      }
+      // The form's contact is the caller's own profile: it never leaves the BFF when the form is for someone else (#7006).
+      const attendeeForm = { ...form };
+      delete attendeeForm.contact;
+      return { kind: 'form', form: attendeeForm };
     } catch (error) {
       // 404: the event does not offer native registration (anymore). 409 registration_unavailable: closed or no eligible ticket;
       // `fallback_url` (the event's Cvent page, supplied by the service) is passed through when present.
@@ -102,10 +113,51 @@ export class EventServiceRegistrationService {
       answers: input.answers,
       ...(input.contact ? { contact: input.contact } : {}),
       ...(input.attribution ? { attribution: input.attribution } : {}),
+      ...(input.discountCode ? { discount_code: input.discountCode } : {}),
     };
     return this.call<EventServiceRegistrationStatus>(req, `/events/${encodeURIComponent(eventUid)}/registrations`, 'POST', body, {
       'Idempotency-Key': idempotencyKey,
     });
+  }
+
+  /**
+   * Registers someone else, named by email (#7006). The single seam to the event service's on-behalf create: the attendee owns the
+   * registration. Its confirmation number is dropped here; the status read the caller polls afterwards has none either (the event service's rule).
+   */
+  public async registerOnBehalf(
+    req: Request,
+    slug: string,
+    idempotencyKey: string,
+    input: EventRegisterOnBehalfRequest
+  ): Promise<EventServiceRegistrationStatus> {
+    const eventUid = await this.eventUid(req, slug);
+    const body: EventServiceRegisterOnBehalfRequest = {
+      attendee_email: input.attendeeEmail,
+      registration_type_id: input.registrationTypeId,
+      admission_item_id: input.admissionItemId,
+      form_revision: input.formRevision,
+      answers: input.answers,
+      contact: input.contact,
+      ...(input.attribution ? { attribution: input.attribution } : {}),
+      ...(input.discountCode ? { discount_code: input.discountCode } : {}),
+    };
+    const status = await this.call<EventServiceRegistrationStatus>(req, `/events/${encodeURIComponent(eventUid)}/registrations/on-behalf`, 'POST', body, {
+      'Idempotency-Key': idempotencyKey,
+    });
+    const safe = { ...status };
+    delete safe.confirmation_number;
+    return safe;
+  }
+
+  /** Whether a code applies to a ticket, and its price. Writes nothing; the service rate limits it per person. */
+  public async checkDiscount(req: Request, slug: string, input: EventRegisterDiscountCheckRequest): Promise<EventServiceDiscountCheckResult> {
+    const eventUid = await this.eventUid(req, slug);
+    const body: EventServiceDiscountCheckRequest = {
+      registration_type_id: input.registrationTypeId,
+      admission_item_id: input.admissionItemId,
+      discount_code: input.discountCode,
+    };
+    return this.call<EventServiceDiscountCheckResult>(req, `/events/${encodeURIComponent(eventUid)}/registration-discount-check`, 'POST', body);
   }
 
   public async getStatus(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {

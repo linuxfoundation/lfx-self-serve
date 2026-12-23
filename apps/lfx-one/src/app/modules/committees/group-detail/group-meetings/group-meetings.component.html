@@ -1,0 +1,169 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<div class="flex flex-col gap-[16px]" data-testid="group-meetings">
+  <lfx-group-list-toolbar
+    viewLabel="Meetings view"
+    [views]="views"
+    [view]="viewMode()"
+    (viewChange)="onView($event)"
+    [searchPlaceholder]="isListView() ? 'Search meetings...' : ''"
+    [search]="store.search()"
+    (searchChange)="store.setSearch($event)"
+    [filters]="isListView() ? filtersPanel : null"
+    [filterCount]="isListView() ? chips().length : 0"
+    [chips]="isListView() ? chips() : []"
+    (chipRemoved)="removeChip($event)"
+    (filtersReset)="resetFilters()">
+    <ng-container toolbarActions>
+      <lfx-ui-button
+        variant="secondary"
+        icon="fa-light fa-calendar-arrow-down"
+        iconOnly
+        ariaLabel="Subscribe to calendar"
+        lfxUiTooltip="Subscribe"
+        (click)="onSubscribe()"
+        data-testid="group-meetings-subscribe" />
+      @if (canEdit()) {
+        <lfx-ui-button
+          variant="secondary-accent"
+          icon="fa-light fa-plus"
+          iconOnly
+          ariaLabel="Schedule Meeting"
+          lfxUiTooltip="Schedule Meeting"
+          [loading]="creating()"
+          (click)="onScheduleMeeting()"
+          data-testid="group-meetings-schedule" />
+      }
+    </ng-container>
+  </lfx-group-list-toolbar>
+
+  @if (isCalendarView()) {
+    <div class="flex flex-col gap-[12px]" data-testid="group-meetings-calendar-view">
+      <ul class="flex flex-wrap items-center gap-x-[16px] gap-y-[4px] text-[12px] text-gray-500" aria-label="Calendar legend">
+        <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-blue-500" aria-hidden="true"></span>Meeting</li>
+        @if (!isVisitor()) {
+          <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-amber-500" aria-hidden="true"></span>Vote</li>
+          <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-violet-500" aria-hidden="true"></span>Survey</li>
+        }
+        <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-gray-400" aria-hidden="true"></span>Cancelled</li>
+      </ul>
+      @if (store.upcomingFailed()) {
+        <lfx-ui-empty-state
+          icon="fa-light fa-triangle-exclamation"
+          heading="Couldn't load the meetings"
+          description="Something went wrong. Try again."
+          data-testid="group-meetings-calendar-error">
+          <lfx-ui-button
+            empty-state-action
+            variant="secondary"
+            icon="fa-light fa-arrow-rotate-right"
+            (click)="store.retry()"
+            data-testid="group-meetings-calendar-retry"
+            >Retry</lfx-ui-button
+          >
+        </lfx-ui-empty-state>
+      } @else if (calendarLoading() || store.upcomingLoading()) {
+        <lfx-ui-skeleton height="560px" aria-busy="true" data-testid="group-meetings-calendar-loading" />
+      } @else {
+        <lfx-fullcalendar [events]="calendarEvents()" (eventClick)="onCalendarEventClick($event)" data-testid="group-meetings-calendar" />
+      }
+    </div>
+  } @else if (store.loading()) {
+    <div class="flex flex-col" role="status" aria-live="polite" aria-label="Loading meetings" data-testid="group-meetings-loading">
+      <!-- Mirrors a list row: date tile, title and two meta lines. -->
+      @for (row of skeletonRows; track row) {
+        <div class="flex items-start gap-[14px] border-b border-gray-200 px-[4px] py-[20px]">
+          <lfx-ui-skeleton class="flex-none !rounded-[9px]" width="46px" height="48px" />
+          <div class="flex min-w-0 flex-auto flex-col gap-[7px]">
+            <lfx-ui-skeleton width="56%" height="14px" />
+            <lfx-ui-skeleton width="40%" height="10px" />
+            <lfx-ui-skeleton width="32%" height="10px" />
+          </div>
+        </div>
+      }
+    </div>
+  } @else if (store.failed()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-triangle-exclamation"
+      heading="Couldn't load the meetings"
+      description="Something went wrong. Try again."
+      data-testid="group-meetings-error">
+      <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-right" (click)="store.retry()" data-testid="group-meetings-retry"
+        >Retry</lfx-ui-button
+      >
+    </lfx-ui-empty-state>
+  } @else if (tabEmpty()) {
+    @if (store.tab() === 'past') {
+      <lfx-ui-empty-state
+        icon="fa-light fa-calendar"
+        heading="No past meetings"
+        description="No past meetings found for this group."
+        data-testid="group-meetings-empty-past" />
+    } @else {
+      <lfx-ui-empty-state
+        icon="fa-light fa-calendar"
+        heading="No upcoming meetings"
+        description="Meetings for this group will appear here when scheduled."
+        data-testid="group-meetings-empty-upcoming" />
+    }
+  } @else if (noResults()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-eyes"
+      heading="No results found"
+      description="Try changing your search or filters, or reset filters to see all meetings."
+      data-testid="group-meetings-no-results">
+      <lfx-ui-button
+        empty-state-action
+        variant="tertiary-accent"
+        icon="fa-light fa-arrow-rotate-left"
+        (click)="clearAll()"
+        data-testid="group-meetings-no-results-reset"
+        >Reset filters</lfx-ui-button
+      >
+    </lfx-ui-empty-state>
+  } @else {
+    <!-- 22px between day groups; names in rows are masked in Session Replay. -->
+    <div #list class="relative flex flex-col gap-[22px]" data-dd-privacy="mask" data-testid="group-meetings-list">
+      @for (group of store.groups(); track group.label) {
+        <lfx-meetings-day-group [group]="group" [view]="store.tab()" [stickyTop]="stickyTop()" data-testid="group-meetings-day-group" />
+      }
+      @if (store.pastPageFailed()) {
+        <div class="flex justify-center py-[16px]">
+          <lfx-ui-button variant="secondary" icon="fa-light fa-arrow-rotate-right" (click)="store.retryPastPage()" data-testid="group-meetings-load-more-retry"
+            >Load more meetings</lfx-ui-button
+          >
+        </div>
+      } @else if (store.hasMore()) {
+        <!-- Re-created per page and per loaded batch, so a trigger ignored mid-load fires again once rows arrive. -->
+        @for (page of [store.visibleCount() + ':' + store.filteredRows().length]; track page) {
+          <span #loadMoreTrigger class="pointer-events-none absolute bottom-0 left-0 h-[280px] w-px" aria-hidden="true"></span>
+        }
+      }
+    </div>
+  }
+</div>
+
+<ng-template #filtersPanel>
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select
+      label="Type"
+      size="small"
+      [value]="store.filters().meetingType ?? ''"
+      (valueChange)="onType($event)"
+      data-testid="group-meetings-filter-type">
+      <lfx-ui-option value="" label="All Types" />
+      @for (option of typeOptions; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select label="Time" size="small" [value]="store.tab()" (valueChange)="onTime($event)" data-testid="group-meetings-filter-time">
+      @for (option of timeOptions; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+</ng-template>

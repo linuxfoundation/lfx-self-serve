@@ -62,6 +62,7 @@ describe('MeetingPageDetailsComponent', () => {
   let occurrence: ReturnType<typeof signal<MeetingOccurrence | null>>;
   let row: ReturnType<typeof signal<MeetingHomeRow | null>>;
   let pastMeetingId: ReturnType<typeof signal<string | null>>;
+  let loadedViaPastMeetingId: ReturnType<typeof signal<boolean>>;
 
   const source = (): MeetingDetailsSource => {
     const fixture = TestBed.createComponent(MeetingPageDetailsComponent);
@@ -85,6 +86,7 @@ describe('MeetingPageDetailsComponent', () => {
     occurrence = signal<MeetingOccurrence | null>(null);
     row = signal<MeetingHomeRow | null>(PAST_ROW);
     pastMeetingId = signal<string | null>(PAST_ROW.key);
+    loadedViaPastMeetingId = signal(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { url: '/meetings/123', navigateByUrl, navigate } },
@@ -97,7 +99,7 @@ describe('MeetingPageDetailsComponent', () => {
             refresh,
             claimJoinOnLoad,
             reloadOnNextLoad: vi.fn(),
-            loadedViaPastMeetingId: signal(false),
+            loadedViaPastMeetingId,
             liveMeetingFullAccess: signal(true),
             liveMeetingCanJoin: signal(false),
             pastMeetingFullAccess: signal(true),
@@ -131,6 +133,14 @@ describe('MeetingPageDetailsComponent', () => {
     expect(page.hostRef).toBeNull();
     expect(page.upcomingRows()).toEqual([]);
     expect(page.fullAccess).toBe(true);
+    expect(page.pastDetailSupplied).toBe(false);
+  });
+
+  // The page's row is then the public past detail itself, so the details need not read it again (#6979).
+  it('marks the row as the supplied past detail when the page loaded it by past meeting id', () => {
+    loadedViaPastMeetingId.set(true);
+
+    expect(source().pastDetailSupplied).toBe(true);
   });
 
   it('opens a past row at its {id}-{ms} page', () => {

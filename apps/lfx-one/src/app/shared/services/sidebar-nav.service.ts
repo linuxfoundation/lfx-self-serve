@@ -6,6 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AKRITES_ENABLED_FLAG,
   CDP_COMPANY_ENGAGEMENT_SECTION_KEYS,
+  CDP_COMPANY_NO_ACCOUNT_PAGES,
   CDP_COMPANY_OFF_BY_DESIGN_REASON,
   CDP_COMPANY_OFF_NAV_ITEMS,
   CDP_COMPANY_ROUTE_PREFIX,
@@ -25,6 +26,7 @@ import {
   ORG_EASYCLA_PATH,
   CF_ORG_DONATIONS_FLAG,
   ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
+  ORG_LENS_AUDIT_LOG_FLAG,
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
@@ -32,7 +34,7 @@ import {
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
-import { CdpCompanyOffNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { isFormationStageGate } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
@@ -41,6 +43,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgClaOnlyAccessService } from '@services/org-cla-only-access.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
+import { canReadOrgAuditLog } from '../utils/org-audit-log-access.utils';
 import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.utils';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -89,6 +92,7 @@ export class SidebarNavService {
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
+  private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
   /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
   private readonly isMentorshipEnabled = this.featureFlagService.getBooleanFlag(MENTORSHIP_ENABLED_FLAG, false);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — unlocks Marketing nav for marketing_auditor/campaign_manager grants (LFXV2-2235/LFXV2-2236). */
@@ -272,8 +276,9 @@ export class SidebarNavService {
 
   /**
    * The Company Lens navigation of the CDP company on screen: the sections its page marks `on` as
-   * links to `/company/{CDP id}/{section}`, and every other Company Lens section, EasyCLA included, greyed in its usual
-   * place with the reason "Not available for CDP companies". Null off CDP pages, and when the address opened no page
+   * links to `/company/{CDP id}/{section}`, EasyCLA and ROI Metrics as links to their "no linked company account" pages, and
+   * every other Company Lens section greyed in its usual place with the reason "Not available for CDP companies". Null
+   * off CDP pages, and when the address opened no page
    * (no company, could not verify), so the B2B navigation shows as on any other Company Lens page. Empty while the
    * page is loading, so neither navigation flashes in before the answer, and on a low-activity page, which serves no
    * section and shows only its low-activity state.
@@ -287,33 +292,35 @@ export class SidebarNavService {
     if (page.state !== 'ok') return [];
     const base = `/${CDP_COMPANY_ROUTE_PREFIX}/${context.cdpId}`;
     const on = new Set(page.sections.filter((section) => section.state === 'on').map((section) => section.key));
-    const off = (item: CdpCompanyOffNavItem): SidebarMenuItem => ({
+    const off = (item: CdpCompanyNavItem): SidebarMenuItem => ({
       label: item.label,
       icon: item.icon,
       disabled: true,
       disabledReason: CDP_COMPANY_OFF_BY_DESIGN_REASON,
       testId: `sidebar-cdp-off-${item.key}`,
     });
-    const sectionItem = (key: CdpSectionKey): SidebarMenuItem => {
-      const meta = CDP_COMPANY_SECTION_META[key];
-      return on.has(key) ? { label: meta.label, icon: meta.icon, routerLink: `${base}/${key}`, testId: `sidebar-cdp-${key}` } : off(meta);
-    };
+    const link = (item: CdpCompanyNavItem): SidebarMenuItem => ({
+      label: item.label,
+      icon: item.icon,
+      routerLink: `${base}/${item.key}`,
+      testId: `sidebar-cdp-${item.key}`,
+    });
+    const sectionItem = (key: CdpSectionKey): SidebarMenuItem => (on.has(key) ? link(CDP_COMPANY_SECTION_META[key]) : off(CDP_COMPANY_SECTION_META[key]));
     const engagement = [
       sectionItem('people'),
       ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
-      // ROI Metrics keeps its B2B place — the last row of Company Engagement, above the org-admin divider — but
-      // greyed: a CDP company has no modelled portfolio to show.
-      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
+      // ROI Metrics keeps its B2B place, the last row of Company Engagement above the org-admin divider.
+      link(CDP_COMPANY_NO_ACCOUNT_PAGES.roi),
     ];
     const items: SidebarMenuItem[] = [
       sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
-      { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
+      { ...link(CDP_COMPANY_NO_ACCOUNT_PAGES.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
     return items;
@@ -342,7 +349,10 @@ export class SidebarNavService {
     // section, not a block of its own, so it keeps the section's row spacing instead of the wider gap between blocks.
     const roiItems = this.accountContext.isRollUp() ? [] : [this.orgRoiNavItem()];
     const withSectionTail = this.placeAfterOrgGroups(items, [...crowdfundingItems, ...roiItems]);
-    return withoutEmployeeViewHiddenPages(withSectionTail, this.orgLensViewMode.hiddenPages());
+    const showAuditLog =
+      this.isOrgAuditLogEnabled() && !this.accountContext.isRollUp() && canReadOrgAuditLog(this.orgRoleGrants, this.accountContext.selectedAccount().uid);
+    const withAuditLog = showAuditLog ? this.withOrgAuditLogNavItem(withSectionTail) : withSectionTail;
+    return withoutEmployeeViewHiddenPages(withAuditLog, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -1032,6 +1042,13 @@ export class SidebarNavService {
     testId: 'sidebar-org-easycla',
   }));
 
+  private readonly orgAuditLogNavItem: Signal<SidebarMenuItem> = computed(() => ({
+    label: 'Audit Log',
+    icon: 'fa-light fa-clock-rotate-left',
+    routerLink: this.orgLensNavigation.orgLensPath('audit-log'),
+    testId: 'sidebar-org-audit-log',
+  }));
+
   /**
    * Org Lens items address the selected organization (`/org/{segment}/{page}`, spec 050 US2) and
    * re-render on every switch; while nothing is selected they fall back to the legacy `/org/{page}`
@@ -1208,6 +1225,12 @@ export class SidebarNavService {
       { ...profile, dividerBefore: false },
       ...items.slice(profileIndex + 1),
     ];
+  }
+
+  private withOrgAuditLogNavItem(items: SidebarMenuItem[]): SidebarMenuItem[] {
+    const afterProfile = items.findIndex((item) => item.routerLink === this.orgLensNavigation.orgLensPath('profile')) + 1;
+    if (afterProfile === 0) return [...items, this.orgAuditLogNavItem()];
+    return [...items.slice(0, afterProfile), this.orgAuditLogNavItem(), ...items.slice(afterProfile)];
   }
 
   /**

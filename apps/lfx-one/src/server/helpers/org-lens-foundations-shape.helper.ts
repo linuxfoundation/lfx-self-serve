@@ -8,8 +8,19 @@ import type {
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsRawRow,
   OrgLensFoundationsStatStrip,
+  OrgLensMeetingTypeCounts,
   OrgLensMembershipAvailability,
 } from '@lfx-one/shared/interfaces';
+
+/** A row's meetings this week by type; Outside LF rows count none, as the tile does. `total` is the sum of the types, as the tile's is. */
+function toMeetingCounts(raw: OrgLensFoundationsRawRow, isLfRow: boolean): OrgLensMeetingTypeCounts {
+  const board = isLfRow ? (raw.MEETINGS_THIS_WEEK_BOARD ?? 0) : 0;
+  const technical = isLfRow ? (raw.MEETINGS_THIS_WEEK_TECHNICAL ?? 0) : 0;
+  const marketing = isLfRow ? (raw.MEETINGS_THIS_WEEK_MARKETING ?? 0) : 0;
+  const workingGroup = isLfRow ? (raw.MEETINGS_THIS_WEEK_WORKING_GROUP ?? 0) : 0;
+  const other = isLfRow ? (raw.MEETINGS_THIS_WEEK_OTHER ?? 0) : 0;
+  return { total: board + technical + marketing + workingGroup + other, board, technical, marketing, workingGroup, other };
+}
 
 /**
  * Shapes the joined foundations and projects rows of one company into the Overview response: the same shaping for an
@@ -39,8 +50,6 @@ export function shapeOrgLensFoundationsResponse(
   let projectsContributing = 0;
   let projectsParticipating = 0;
   let projectsSilent = 0;
-  let boardMembers = 0;
-  let committeeMembers = 0;
   let mtwBoard = 0;
   let mtwTechnical = 0;
   let mtwMarketing = 0;
@@ -79,6 +88,7 @@ export function shapeOrgLensFoundationsResponse(
           boardMember: (raw.BOARD_MEMBER_SEAT_COUNT ?? 0) > 0,
           committeeMember: (raw.COMMITTEE_MEMBER_SEAT_COUNT ?? 0) > 0,
         },
+        meetingsThisWeek: toMeetingCounts(raw, raw.ROW_KIND !== 'outside_lf'),
         projects: [],
       };
       rowsByFoundation.set(raw.FOUNDATION_ID, row);
@@ -89,11 +99,7 @@ export function shapeOrgLensFoundationsResponse(
         tierBreakdown[row.membershipTierClass] = (tierBreakdown[row.membershipTierClass] ?? 0) + 1;
       }
 
-      // Governance + meetings tiles: LF foundations only.
-      // Outside-LF emits zero from dbt, but skip to be explicit.
       if (row.rowKind !== 'outside_lf') {
-        boardMembers += raw.BOARD_MEMBER_SEAT_COUNT ?? 0;
-        committeeMembers += raw.COMMITTEE_MEMBER_SEAT_COUNT ?? 0;
         mtwBoard += raw.MEETINGS_THIS_WEEK_BOARD ?? 0;
         mtwTechnical += raw.MEETINGS_THIS_WEEK_TECHNICAL ?? 0;
         mtwMarketing += raw.MEETINGS_THIS_WEEK_MARKETING ?? 0;
@@ -147,7 +153,6 @@ export function shapeOrgLensFoundationsResponse(
       participating: projectsParticipating,
       silent: projectsSilent,
     },
-    governanceRoles: { total: boardMembers + committeeMembers, boardMembers, committeeMembers },
     meetingsThisWeek: {
       total: mtwBoard + mtwTechnical + mtwMarketing + mtwWorkingGroup + mtwOther,
       board: mtwBoard,
@@ -170,7 +175,6 @@ export function emptyOrgLensFoundationsResponse(companyKey: string, membership: 
     statStrip: {
       foundations: { total: membership.available ? 0 : null, breakdown: {} },
       projects: { total: 0, leading: 0, contributing: 0, participating: 0, silent: 0 },
-      governanceRoles: { total: 0, boardMembers: 0, committeeMembers: 0 },
       meetingsThisWeek: { total: 0, board: 0, technical: 0, marketing: 0, workingGroup: 0, other: 0 },
     },
     rows: [],

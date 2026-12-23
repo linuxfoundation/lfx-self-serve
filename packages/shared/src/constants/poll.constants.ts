@@ -35,13 +35,13 @@ export const VOTES_PAGE_WALK_LIMIT = 10;
 
 /**
  * Most distinct groups one votes list, count or status-counts request may filter by (#6971)
- * @description Express parses query strings with `qs`, whose default `arrayLimit` is 20: up to 20
- * repeated `group` (or `filters_or`) keys parse to an array, but a 21st turns the value into an
- * index-keyed object. Capping at 20 makes that silent shape change a clear 400 instead of a wrong scope.
+ * @description Express (4.22.2+, `qs` `arrayLimit: 1000`) parses repeated `group` keys as an array, so a
+ * 21st group is a 400 from this cap; an object-shaped `group` (bracketed keys such as `group[a]=`) is
+ * rejected as malformed rather than scoping wrongly.
  */
 export const VOTE_GROUP_FILTER_MAX = 20;
 
-/** Bound repeated status-count reconciliation IDs to Express's query array limit. */
+/** Most repeated `closed_vote_uid` reconciliation IDs one status-counts request may carry; more is a 400. */
 export const VOTE_STATUS_COUNT_TRACK_MAX = 20;
 
 /** Status tabs of the redesigned Me lens votes list (#6219), in order; the first is the default. */

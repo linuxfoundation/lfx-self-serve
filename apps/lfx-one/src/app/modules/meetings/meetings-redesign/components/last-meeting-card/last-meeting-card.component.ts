@@ -41,7 +41,7 @@ import {
   getMeetingHomeRowType,
   getMeetingRecurrenceTooltip,
   getMeetingVisibilityBadges,
-  getPastMeetingArtifactsDeletedNote,
+  getPastMeetingArtifactDeletedTooltip,
   getPastMeetingSummaryContent,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
@@ -67,7 +67,8 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
 /**
  * Last meeting card of the meetings home right column: the viewer's most recent past meeting with its recording and AI summary.
  * @description Each button shows only once its artifact has loaded and exists; a failed lookup hides it. Recording opens
- * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog.
+ * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog. A deleted artifact keeps a
+ * disabled, struck-through button, and the organizer's Recording menu then offers the restore.
  */
 @Component({
   selector: 'lfx-last-meeting-card',
@@ -169,14 +170,11 @@ export class LastMeetingCardComponent {
     return !!row && !this.recordingDeleted() && !this.recordingUrl() && !!this.store?.isRecordingLinkPending(row.key);
   });
   protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
   protected readonly shownSummary: Signal<boolean> = computed(() => !this.summaryDeleted() && !!this.summaryContent());
-  /** One note in place of every deleted artifact's button, as on the list rows. */
-  protected readonly deletedNote: Signal<string | null> = computed(() => {
-    const kinds: PastMeetingArtifactKind[] = [];
-    if (this.recordingDeleted()) kinds.push('recording');
-    if (this.summaryDeleted()) kinds.push('summary');
-    return getPastMeetingArtifactsDeletedNote(kinds);
-  });
+  /** The organizer keeps a disabled Recording button after deleting it, whose menu offers the restore. */
+  protected readonly recordingRestorable: Signal<boolean> = computed(() => this.organizer() && this.recordingDeleted());
 
   public constructor() {
     afterNextRender(() => {
@@ -224,7 +222,7 @@ export class LastMeetingCardComponent {
     });
   }
 
-  /** Organizer only: confirms and deletes, then the card and the list row show the deleted note. */
+  /** Organizer only: confirms and deletes, then the card and the list row show it as a disabled, struck-through button. */
   protected deleteArtifact(kind: PastMeetingArtifactKind): void {
     const row = this.row();
     const summaryUid = this.summary()?.uid ?? null;

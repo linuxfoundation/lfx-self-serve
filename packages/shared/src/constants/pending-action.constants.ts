@@ -117,3 +117,9 @@ export const PENDING_ACTION_EMPTY_GRACE_MS = 250;
 
 /** Total upstream budget for Me-dashboard join-request discovery, including paging, authorization, and enrichment. */
 export const PENDING_APPLICATION_DISCOVERY_TIMEOUT_MS = 5000;
+
+/**
+ * How long a scope's "My Pending Actions" response is reused before the next visit refetches it (#6983). The user's own
+ * writes (vote, RSVP, invitation, join-application review) clear it at once, so this only bounds changes made elsewhere.
+ */
+export const PENDING_ACTIONS_CACHE_TTL_MS = 60 * 1000;

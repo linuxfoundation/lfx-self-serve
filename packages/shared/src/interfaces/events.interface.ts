@@ -224,6 +224,9 @@ export interface PageChangeEvent {
  */
 export type EventTabId = 'upcoming' | 'registration-open' | 'past' | 'visa-letters' | 'travel-funding';
 
+/** The two reorderable blocks of the My Events page. */
+export type MyEventsSectionId = 'events' | 'recommended';
+
 /**
  * Tab definition for the events list component
  */
@@ -759,8 +762,6 @@ export interface TravelFundApplication {
   /** Required when the selected event is the community event */
   communityEvent?: TravelFundCommunityEvent;
   termsAccepted: boolean;
-  /** Salesforce user record ID — client-provided in the request shape; the server should ignore it and derive/validate the effective user from the session */
-  userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
 }
@@ -874,16 +875,24 @@ export interface VisaRequestApplicantInfo {
   firstName: string;
   lastName: string;
   email: string;
+  /** Full name exactly as printed on the passport; the letter prints it as the delegate's name */
+  nameAsPerPassport: string;
   passportNumber: string;
-  /** Country of citizenship — maps to birthCountry in the user-service API */
-  citizenshipCountry: string;
-  /** Passport expiry as a `YYYY-MM-DD` calendar date */
-  passportExpiryDate: string | null;
-  embassyCity: string;
+  /** Full country name, not an ISO code: user-service stores it as submitted */
+  birthCountry: string;
+  /** Maps to contactNumber in the user-service API */
+  phone: string;
+  jobTitle: string;
   /** Organization ID — selected from the autocomplete component */
   organizationID: string;
   company: string;
-  mailingAddress: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  zip: string;
+  /** Full country name of the mailing address, not an ISO code */
+  addressCountry: string;
   /** Who pays for the attendee's accommodation */
   attendeeAccommodationPaidBy: AttendeeAccommodationPaidBy;
   /** Attendee role at the event */
@@ -896,8 +905,6 @@ export interface VisaRequestApplication {
   eventId: string;
   eventName: string;
   termsAccepted: boolean;
-  /** Salesforce user record ID — ignored by the server; the server derives this from the authenticated session via the API Gateway profile */
-  userId: string;
   applicantInfo: VisaRequestApplicantInfo;
 }
 
@@ -957,14 +964,3 @@ export interface AddCompanyFailedError {
 
 /** Why the Add Company dialog's last Add created nothing. */
 export type AddCompanyDialogError = AddCompanyDomainTakenError | AddCompanyExistsError | AddCompanyFailedError;
-
-// ---------------------------------------------------------------------------
-// Salesforce ID
-// ---------------------------------------------------------------------------
-
-/**
- * Response from the /api/user/salesforce-id endpoint.
- */
-export interface SalesforceIdResponse {
-  id: string;
-}

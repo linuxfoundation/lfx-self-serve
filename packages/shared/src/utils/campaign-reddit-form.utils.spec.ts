@@ -14,6 +14,7 @@ import {
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
   redditCreateRefusal,
+  redditObjectiveOptions,
   redditEffectiveGeoTargets,
   redditEffectiveKeywords,
   redditEffectiveSubreddits,
@@ -185,6 +186,23 @@ describe('stale objective and call to action', () => {
     expect(redditObjectiveIsUnavailable('legacy' as never)).toBe(true);
   });
 
+  // #7563: Lead Generation only on an explicit yes; otherwise today's four, unchanged.
+  it.each([
+    [true, [...REDDIT_SELECTABLE_OBJECTIVES, 'lead_generation']],
+    [false, [...REDDIT_SELECTABLE_OBJECTIVES]],
+    [null, [...REDDIT_SELECTABLE_OBJECTIVES]],
+  ] as const)('offers lead generation only on a yes (%s)', (enabled, expected) => {
+    expect(redditObjectiveOptions(enabled)).toEqual(expected);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+    [null, true],
+  ] as const)('a restored lead generation with the flag %s is unavailable: %s', (enabled, unavailable) => {
+    expect(redditObjectiveIsUnavailable('lead_generation', enabled)).toBe(unavailable);
+  });
+
   it.each([
     ['', false],
     ['Learn More', false],
@@ -207,9 +225,16 @@ describe('redditCreateRefusal', () => {
     targetingExclusionsBlock: null,
     targetingExclusionsRefusal: null,
     subCountryGeoRefusal: null,
+    excludedSubCountryGeoRefusal: null,
+    bidStrategyRefusal: null,
     deliveryRefusal: null,
     demographicsBlock: null,
     demographicsRefusal: null,
+    postOptionsRefusal: null,
+    eventTrackersRefusal: null,
+    negativeKeywordsRefusal: null,
+    adGroupBudgetsRefusal: null,
+    spendCapRefusal: null,
     variantsRefusal: null,
     budgetFloorWarning: null,
     noAdWarning: null,
@@ -221,7 +246,14 @@ describe('redditCreateRefusal', () => {
     ['nothing wrong', {}, null],
     ['an unusable budget', { budgetUsd: 0 }, 'Reddit Ads: set a budget Reddit accepts.'],
     ['no geo', { geoTargetCount: 0 }, 'Reddit Ads: add a location, or a country code.'],
+    ['an unavailable objective (#7563)', { objectiveUnavailable: true }, 'Reddit Ads: this objective is not available now. Choose another objective.'],
+    ['an unavailable objective, after the geo', { geoTargetCount: 0, objectiveUnavailable: true }, 'Reddit Ads: add a location, or a country code.'],
     ['a goal error', { videoGoalError: 'x' }, 'Reddit Ads: fix the Video Views goal.'],
+    [
+      'a kept carousel, before the Video Views goal and post errors (#7481)',
+      { videoGoalError: 'x', videoPostError: 'y', carouselRefusal: 'Carousel.' },
+      'Reddit Ads: Carousel.',
+    ],
     ['a post error', { videoPostError: 'x' }, 'Reddit Ads: Video Views needs a video post.'],
     ['a refused stored video post', { videoAssetRefusal: 'Add the thumbnail.' }, 'Reddit Ads: Add the thumbnail.'],
     ['a refused stored video post, after the post error', { videoPostError: 'x', videoAssetRefusal: 'Video.' }, 'Reddit Ads: Video Views needs a video post.'],
@@ -237,12 +269,30 @@ describe('redditCreateRefusal', () => {
     ['a budget and a geo error, budget first', { budgetUsd: 0, geoTargetCount: 0 }, 'Reddit Ads: set a budget Reddit accepts.'],
     ['refused locations', { subCountryGeoRefusal: 'Location 1 is blank.' }, 'Reddit Ads: Location 1 is blank.'],
     ['refused locations, after refused exclusions', { targetingExclusionsRefusal: 'Excluded.', subCountryGeoRefusal: 'Location.' }, 'Reddit Ads: Excluded.'],
+    [
+      'refused exclusions inside a country, after locations',
+      { subCountryGeoRefusal: 'Location.', excludedSubCountryGeoRefusal: 'Excluded.' },
+      'Reddit Ads: Location.',
+    ],
     ['refused locations, before delivery', { subCountryGeoRefusal: 'Location.', deliveryRefusal: 'Placement.' }, 'Reddit Ads: Location.'],
+    ['a held bid strategy, after locations and before delivery', { bidStrategyRefusal: 'Target.', deliveryRefusal: 'Placement.' }, 'Reddit Ads: Target.'],
     ['a refused schedule', { demographicsRefusal: 'Window 1 repeats an earlier window.' }, 'Reddit Ads: Window 1 repeats an earlier window.'],
     ['a refused schedule, after delivery', { deliveryRefusal: 'Placement.', demographicsRefusal: 'Window.' }, 'Reddit Ads: Placement.'],
     ['held demographics', { demographicsBlock: 'Remove the choices.' }, 'Reddit Ads: Remove the choices.'],
     ['held demographics, after delivery', { deliveryRefusal: 'Placement.', demographicsBlock: 'Held.' }, 'Reddit Ads: Placement.'],
     ['held and refused demographics, the hold first', { demographicsBlock: 'Held.', demographicsRefusal: 'Refused.' }, 'Reddit Ads: Held.'],
+    ['a refused display URL, after the schedule', { demographicsRefusal: 'Window.', postOptionsRefusal: 'Display URL.' }, 'Reddit Ads: Window.'],
+    [
+      'a refused tracker, after the display URL and before variants',
+      { postOptionsRefusal: 'Display URL.', eventTrackersRefusal: 'Tracker.' },
+      'Reddit Ads: Display URL.',
+    ],
+    ['a refused tracker', { eventTrackersRefusal: 'Tracker 1.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Tracker 1.'],
+    ['refused negatives, after trackers', { eventTrackersRefusal: 'Tracker.', negativeKeywordsRefusal: 'Negative.' }, 'Reddit Ads: Tracker.'],
+    ['refused negatives, before ad-group budgets', { negativeKeywordsRefusal: 'Negative.', adGroupBudgetsRefusal: 'Split.' }, 'Reddit Ads: Negative.'],
+    ['refused ad-group budgets, before the spend cap', { adGroupBudgetsRefusal: 'Split.', spendCapRefusal: 'Cap.' }, 'Reddit Ads: Split.'],
+    ['a refused spend cap, before variants', { spendCapRefusal: 'Cap.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Cap.'],
+    ['a refused display URL, before variants', { postOptionsRefusal: 'Display URL.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Display URL.'],
     ['a refused schedule, before variants', { demographicsRefusal: 'Window.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Window.'],
     ['a budget under $5 a day', { budgetFloorWarning: 'Floor.' }, 'Reddit Ads: Floor.'],
     ['a budget under $5 a day, before the geo', { budgetFloorWarning: 'Floor.', geoTargetCount: 0 }, 'Reddit Ads: Floor.'],

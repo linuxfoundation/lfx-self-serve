@@ -89,7 +89,8 @@ describe('MeetingComposerHostComponent', () => {
       meeting_type: 'Technical',
       visibility: 'private',
       restricted: true,
-      startDate: new Date(2030, 0, 8),
+      // Relative, not a fixed year: a create more than 360 days out is refused (Zoom's 12-month expiry).
+      startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       // `combineDateTime` parses a 12-hour string only; a 24-hour one returns '' and the validator passes
       // for the wrong reason.
       startTime: '10:00 AM',

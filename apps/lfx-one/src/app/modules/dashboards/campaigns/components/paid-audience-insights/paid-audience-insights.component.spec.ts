@@ -38,7 +38,7 @@ describe('PaidAudienceInsightsComponent', () => {
     expect(q('platform-audience-meta-ads')).not.toBeNull();
     // One live read at a time: only the picked platform's panel is mounted.
     expect(getPlatformAudience).toHaveBeenCalledTimes(1);
-    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days');
+    expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days', []);
   });
 
   it.each([
@@ -52,7 +52,7 @@ describe('PaidAudienceInsightsComponent', () => {
 
     expect(q(`platform-audience-${platform}`)).not.toBeNull();
     expect(q('platform-audience-meta-ads')).toBeNull();
-    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', platform, window);
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', platform, window, []);
     expect(q(`paid-audience-insights-platform-${platform}`)!.getAttribute('aria-pressed')).toBe('true');
   });
 });

@@ -7,6 +7,7 @@ import {
   INVITE_TOKEN_QUERY_PARAM,
   MEETING_PASSWORD_QUERY_PARAMS,
 } from '../constants/credential-redaction.constants';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '../constants/event-service-registration.constants';
 import { isInviteLandingPath, isMentorshipMentorInvitePath } from './url.utils';
 
 const RETURN_TO_QUERY_PARAM = 'returnTo';
@@ -233,18 +234,36 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
   }
 }
 
-/** Strip search text from people-search URLs without changing the actual request. */
-function redactPeopleSearchUrl(url: string, base: string, depth = 0): string {
+/**
+ * Search routes whose query carries text the user typed, and the params that hold it. People
+ * search takes a name or email. The campaign targeting and list searches take a place, interest,
+ * job title, audience, email or list name (GH-7500). The Project Lens ICLA search takes a name, email or username.
+ * Their other params (project, facet, type, country, nextKey) stay.
+ */
+const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
+  { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
+  { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
+  { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
+  { path: /^\/api\/campaigns\/(?:meta|reddit)\/targeting-search\/?$/i, params: ['query'] },
+  { path: /^\/api\/campaigns\/(?:google|linkedin)\/geo-targets\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/linkedin\/targeting-entities\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/audience-builder\/lists\/search\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/(?:google\/audiences|(?:meta|reddit)\/custom-audiences)\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/hubspot\/emails\/?$/i, params: ['q'] },
+];
+
+/** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
+function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const isPeopleSearch = /^\/api\/search\/users\/?$/i.test(parsed.pathname);
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(parsed.pathname))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
-      if (isPeopleSearch && (key === 'name' || key === 'tags')) {
+      if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
       }
       if (isNestedUrlWithQuery(value)) {
         return changedOrNull(value, (nested) =>
-          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactPeopleSearchUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
         );
       }
       return null;
@@ -258,7 +277,68 @@ function redactPeopleSearchUrl(url: string, base: string, depth = 0): string {
   }
 }
 
-/** Returns a URL fit for request logs or browser telemetry, with credentials and people-search terms redacted. */
+// The register page takes `?code=` to pre-fill a discount code (#6555). Scoped to that page: `/callback?code=` is the sign-in exchange.
+const REGISTER_PAGE_PATH_PATTERN = /^\/events\/([^/]+)\/register\/?$/i;
+
+// The sign-in callback's `state` carries the page to return to, a register link's discount code included, base64 encoded (#7722).
+const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
+
+/** `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. */
+function routedPath(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
+/** The event slug when `pathname` is a register page, as the Angular router matches it; otherwise null. */
+export function registerPageSlug(pathname: string): string | null {
+  return REGISTER_PAGE_PATH_PATTERN.exec(routedPath(pathname))?.[1] ?? null;
+}
+
+/**
+ * Returns `url` with the register page's discount `code` query param, and the sign-in callback's `state`, replaced by a marker, or unchanged otherwise. A nested URL (the login
+ * redirect's `returnTo`, for one) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels and a deeper one loses its query.
+ */
+export function redactDiscountCode(url: string, base?: string): string {
+  return redactDiscountCodeAt(url, base, 0);
+}
+
+function redactDiscountCodeAt(url: string, base: string | undefined, depth: number): string {
+  try {
+    const parsed = new URL(url, base);
+    const isRegisterPage = registerPageSlug(parsed.pathname) !== null;
+    const isSignInCallback = SIGN_IN_CALLBACK_PATH_PATTERN.test(parsed.pathname);
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if ((isRegisterPage && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) || (isSignInCallback && key === 'state')) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactDiscountCodeAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
+      return url;
+    }
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return withoutQuery(url);
+  }
+}
+
+/** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactPeopleSearchUrl(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base), base);
+  const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
+  return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);
 }

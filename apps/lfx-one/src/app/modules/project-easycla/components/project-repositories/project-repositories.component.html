@@ -1,0 +1,55 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-4" data-testid="project-repositories">
+  <div
+    role="tablist"
+    [attr.aria-label]="copy.tabsLabel"
+    class="flex flex-wrap items-center gap-1"
+    data-testid="project-repositories-tabs"
+    (keydown)="onTabKeydown($event)">
+    @for (tab of tabs; track tab.id) {
+      <button
+        type="button"
+        role="tab"
+        [id]="'project-repositories-tab-' + tab.id"
+        [attr.aria-selected]="activeTab() === tab.id"
+        [attr.aria-controls]="activeTab() === tab.id ? 'project-repositories-panel-' + tab.id : null"
+        [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+        class="rounded-full px-3 py-1 text-sm font-medium transition-colors"
+        [class.bg-blue-50]="activeTab() === tab.id"
+        [class.text-blue-700]="activeTab() === tab.id"
+        [class.text-gray-500]="activeTab() !== tab.id"
+        (click)="selectTab(tab.id)"
+        [attr.data-testid]="'project-repositories-tab-' + tab.id">
+        {{ tab.label }}
+      </button>
+    }
+  </div>
+
+  @if (activeTab() === 'gerrit') {
+    <div
+      id="project-repositories-panel-gerrit"
+      role="tabpanel"
+      aria-labelledby="project-repositories-tab-gerrit"
+      data-testid="project-repositories-panel-gerrit">
+      <lfx-project-gerrit-instances [projectUid]="projectUid()" [projectName]="projectName()" [claGroupId]="claGroupId()" />
+    </div>
+  } @else if (activeTab() === 'gitlab') {
+    <div
+      id="project-repositories-panel-gitlab"
+      role="tabpanel"
+      aria-labelledby="project-repositories-tab-gitlab"
+      data-testid="project-repositories-panel-gitlab">
+      <lfx-project-gitlab-groups [projectUid]="projectUid()" [projectName]="projectName()" [claGroupId]="claGroupId()" />
+    </div>
+  } @else {
+    <div
+      id="project-repositories-panel-github"
+      role="tabpanel"
+      aria-labelledby="project-repositories-tab-github"
+      data-testid="project-repositories-panel-github">
+      <lfx-project-github-organizations [projectUid]="projectUid()" [projectName]="projectName()" [claGroupId]="claGroupId()" />
+    </div>
+  }
+</div>

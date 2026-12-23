@@ -9,16 +9,33 @@ import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } fr
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
+import { LfAccountBadgeComponent } from '@components/lf-account-badge/lf-account-badge.component';
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
-import { COMMITTEE_INVITE_CONCURRENCY, MEMBER_FORM_VOTING_STATUSES, MEMBER_ROLES } from '@lfx-one/shared/constants';
+import {
+  ADD_MEMBER_DIRECT_ADD_MAX_EMAILS,
+  ADD_MEMBER_SEARCH_LOOKUP_HELP,
+  ADD_MEMBER_SEARCH_PLACEHOLDER,
+  ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
+  COMMITTEE_INVITE_CONCURRENCY,
+  MEMBER_FORM_VOTING_STATUSES,
+  MEMBER_ROLES,
+  PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
+  PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_UNLINKED_INVITE_NOTE,
+  PEOPLE_SEARCH_UNLINKED_NOTE,
+} from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   AddMemberDialogMode,
   CategorizedCommitteeEmails,
   Committee,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeInviteResult,
   CommitteeMember,
   CommitteeOrganizationReference,
@@ -28,6 +45,7 @@ import {
   EmailListParseResult,
   MeetingRegistrant,
   MeetingSelectOption,
+  MemberImportPastePrefill,
   OrganizationResolveResult,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
@@ -38,6 +56,7 @@ import {
   committeeRequiresOrganization,
   extractRegistrantEmails,
   filterUnlistedEmails,
+  formatPeopleSearchEmptyTitle,
   hasLfAccount,
   isEmailShape,
   isInviteExpired,
@@ -48,6 +67,8 @@ import {
 import { maxCodePointsValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { UserAvatarColorPipe } from '@pipes/user-avatar-color.pipe';
 import { UserInitialsPipe } from '@pipes/user-initials.pipe';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
@@ -90,6 +111,10 @@ interface DirectAddResult {
  *
  * The typeahead is a convenience for finding people already known to v2 and appending
  * their email — never a gate.
+ *
+ * In direct-add, more than ADD_MEMBER_DIRECT_ADD_MAX_EMAILS addresses are handed to the Import members
+ * preview, which looks up names and writes them in bulk (#7154). A group that requires a company keeps
+ * adding one person at a time, since a pasted list can't carry one.
  */
 @Component({
   selector: 'lfx-add-member-dialog',
@@ -101,6 +126,7 @@ interface DirectAddResult {
     ButtonComponent,
     CheckboxComponent,
     InputTextComponent,
+    LfAccountBadgeComponent,
     OrganizationSearchComponent,
     SelectComponent,
     TextareaComponent,
@@ -114,6 +140,8 @@ export class AddMemberDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly searchService = inject(SearchService);
   private readonly messageService = inject(MessageService);
+  private readonly importDialogService = inject(CommitteeMemberImportDialogService);
+  private readonly importService = inject(CommitteeMemberImportService);
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly config = inject(DynamicDialogConfig);
   private readonly destroyRef = inject(DestroyRef);
@@ -147,7 +175,7 @@ export class AddMemberDialogComponent {
    * same gate.
    */
   public readonly canLookupAccounts = computed(() => !!this.committee?.uid && !!this.committee?.writer);
-  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? 'Search by name, or enter a full email…' : 'Search people in your groups…'));
+  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER : ADD_MEMBER_SEARCH_PLACEHOLDER));
   private readonly existingMemberEmails = new Set<string>(
     ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.email ?? '').trim().toLowerCase()).filter(Boolean)
   );
@@ -179,7 +207,7 @@ export class AddMemberDialogComponent {
     organization: new FormControl(''),
     organization_url: new FormControl(''),
     organization_id: new FormControl<string | null>(null),
-    send_notification: new FormControl<boolean>(false, { nonNullable: true }),
+    send_notification: new FormControl<boolean>(true, { nonNullable: true }),
   });
   public readonly searchForm = new FormGroup({ query: new FormControl('') });
   /** Picker for "import registrants from a meeting" (LFXV2-2607). */
@@ -224,6 +252,12 @@ export class AddMemberDialogComponent {
   });
   /** Org-required direct-add uses one shared organization field — bulk add would mis-assign employers. */
   public readonly directAddRequiresSingleEmail = computed(() => this.organizationRequiredForDirectAdd() && this.categorized().toInvite.length > 1);
+  /** True when this list goes to the Import members preview instead of one request per address. */
+  public readonly handsOffToImport: Signal<boolean> = this.initHandsOffToImport();
+  /** A retained import report would be shown instead of the list, so it has to be dismissed first. */
+  public readonly importReportBlocks: Signal<boolean> = computed(
+    () => this.handsOffToImport() && !!this.committee?.uid && !!this.importService.getRun(this.committee.uid)
+  );
   /** Blocks submit while an import is in flight — otherwise submitting closes the dialog,
    * destroying the import's subscription and silently dropping the selected meeting's
    * registrants before they're appended to the textarea. */
@@ -232,7 +266,8 @@ export class AddMemberDialogComponent {
       !this.submitting() &&
       !this.importing() &&
       this.categorized().toInvite.length > 0 &&
-      (!this.isDirectAdd() || this.collectOnly || this.memberNamesStatus() === 'VALID') &&
+      (!this.isDirectAdd() || this.collectOnly || this.handsOffToImport() || this.memberNamesStatus() === 'VALID') &&
+      !this.importReportBlocks() &&
       !this.directAddRequiresSingleEmail() &&
       !(this.showOrganizationField() && this.orgInvalid())
   );
@@ -246,10 +281,13 @@ export class AddMemberDialogComponent {
     if (this.collectOnly) {
       return 'Add to invitations';
     }
+    if (this.handsOffToImport()) {
+      return `Review ${this.parsed().valid.length} addresses`;
+    }
     return this.isDirectAdd() ? 'Add Members' : 'Send Invites';
   });
   public readonly submitIcon = computed(() => {
-    if (this.collectOnly) {
+    if (this.collectOnly || this.handsOffToImport()) {
       return 'fa-light fa-list-check';
     }
     return this.isDirectAdd() ? 'fa-light fa-user-plus' : 'fa-light fa-paper-plane';
@@ -261,6 +299,17 @@ export class AddMemberDialogComponent {
       map((v) => (v ?? '').trim())
     ),
     { initialValue: '' }
+  );
+  /** Shared people-search copy for the helper, the unlinked-row note and the no-results state (#7346). */
+  protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
+  protected readonly lookupHelp = ADD_MEMBER_SEARCH_LOOKUP_HELP;
+  /** The unlinked-row remedy names the path this dialog offers, like the no-results line below. */
+  protected readonly unlinkedNote: Signal<string> = computed(() => (this.isDirectAdd() ? PEOPLE_SEARCH_UNLINKED_NOTE : PEOPLE_SEARCH_UNLINKED_INVITE_NOTE));
+  protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly emptyTitle: Signal<string> = computed(() => formatPeopleSearchEmptyTitle(this.queryValue()));
+  /** The no-results line names the path this dialog offers: adding by email, or inviting by email. */
+  protected readonly emptyByEmail: Signal<string> = computed(() =>
+    this.isDirectAdd() ? PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL : PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL
   );
   public searchResults: Signal<DecoratedCommitteeSearchResult[]> = this.initSearchResults();
   /** Meetings in the committee's project that the caller organizes, for the import picker. Empty when none / no project. */
@@ -393,7 +442,11 @@ export class AddMemberDialogComponent {
       return;
     }
 
-    if (this.isDirectAdd() && !this.collectOnly && this.memberNamesForm.invalid) {
+    const handOff = this.handsOffToImport();
+    if (handOff && this.importReportBlocks()) {
+      return;
+    }
+    if (this.isDirectAdd() && !this.collectOnly && !handOff && this.memberNamesForm.invalid) {
       this.memberNamesForm.markAllAsTouched();
       return;
     }
@@ -448,6 +501,11 @@ export class AddMemberDialogComponent {
         return;
       }
 
+      if (handOff) {
+        this.handOffToImport(committeeId!, role);
+        return;
+      }
+
       if (this.isDirectAdd()) {
         this.fanOutDirectAdd(committeeId!, members, role, organization, votingStatus);
         return;
@@ -477,6 +535,55 @@ export class AddMemberDialogComponent {
     }
 
     complete(undefined);
+  }
+
+  /** Closes only once the import preview is open, so a failed read keeps the typed list. */
+  private handOffToImport(committeeId: string, role: string | null): void {
+    const names: NonNullable<MemberImportPastePrefill['names']> = {};
+    for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
+      if (first_name.trim() || last_name.trim()) {
+        names[email] = { first_name: first_name.trim(), last_name: last_name.trim() };
+      }
+    }
+    const prefill: MemberImportPastePrefill = {
+      text: this.form.controls.emails.value,
+      names,
+      ...(role && { role }),
+    };
+
+    this.importDialogService
+      .openWithPastedList({ ...this.committee!, uid: committeeId }, prefill)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (opened) => {
+          this.submitting.set(false);
+          if (opened) {
+            this.dialogRef.close(false);
+            return;
+          }
+          this.warnImportNotOpened('This group already has an import open or a report to dismiss on the Members tab.');
+        },
+        error: (error: HttpErrorResponse) => {
+          this.submitting.set(false);
+          console.error('Failed to open the member import preview', { status: error.status });
+          this.warnImportNotOpened('Could not load members and pending invitations. Please try again.');
+        },
+      });
+  }
+
+  private warnImportNotOpened(detail: string): void {
+    this.messageService.add({ severity: 'error', summary: 'Unable to Open Import', detail, life: 6000 });
+  }
+
+  private initHandsOffToImport(): Signal<boolean> {
+    return computed(
+      () =>
+        this.isDirectAdd() &&
+        !this.collectOnly &&
+        !this.organizationRequiredForDirectAdd() &&
+        this.parsed().valid.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS &&
+        this.categorized().toInvite.length > 0
+    );
   }
 
   private fanOutDirectAdd(
@@ -517,11 +624,13 @@ export class AddMemberDialogComponent {
           );
         }, COMMITTEE_INVITE_CONCURRENCY),
         toArray(),
+        switchMap((results) => this.reconcileAccountInvites(committeeId, results).pipe(map((reconcile) => ({ results, reconcile })))),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((results) => {
+      .subscribe(({ results, reconcile }) => {
         this.submitting.set(false);
         this.summarizeDirectAdd(results);
+        this.warnIncompleteAccountReconcile(reconcile);
         const succeeded = results.filter((r) => r.success).length;
         if (succeeded > 0) {
           // Close with the count of successfully added members so the caller's poller can
@@ -585,6 +694,42 @@ export class AddMemberDialogComponent {
     }
 
     this.warnInviteCleanupFailures(cleanupFailed);
+  }
+
+  /**
+   * After a direct add, revokes pending invites sent to another verified email of an added member's LF
+   * account (#7277). Sends only the emails that were added and the pending invites whose email matched none
+   * of them (same-email invites of added members are already handled above). An invite to an email whose add
+   * failed is still sent, so it is revoked when another email in the batch added the same LF account. Emits `undefined` when there
+   * is nothing to check (no call is made), `null` when the check could not run or finish (over the per-list
+   * cap, an error or the time budget), and otherwise the server's counts.
+   */
+  private reconcileAccountInvites(committeeId: string, results: DirectAddResult[]): Observable<CommitteeInviteAccountReconcileResponse | null | undefined> {
+    const memberEmails = results.filter((result) => result.success).map((result) => result.email);
+    const added = new Set(memberEmails.map((email) => email.trim().toLowerCase()));
+    const inviteUids = [...this.pendingInviteUidByEmail].filter(([email]) => !added.has(email)).map(([, uid]) => uid);
+
+    if (memberEmails.length === 0 || inviteUids.length === 0) {
+      return of(undefined);
+    }
+    if (memberEmails.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS || inviteUids.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS) {
+      return of(null);
+    }
+    return this.committeeService.reconcileAccountInvites(committeeId, { member_emails: memberEmails, invite_uids: inviteUids });
+  }
+
+  /** Warns, without naming any address, when the account invite check could not cover every pending invite (#7277). */
+  private warnIncompleteAccountReconcile(reconcile: CommitteeInviteAccountReconcileResponse | null | undefined): void {
+    if (reconcile === undefined || (reconcile !== null && reconcile.unresolved === 0 && reconcile.failed === 0)) {
+      return;
+    }
+
+    this.messageService.add({
+      severity: 'warn',
+      summary: 'Invitation Check Incomplete',
+      detail: "Added the members, but couldn't check every pending invitation for the same LF accounts. Review the Pending tab.",
+      life: 8000,
+    });
   }
 
   private warnInviteCleanupFailures(cleanupFailed: DirectAddResult[]): void {

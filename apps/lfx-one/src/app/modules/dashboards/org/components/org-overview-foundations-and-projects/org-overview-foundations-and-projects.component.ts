@@ -1,11 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, input, signal, Signal } from '@angular/core';
+import { DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, ElementRef, inject, input, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ComponentType } from '@angular/cdk/overlay';
 import { Router, RouterLink } from '@angular/router';
 import { SkeletonModule } from 'primeng/skeleton';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { TooltipModule } from 'primeng/tooltip';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
@@ -14,7 +17,7 @@ import { OrgOverviewCompanyService } from '@services/org-overview-company.servic
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
-import { catchError, combineLatest, distinctUntilChanged, map, of, skip, startWith, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, endWith, filter, map, Observable, of, skip, startWith, switchMap, take, takeUntil, tap } from 'rxjs';
 
 import {
   ORG_COMMITS_DEFINITION,
@@ -29,11 +32,18 @@ import type {
   OrgLensFoundationRow,
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
+  OrgLensGovernanceRolesState,
+  OrgLensTilePanelData,
+  OrgLensTilePanelKind,
   OrgOverviewCompany,
 } from '@lfx-one/shared/interfaces';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
+import { FoundationsPanelComponent } from './components/tile-panels/foundations-panel.component';
+import { GovernancePanelComponent } from './components/tile-panels/governance-panel.component';
+import { MeetingsPanelComponent } from './components/tile-panels/meetings-panel.component';
+import { ProjectsPanelComponent } from './components/tile-panels/projects-panel.component';
 
 /** Parent for Org Lens "Foundations and Projects" — owns fetch keyed on selected org, status signal, row expansion, retry, and first-render telemetry. */
 @Component({
@@ -50,12 +60,16 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly viewMode = inject(OrgLensViewModeService);
   private readonly plausibleService = inject(PlausibleService);
   private readonly router = inject(Router);
+  private readonly drawer = inject(UiDrawerService);
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   public readonly company = input<OrgOverviewCompany | null>(null);
 
   private readonly sectionCompany: Signal<OrgOverviewCompany> = computed(() => this.company() ?? this.overviewCompany.company());
 
   private readonly retryTrigger = signal(0);
+  private readonly governanceRetry = signal(0);
   private readonly expansionState = signal<Record<string, boolean>>({});
   private readonly viewedOrgs = new Set<string>();
 
@@ -70,6 +84,20 @@ export class OrgOverviewFoundationsAndProjectsComponent {
    * (lfx-self-serve#6609), so its link is not rendered there.
    */
   protected readonly showMembershipsLink: Signal<boolean> = computed(() => !this.viewMode.isEmployeeView() && !this.isCdp());
+
+  /**
+   * Which tiles open a detail panel. All employee view: a tile stays a plain figure where its destination page is hidden (Memberships, People;
+   * epic #5845). A CDP company's Foundations tile is not measured (no linked account), so it does not open either.
+   */
+  protected readonly openableTiles: Signal<Record<OrgLensTilePanelKind, boolean>> = computed(() => {
+    const employee = this.viewMode.isEmployeeView();
+    return {
+      foundations: !employee && this.membershipAvailable(),
+      projects: true,
+      governance: !employee && this.governanceState().status === 'ready',
+      meetings: true,
+    };
+  });
 
   /** The all employee view shows Board member and Committee member columns (yes or no) in place of the role, voting and governance columns. */
   protected readonly employeeView: Signal<boolean> = this.viewMode.isEmployeeView;
@@ -87,10 +115,10 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly companyName = computed<string>(() => this.sectionCompany().name || 'Your Company');
 
   /** The key the rows are read by: the org uid, or a CDP company's CDP id. */
-  private readonly orgUid$ = toObservable(this.sectionCompany).pipe(
-    map((company) => company.lensKey),
-    distinctUntilChanged()
-  );
+  private readonly orgUid = computed(() => this.sectionCompany().lensKey);
+  private readonly orgUid$ = toObservable(this.orgUid);
+  private readonly governanceKey = computed(() => (this.employeeView() ? '' : this.orgUid()));
+  private readonly governanceKey$ = toObservable(this.governanceKey);
   private readonly retryTrigger$ = toObservable(this.retryTrigger);
 
   /** Combined stream: re-fetches on selected-account change OR retry tick. `retryTrigger$` is signal-backed and emits its current value on subscribe, so no `startWith(0)` needed. */
@@ -118,6 +146,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     ),
     { initialValue: ORG_LENS_FOUNDATIONS_INITIAL_STATE }
   );
+
+  protected readonly governanceState: Signal<OrgLensGovernanceRolesState> = this.initGovernanceState();
 
   protected readonly loading = computed(() => this.state().status === 'loading');
   protected readonly error = computed(() => this.state().status === 'error');
@@ -152,6 +182,42 @@ export class OrgOverviewFoundationsAndProjectsComponent {
       }
       return next;
     });
+  }
+
+  /** Only the governance drawer needs another read: the tile has counts, not names. */
+  protected openTilePanel(kind: OrgLensTilePanelKind): void {
+    if (!this.openableTiles()[kind]) return;
+    const data: OrgLensTilePanelData = {
+      companyName: this.companyName(),
+      lensKey: this.sectionCompany().lensKey,
+      isCdp: this.isCdp(),
+      strip: this.statStrip(),
+      rows: this.rows(),
+      footerLink: this.panelFooterLink(kind),
+      projectLinkBase: this.isCdp() ? null : this.companyLink('projects'),
+    };
+    const panel: Record<OrgLensTilePanelKind, ComponentType<unknown>> = {
+      foundations: FoundationsPanelComponent,
+      projects: ProjectsPanelComponent,
+      governance: GovernancePanelComponent,
+      meetings: MeetingsPanelComponent,
+    };
+    const ref = this.drawer.open(panel[kind], { width: 560, data });
+    if (kind === 'governance') {
+      // The drawer lives outside the section. Close it on a company/view change or when this section is destroyed.
+      this.governanceKey$
+        .pipe(
+          endWith(''),
+          filter((key) => key !== data.lensKey),
+          take(1),
+          takeUntil(ref.closed)
+        )
+        .subscribe(() => ref.close());
+    }
+  }
+
+  protected retryGovernance(): void {
+    this.governanceRetry.update((n) => n + 1);
   }
 
   protected retry(): void {
@@ -206,6 +272,25 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     this.onProjectRowClick(project);
   }
 
+  /** The panel footer's page, or `null` where that page is hidden in the all employee view or does not exist for a CDP company. */
+  private panelFooterLink(kind: OrgLensTilePanelKind): string[] | null {
+    if (this.isCdp()) {
+      // A CDP company has a Projects and a People page, and no Memberships or Meetings page.
+      if (kind === 'projects') return this.companyLink('projects');
+      return kind === 'governance' ? this.companyLink('people') : null;
+    }
+    switch (kind) {
+      case 'foundations':
+        return this.showMembershipsLink() ? this.companyLink('memberships') : null;
+      case 'projects':
+        return this.companyLink('projects');
+      case 'governance':
+        return this.employeeView() ? null : this.companyLink('people');
+      case 'meetings':
+        return this.companyLink('meetings');
+    }
+  }
+
   /** The company id product analytics may carry: an account company's only. A CDP company's id never leaves the page as telemetry. */
   private telemetryOrgId(): string | null {
     const company = this.sectionCompany();
@@ -213,7 +298,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   }
 
   private companyLink(page: string, ...rest: string[]): string[] {
-    const company = this.company();
+    // A CDP company never updates the selected account, so its links are built from its own key, never from the selection.
+    const company = this.company() ?? (this.isCdp() ? this.sectionCompany() : null);
     return company ? this.orgLens.companyLink(company.key, page, ...rest) : this.orgLens.orgLensLink(page, ...rest);
   }
 
@@ -223,6 +309,42 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     if (!company || state.status === 'loading') return;
     const strip = state.data?.statStrip;
     this.rollUp.reportSection(company.key, strip ? { foundations: strip.foundations.total ?? 0, projects: strip.projects.total } : null);
+  }
+
+  private initGovernanceState(): Signal<OrgLensGovernanceRolesState> {
+    const answer = toSignal(
+      combineLatest([this.governanceKey$, toObservable(this.governanceRetry)]).pipe(
+        switchMap(([key]) => {
+          if (!key || !isPlatformBrowser(this.platformId)) return of(null);
+          let visible$: Observable<boolean> | undefined;
+          if (this.company()) {
+            if (typeof IntersectionObserver === 'undefined') return of({ key, state: { status: 'off' } as const });
+            visible$ = new Observable<boolean>((subscriber) => {
+              const observer = new IntersectionObserver((entries) => subscriber.next(entries[entries.length - 1].isIntersecting));
+              observer.observe(this.host.nativeElement);
+              return () => observer.disconnect();
+            });
+          }
+          return this.foundationsService.getGovernanceRoles(key, this.isCdp(), visible$).pipe(
+            map((counts): OrgLensGovernanceRolesState => ({ status: 'ready', counts })),
+            catchError((error: unknown) => {
+              const denied = error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+              if (!denied) console.error('Failed to read the governance counts for the Overview tile');
+              return of<OrgLensGovernanceRolesState>({ status: denied ? 'off' : 'error' });
+            }),
+            map((state) => ({ key, state })),
+            startWith(null)
+          );
+        })
+      )
+    );
+    // A signal changes before its observable emits. Never render the preceding company's answer during that gap.
+    return computed<OrgLensGovernanceRolesState>(() => {
+      const key = this.governanceKey();
+      if (!key) return { status: 'off' };
+      const result = answer();
+      return result?.key === key ? result.state : { status: 'loading' };
+    });
   }
 
   private emitOverviewViewOnce(orgUid: string): void {

@@ -72,7 +72,7 @@ export const Groups: Story = {
 
 /** Rows with their own content keep their look. The filter still matches the plain `label`, and only a row without content shows the bold match. The people are synthetic, not real users. */
 export const RichOptions: Story = {
-  args: { label: 'Owner', placeholder: 'Search people', emptyText: 'No people match' },
+  args: { label: 'Owner', placeholder: 'Search people', emptyText: 'No people match', emptyHint: 'Try their email instead.' },
   render: (args) => ({
     props: args,
     template: `

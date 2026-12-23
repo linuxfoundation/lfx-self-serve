@@ -115,6 +115,15 @@ describe('classifyKeywordTargetingRemovalFailure', () => {
     expect(classifyKeywordTargetingRemovalFailure(httpError(status, { error: 'upstream words', code: 'X' }), platform)).toEqual({ state: 'failed', message });
   });
 
+  it('words the BFF impersonation refusal as definite, asking to stop impersonating', () => {
+    expect(
+      classifyKeywordTargetingRemovalFailure(
+        httpError(403, { error: 'This action is not available while impersonating a user', code: 'IMPERSONATION_READ_ONLY' }),
+        'reddit-ads'
+      )
+    ).toEqual({ state: 'failed', message: KEYWORD_TARGETING_REMOVAL_ERROR_MESSAGES.impersonating });
+  });
+
   // A removal is irreversible: no 5xx (not even a definite-sounding 503), timeout or rate limit says
   // what the platform did after dispatch.
   it.each([500, 502, 503, 504, 408, 429])('reports an enveloped %s as unconfirmed', (status) => {

@@ -12,6 +12,7 @@ import type {
   EventsResponse,
   MyEventOrganizationsResponse,
   MyEventStatus,
+  MyEventsSectionId,
   OrgSearchResult,
   TagSeverity,
   TravelFundAboutMe,
@@ -93,6 +94,12 @@ export const VISA_LETTER_MANUAL_ERROR_CODE = 'VISA_LETTER_MANUAL';
 export const VISA_LETTER_NOT_ISSUED_ERROR_CODE = 'VISA_LETTER_NOT_ISSUED';
 
 /**
+ * `EVENT_REGISTRATIONS` column that marks a virtual registration, which doesn't qualify for a visa letter (#7318). Until
+ * the warehouse build adds it, the visa reads fall back to reading without it.
+ */
+export const VIRTUAL_REGISTRATION_COLUMN = 'IS_VIRTUAL_REGISTRATION';
+
+/**
  * Status filter options for Foundation Lens events.
  * Values are raw EVENT_STATUS DB values except 'coming-soon', which is a sentinel
  * that the server maps to `IN ('Pending', 'Planned')` rather than a parameterized bind.
@@ -124,11 +131,15 @@ export const VALID_MY_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['regis
 
 /** My Events dashboard tabs in visible order (`upcoming` is the default) — single source for the tab-pills bar and `?tab=` validation. */
 export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
-  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'upcoming', label: 'Registered' },
   { id: 'past', label: 'Past' },
   { id: 'visa-letters', label: 'Visa Letters' },
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
+
+/** My Events section order (#7701): your registrations lead once you have any; until then, recommendations do. */
+export const MY_EVENTS_SECTIONS_REGISTERED_FIRST: readonly MyEventsSectionId[] = ['events', 'recommended'];
+export const MY_EVENTS_SECTIONS_RECOMMENDED_FIRST: readonly MyEventsSectionId[] = ['recommended', 'events'];
 
 /** Where "Discover events" on the Me lens card goes: the Events page of the Foundation lens. */
 export const DISCOVER_EVENTS_ROUTE = '/foundation/events';
@@ -308,6 +319,14 @@ export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
 export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
 /** The error code the server returns when the email named on submit isn't one of the applicant's verified emails. */
 export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR = 'TRAVEL_FUND_EMAIL_NOT_VERIFIED';
+/**
+ * The error code the server returns when a travel fund or visa letter submit can't resolve the applicant's Salesforce ID
+ * from their own token (#6983). The ID is resolved only on the server, so this is the only place the client learns of it.
+ */
+export const SALESFORCE_ID_NOT_FOUND_ERROR = 'SALESFORCE_ID_NOT_FOUND';
+/** The My Events toast key whose template carries the Contact Support action for a missing Salesforce ID. */
+export const MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
+export const MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE = 'Your account is missing the required Salesforce ID. Please contact support.';
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";

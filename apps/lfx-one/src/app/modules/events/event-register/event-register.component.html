@@ -1,256 +1,582 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<section
-  class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6"
-  data-testid="event-register"
-  data-dd-privacy="mask"
-  data-dd-action-name="Event registration">
-  @switch (view()) {
-    @case ('loading') {
-      <p class="text-sm text-gray-600" data-testid="event-register-loading">Loading registration…</p>
-    }
-    @case ('unavailable') {
-      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-unavailable">Registration in LFX isn't available for this event yet</h1>
-      @if (fallbackUrl(); as url) {
-        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-fallback"
-          >Register on the event site</a
-        >
-      }
-      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
-    }
-    @case ('error') {
-      <h1 class="text-2xl font-semibold text-gray-900">Registration</h1>
-      <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
-      @if (fallbackUrl(); as url) {
-        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
-      }
-      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
-    }
-    @case ('registered') {
-      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-already">You're registered</h1>
-      @if (registeredTicketName()) {
-        <p class="text-sm text-gray-600">{{ registeredTicketName() }}</p>
-      }
-      @if (confirmationNumber(); as number) {
-        <p class="text-sm text-gray-700">
-          Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
-        </p>
-        <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
-      }
-      @if (canCancel()) {
-        @if (confirmingCancel()) {
-          <div class="flex flex-col gap-3" data-testid="event-register-cancel-confirm">
-            <p class="text-sm text-gray-700">Cancel your registration for this event? You can register again while registration is open.</p>
-            <div class="flex flex-wrap gap-3">
-              <button
-                type="button"
-                class="w-fit rounded bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                [disabled]="cancelling()"
-                (click)="cancelRegistration()"
-                data-testid="event-register-cancel-yes">
-                {{ cancelling() ? 'Cancelling…' : 'Yes, cancel registration' }}
-              </button>
-              <button
-                type="button"
-                class="w-fit rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
-                [disabled]="cancelling()"
-                (click)="keepRegistration()"
-                data-testid="event-register-cancel-no">
-                Keep registration
-              </button>
-            </div>
-          </div>
-        } @else {
-          <button type="button" class="w-fit text-sm text-red-700 hover:underline" (click)="askToCancel()" data-testid="event-register-cancel">
-            Cancel registration
-          </button>
-        }
-      }
-      @if (cancelNotice()) {
-        <p class="text-sm text-gray-700" role="status" data-testid="event-register-cancel-notice">{{ cancelNotice() }}</p>
-      }
-      @if (fallbackUrl(); as url) {
-        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-cancel-fallback"
-          >Manage your registration on the event site</a
-        >
-      }
-      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
-    }
-    @case ('cancelled') {
-      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-cancelled">Your registration is cancelled</h1>
-      <p class="text-sm text-gray-600">You can register again while registration is open.</p>
-      <button
-        type="button"
-        class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-        (click)="registerAgain()"
-        data-testid="event-register-again">
-        Register again
-      </button>
-      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
-    }
-    @case ('confirming') {
-      <h1 class="text-2xl font-semibold text-gray-900">Confirming your registration…</h1>
-      <p class="text-sm text-gray-600" data-testid="event-register-confirming">
-        This usually takes under a minute. This page checks for about five minutes; if it has not confirmed by then, reload it or come back later.
-      </p>
-      @if (errorMessage()) {
-        <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>
-      }
-    }
-    @case ('confirmed') {
-      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-done">You're registered</h1>
-      @if (confirmationNumber(); as number) {
-        <p class="text-sm text-gray-700">
-          Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
-        </p>
-        <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
-      }
-      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
-    }
-    @default {
-      @if (form(); as f) {
-        <h1 class="text-2xl font-semibold text-gray-900">Register</h1>
-
-        @if (ticketOptions().length > 1) {
-          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
-            <legend class="text-sm font-medium text-gray-900">Ticket</legend>
-            @for (option of ticketOptions(); track option.key) {
-              <lfx-radio-button
-                [form]="ticketGroup"
-                control="ticket"
-                name="ticket"
-                [value]="option.key"
-                [label]="option.label"
-                [inputId]="'ticket-' + $index" />
-            }
-          </fieldset>
-        } @else if (singleTicket(); as only) {
-          <p class="text-sm text-gray-700" data-testid="event-register-ticket">{{ only.label }}</p>
-        }
-
-        @if (isPaidTicket()) {
-          <div class="flex flex-col gap-3" data-testid="event-register-paid">
-            <p class="text-sm text-gray-700">This ticket is paid. Payment is completed on the event's registration site.</p>
-            <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
-            @if (paidHandoffUrl(); as url) {
-              <a
-                [href]="url"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-                data-testid="event-register-paid-continue"
-                >Continue to registration and payment</a
-              >
-            } @else {
-              <p class="text-sm text-red-700" role="alert" data-testid="event-register-paid-unavailable">
-                The payment page is not available right now. Please try again later.
-              </p>
-            }
-          </div>
-        } @else {
-          <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" novalidate>
-            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact">
-              <legend class="text-sm font-medium text-gray-900">Your details</legend>
-              @for (field of contactFields; track field.key) {
-                <div class="flex flex-col gap-1">
-                  <label class="text-sm text-gray-700" [for]="'contact-' + field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
-                  <lfx-input-text
-                    [form]="contactGroup"
-                    [control]="field.key"
-                    [inputId]="'contact-' + field.key"
-                    [maxlength]="field.max"
-                    [required]="!!field.required"
-                    [invalid]="fieldErrors().has(field.key)"
-                    [describedBy]="fieldErrors().has(field.key) ? 'contact-error-' + field.key : null"
-                    [dataTest]="'event-register-contact-' + field.key" />
-                  @if (fieldErrors().has(field.key)) {
-                    <p class="text-xs text-red-700" [id]="'contact-error-' + field.key" role="alert">
-                      {{ fieldMessages()[field.key] }}
-                    </p>
+@if (showsForm()) {
+  <div data-testid="event-register" data-dd-privacy="mask" data-dd-action-name="Event registration">
+    <lfx-event-register-frame [steps]="steps" [current]="step()" [locked]="view() === 'submitting'" (stepSelected)="goToStep($event)">
+      @if (step() === 0) {
+        <!-- Exact [Npx] values match the Account & Settings cards: rem undershoots at the 14px root. -->
+        <lfx-account-card heading="Ticket" testId="event-register-card">
+          <div class="flex min-w-0 flex-col gap-[16px]">
+            @if (ticketOptions().length > 0) {
+              <fieldset class="m-0 min-w-0 border-0 p-0" data-testid="event-register-tickets">
+                <legend class="sr-only">Ticket</legend>
+                <div class="flex flex-col gap-[12px]">
+                  @for (option of ticketOptions(); track option.key) {
+                    @let selected = option.key === selectedTicketId();
+                    <div
+                      class="flex min-w-0 flex-col rounded-lg border has-[input[type=radio]:focus-visible]:ring-2 has-[input[type=radio]:focus-visible]:ring-blue-500"
+                      [class.border-blue-600]="selected"
+                      [class.bg-blue-50]="selected"
+                      [class.border-gray-200]="!selected"
+                      [attr.data-selected]="selected"
+                      [attr.data-testid]="'event-register-ticket-card-' + $index">
+                      <!-- The label's ::after covers this row, so a click anywhere on it picks the ticket; the code box sits below it. -->
+                      <div class="relative flex min-h-[44px] items-start gap-3 p-[16px]">
+                        @if (ticketOptions().length > 1) {
+                          <lfx-radio-button
+                            [alignTop]="true"
+                            [form]="ticketGroup"
+                            control="ticket"
+                            name="ticket"
+                            [value]="option.key"
+                            [inputId]="'ticket-' + $index" />
+                          <label
+                            class="flex min-w-0 flex-1 cursor-pointer flex-wrap justify-between gap-x-3 text-sm font-medium leading-5 text-gray-900 after:absolute after:inset-0"
+                            [for]="'ticket-' + $index">
+                            <span class="min-w-0 break-words">{{ option.ticket.name }}</span>
+                            <span class="text-gray-700">{{ option.price }}</span>
+                          </label>
+                        } @else {
+                          <p
+                            class="m-0 flex min-w-0 flex-1 flex-wrap justify-between gap-x-3 text-sm font-medium leading-5 text-gray-900"
+                            data-testid="event-register-ticket">
+                            <span class="min-w-0 break-words">{{ option.ticket.name }}</span>
+                            <span class="text-gray-700">{{ option.price }}</span>
+                          </p>
+                        }
+                      </div>
+                      @if (selected && showDiscount() && isPaidTicket()) {
+                        <div class="min-w-0 px-[16px] pb-[16px]">
+                          <lfx-event-register-discount-code [view]="discountView()" [submitting]="view() === 'submitting'" (applyRequested)="applyDiscount()" />
+                        </div>
+                      }
+                    </div>
                   }
                 </div>
-              }
-            </fieldset>
+              </fieldset>
+            }
 
-            @for (view of questionViews(); track view.trackId) {
-              <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + view.question.id">
-                @switch (view.question.type) {
-                  @case ('OpenEndedTextOneLine') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
-                    <lfx-input-text
-                      [form]="answersGroup"
-                      [control]="view.key"
-                      [inputId]="view.key"
-                      [required]="view.question.required"
-                      [invalid]="view.invalid" />
-                  }
-                  @case ('OpenEndedTextCommentBox') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
-                    <lfx-textarea
-                      [form]="answersGroup"
-                      [control]="view.key"
-                      [inputId]="view.key"
-                      [required]="view.question.required"
-                      [invalid]="view.invalid" />
-                  }
-                  @default {
-                    <fieldset
-                      class="flex flex-col gap-1"
-                      [attr.aria-describedby]="view.invalid ? view.errorId : null"
-                      [attr.aria-required]="view.question.required">
-                      <legend class="text-sm text-gray-900" [class.text-red-700]="view.invalid">{{ view.label }}</legend>
-                      @for (choice of view.choices; track choice.text) {
-                        @if (view.question.type === 'SingleChoice') {
-                          <lfx-radio-button
-                            [form]="answersGroup"
-                            [control]="view.key"
-                            [name]="view.key"
-                            [value]="choice.text"
-                            [label]="choice.text"
-                            [inputId]="choice.key" />
-                        } @else {
-                          <lfx-checkbox [form]="answersGroup" [control]="choice.key" [label]="choice.text" [inputId]="choice.key" />
+            <!-- With a free ticket selected the box stays under the cards: a code can still be entered, or has something to say. -->
+            @if (showDiscount() && !isPaidTicket()) {
+              <lfx-event-register-discount-code [view]="discountView()" [submitting]="view() === 'submitting'" (applyRequested)="applyDiscount()" />
+            }
+          </div>
+        </lfx-account-card>
+
+        <ng-container [ngTemplateOutlet]="messages" />
+        <div class="flex flex-row justify-end gap-[8px] max-[640px]:flex-col-reverse max-[640px]:[&_button]:w-full max-[640px]:[&_button]:justify-center">
+          <lfx-ui-button class="max-[640px]:block" (click)="next()" data-testid="event-register-next">Next</lfx-ui-button>
+        </div>
+      } @else {
+        <!-- Field labels take the Personal information page's darker, medium weight. -->
+        <form
+          class="flex min-w-0 flex-col gap-[20px] max-[860px]:gap-[32px] [&_label.label-13]:font-medium [&_label.label-13]:text-ui-neutral-900"
+          (submit)="$event.preventDefault(); advance()"
+          novalidate>
+          @if (step() === 1) {
+            @if (registerOthers() && !otherOnly()) {
+              <lfx-account-card heading="Who are you registering?" testId="event-register-who">
+                <lfx-ui-choicebox-group
+                  ariaLabel="Who are you registering?"
+                  [columns]="2"
+                  [formControl]="modeGroup.controls.mode"
+                  data-testid="event-register-mode">
+                  <lfx-ui-choicebox value="self" label="Myself" data-testid="event-register-mode-self" />
+                  <lfx-ui-choicebox value="other" label="Someone else" data-testid="event-register-mode-other" />
+                </lfx-ui-choicebox-group>
+              </lfx-account-card>
+            }
+
+            <!-- Two outlets, so the cards are rebuilt when who they are for changes and no field or picker carries the other person's value. -->
+            @if (mode() === 'other') {
+              <ng-container [ngTemplateOutlet]="detailCards" [ngTemplateOutletContext]="{ $implicit: 'other' }" />
+            } @else {
+              <ng-container [ngTemplateOutlet]="detailCards" [ngTemplateOutletContext]="{ $implicit: 'self' }" />
+            }
+          } @else {
+            @if (mode() === 'other') {
+              <p class="m-0 text-[13px] leading-[18px] text-gray-700" data-testid="event-register-answer-for">
+                Answer for the person you're registering. You give their consents for them.
+              </p>
+            }
+            @if (questionViews().length > 0) {
+              <lfx-account-card heading="Event questions" testId="event-register-questions">
+                <div class="flex min-w-0 flex-col gap-[16px]">
+                  @for (view of questionViews(); track view.trackId) {
+                    <div class="flex min-w-0 flex-col gap-[8px]" [attr.data-testid]="'event-register-question-' + view.question.id">
+                      @switch (view.question.type) {
+                        @case ('OpenEndedTextOneLine') {
+                          <lfx-ui-input
+                            [label]="view.question.text"
+                            [required]="view.question.required"
+                            [error]="view.invalid ? view.errorText : ''"
+                            [formControl]="view.control" />
+                        }
+                        @case ('OpenEndedTextCommentBox') {
+                          <lfx-ui-textarea
+                            [label]="view.question.text"
+                            [required]="view.question.required"
+                            [error]="view.invalid ? view.errorText : ''"
+                            [formControl]="view.control" />
+                        }
+                        @default {
+                          <fieldset
+                            class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+                            [attr.aria-describedby]="view.invalid ? view.errorId : null"
+                            [attr.aria-required]="view.question.required">
+                            <legend class="label-13 mb-[8px] p-0 font-medium" [class]="view.invalid ? 'text-red-700' : 'text-ui-neutral-900'">
+                              {{ view.label }}
+                            </legend>
+                            @for (choice of view.choices; track choice.text) {
+                              @if (view.question.type === 'SingleChoice') {
+                                <lfx-radio-button
+                                  [alignTop]="true"
+                                  [form]="answersGroup"
+                                  [control]="view.key"
+                                  [name]="view.key"
+                                  [value]="choice.text"
+                                  [label]="choice.text"
+                                  [inputId]="choice.key" />
+                              } @else {
+                                <lfx-checkbox
+                                  [alignTop]="true"
+                                  [form]="answersGroup"
+                                  [control]="choice.key"
+                                  [label]="choice.text"
+                                  [inputId]="choice.key"
+                                  labelClass="min-w-0 cursor-pointer break-words text-sm font-medium leading-5 text-gray-700" />
+                              }
+                            }
+                            @if (view.question.type === 'SingleChoice' && !view.question.required) {
+                              <button
+                                type="button"
+                                class="w-fit text-xs text-blue-600 hover:underline"
+                                [disabled]="view.submitting"
+                                (click)="clearChoice(view.index)"
+                                [attr.data-testid]="'event-register-clear-' + view.question.id">
+                                Clear selection
+                              </button>
+                            }
+                          </fieldset>
+                          @if (view.invalid) {
+                            <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
+                          }
                         }
                       }
-                      @if (view.question.type === 'SingleChoice' && !view.question.required) {
-                        <button
-                          type="button"
-                          class="w-fit text-xs text-blue-600 hover:underline"
-                          [disabled]="view.submitting"
-                          (click)="clearChoice(view.index)"
-                          [attr.data-testid]="'event-register-clear-' + view.question.id">
-                          Clear selection
-                        </button>
+                      @if (view.link) {
+                        <a [href]="view.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
                       }
-                    </fieldset>
+                    </div>
                   }
-                }
-                @if (view.invalid) {
-                  <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
-                }
-                @if (view.question.link) {
-                  <a [href]="view.question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
-                }
-              </div>
+                </div>
+              </lfx-account-card>
             }
 
-            @if (errorMessage()) {
-              <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
+            @if (consentView(); as consent) {
+              <lfx-account-card heading="Consents" testId="event-register-consents">
+                <div class="flex flex-col gap-1" data-testid="event-register-consent">
+                  <div [class.text-red-700]="consent.invalid">
+                    <lfx-checkbox
+                      [alignTop]="true"
+                      [form]="consentGroup"
+                      control="agree"
+                      inputId="event-register-consent-agree"
+                      [ariaDescribedBy]="consent.invalid ? 'event-register-consent-error' : undefined"
+                      [label]="mode() === 'other' ? 'They agree to this event\'s terms and policies. *' : 'I agree to this event\'s terms and policies. *'"
+                      labelClass="min-w-0 cursor-pointer break-words text-sm font-medium leading-5 text-gray-700" />
+                  </div>
+                  @if (consent.invalid) {
+                    <p class="text-xs text-red-700" id="event-register-consent-error" role="alert">{{ consent.errorText }}</p>
+                  }
+                  @for (item of consent.links; track item.id) {
+                    <a
+                      [href]="item.link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="w-fit text-xs text-blue-600 hover:underline"
+                      [attr.data-testid]="'event-register-consent-link-' + item.id"
+                      >{{ item.text }}</a
+                    >
+                  }
+                </div>
+              </lfx-account-card>
             }
-            @if (fallbackUrl(); as url) {
-              <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
+
+            <lfx-account-card heading="Summary" testId="event-register-summary">
+              <dl class="m-0 flex flex-col gap-[12px] text-[13px] leading-[18px]">
+                <div class="flex flex-row flex-wrap justify-between gap-x-[16px]">
+                  <dt class="text-ui-neutral-500">Ticket</dt>
+                  <dd class="m-0 min-w-0 break-words font-medium text-ui-neutral-900" data-testid="event-register-summary-ticket">{{ summary().ticket }}</dd>
+                </div>
+                @if (summary().code; as code) {
+                  <div class="flex flex-row flex-wrap justify-between gap-x-[16px]">
+                    <dt class="text-ui-neutral-500">Discount code</dt>
+                    <dd class="m-0 min-w-0 break-all font-mono font-medium text-ui-neutral-900" data-testid="event-register-summary-code">
+                      @if (summary().owesAfterCode) {
+                        <lfx-event-register-copy-code [code]="code" />
+                      } @else {
+                        {{ code }}
+                      }
+                    </dd>
+                  </div>
+                }
+                <div class="flex flex-row flex-wrap justify-between gap-x-[16px]">
+                  <dt class="text-ui-neutral-500">Total</dt>
+                  <dd class="m-0 font-medium text-ui-neutral-900" data-testid="event-register-summary-total">{{ summary().total }}</dd>
+                </div>
+              </dl>
+              <!-- The code box is on the first step, and a check can fail after the person has left it. -->
+              @let discount = discountView();
+              @if (discount.kind === 'message') {
+                <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-summary-discount-message">{{ discount.text }}</p>
+                @if (discount.fallbackUrl; as url) {
+                  <a
+                    [href]="url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="w-fit text-sm text-blue-600 hover:underline"
+                    data-testid="event-register-summary-discount-fallback"
+                    >Register on the event site</a
+                  >
+                }
+                @if (discount.code) {
+                  <lfx-event-register-copy-code [code]="discount.code" />
+                }
+              }
+              <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
+              @if (needsPayment() && mode() === 'other') {
+                <!-- A code still being checked may make the ticket free. A failed check says why above, with its own link when it has one. -->
+                @if (discount.kind !== 'checking') {
+                  @if (discount.kind !== 'message') {
+                    <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-other-paid">
+                      {{ unavailableMessage }}
+                    </p>
+                  }
+                  @if (!(discount.kind === 'message' && discount.fallbackUrl) && handoffUrl(); as url) {
+                    <a
+                      [href]="url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="w-fit text-sm text-blue-600 hover:underline"
+                      data-testid="event-register-other-paid-link"
+                      >Register on the event site</a
+                    >
+                  }
+                }
+              } @else if (needsPayment()) {
+                @if (summary().owesAfterCode) {
+                  <p class="m-0 text-[12px] leading-[18px] text-ui-neutral-500" data-testid="event-register-summary-code-note">
+                    Enter the code on the event's registration site. Details and answers entered here are not sent to it.
+                  </p>
+                } @else {
+                  <p class="m-0 text-[12px] leading-[18px] text-ui-neutral-500" data-testid="event-register-paid">
+                    This ticket is paid. Payment is completed on the event's registration site. Details and answers entered here are not sent to it.
+                  </p>
+                }
+              }
+            </lfx-account-card>
+          }
+
+          <ng-container [ngTemplateOutlet]="messages" />
+          <!-- At 640px and below the buttons take the full width, the primary one on top. -->
+          <div
+            class="flex flex-row justify-end gap-[8px] max-[640px]:flex-col-reverse max-[640px]:[&_a]:w-full max-[640px]:[&_a]:justify-center max-[640px]:[&_button]:w-full max-[640px]:[&_button]:justify-center">
+            <lfx-ui-button
+              class="max-[640px]:block"
+              variant="secondary"
+              [disabled]="view() === 'submitting'"
+              (click)="goToStep(step() - 1)"
+              data-testid="event-register-back"
+              >Back</lfx-ui-button
+            >
+            @if (step() === 1) {
+              <lfx-ui-button class="max-[640px]:block" type="submit" data-testid="event-register-next">Next</lfx-ui-button>
+            } @else if (!needsPayment()) {
+              <lfx-ui-button
+                class="max-[640px]:block"
+                type="submit"
+                [disabled]="view() === 'submitting' || cooldown() || locked()"
+                data-testid="event-register-submit"
+                >{{ view() === 'submitting' ? 'Registering…' : 'Register' }}</lfx-ui-button
+              >
+            } @else if (mode() === 'other') {
+              <!-- A paid ticket for someone else ends on Cvent's own "Someone Else" path, linked in the summary. -->
+              @if (discountView().kind === 'checking') {
+                <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-other-checking">Register</lfx-ui-button>
+              }
+            } @else if (discountView().kind === 'checking') {
+              <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-checking">Continue on Cvent</lfx-ui-button>
+            } @else if (handoffUrl(); as url) {
+              <lfx-ui-button
+                class="max-[640px]:block"
+                [href]="url"
+                [attr.data-testid]="summary().owesAfterCode ? 'event-register-discount-continue' : 'event-register-paid-continue'"
+                >Continue on Cvent</lfx-ui-button
+              >
             }
-            <button
-              type="submit"
-              class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              [disabled]="view() === 'submitting' || cooldown() || locked()"
-              data-testid="event-register-submit">
-              {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
+          </div>
+          @if (step() === 2 && mode() === 'self' && needsPayment() && discountView().kind !== 'checking' && !handoffUrl()) {
+            <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-paid-unavailable">
+              The payment page is not available right now. Please try again later.
+            </p>
+          }
+        </form>
+      }
+    </lfx-event-register-frame>
+  </div>
+} @else {
+  <section
+    class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6"
+    data-testid="event-register"
+    data-dd-privacy="mask"
+    data-dd-action-name="Event registration">
+    @switch (view()) {
+      @case ('loading') {
+        <p class="text-sm text-gray-600" data-testid="event-register-loading">Loading registration…</p>
+      }
+      @case ('unavailable') {
+        <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-unavailable">Registration in LFX isn't available for this event yet</h1>
+        @if (fallbackUrl(); as url) {
+          <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-fallback"
+            >Register on the event site</a
+          >
+        }
+        <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+      }
+      @case ('error') {
+        <h1 class="text-2xl font-semibold text-gray-900">Registration</h1>
+        <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
+        @if (fallbackUrl(); as url) {
+          <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
+          <ng-container [ngTemplateOutlet]="codeForSite" />
+        }
+        @if (mode() === 'other') {
+          <ng-container [ngTemplateOutlet]="another" />
+        }
+        <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+      }
+      @case ('registered') {
+        <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-already">You're registered</h1>
+        @if (registeredTicketName()) {
+          <p class="text-sm text-gray-600">{{ registeredTicketName() }}</p>
+        }
+        @if (confirmationNumber(); as number) {
+          <p class="text-sm text-gray-700">
+            Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
+          </p>
+          <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
+        }
+        @if (canCancel()) {
+          @if (confirmingCancel()) {
+            <div class="flex flex-col gap-3" data-testid="event-register-cancel-confirm">
+              <p class="text-sm text-gray-700">Cancel your registration for this event? You can register again while registration is open.</p>
+              <div class="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  class="w-fit rounded bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  [disabled]="cancelling()"
+                  (click)="cancelRegistration()"
+                  data-testid="event-register-cancel-yes">
+                  {{ cancelling() ? 'Cancelling…' : 'Yes, cancel registration' }}
+                </button>
+                <button
+                  type="button"
+                  class="w-fit rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
+                  [disabled]="cancelling()"
+                  (click)="keepRegistration()"
+                  data-testid="event-register-cancel-no">
+                  Keep registration
+                </button>
+              </div>
+            </div>
+          } @else {
+            <button type="button" class="w-fit text-sm text-red-700 hover:underline" (click)="askToCancel()" data-testid="event-register-cancel">
+              Cancel registration
             </button>
-          </form>
+          }
+        }
+        @if (cancelNotice()) {
+          <p class="text-sm text-gray-700" role="status" data-testid="event-register-cancel-notice">{{ cancelNotice() }}</p>
+        }
+        @if (fallbackUrl(); as url) {
+          <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-cancel-fallback"
+            >Manage your registration on the event site</a
+          >
+        }
+        @if (registerOthers()) {
+          <ng-container [ngTemplateOutlet]="someoneElse" />
+        }
+        <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+      }
+      @case ('cancelled') {
+        <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-cancelled">Your registration is cancelled</h1>
+        <p class="text-sm text-gray-600">You can register again while registration is open.</p>
+        <button
+          type="button"
+          class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          (click)="registerAgain()"
+          data-testid="event-register-again">
+          Register again
+        </button>
+        <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+      }
+      @case ('confirming') {
+        <h1 class="text-2xl font-semibold text-gray-900">{{ mode() === 'other' ? 'Confirming the registration…' : 'Confirming your registration…' }}</h1>
+        @if (applyingCode()) {
+          <p class="text-sm text-gray-700" role="status" data-testid="event-register-applying-code">Applying your code… This can take a few minutes.</p>
+        }
+        @if (mode() === 'other') {
+          <p class="text-sm text-gray-600" data-testid="event-register-other-confirming">
+            This usually takes under a minute. Keep this page open; they'll get a confirmation email once it goes through.
+          </p>
+        } @else {
+          <p class="text-sm text-gray-600" data-testid="event-register-confirming">
+            This usually takes under a minute. This page checks for about five minutes; if it has not confirmed by then, reload it or come back later.
+          </p>
+        }
+        @if (errorMessage()) {
+          <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>
         }
       }
+      @case ('confirmed') {
+        @if (mode() === 'other') {
+          <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-other-done">Registered.</h1>
+          <p class="text-sm text-gray-700" role="status">We've emailed {{ attendeeName() }} their confirmation.</p>
+          <ng-container [ngTemplateOutlet]="another" />
+        } @else {
+          <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-done">You're registered</h1>
+          @if (confirmationNumber(); as number) {
+            <p class="text-sm text-gray-700">
+              Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
+            </p>
+            <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
+          }
+          <!-- Also here: without a cancel offer this view is not replaced by the registered one. -->
+          @if (registerOthers()) {
+            <ng-container [ngTemplateOutlet]="someoneElse" />
+          }
+        }
+        <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+      }
     }
+  </section>
+}
+
+<ng-template #detailCards let-who>
+  <lfx-account-card [heading]="who === 'other' ? 'Their details' : 'Your details'" [subtitle]="detailsSubtitle()" testId="event-register-contact">
+    <div class="grid grid-cols-2 gap-[16px] max-[640px]:grid-cols-1">
+      @if (who === 'other') {
+        <div class="col-span-2 min-w-0 max-[640px]:col-span-1">
+          <lfx-ui-input
+            label="Their email"
+            type="email"
+            inputmode="email"
+            autocomplete="off"
+            hint="The email on their LFX account."
+            [maxlength]="emailMaxLength"
+            [required]="true"
+            [error]="fieldErrors().has('email') ? fieldMessages()['email'] : ''"
+            [formControl]="attendeeGroup.controls['email']"
+            data-testid="event-register-attendee-email" />
+        </div>
+      }
+      @for (field of contactCards().details; track field.key) {
+        @if (field.key === 'company') {
+          <lfx-ui-combobox
+            label="Company"
+            [placeholder]="who === 'other' ? 'Enter their company' : 'Enter your company'"
+            freeText
+            [error]="field.error"
+            [formControl]="activeContact().controls[field.key]"
+            (openChange)="maskPickerList($event, 'company', 'Company')"
+            data-testid="event-register-contact-company">
+            @for (company of companyOptions(); track company) {
+              <lfx-ui-option [value]="company" [label]="company" />
+            }
+          </lfx-ui-combobox>
+        } @else {
+          <lfx-ui-input
+            [label]="field.label"
+            [maxlength]="field.max"
+            [required]="!!field.required"
+            [autocomplete]="who === 'other' ? 'off' : ''"
+            [error]="field.error"
+            [formControl]="activeContact().controls[field.key]"
+            [attr.data-testid]="'event-register-contact-' + field.key" />
+        }
+      }
+    </div>
+  </lfx-account-card>
+
+  <lfx-account-card heading="Address and contact" testId="event-register-address">
+    <div class="grid grid-cols-2 gap-[16px] max-[640px]:grid-cols-1">
+      @for (field of contactCards().address; track field.key) {
+        <div class="min-w-0" [class]="field.wide ? 'col-span-2 max-[640px]:col-span-1' : ''">
+          @if (field.key === 'country_code') {
+            <lfx-ui-combobox
+              label="Country"
+              [placeholder]="who === 'other' ? 'Select their country' : 'Select your country'"
+              emptyText="No countries match"
+              [error]="field.error"
+              [formControl]="activeContact().controls[field.key]"
+              (openChange)="maskPickerList($event, 'country_code', 'Country')"
+              data-testid="event-register-contact-country_code">
+              @for (country of countryOptions(); track country.value) {
+                <lfx-ui-option [value]="country.value" [label]="country.label" />
+              }
+            </lfx-ui-combobox>
+          } @else {
+            <lfx-ui-input
+              [label]="field.label"
+              [maxlength]="field.max"
+              [autocomplete]="who === 'other' ? 'off' : ''"
+              [error]="field.error"
+              [formControl]="activeContact().controls[field.key]"
+              [attr.data-testid]="'event-register-contact-' + field.key" />
+          }
+        </div>
+      }
+    </div>
+  </lfx-account-card>
+</ng-template>
+
+<ng-template #someoneElse>
+  <button
+    type="button"
+    class="w-fit text-sm text-blue-600 hover:underline"
+    [disabled]="cancelling()"
+    (click)="registerSomeoneElse()"
+    data-testid="event-register-someone-else">
+    Register someone else
+  </button>
+</ng-template>
+
+<ng-template #another>
+  <button
+    type="button"
+    class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+    (click)="registerAnother()"
+    data-testid="event-register-another">
+    Register another
+  </button>
+</ng-template>
+
+<ng-template #codeForSite>
+  @if (siteCode(); as code) {
+    <div class="flex flex-col gap-1 text-sm text-gray-700" data-testid="event-register-site-code">
+      <span>Your discount code, to enter on the event site:</span>
+      <lfx-event-register-copy-code [code]="code" />
+    </div>
   }
-</section>
+</ng-template>
+
+<ng-template #messages>
+  @if (errorMessage()) {
+    <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
+  }
+  @if (fallbackUrl(); as url) {
+    <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
+    <ng-container [ngTemplateOutlet]="codeForSite" />
+  }
+</ng-template>

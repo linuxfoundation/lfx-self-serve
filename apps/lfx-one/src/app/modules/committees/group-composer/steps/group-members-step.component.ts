@@ -134,7 +134,7 @@ export class GroupMembersStepComponent {
       collectOnly: true,
     };
     const ref = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

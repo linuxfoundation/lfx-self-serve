@@ -42,7 +42,8 @@ import { socialListeningAccessGuard } from './shared/guards/social-listening-acc
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
-import { cfOrgDonationsTabGuard } from './shared/guards/org-lens-flag.guard';
+import { cfOrgDonationsTabGuard, orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
+import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
@@ -278,6 +279,18 @@ function orgLensPageRoutes(): Routes {
       // Single-organization by definition, so the roll-up redirects to its own home page (#4415, #4133).
       canActivate: [orgRollUpSingleOrgPageGuard, orgLensFullViewOnlyGuard()],
       loadComponent: loadOrgProfilePage,
+    },
+    {
+      path: 'audit-log',
+      data: {
+        lens: 'org',
+        title: 'Audit Log',
+        description: "Every change to your company's LFX records, by employees, LF staff and automated syncs.",
+        icon: 'fa-light fa-clock-rotate-left',
+      },
+      canMatch: [orgAuditLogFlagGuard],
+      canActivate: [orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard],
+      loadComponent: () => import('./modules/dashboards/org/org-audit-log/org-audit-log.component').then((m) => m.OrgAuditLogComponent),
     },
   ]);
 }

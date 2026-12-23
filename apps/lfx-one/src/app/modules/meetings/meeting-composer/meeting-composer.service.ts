@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { computed, Injectable, signal } from '@angular/core';
-import { MEETING_COMPOSER_SECTIONS, MEETING_QUICK_CREATE_SECTIONS } from '@lfx-one/shared/constants';
+import { MEETING_COMPOSER_SECTIONS, MEETING_QUICK_CREATE_SECTIONS, MEETING_RECENTLY_SAVED_WINDOW_MS } from '@lfx-one/shared/constants';
 import type { MeetingComposerContext, MeetingComposerSectionId, MeetingComposerVariant } from '@lfx-one/shared/interfaces';
 
 const FIRST_SECTION: MeetingComposerSectionId = MEETING_COMPOSER_SECTIONS[0].id;
@@ -43,6 +43,8 @@ export class MeetingComposerService {
   /** Mode and meeting of the latest save, so a page can tell an edit of its own meeting from any other save. */
   private readonly _lastSaved = signal<Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null>(null);
   public readonly lastSaved = this._lastSaved.asReadonly();
+  /** When the latest save happened, in epoch milliseconds; 0 before any. */
+  private lastSavedAt = 0;
 
   /**
    * Surface currently showing — held apart from the context, which only the entry point writes.
@@ -93,7 +95,14 @@ export class MeetingComposerService {
   /** `saved` comes from the caller, since a late result can land after its composer closed or another opened. */
   public notifySaved(saved: Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null = null): void {
     this._lastSaved.set(saved);
+    this.lastSavedAt = Date.now();
     this._saveCount.update((count) => count + 1);
+  }
+
+  /** The latest save was of this meeting, moments ago, so its guests may still be indexing; a duplicate leaves the original as it was. */
+  public savedRecently(meetingUid: string): boolean {
+    const saved = this._lastSaved();
+    return !!saved && saved.mode !== 'duplicate' && saved.meetingUid === meetingUid && Date.now() - this.lastSavedAt < MEETING_RECENTLY_SAVED_WINDOW_MS;
   }
 
   /** Marks sections as seen without moving to them. */

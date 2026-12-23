@@ -78,6 +78,7 @@ const HOST_TEMPLATE = `
     idPrefix="sec-test-"
     [dataSections]="dataSections"
     [subNavItems]="items"
+    [hiddenSections]="hiddenSections()"
     [blank]="blank"
     navLabel="Test sections"
     testIdPrefix="test">
@@ -103,6 +104,8 @@ class TestHostComponent {
   public dataSections: readonly string[] = DATA_SECTIONS;
   protected readonly items = ITEMS;
   protected readonly blank = BLANK;
+  // Writable so a test can hide a section the way a tab does for a period.
+  public readonly hiddenSections = signal<readonly string[]>([]);
 }
 
 // Captures every observer the component builds so a test can fire entries at it directly; the real
@@ -609,6 +612,30 @@ describe('HealthMetricsL2ShellComponent', () => {
     expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('hides a section the tab hides, drops its sub-nav item, ignores a link to it, and shows it again', () => {
+    const scrollIntoViewSpy = vi.fn();
+    vi.spyOn(document, 'getElementById').mockReturnValue({ scrollIntoView: scrollIntoViewSpy } as unknown as HTMLElement);
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    // Kept mounted, so it can still report and the scroll spy keeps its heading.
+    expect(byTestId('test-section-gamma')?.classList).toContain('hidden');
+    expect(byTestId('test-section-gamma')?.classList).not.toContain('flex');
+    expect(byTestId('test-sub-nav-gamma')).toBeNull();
+    expect(byTestId('test-sub-nav-beta')).not.toBeNull();
+
+    fragment.next('gamma');
+    fixture.detectChanges();
+    expect(activeKey()).toBe('alpha');
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    fixture.componentInstance.hiddenSections.set([]);
+    fixture.detectChanges();
+    expect(byTestId('test-section-gamma')?.classList).toContain('flex');
+    expect(byTestId('test-section-gamma')?.classList).not.toContain('hidden');
+    expect(byTestId('test-sub-nav-gamma')).not.toBeNull();
+  });
+
   it('scrolls to the section the sub-nav emits', () => {
     const scrollIntoViewSpy = vi.fn();
     const focusSpy = vi.fn();
@@ -655,6 +682,104 @@ describe('HealthMetricsL2ShellComponent', () => {
     start.fire(start.observed[0], true);
     fixture.detectChanges();
 
+    expect(activeKey()).toBe('alpha');
+  });
+
+  // A tab can hide its first or last section for a period (Events hides its forecast, its first section, in a past year).
+  it('starts on, and returns to, the first and last sections still on the page, never a hidden one', () => {
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha', 'gamma']);
+    fixture.detectChanges();
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('keeps the active section when another one is hidden', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+  });
+
+  it('lights the first section again when the tab shows it while the reader is at the top', () => {
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set([]);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('alpha');
+  });
+
+  it('moves to the section now last when the tab hides the last one while the reader is at the bottom', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  // A sentinel can stay in view after the heading spy has moved the nav on.
+  it('keeps the section the heading spy lit while the end sentinel is in view and the tab hides the first one', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    spyObserver().fire(headingOf('beta'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('keeps the section the heading spy lit while the start sentinel is in view and the tab hides the last one', () => {
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    spyObserver().fire(headingOf('beta'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('drops a held deep link when the tab hides its section before the next read settles', async () => {
+    await resetup('gamma');
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    scrollIntoView().mockClear();
+    child('beta').settled.emit(false);
+    await flush();
+
+    expect(scrollIntoView()).not.toHaveBeenCalled();
+    expect(activeKey()).toBe('alpha');
+
+    // Released, so showing the section again and settling the last read does not jump back to it.
+    fixture.componentInstance.hiddenSections.set([]);
+    child('alpha').settled.emit(false);
+    await flush();
+    expect(scrollIntoView()).not.toHaveBeenCalled();
     expect(activeKey()).toBe('alpha');
   });
 

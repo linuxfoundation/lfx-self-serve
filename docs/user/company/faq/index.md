@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-10
+last_updated: 2026-12-22
 intercom_collection: Company
 ---
 
@@ -63,6 +63,15 @@ You see a company's involvement in one foundation on the Foundation overview, in
 ## What does the Memberships page show?
 
 The Memberships page lists the selected company's foundation memberships. **Active** lists current memberships, **Expired** lists memberships that have ended, and **Discover** lists foundations where the company's people contribute but it has no active membership. Select a foundation name on **Active** to open that membership's key contacts, board and committee seats, and membership agreements. A CLA Manager or initial CLA Manager designee with no other role on the company sees **EasyCLA** instead of **Memberships**. See [What is the Memberships page?](../memberships/#what-is-the-memberships-page).
+
+## Why don't I see a membership my company just signed?
+
+A new membership doesn't appear in LFX Self Serve as soon as its agreement is signed. It starts on its start date, which depends on when in the month the Linux Foundation finalized it:
+
+- Finalized on or before the 14th of the month: the start date is usually the 1st of that month.
+- Finalized after the 14th: the start date is the 1st of the following month.
+
+For example, a membership finalized on December 17 starts on January 1. If the membership is still missing after its start date, first check that the right company is selected (see [Choose and switch a company](../choose-a-company/)), then contact LFX support with the company name and the foundation.
 
 ## What does the Memberships page show for a company family?
 

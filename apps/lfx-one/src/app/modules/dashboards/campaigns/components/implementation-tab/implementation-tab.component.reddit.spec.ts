@@ -32,12 +32,12 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     return (fixture.componentInstance as unknown as { canSubmit(): boolean }).canSubmit();
   }
 
-  /** The rendered geo chips, by their own text — see the note in the ordering spec. */
+  /** The rendered country chips, by the code each carries (#7423: `lfx-reddit-geo-targets` shows them by name) — see the note in the ordering spec. */
   function geoChipTexts(): string[] {
     const section = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]');
-    const label = [...(section?.querySelectorAll('label') ?? [])].find((l: Element) => l.textContent?.includes('Geo Targets'));
-    const block = label?.parentElement;
-    return [...(block?.querySelectorAll('span') ?? [])].map((el: Element) => (el.textContent ?? '').trim());
+    return [...(section?.querySelectorAll('[data-testid^="reddit-geo-targets-"]') ?? [])]
+      .map((el: Element) => /^reddit-geo-targets-([A-Z]{2})$/.exec(el.getAttribute('data-testid') ?? '')?.[1])
+      .filter((code): code is string => code !== undefined);
   }
 
   function setup(budget: number): void {
@@ -247,8 +247,8 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     // submit() falls back to [countryCode] when the brief recommends no geos, so a preview
     // reading the raw signal would render nothing for a request that targets Germany — the
     // section would hide the very targeting it exists to surface.
-    const section = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]');
-    expect(section?.textContent).toContain('DE');
+    // The chips show the country's name (#7423), so read the code each carries.
+    expect(geoChipTexts()).toEqual(['DE']);
   });
 
   it('blocks submit when the country code is cleared and the brief recommends no geos', () => {
@@ -287,6 +287,49 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(geos).toContain('FR');
     // The fallback must be GONE, not merely joined by the recommended list.
     expect(geos).not.toContain('US');
+  });
+
+  // #7562: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the flag, the objective and
+  // the per-ad-group budgets reach the Bidding control, the request and Create.
+  it('sends a manual CPM bid on Awareness with per-ad-group budgets, and holds Create without them', STATE_ONLY, () => {
+    fixture.componentRef.setInput('biddingEnabled', true);
+    fixture.componentRef.setInput('redditManualCpmCpvEnabled', true);
+    fixture.componentRef.setInput('redditAdGroupBudgetsEnabled', true);
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditObjective'].set('awareness');
+    c['redditAdGroupBudgets'].set({ enabled: true, communitiesUsd: null });
+    c['onBiddingChange']('reddit-ads', { strategy: 'manual', bidAmount: 5 });
+    expect(c['biddingViews']()['reddit-ads']).toMatchObject({ manualLabel: 'Manual CPM bid', error: null });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'manual', bidAmount: 5 });
+    expect(canSubmit()).toBe(true);
+
+    c['redditAdGroupBudgets'].set({ enabled: false, communitiesUsd: null });
+    expect(c['biddingViews']()['reddit-ads'].error).toContain('per-ad-group budgets');
+    expect(canSubmit()).toBe(false);
+  });
+
+  // D11: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the strategy reaches the request and Create.
+  it('sends a held target cost as the Reddit bidding, and holds Create while it is refused', STATE_ONLY, () => {
+    fixture.componentRef.setInput('biddingEnabled', true);
+    fixture.componentRef.setInput('redditBidStrategiesEnabled', true);
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditBidStrategy'].set({ strategy: 'targetCost', amount: 2.5 });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'targetCost', bidAmount: 2.5 });
+    expect(canSubmit()).toBe(true);
+
+    c['redditBidStrategy'].set({ strategy: 'targetCost', amount: null });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'automatic' });
+    expect(canSubmit()).toBe(false);
+
+    // A change is saved to the draft at once, and so is clearing it, so a tab switch neither loses nor restores it.
+    const drafts: Record<string, unknown>[] = [];
+    fixture.componentInstance.draftChange.subscribe((d) => drafts.push(d as unknown as Record<string, unknown>));
+    c['onRedditBidStrategyChange']({ strategy: 'costCap', amount: 3 });
+    expect(drafts.at(-1)?.['redditBidStrategy']).toEqual({ strategy: 'costCap', amount: 3 });
+    c['onRedditBidStrategyChange']({ strategy: null, amount: null });
+    expect(drafts.at(-1)?.['redditBidStrategy']).toBeUndefined();
   });
 
   it('strips an r/ prefix so the preview matches what dispatches', () => {
@@ -335,8 +378,9 @@ describe('ImplementationTabComponent reddit budget gate', () => {
  */
 describe('ImplementationTabComponent reddit objective', () => {
   /** Mount with a persisted draft naming `objective`, as a tab revisit would. */
-  async function restoredWithObjective(objective: string): Promise<ComponentFixture<ImplementationTabComponent>> {
+  async function restoredWithObjective(objective: string, leadGenerationEnabled: boolean | null = null): Promise<ComponentFixture<ImplementationTabComponent>> {
     const restored = TestBed.createComponent(tabComponentUnderTest());
+    restored.componentRef.setInput('redditLeadGenerationEnabled', leadGenerationEnabled);
     // `headlines`, `descriptions` and `countryCode` are supplied because `applyDraft` consumes
     // all three unguarded — it iterates the copy arrays and patches `countryCode` straight onto
     // the form, which the Reddit geo preview then trims. Every draft `emitDraft` produces carries
@@ -425,6 +469,24 @@ describe('ImplementationTabComponent reddit objective', () => {
 
     expect((f.componentInstance as unknown as Record<string, any>)['redditObjective']()).toBe('traffic');
     expect(objectiveSelect(f).value).toBe('traffic');
+  });
+
+  // #7563: the flag reaches the select. The rule itself is `redditObjectiveOptions` in `campaign-reddit-form.utils.spec.ts`.
+  it('offers Lead Generation while the flag is on', async () => {
+    const select = objectiveSelect(await restoredWithObjective('lead_generation', true));
+
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['awareness', 'traffic', 'conversions', 'video_views', 'lead_generation']);
+    expect(select.value).toBe('lead_generation');
+    expect(select.options[select.selectedIndex].disabled).toBe(false);
+  });
+
+  it('keeps a restored Lead Generation visible but unavailable while the flag is off', async () => {
+    const select = objectiveSelect(await restoredWithObjective('lead_generation', false));
+    const chosen = select.options[select.selectedIndex];
+
+    expect(chosen.value).toBe('lead_generation');
+    expect(chosen.disabled).toBe(true);
+    expect(chosen.text).toContain('Lead Generation (no longer available)');
   });
 });
 

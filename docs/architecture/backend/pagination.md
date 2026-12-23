@@ -114,8 +114,9 @@ The `page_token` from the query service passes through unchanged.
 status-counts. Other keys and a repeated `parent` are rejected. Accepted Group names are trimmed and de-duplicated,
 then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
 (`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
-The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon }`. No invitation lookup or
-project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
+The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon, closing_soon_awaiting_votes,
+closing_soon_unknown_counts, closing_soon_unmanaged, open_turnout, next_close_time, draft_votes,
+recently_closed_votes }`. No invitation lookup or project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
 scope is the selected foundation's project UID, not an expansion into descendants.
 
 `below_quorum_closing_soon` (#6781) lists the open Majority votes with a quorum whose indexed turnout is below it and
@@ -123,11 +124,57 @@ whose `end_time` is less than `VOTE_DEADLINE_SOON_DAYS` (a rolling 72 hours) aft
 included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed, not_responded }`, closing soonest first.
 The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
 `votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
-one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on those candidates alone (none when
-there are no candidates), and a failed check counts as no access. Votes whose index rows lack a valid whole-number
-`quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index rows can lack
-the field before voting-service v0.4.0 or until they are reindexed. The next-step banner (#6223) will consume this list;
-the redesigned page does not request the summary yet.
+one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on the candidates of every named list
+below (none when there are none), and a failed check counts as no access. Votes whose index rows lack a valid
+whole-number `quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index
+rows can lack the field before voting-service v0.4.0 or until they are reindexed.
+
+The redesigned list's next-step banner (#6223, #7445) reads seven more fields from the same scan. The Node-safe
+`collectVoteSummaryAttention` collects four of them, `collectVoteSummaryFollowUps` collects `draft_votes` and
+`recently_closed_votes`, and `closing_soon_unmanaged` comes from the writer check:
+
+- `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and less
+  than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
+  with known counts against a positive electorate and fewer responses than invited voters. Each entry is
+  `{ uid, name, end_time, end_time_timezone?, responses, invited, not_responded, votes_needed_for_quorum }`, closing
+  soonest first; `votes_needed_for_quorum` is non-null only for a Majority vote with a quorum it has not reached.
+  Its candidates join the below-quorum ones in the single writer check, so it too names only votes the caller manages.
+- `closing_soon_unknown_counts` counts open votes in the same window whose participation counts are unknown (counting,
+  unavailable, or a response count with no invited count). They may still miss voters, so the banner never says "all
+  quiet" while it is above 0.
+- `closing_soon_unmanaged` counts the closing-soon candidates the writer check dropped: votes in the window that still
+  miss voters but that the caller cannot manage, so the banner cannot name them. A writer of one group can see other
+  groups' votes, so the banner never says "all quiet" while this is above 0 either.
+- `open_turnout` is `{ responses, invited }` summed over every open vote with known counts, and `next_close_time` is
+  the earliest `end_time` after `as_of` among open votes (or `null`). These and the unknown and unmanaged tallies are
+  anonymous aggregates over the caller-visible scope, so they are not writer-filtered.
+- `draft_votes` (#7445) lists the drafts the caller manages as `{ uid, name, saved_at }`, oldest save first. `saved_at` is
+  the draft's `last_modified_time`, else its `creation_time`, else `null` (sorted last).
+- `recently_closed_votes` (#7445) lists the votes the caller manages that closed within `VOTE_RESULTS_READY_DAYS` (a rolling
+  7 × 24 hours) before `as_of` as `{ uid, name, closed_at }`, newest first. `closed_at` is `voteActualClosureMs`, the Closed
+  tab's own rule: the early close when there is one, else a passed `end_time`; a vote with neither is left out.
+
+`buildVoteManagerNextStep` shows the first state that applies: closing soon, drafts, results ready, all quiet. Two guards
+apply: while `closing_soon_unmanaged` is above 0 nothing after closing soon is shown, and while
+`closing_soon_unknown_counts` is above 0 only all quiet is held back. Drafts need write access to the project in scope, like
+the Drafts tab, so a writer of a group only goes on to results. A vote opened in this browser session
+(`VoteService.openedVoteUids`) is never counted as a draft, even while the index still lists it as one. The page re-applies the
+7-day window on its minute clock, and adds a vote closed on the page to the results before the index lists it, when it belongs
+to the summary's project and Group.
+While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and set of
+named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome. The heading
+says results are ready only when there are at most two votes and each has a final outcome; until then, and with more votes, it says
+they closed recently. A held vote reads "(results pending)"; an outcome that is loading, unavailable or failed leaves the vote
+named without one.
+
+The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
+scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other
+Project and Foundation viewers make no summary request and see no banner. The flag-off page keeps its single-group
+request for every viewer. While the manager banner can show, the page re-reads the summary silently every
+`VOTE_NEXT_STEP_SUMMARY_REFRESH_MS` (5 minutes), so a vote that enters the closing-soon window while the page stays open
+reaches the banner. After an extend on the page, the summary's `next_close_time` can still be the extended vote's old
+deadline, and the summary does not say which vote it belongs to: the all-quiet banner leaves the time out until a summary
+requested `VOTE_NEXT_STEP_EXTEND_SETTLE_MS` (10 seconds) after the extend lands, and the page re-reads it silently then.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
 normalized set **before** sorting and slicing. This BFF-only flag accepts a single `true` or
@@ -140,8 +187,8 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
 nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
 must be exactly one known `PollType` value (#6361). `group` may repeat up to
-`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
-index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express (4.22.2+) parses repeated keys as an array, so the
+BFF caps the list at 20 and rejects an object-shaped `group` with a 400 rather than scoping wrongly. Other keys,
 repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
 unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
 duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
@@ -154,12 +201,42 @@ buckets rows with the shared `countVotesByStatus`. `all` counts every row, inclu
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
 
+`GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
+of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
+`VOTE_LIST_OUTCOMES_MAX` (50) ids matching
+`/^[A-Za-z0-9_-]{1,128}$/`; duplicates collapse, every other key is a 400, and the response is
+`Cache-Control: private, no-store`. One strict `vote#writer` access check covers every id; a failed
+check is the results route's 503 `ACCESS_CHECK_UNAVAILABLE`. Each vote then goes through the exact
+read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: writers read
+directly, everyone else only an ended vote they were invited to and not removed from),
+`VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleWithConcurrency`, and the shared Node-safe
+`buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
+raw tallies never leave the server. The list rows show only `tally`, never `tag` (#7338), so a single-question
+Majority Yes/No tally without a winner leads with "No winner" or "Tied: Yes and No" before its counts
+("No winner · 6 Yes · 4 No"). `state` is `final` (tag and tally set), `held` (pseudo-anonymous
+results still held) or `unavailable` (not ended, refused by the gate, not read in time, or any other per-vote failure,
+which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
+`unavailable` carry null tag and tally. Entries follow request order.
+
+An outcomes request has a fixed time budget (#7344). One deadline, `VOTE_LIST_OUTCOMES_BUDGET_MS` (10 s), covers the access
+check and every read, and each vote gets at most `VOTE_LIST_OUTCOME_READ_BUDGET_MS` (5 s) of it. Both reach upstream calls as
+`ApiRequestOptions.deadlineAt`, so a late call is aborted rather than left running. The pool starts the next vote as soon as one
+finishes, so a slow vote does not hold up the others. Votes not read in time are `unavailable` in a normal 200; votes never
+started are logged as one WARN with `skipped_count`. An access check that times out is the same 503
+`ACCESS_CHECK_UNAVAILABLE`, because no vote may be read before access is known.
+
+`VOTE_LIST_OUTCOMES_MAX` is the largest value of `VOTE_LIST_ROWS_PER_PAGE_OPTIONS`, the votes list's page sizes, so changing the
+page sizes moves the cap with them and a full page always fits one request. While a release that raises the largest page size
+rolls out, a new browser bundle can reach an old pod with the smaller cap and get a 400; those rows keep their turnout line
+until the rollout finishes.
+
 `GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
 repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
 verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
 Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
 Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
-`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+`field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry or a
+blank field or value
 is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
@@ -284,6 +361,10 @@ reuse a saved roster after a failed fetch. Identical group/filter writes, label 
 reordering do not invalidate already resolved coverage; actual selection changes do, including
 a return to an earlier selection. Saved unchanged selections remain usable for unrelated edits
 without mounting the Guests picker.
+
+`MeetingService.getPastMeetingParticipants` and `getPastMeetingHosts` fix `page_size` at 1,000 too (#6979), so a past
+meeting's count walk, Participants list and Reconcile reads take one request for up to 1,000 records, and a
+strict read fails only above 100,000 raw records instead of 5,000.
 
 `CommitteeService.getCommitteeMembers` fixes `page_size` at the supported maximum of 1,000
 for its all-pages drains, rather than accepting a caller's page size or falling back to 50.

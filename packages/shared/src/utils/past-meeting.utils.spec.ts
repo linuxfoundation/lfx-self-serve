@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { EnrichedPastMeetingParticipant, PastMeetingRecording, RecordingSession } from '../interfaces';
+import { EnrichedPastMeetingParticipant, Meeting, PastMeeting, PastMeetingRecording, RecordingSession } from '../interfaces';
 import {
   filterPastMeetingParticipants,
   getLargestSessionShareUrl,
@@ -12,6 +12,8 @@ import {
   getTranscriptSpeakerPhoto,
   getTranscriptSpeakerPhotos,
   isPastMeetingCalendarRow,
+  toPastMeetingHosts,
+  withLiveMeetingSettings,
 } from './past-meeting.utils';
 
 /** Builds an EnrichedPastMeetingParticipant fixture, defaulting every field so tests set only what they assert on. */
@@ -204,6 +206,32 @@ function recording(sessions: RecordingSession[]): PastMeetingRecording {
   };
 }
 
+// Both roster_hosts reads of the public past meeting (the full read and include=hosts) build their hosts here (#6979).
+describe('toPastMeetingHosts', () => {
+  it('keeps only host rows, projected to the host fields', () => {
+    const rows = [
+      participant({
+        uid: 'h',
+        host: true,
+        first_name: 'Synthetic',
+        last_name: 'Host',
+        username: 'synthetic-host',
+        email: 'host@acme.example',
+        avatar_url: 'h.png',
+      }),
+      participant({ uid: 'g', host: false, first_name: 'Guest', username: 'guest', email: 'guest@acme.example' }),
+    ];
+
+    expect(toPastMeetingHosts(rows)).toEqual([
+      { first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example', avatar_url: 'h.png', host: true },
+    ]);
+  });
+
+  it('returns no hosts when no row is a host', () => {
+    expect(toPastMeetingHosts([participant({ host: false })])).toEqual([]);
+  });
+});
+
 describe('getPastMeetingResourceId', () => {
   it('prefers meeting_and_occurrence_id when present', () => {
     expect(getPastMeetingResourceId({ id: 'row-id', meeting_and_occurrence_id: '99152950841-1630560600000' })).toBe('99152950841-1630560600000');
@@ -282,5 +310,55 @@ describe('getTranscriptSpeakerPhoto', () => {
     ['empty speaker', '', ''],
   ])('%s', (_case, speaker, expected) => {
     expect(getTranscriptSpeakerPhoto(photos, speaker)).toBe(expected);
+  });
+});
+
+describe('withLiveMeetingSettings', () => {
+  const recurrence = { type: 2, repeat_interval: 1, weekly_days: '2' } as unknown as Meeting['recurrence'];
+  const live = {
+    recurrence,
+    recording_enabled: true,
+    youtube_upload_enabled: true,
+    ai_summary_enabled: true,
+    require_ai_summary_approval: true,
+  } as Meeting;
+
+  it('restores the settings the past record omits from the live meeting', () => {
+    const past = { title: 'Weekly sync' } as PastMeeting;
+
+    expect(withLiveMeetingSettings(past, live)).toMatchObject({
+      title: 'Weekly sync',
+      recurrence,
+      recording_enabled: true,
+      youtube_upload_enabled: true,
+      ai_summary_enabled: true,
+      require_ai_summary_approval: true,
+    });
+  });
+
+  it('treats null like absent', () => {
+    const past = { recurrence: null, youtube_upload_enabled: null } as unknown as PastMeeting;
+
+    const result = withLiveMeetingSettings(past, live);
+
+    expect(result.recurrence).toBe(recurrence);
+    expect(result.youtube_upload_enabled).toBe(true);
+  });
+
+  it('keeps a value the past record does carry, including an explicit false', () => {
+    const past = { recording_enabled: false, ai_summary_enabled: false, youtube_upload_enabled: false } as PastMeeting;
+
+    const result = withLiveMeetingSettings(past, live);
+
+    expect(result.recording_enabled).toBe(false);
+    expect(result.ai_summary_enabled).toBe(false);
+    expect(result.youtube_upload_enabled).toBe(false);
+  });
+
+  it('returns the past record untouched when there is no live meeting', () => {
+    const past = { title: 'Weekly sync' } as PastMeeting;
+
+    expect(withLiveMeetingSettings(past, null)).toBe(past);
+    expect(withLiveMeetingSettings(past, undefined)).toBe(past);
   });
 });

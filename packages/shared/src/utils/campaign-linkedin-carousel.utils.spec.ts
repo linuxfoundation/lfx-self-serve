@@ -111,7 +111,13 @@ describe('linkedInCarouselRefusal', () => {
 });
 
 describe('linkedInCarouselDestinationProblem', () => {
-  it.each(['https://events.example.org', 'HTTP://events.example.org:8080/a?x=1&y=%20#top', ' https://events.example.org/schedule '])('accepts %s', (url) => {
+  it.each([
+    'https://events.example.org',
+    'HTTP://events.example.org:8080/a?x=1&y=%20#top',
+    ' https://events.example.org/schedule ',
+    // An IPv6 zone follows Go's encodeZone rules (#7387): an escaped host byte or space is accepted there.
+    'https://[fe80::1%25en%2E0]/a',
+  ])('accepts %s', (url) => {
     expect(linkedInCarouselDestinationProblem(url)).toBeNull();
   });
 
@@ -123,6 +129,9 @@ describe('linkedInCarouselDestinationProblem', () => {
     ['https://[]:443/path', 'full http'],
     ['javascript:alert(1)', 'full http'],
     ['https://user:pw@events.example.org', 'user name or password'],
+    // Go's url.Parse (#7387): raw non-ASCII userinfo, and a host escape of an ASCII byte.
+    ['https://é@events.example.org', 'full http'],
+    ['https://events%2Eexample.org/a', 'full http'],
     ['https://events.example.org/?a=%zz', 'malformed query'],
     ['https://events.example.org/?a=1;b=2', 'malformed query'],
     [`https://events.example.org/${'p'.repeat(2000)}`, 'at most 2000'],

@@ -51,7 +51,6 @@ vi.mock('../services/campaign-proxy.service', () => ({
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {},
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));
@@ -299,6 +298,20 @@ describe('CampaignController LinkedIn custom targeting (#5764)', () => {
     expect(refusal(next).field).toBe('linkedInConfig.targeting');
     expect(createCampaigns).not.toHaveBeenCalled();
     expect(legacyCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses age, gender and years of experience while their flag is off, and forwards them while on (campaign-service#975)', async () => {
+    const extra = { include: [{ skills: ['urn:li:skill:101'] }, { ageRanges: ['urn:li:ageRange:(25,34)'] }] };
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInExtraTargetingFacets);
+
+    const off = await create({ targetingProfile: 'cloud-native', targeting: extra });
+    expect(refusal(off.next).field).toBe('linkedInConfig.targeting.include[1]');
+    expect(createCampaigns).not.toHaveBeenCalled();
+
+    isServerFeatureEnabled.mockImplementation(() => true);
+    const on = await create({ targetingProfile: 'cloud-native', targeting: extra });
+    expect(on.next).not.toHaveBeenCalled();
+    expect(sentLinkedInConfig()['targeting']).toEqual(extra);
   });
 
   it('checks an included employer against the configured exclusions', async () => {

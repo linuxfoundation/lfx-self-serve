@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from './credential-redaction.utils';
+import {
+  redactDiscountCode,
+  redactInviteToken,
+  redactLoggedUrl,
+  redactMeetingPassword,
+  redactMeetingPasswordInText,
+  redactWalletPassToken,
+} from './credential-redaction.utils';
 
 /** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
 function nested(inner: string, levels: number): string {
@@ -300,6 +307,67 @@ describe('people-search URL redaction', () => {
   });
 });
 
+describe('campaign search URL redaction', () => {
+  it.each([
+    [
+      '/api/campaigns/meta/targeting-search?project=tlf&type=interest&query=Kubernetes',
+      '/api/campaigns/meta/targeting-search?project=tlf&type=interest&query=redacted',
+    ],
+    [
+      '/api/campaigns/reddit/targeting-search?project=tlf&type=location&country=US&query=Seattle',
+      '/api/campaigns/reddit/targeting-search?project=tlf&type=location&country=US&query=redacted',
+    ],
+    ['/api/campaigns/google/geo-targets?project=tlf&countryCode=US&q=Seattle', '/api/campaigns/google/geo-targets?project=tlf&countryCode=US&q=redacted'],
+    ['/api/campaigns/linkedin/geo-targets?project=tlf&q=Seattle', '/api/campaigns/linkedin/geo-targets?project=tlf&q=redacted'],
+    [
+      '/api/campaigns/linkedin/targeting-entities?project=tlf&facet=skills&q=Kubernetes',
+      '/api/campaigns/linkedin/targeting-entities?project=tlf&facet=skills&q=redacted',
+    ],
+    ['/api/campaigns/audience-builder/lists/search?project=tlf&q=KubeCon', '/api/campaigns/audience-builder/lists/search?project=tlf&q=redacted'],
+    ['/api/campaigns/google/audiences?project=tlf&type=user_interest&q=cloud', '/api/campaigns/google/audiences?project=tlf&type=user_interest&q=redacted'],
+    ['/api/campaigns/meta/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/meta/custom-audiences?project=tlf&q=redacted'],
+    ['/api/campaigns/reddit/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/reddit/custom-audiences?project=tlf&q=redacted'],
+    ['/api/campaigns/hubspot/emails?project=tlf&match=name&q=KubeCon', '/api/campaigns/hubspot/emails?project=tlf&match=name&q=redacted'],
+  ])('redacts the search text of %s, keeping other params', (url, expected) => {
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
+  });
+
+  it('redacts a campaign search nested in another URL value', () => {
+    const redacted = redactLoggedUrl(nested('/api/campaigns/reddit/targeting-search?project=tlf&query=Seattle', 1), 'http://localhost');
+
+    expect(redacted).not.toContain('Seattle');
+    expect(unwrap(redacted, 1)).toBe('/api/campaigns/reddit/targeting-search?project=tlf&query=redacted');
+  });
+
+  it('leaves q and query on other campaign paths untouched', () => {
+    expect(redactLoggedUrl('/api/campaigns/keywords?project=tlf&q=keep&query=keep', 'http://localhost')).toBe(
+      '/api/campaigns/keywords?project=tlf&q=keep&query=keep'
+    );
+  });
+
+  it('redacts the Project Lens ICLA search term, keeping the next key', () => {
+    const url = '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/icla/signatures?searchTerm=contributor%40example.org&nextKey=k1';
+
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/icla/signatures?searchTerm=redacted&nextKey=k1'
+    );
+  });
+
+  it('redacts the Project Lens CCLA search term, keeping the next key', () => {
+    const url = '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/ccla/signatures?searchTerm=Example%20Corp&nextKey=k1';
+
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/ccla/signatures?searchTerm=redacted&nextKey=k1'
+    );
+  });
+
+  it('leaves searchTerm on other Project Lens routes untouched', () => {
+    expect(redactLoggedUrl('/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep', 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep'
+    );
+  });
+});
+
 describe('redactWalletPassToken', () => {
   it('redacts the token on the Apple and Google pass routes only', () => {
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
@@ -339,5 +407,25 @@ describe('redactLoggedUrl', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');
     expect(redactLoggedUrl('/meetings/m-1?tab=a', 'http://localhost')).toBe('/meetings/m-1?tab=a');
+  });
+});
+
+describe('redactDiscountCode', () => {
+  it('redacts the sign-in callback state that carries the return page (#7722)', () => {
+    expect(redactDiscountCode('/callback?code=abc&state=SECRET', 'http://localhost')).toBe('/callback?code=abc&state=redacted');
+    expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
+  });
+
+  it('redacts the code on the register page only, returnTo included', () => {
+    expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
+      '/events/test-summit/register?code=redacted&utm_source=x'
+    );
+    expect(redactDiscountCode('/events/test-summit/register/?CODE=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactLoggedUrl(nested('/events/test-summit/register?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=redacted');
+    // The router matches these as the register page too.
+    expect(redactDiscountCode('/events/test-summit/%72egister?code=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/events/test-summit/register;source=email?code=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/events/test%2Fsummit/register?code=SECRET', 'http://localhost')).not.toContain('SECRET');
   });
 });

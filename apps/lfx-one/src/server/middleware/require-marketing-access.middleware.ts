@@ -301,8 +301,8 @@ export async function requireMetaCustomAudiencesAccess(req: Request, res: Respon
 }
 
 /**
- * Reddit custom-audience read only (#6108 row 1; lfx-v2-campaign-service#549): `deferToControllerMarketingOpsCheck`.
- * Never use for any other route.
+ * Reddit custom-audience read (#6108 row 1; lfx-v2-campaign-service#549) and the retargeting audience create beside it
+ * (#7567; lfx-v2-campaign-service#951) only: `deferToControllerMarketingOpsCheck`. Never use for any other route.
  */
 export async function requireRedditCustomAudiencesAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   await deferToControllerMarketingOpsCheck(req, res, next);
@@ -321,6 +321,22 @@ export async function requireRedditPixelsAccess(req: Request, res: Response, nex
  * Never use for any other route.
  */
 export async function requireMetaLeadFormsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Meta pixel read only (#7418; lfx-v2-campaign-service#846): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPixelsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Meta Publisher Block List read only (#7418; lfx-v2-campaign-service#848): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPublisherBlockListsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   await deferToControllerMarketingOpsCheck(req, res, next);
 }
 

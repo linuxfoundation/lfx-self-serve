@@ -27,7 +27,8 @@ function churnYear(year: number, overrides: Partial<HealthMetricsMembersChurnYea
     lostCount: 12,
     openingCount: 120,
     duesLostUsd: 1_500_000,
-    duesLostPriorUsd: 900_000,
+    valueLostUsd: 1_800_000,
+    valueLostPriorUsd: 900_000,
     revenueNotRenewedRate: 16,
     logoChurnRate: 10,
     ...overrides,
@@ -307,7 +308,7 @@ describe('MembersChurnComponent', () => {
     TestBed.resetTestingModule();
     await render(
       {
-        years: [churnYear(2026, { lostCount: 0, revenueNotRenewedRate: 0, logoChurnRate: 0, duesLostUsd: 0 })],
+        years: [churnYear(2026, { lostCount: 0, revenueNotRenewedRate: 0, logoChurnRate: 0, duesLostUsd: 0, valueLostUsd: 0 })],
         tiers: [tier(2026, 'Gold', 1, 0, 0, 0, 0)],
       },
       { rows: [], totalRecords: 0 }

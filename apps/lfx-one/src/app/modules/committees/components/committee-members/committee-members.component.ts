@@ -62,6 +62,7 @@ import {
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
   getCommitteeMemberPermissionLabel,
+  getCommitteeMemberPermissionTooltip,
   isCommitteeEngagementRowAtRisk,
   isInviteExpired,
   isLfStaffNonVotingSeat,
@@ -415,6 +416,11 @@ export class CommitteeMembersComponent implements OnInit {
     return getCommitteeMemberPermissionLabel(permission, inherited);
   }
 
+  /** Inherited-permission explanation for the Permission tag; empty for direct roles and plain members (#7277). */
+  public getMemberPermissionTooltip(permission: CommitteeMemberPermissionInfo): string {
+    return getCommitteeMemberPermissionTooltip(permission);
+  }
+
   public toggleSort(field: CommitteeMemberSortField): void {
     const current = this.effectiveSort();
     const direction: CommitteeMemberSortDirection = current?.field === field && current.direction === 'asc' ? 'desc' : 'asc';
@@ -469,7 +475,7 @@ export class CommitteeMembersComponent implements OnInit {
   }
 
   /**
-   * Opens the CSV member import (GH-3849). Writers only — the authenticated member route still
+   * Opens the member import (GH-3849). Writers only — the authenticated member route still
    * enforces access on every row. While this group has a retained run, reopens its progress or report
    * instead of starting another (#5731). Otherwise loads complete snapshots and opens a new preview,
    * which pins this committee; the roster refreshes when an attempt settles, not when the dialog closes.

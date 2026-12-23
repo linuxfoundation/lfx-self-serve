@@ -43,6 +43,8 @@ const LINKEDIN_CONFIG_REQUEST_KEYS = [
   'boostPost',
   'audienceExpansionEnabled',
   'offsiteDeliveryEnabled',
+  'locationFacet',
+  'creativeSelection',
 ] as const;
 
 /** The `linkedInConfig.variants[i]` keys a create may carry, spelled exactly (`LinkedInCreativeVariant`). */

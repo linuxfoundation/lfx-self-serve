@@ -3,11 +3,16 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventCompanyCodeIssued,
+  EventCompanyCodeList,
+  EventCompanyCodeRequest,
   EventWorkspace,
+  OrgItem,
+  OrgItemsResponse,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -20,6 +25,8 @@ import {
   MyEventsResponse,
   MyPassResponse,
   OrgEventAttendeesDrawerResponse,
+  OrgCompanyCodeList,
+  OrgCompanyCodeReveal,
   OrgEventFoundationsResponse,
   OrgEventSpeakersResponse,
   OrgEventsResponse,
@@ -37,7 +44,7 @@ import {
   VisaRequestApplicationResponse,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { Observable } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -48,6 +55,30 @@ export class EventsService {
   /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
   public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
     return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
+
+  /** Company codes issued for one workspace event (#7720). Any error means the caller is not offered the panel. */
+  public getCompanyCodes(foundationSlug: string, eventId: string): Observable<EventCompanyCodeList> {
+    return this.http.get<EventCompanyCodeList>(this.companyCodesUrl(foundationSlug, eventId));
+  }
+
+  /** Issues a code. The answer holds the code: keep it in memory only. Reuse the key to recover a lost answer. */
+  public createCompanyCode(foundationSlug: string, eventId: string, body: EventCompanyCodeRequest, idempotencyKey: string): Observable<EventCompanyCodeIssued> {
+    return this.http.post<EventCompanyCodeIssued>(this.companyCodesUrl(foundationSlug, eventId), body, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** Companies (`b2b_org`) matching a name, for the company code picker. Null when the search could not be made. */
+  public searchCompanies(name: string): Observable<OrgItem[] | null> {
+    return this.http.get<OrgItemsResponse>('/api/nav/org-items', { params: { name } }).pipe(
+      // The endpoint reports an outage as a 200 with `upstream_failed`.
+      map((response) => (response.upstream_failed && response.items.length === 0 ? null : response.items)),
+      catchError((error: HttpErrorResponse) => {
+        console.error('Company search failed', error.status);
+        return of(null);
+      })
+    );
   }
 
   /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
@@ -210,6 +241,16 @@ export class EventsService {
     return this.http.post<OrgSearchResult>('/api/events/create-organization', payload);
   }
 
+  /** A company's event codes, for its admins (#7721). The list never holds a code. */
+  public getOrgCompanyCodes(orgUid: string): Observable<OrgCompanyCodeList> {
+    return this.http.get<OrgCompanyCodeList>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes`);
+  }
+
+  /** Reveals one code. Keep it out of logs, storage, analytics and the address bar. */
+  public getOrgCompanyCode(orgUid: string, codeUid: string): Observable<OrgCompanyCodeReveal> {
+    return this.http.get<OrgCompanyCodeReveal>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/code`);
+  }
+
   public getOrgEventsSummary(
     accountId: string,
     params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company'> = {}
@@ -289,5 +330,9 @@ export class EventsService {
     if (params.range) httpParams = httpParams.set('range', params.range);
     if (params.company) httpParams = httpParams.set('company', params.company);
     return httpParams;
+  }
+
+  private companyCodesUrl(foundationSlug: string, eventId: string): string {
+    return `/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/company-codes`;
   }
 }

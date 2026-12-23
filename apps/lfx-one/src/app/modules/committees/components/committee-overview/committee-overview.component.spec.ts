@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { NgClass } from '@angular/common';
+import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Committee, PendingActionItem, Vote } from '@lfx-one/shared/interfaces';
@@ -76,37 +77,62 @@ describe('CommitteeOverviewComponent vote navigation', () => {
   });
 });
 
-describe('CommitteeOverviewComponent hideActivityFeed', () => {
-  const render = async (hide: boolean): Promise<ReturnType<typeof vi.fn>> => {
-    const getCommitteeActivity = vi.fn(() => of([]));
+describe('CommitteeOverviewComponent redesigned', () => {
+  const setup = async (redesigned: boolean) => {
+    const requests = {
+      activity: vi.fn(() => of([])),
+      meetingsCount: vi.fn(() => of(0)),
+      pastMeetings: vi.fn(() => of([])),
+      votes: vi.fn(() => of([])),
+      surveys: vi.fn(() => of([])),
+    };
     TestBed.configureTestingModule({
       imports: [CommitteeOverviewComponent],
       providers: [
         { provide: Router, useValue: { navigate: vi.fn() } },
-        { provide: CommitteeService, useValue: { getCommitteeActivity } },
-        { provide: MeetingService, useValue: { getMeetingsCountByCommittee: () => of(0), getPastMeetingsByCommittee: () => of([]) } },
-        { provide: VoteService, useValue: { getVotesByCommittee: () => of([]), mergeRecentlyOpenedVotes: (votes: Vote[]) => votes } },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: () => of([]) } },
+        { provide: CommitteeService, useValue: { getCommitteeActivity: requests.activity } },
+        { provide: MeetingService, useValue: { getMeetingsCountByCommittee: requests.meetingsCount, getPastMeetingsByCommittee: requests.pastMeetings } },
+        { provide: VoteService, useValue: { getVotesByCommittee: requests.votes, mergeRecentlyOpenedVotes: (votes: Vote[]) => votes } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: requests.surveys } },
         { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
         { provide: WeeklyBriefService, useValue: {} },
         { provide: HiddenActionsService, useValue: { isActionHidden: () => false } },
       ],
-    }).overrideComponent(CommitteeOverviewComponent, { set: { template: '', imports: [] } });
+    }).overrideComponent(CommitteeOverviewComponent, { set: { imports: [NgClass], schemas: [NO_ERRORS_SCHEMA] } });
     const fixture = TestBed.createComponent(CommitteeOverviewComponent);
     fixture.componentRef.setInput('committee', { uid: 'committee-1', name: 'Synthetic Group' } as Committee);
+    fixture.componentRef.setInput('myRole', 'Member');
     fixture.componentRef.setInput('myRoleLoading', false);
-    fixture.componentRef.setInput('hideActivityFeed', hide);
+    fixture.componentRef.setInput('engagementAccessible', true);
+    fixture.componentRef.setInput('redesigned', redesigned);
     await fixture.whenStable();
-    fixture.destroy();
-    return getCommitteeActivity;
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    return { requests, text: host.textContent ?? '', has: (selector: string) => !!host.querySelector(selector) };
   };
 
-  it('skips the v1 feed request when the group page draws its own', async () => {
-    expect(await render(true)).not.toHaveBeenCalled();
+  it('drops the v1 stats, meeting cards and activity feed, and their requests', async () => {
+    const { requests, text, has } = await setup(true);
+
+    expect(text).not.toMatch(/Active Votes|Open Surveys|Next Meeting|Past Meeting|Recent Activity/);
+    expect(has('lfx-group-weekly-brief')).toBe(true);
+    expect(has('lfx-weekly-brief-card')).toBe(false);
+    expect(requests.activity).not.toHaveBeenCalled();
+    expect(requests.meetingsCount).not.toHaveBeenCalled();
+    expect(requests.pastMeetings).not.toHaveBeenCalled();
+    // Pending actions still need these.
+    expect(requests.votes).toHaveBeenCalledWith('committee-1');
+    expect(requests.surveys).toHaveBeenCalledWith('committee-1');
   });
 
-  it('still loads the v1 feed by default', async () => {
-    expect(await render(false)).toHaveBeenCalledWith('committee-1');
+  it('keeps every v1 block and request by default', async () => {
+    const { requests, text, has } = await setup(false);
+
+    for (const label of ['Active Votes', 'Open Surveys', 'Next Meeting', 'Past Meeting', 'Recent Activity']) expect(text).toContain(label);
+    expect(has('lfx-weekly-brief-card')).toBe(true);
+    expect(requests.activity).toHaveBeenCalledWith('committee-1');
+    expect(requests.meetingsCount).toHaveBeenCalledWith('committee-1');
+    expect(requests.pastMeetings).toHaveBeenCalled();
   });
 });

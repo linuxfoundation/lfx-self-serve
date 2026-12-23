@@ -13,6 +13,7 @@ import type {
   GroupBehavioralClass,
   GroupDetailEngagementRow,
   GroupDetailTabDisplay,
+  GroupListToolbarView,
   GroupComposerChoice,
   GroupComposerStep,
   GroupMemberFilterKey,
@@ -918,15 +919,14 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
   other: 'neutral',
 };
 
-/** The redesigned group page's label and icon per tab, in its order; About keeps the charter and calendar subscribe, Settings stays until the drawer ships. */
-export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
+/** The redesigned group page's label and icon per tab, in its order; a tab missing here is hidden, Settings stays until the drawer ships. */
+export const GROUP_DETAIL_TABS: Partial<Record<CommitteeTab, GroupDetailTabDisplay>> = {
   overview: { label: 'Activity', icon: 'fa-light fa-wave-pulse' },
   members: { label: 'Members', icon: 'fa-light fa-users' },
   meetings: { label: 'Meetings', icon: 'fa-light fa-calendar' },
   votes: { label: 'Votes', icon: 'fa-light fa-check-to-slot' },
   surveys: { label: 'Surveys', icon: 'fa-light fa-clipboard-list' },
   documents: { label: 'Documents', icon: 'fa-light fa-folder-open' },
-  about: { label: 'About', icon: 'fa-light fa-circle-info' },
   settings: { label: 'Settings', icon: 'fa-light fa-gear' },
 };
 
@@ -950,7 +950,7 @@ export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'labe
     key: 'active',
     label: 'Active Members',
     icon: 'fa-light fa-user-check',
-    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
+    tip: 'Both active count and the total shown here exclude Emeritus and non-voting LF Staff seats — see the committee roster for the full member count',
   },
   {
     key: 'at-risk',
@@ -995,13 +995,31 @@ export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = 
   period: 'Period:',
 };
 
+/** View switch of the redesigned group Meetings tab. */
+export const GROUP_MEETING_VIEWS: GroupListToolbarView[] = [
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+];
+
+/** Time filter of the redesigned group Meetings tab list. */
+export const GROUP_MEETING_TIME_OPTIONS: GroupListToolbarView[] = [
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'past', label: 'Past' },
+];
+
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;
 
 /** How long Undo stays offered after a withdraw or decline on the Groups page. */
 export const GROUPS_HOME_UNDO_MS = 8000;
 
-/** Max concurrent create-invite requests when fanning out a bulk committee invite. */
+/**
+ * Max concurrent requests in the committee invite and member fan-outs: the Add Member dialog's bulk invites and
+ * direct adds, the member import's invite cleanup, the create/edit wizard's staged invites and CSV member lookups,
+ * and the server's invite account reconcile (#7277), which runs its auth-service `email_to_username` lookups and
+ * upstream revoke DELETEs in batches of this size. Those lookups spend the Auth0 Management API quota shared with
+ * login and profile flows, so raising this also raises the server's burst rate against that quota.
+ */
 export const COMMITTEE_INVITE_CONCURRENCY = 5;
 
 /** localStorage key persisting the My Groups list↔card view toggle. Browser-only: written behind isPlatformBrowser (persistViewMode), read from afterNextRender post-hydration (restoreViewMode) — both in committee-dashboard.component.ts. */
@@ -1062,3 +1080,53 @@ export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
  * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
  */
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;
+
+/**
+ * Per-list cap for the Add Member dialog's invite account reconcile (#7277): `member_emails` and
+ * `invite_uids` each hold at most this many entries. Every entry is one auth-service `email_to_username`
+ * lookup, so the cap bounds the Auth0 Management API spend of one call.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS = 100;
+
+/**
+ * Wall-clock budget for one invite account reconcile call (#7277). Past it the dialog stops waiting, warns that
+ * it couldn't check every pending invitation and closes; the members are already added.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS = 15000;
+
+/**
+ * Server-side budget for one invite account reconcile call (#7277), measured from when the BFF starts it. No
+ * new lookup or revoke batch starts once it has passed, and the work it skips counts as `unresolved`, so the
+ * dialog warns. It sits below `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS` by more than one
+ * `NATS_CONFIG.REQUEST_TIMEOUT` lookup batch, so the server stops issuing revokes before the dialog stops waiting.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS = 8000;
+
+/**
+ * Per-user budget for `POST /api/committees/:id/invites/account-reconcile` (#7277). It caps requests, not
+ * lookups: one call can resolve up to `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` member and as many invite
+ * emails, so this allows up to about 2,000 directory lookups per user per minute per pod, well above the
+ * single-email account lookup's 30. The call needs the group's write permission and returns counts only.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX = 10;
+
+/**
+ * Tooltip on the Members tab's "Manager (inherited)" and "Reviewer (inherited)" tags (#7277). The permission
+ * comes from the project or foundation permissions (`inherited_writers` / `inherited_auditors`), not from
+ * group membership, so the copy says adding someone to the group did not grant it.
+ */
+export const COMMITTEE_INHERITED_PERMISSION_TOOLTIP =
+  "Comes from this person's project or foundation permissions. Adding someone to a group doesn't grant a permission.";
+
+/**
+ * Add Member search placeholder for a manager (#7346): names searches cover only the groups the user
+ * can see, while a full email also runs the exact-email LF account lookup.
+ */
+export const ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER = 'Search groups you can see by name or LF username, or enter a full email…';
+
+/** Add Member search placeholder for a member who can only invite (#7346). */
+export const ADD_MEMBER_SEARCH_PLACEHOLDER = 'Search groups you can see by name, LF username or email…';
+
+/** Add Member helper line, shown to managers only, for the exact-email LF account lookup (#7346). */
+export const ADD_MEMBER_SEARCH_LOOKUP_HELP = 'Enter a full email to also find their LF account.';

@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, apply, application, eligibility, prerequisites, terms]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-21
 intercom_collection: Mentorship
 ---
 
@@ -18,7 +18,7 @@ The apply page confirms your profile and your eligibility, then submits your app
 - You need a mentee profile. See [Become a Mentee](../become-a-mentee/).
 - You may hold at most **three** open applications at a time. Withdrawing one frees a slot.
 - Find the program first at [mentorship.linuxfoundation.org](https://mentorship.linuxfoundation.org) and select **Apply to This Program**; the link carries the program and term you are applying to.
-- The term must still be accepting applications.
+- The term must still be accepting applications. Its application end date lasts until the end of that day wherever you are, so you can apply until it is over on your clock.
 - You can't apply if you have graduated from, dropped out of, or been removed from a mentorship before.
 
 ## Steps

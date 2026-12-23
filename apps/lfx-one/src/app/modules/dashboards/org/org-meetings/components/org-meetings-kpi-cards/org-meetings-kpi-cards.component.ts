@@ -7,8 +7,8 @@ import { OrgLensEmptyStateComponent } from '@components/org-lens-empty-state/org
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { ORG_MEETINGS_DEFAULT_TIME_RANGE, ORG_MEETINGS_KPI_ICON_CLASS, ORG_MEETINGS_TIME_RANGE_LABELS } from '@lfx-one/shared/constants';
 import type { OrgLensSectionOutcome, OrgMeetingsKpiSummary, OrgMeetingsSupportedTimeRange, StatCardItem } from '@lfx-one/shared/interfaces';
-import { AccountContextService } from '@services/account-context.service';
 import { OrgLensMeetingsService } from '@services/org-lens-meetings.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { classifySectionError, sectionEmptyState } from '@shared/utils/org-lens-empty-state.utils';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, filter, map, of, switchMap, tap } from 'rxjs';
@@ -36,7 +36,8 @@ const EMPTY_SUMMARY: OrgMeetingsKpiSummary = {
 })
 export class OrgMeetingsKpiCardsComponent {
   // Private injections
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (lfx-self-serve#6616); its key is what every read takes.
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly meetingsService = inject(OrgLensMeetingsService);
 
   // Public fields from inputs
@@ -56,7 +57,7 @@ export class OrgMeetingsKpiCardsComponent {
   private readonly summary: Signal<OrgMeetingsKpiSummary> = this.initSummary();
   protected readonly cards: Signal<StatCardItem[]> = this.initCards();
 
-  protected readonly orgName: Signal<string> = computed(() => this.accountContext.selectedAccount()?.accountName ?? '');
+  protected readonly orgName: Signal<string> = computed(() => this.lensCompany.company().name);
   /** "the past 90 days" — reads naturally after "recorded for". */
   protected readonly periodLabel: Signal<string> = computed(() => `the ${ORG_MEETINGS_TIME_RANGE_LABELS[this.timeRange()].toLowerCase()}`);
   /** Only a window the viewer changed can be reset; on the default the state renders reason-only. */
@@ -80,10 +81,10 @@ export class OrgMeetingsKpiCardsComponent {
 
   // Private initializers
   private initSummary(): Signal<OrgMeetingsKpiSummary> {
-    // A string key, not an object: `selectedAccount` is rewritten in place by Snowflake enrichment
+    // A string key, not an object: the selected account is rewritten in place by Snowflake enrichment
     // and the canonical-record patch, and a fresh object with identical contents would dirty the
     // computed and retrigger the fetch, flashing the loading state for no new data.
-    const requestKey$ = toObservable(computed(() => `${this.accountContext.selectedAccount()?.accountId ?? ''}|${this.timeRange()}|${this.attempt()}`));
+    const requestKey$ = toObservable(computed(() => `${this.lensCompany.company().key}|${this.timeRange()}|${this.attempt()}`));
 
     return toSignal(
       requestKey$.pipe(
@@ -116,7 +117,8 @@ export class OrgMeetingsKpiCardsComponent {
       const summary = this.summary();
       return [
         {
-          label: 'Employees Active',
+          // A CDP company's people are credited to it from their affiliations, so they are not called its employees.
+          label: this.lensCompany.isCdp() ? 'People Active' : 'Employees Active',
           value: summary.employeesActive,
           icon: 'fa-light fa-users',
           iconContainerClass: ORG_MEETINGS_KPI_ICON_CLASS.employeesActive,

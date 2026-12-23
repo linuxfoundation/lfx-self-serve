@@ -6,9 +6,12 @@ import type {
   VOTE_DEADLINE_GROUP,
   VOTE_DEADLINE_TONE,
   VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOME_TAG,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_NEXT_STEP_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
 import type {
@@ -38,6 +41,56 @@ export interface VoteSummary {
    * @description Only votes the caller can manage (per-vote writer access) are listed, so the next-step banner (#6223) can name them.
    */
   below_quorum_closing_soon: VoteBelowQuorumSummary[];
+  /**
+   * Open votes of every voting type that close within `VOTE_DEADLINE_SOON_DAYS` of `as_of` (deadline not yet passed) and still have
+   * invited voters who haven't voted (#6223), closing soonest first. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  closing_soon_awaiting_votes: VoteAwaitingVotesSummary[];
+  /**
+   * Open votes that close within the same window but whose participation counts are unknown (counting, unavailable or count only),
+   * so they may still miss voters (#6223). An anonymous count, not writer-filtered; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unknown_counts: number;
+  /**
+   * Open votes in the same window that still miss voters but that the caller cannot manage (#6223), so the banner cannot name them.
+   * An anonymous count of the closing-soon candidates the writer check dropped; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unmanaged: number;
+  /** Responses and invited voters summed over the open votes in scope with known counts (#6223), for the average turnout. */
+  open_turnout: VoteTurnoutTotals;
+  /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */
+  next_close_time: string | null;
+  /** Drafts not sent to voters yet (#7445), oldest save first, undated ones last. Only votes the caller can manage (per-vote writer access) are listed. */
+  draft_votes: VoteDraftSummary[];
+  /**
+   * Votes whose trusted closure is less than `VOTE_RESULTS_READY_DAYS` before `as_of` (#7445), newest first; a vote closed early counts
+   * from the day it was closed. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  recently_closed_votes: VoteRecentlyClosedSummary[];
+}
+
+/** One draft (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteDraftSummary {
+  uid: string;
+  name: string;
+  /** When the draft was last saved (RFC3339), else when it was created; null when neither is known */
+  saved_at: string | null;
+}
+
+/** One recently closed vote (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteRecentlyClosedSummary {
+  uid: string;
+  name: string;
+  /** When the vote really closed (RFC3339), early closes included */
+  closed_at: string;
+}
+
+/** The votes summary's drafts and recent closes (#7445), before the writer check. */
+export interface VoteSummaryFollowUps {
+  /** Oldest save first, undated ones last */
+  drafts: VoteDraftSummary[];
+  /** Newest first */
+  recentlyClosed: VoteRecentlyClosedSummary[];
 }
 
 /** One open vote below its quorum that closes soon (#6781), as listed by `GET /api/votes/summary`. */
@@ -52,6 +105,213 @@ export interface VoteBelowQuorumSummary {
   votes_needed: number;
   /** Invited voters who have not responded yet */
   not_responded: number;
+}
+
+/** One open vote, of any voting type, that closes soon and still has invited voters who haven't voted (#6223), as listed by `GET /api/votes/summary`. */
+export interface VoteAwaitingVotesSummary {
+  uid: string;
+  name: string;
+  /** The vote's deadline as indexed (RFC3339) */
+  end_time: string;
+  /** IANA time zone the deadline was set in, for the extend dialog; absent on legacy votes */
+  end_time_timezone?: string;
+  /** Responses received, abstentions included */
+  responses: number;
+  /** Invited electorate */
+  invited: number;
+  /** Invited voters who have not responded yet */
+  not_responded: number;
+  /** More responses needed for quorum; non-null only for a Majority vote with a quorum that it has not reached */
+  votes_needed_for_quorum: number | null;
+}
+
+/** Responses and invited voters summed over a set of votes (#6223). */
+export interface VoteTurnoutTotals {
+  responses: number;
+  invited: number;
+}
+
+/** What the votes summary needs from the drained vote set for the next-step banner (#6223), before the writer check. */
+export interface VoteSummaryAttention<T extends Vote = Vote> {
+  /** Open votes closing within `VOTE_DEADLINE_SOON_DAYS` with known counts and at least one invited voter who hasn't voted, soonest first */
+  closingSoonCandidates: T[];
+  /** Open votes in the same window whose counts are unknown */
+  closingSoonUnknownCounts: number;
+  /** Turnout over open votes with known counts against a positive electorate */
+  openTurnout: VoteTurnoutTotals;
+  /** Earliest future deadline among open votes, as indexed */
+  nextCloseTime: string | null;
+}
+
+/** Kind of the votes list's next-step banner (#6223). */
+export type VoteNextStepKind = (typeof VOTE_NEXT_STEP_KIND)[keyof typeof VOTE_NEXT_STEP_KIND];
+
+/** Me lens: open votes still need the viewer's ballot (#6223). */
+export interface VoteMePendingNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_PENDING;
+  /** The Needs your vote count */
+  needsVote: number;
+  /** The Open count */
+  openCount: number;
+  /** The needs-vote vote with the earliest deadline, or null when none has a parseable deadline */
+  nextVote: Vote | null;
+}
+
+/** Me lens: every open vote has the viewer's ballot (#6223). */
+export interface VoteMeCaughtUpNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP;
+  openCount: number;
+}
+
+/** Managers: votes close soon and still miss voters (#6223). */
+export interface VoteClosingSoonNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.CLOSING_SOON;
+  /** Soonest first; never empty */
+  votes: VoteAwaitingVotesSummary[];
+  /** Turnout summed over `votes` */
+  turnout: VoteTurnoutTotals;
+  /** Voters who haven't voted, summed over `votes` */
+  notResponded: number;
+}
+
+/** Managers: drafts have not been sent to voters yet (#7445). */
+export interface VoteDraftsNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.DRAFTS;
+  count: number;
+  oldest: VoteDraftSummary;
+}
+
+/** Managers: votes closed in the last `VOTE_RESULTS_READY_DAYS` days (#7445). */
+export interface VoteResultsReadyNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.RESULTS_READY;
+  /** Newest first; never empty */
+  votes: VoteRecentlyClosedSummary[];
+}
+
+/** Managers: open votes exist and none needs attention (#6223). */
+export interface VoteAllQuietNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ALL_QUIET;
+  openCount: number;
+  turnout: VoteTurnoutTotals;
+  /** Earliest future deadline, or null when unknown */
+  nextCloseTime: string | null;
+}
+
+/** Managers: the votes summary failed to load (#6223). */
+export interface VoteSummaryErrorNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.SUMMARY_ERROR;
+}
+
+/** One state of the votes list's next-step banner (#6223). */
+export type VoteNextStep =
+  | VoteMePendingNextStep
+  | VoteMeCaughtUpNextStep
+  | VoteClosingSoonNextStep
+  | VoteDraftsNextStep
+  | VoteResultsReadyNextStep
+  | VoteAllQuietNextStep
+  | VoteSummaryErrorNextStep;
+
+/** Round icon the next-step banner draws where a state has no ring (#7445). */
+export interface VoteNextStepIcon {
+  /** Font Awesome classes */
+  icon: string;
+  /** Background and text colour classes of the circle */
+  toneClass: string;
+}
+
+/** Ring drawn by the next-step banner (#6223): a turnout or progress gauge. */
+export interface VoteNextStepRing {
+  /** Percentage from 0 to 100 */
+  value: number;
+  /** Accessible name of the gauge */
+  label: string;
+  /** `accent` (blue) or a fixed `level` colour */
+  tone: 'accent' | 'level';
+  level: 'high' | 'mid' | null;
+}
+
+/** A closing-soon vote as the next-step banner shows it (#6223): the summary entry plus its deadline text in lower case. */
+export interface VoteNextStepClosingRow extends VoteAwaitingVotesSummary {
+  /** e.g. "closes in 7h" */
+  deadline: string;
+}
+
+/** One run of the next-step banner's detail line (#6223); vote names are `strong`. */
+export interface VoteNextStepTextPart {
+  text: string;
+  strong: boolean;
+}
+
+/** Custom fields on a next-step banner Remind menu item (#6223), read by its item template. */
+export interface VoteNextStepRemindMenuRow {
+  /** Second line, e.g. "5 haven't voted · closes in 7h" */
+  detail: string;
+  /** `data-testid` for the row */
+  testId: string;
+}
+
+/** Input of `buildVoteManagerNextStep` (#6223). */
+export interface VoteManagerNextStepInput {
+  summary: VoteSummary;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+  /** New deadlines of votes extended on this page, by uid, applied until the summary catches up */
+  extendedEndTimes: ReadonlyMap<string, string>;
+  /** Votes closed on this page: dropped from the banner even while the summary still lists them as open */
+  closedVoteUids: ReadonlySet<string>;
+  /** Indexed deadlines of votes closed on this page that the index has not confirmed as ended yet, in the current scope and filters */
+  unconfirmedClosedDeadlines: readonly string[];
+  /** Whether the viewer can see the Drafts tab (#7445); without it drafts are skipped */
+  includeDrafts?: boolean;
+  /** Votes closed on this page, in the summary's scope, that the summary may not list yet (#7445) */
+  closedHere?: readonly VoteRecentlyClosedSummary[];
+  /** Votes opened in this browser session (#7445): never counted as drafts, even while the summary still lists them as such */
+  openedVoteUids?: ReadonlySet<string>;
+}
+
+/**
+ * Extends and closes made on this page that the search index may not show yet (#7445), beside the last votes summary read.
+ * @description Immutable: `recordVoteExtended`, `recordVoteClosed` and `settleVotePendingChanges` each return a new object.
+ */
+export interface VotePendingChanges {
+  /** New deadlines of votes extended here, by uid, applied to the next-step banner until the votes summary agrees */
+  readonly extendedEndTimes: ReadonlyMap<string, string>;
+  /**
+   * While above 0 (epoch ms), a vote extended here may still have its old deadline as the votes summary's next close, so the manager
+   * banner leaves that time out. Cleared by the first summary requested at or after it.
+   */
+  readonly extendSettlesAtMs: number;
+  /** Votes closed here, by uid, dropped from the next-step banner even while the votes summary still lists them as open; a close is final */
+  readonly closedVotes: ReadonlyMap<string, Vote>;
+  /**
+   * Deadlines of votes closed here since the last votes summary landed. The status counts can confirm a close before the summary
+   * reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
+   */
+  readonly closedDeadlinesSinceSummary: readonly string[];
+  /** The last votes summary read and the scope it was read for, compared by identity: a same-scope reload keeps the banner on it */
+  readonly lastSummary: { readonly scope: object; readonly summary: VoteSummary } | null;
+}
+
+/** A votes summary that just landed, as `settleVotePendingChanges` reads it (#7445). */
+export interface VoteSummarySettlement {
+  /** Scope the summary was requested for */
+  scope: object;
+  summary: VoteSummary;
+  /** When the summary was requested, in epoch ms */
+  requestedAtMs: number;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+}
+
+/** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */
+export interface VoteMeNextStepInput {
+  /** Rows of the Needs your vote tab */
+  needsVote: readonly Vote[];
+  /** Rows of the Open tab */
+  openVotes: readonly Vote[];
+  /** The Open tab count */
+  openCount: number;
 }
 
 /**
@@ -477,6 +737,41 @@ export interface VoteListRowActionContext {
   ballotReadOnly: boolean;
 }
 
+/** State of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_STATE`. */
+export type VoteListOutcomeState = (typeof VOTE_LIST_OUTCOME_STATE)[keyof typeof VOTE_LIST_OUTCOME_STATE];
+
+/** Server verdict classification of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_TAG`; the next-step banner words it (#7445), the rows don't render it (#7338). */
+export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOTE_LIST_OUTCOME_TAG];
+
+/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but `pending`; shown by the next-step banner (#7445), not by the rows (#7338). */
+export type VoteListOutcomeResultTag = Exclude<VoteListOutcomeTag, typeof VOTE_LIST_OUTCOME_TAG.PENDING>;
+
+/**
+ * One vote's compact outcome from `GET /api/votes/outcomes` (#6221)
+ * @description `tag` and `tally` are set only for `final`; `held` and `unavailable` carry nulls, so no result reaches a
+ * viewer the results gate would refuse.
+ */
+export interface VoteListOutcomeEntry {
+  uid: string;
+  state: VoteListOutcomeState;
+  tag: VoteListOutcomeResultTag | null;
+  /** Short tally, e.g. "11 Yes · 1 abstain", "Winner: Option B" or "2 questions" */
+  tally: string | null;
+}
+
+/** Response of `GET /api/votes/outcomes` (#6221): one entry per requested vote, in request order. */
+export interface VoteListOutcomesResponse {
+  outcomes: VoteListOutcomeEntry[];
+}
+
+/** Outcome shown in place of turnout in a closed redesigned votes-list row's middle column (#6221). */
+export interface VoteListRowOutcome {
+  /** "Results pending" while a pseudo-anonymous vote's results are held; null for final results, which show no verdict pill (#7338) */
+  pendingLabel: string | null;
+  /** Tally and the lens suffix joined by " · ", e.g. "11 Yes · 1 abstain · you voted"; null when there is neither */
+  line: string | null;
+}
+
 /** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
 export interface VoteListRowView<T extends Vote = Vote> {
   row: T;
@@ -495,6 +790,8 @@ export interface VoteListRowView<T extends Vote = Vote> {
   remindCount: number | null;
   /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
   needsBallot: boolean;
+  /** A closed vote's outcome, shown in place of `middle`; null keeps the middle column (#6221) */
+  outcome: VoteListRowOutcome | null;
 }
 
 /** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */

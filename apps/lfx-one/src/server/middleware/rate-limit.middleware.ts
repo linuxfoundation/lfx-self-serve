@@ -6,8 +6,12 @@ import {
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
@@ -171,6 +175,24 @@ export const meetingExportRateLimiter = rateLimit({
 export const voteWriteRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
   max: 10, // limit each user to 10 vote writes per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the batched closed-vote outcomes read (#6221).
+ *
+ * Applied per-route to `GET /api/votes/outcomes`. One request carries up to `VOTE_LIST_OUTCOMES_MAX` ids and each id costs
+ * about three upstream calls (vote read, voter-response lookup, results read) plus one batched access check, so the global
+ * 500/min/IP `apiRateLimiter` would still allow about 75,000 upstream calls per minute from one session. A server-paged list
+ * needs one request per page, the Me lens one per `VOTE_LIST_OUTCOMES_MAX` closed votes and the next-step banner one more, so
+ * 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the fallback. Per-pod
+ * MemoryStore, like `voteWriteRateLimiter`.
+ */
+export const voteOutcomesRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 30, // limit each user to 30 outcome batches per window
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
@@ -424,6 +446,43 @@ export const committeeMemberAccountLookupRateLimiter = rateLimit({
   legacyHeaders: false,
   statusCode: 429,
   message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the pasted-email name lookup (`POST /api/committees/:id/members/name-lookup`, #7154). One call can
+ * resolve up to `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses, so it is throttled per signed-in user, per pod.
+ */
+export const committeeMemberNameLookupRateLimiter = rateLimit({
+  windowMs: MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the Add Member dialog's invite account reconcile
+ * (`POST /api/committees/:id/invites/account-reconcile`, #7277).
+ *
+ * One call resolves every listed member and invite email through auth-service `email_to_username` (up to
+ * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` per list), spending the Auth0 Management API quota shared
+ * with login and profile flows. It caps requests, not lookups: at up to about 200 lookups a call, 10 calls allow
+ * up to about 2,000 lookups per user per minute per pod, far more than the single-email account lookup's 30. That
+ * bound was accepted because the call needs the group's write permission, can only revoke invites the caller could
+ * already revoke, and returns counts only. The dialog calls it at most once per Add Member submit. Keyed on the
+ * authenticated user's `sub`; the /56-masked IP key is only the unauthenticated fallback. Per-pod MemoryStore, so the effective ceiling is
+ * `limit × pods`.
+ */
+export const committeeInviteAccountReconcileRateLimiter = rateLimit({
+  windowMs: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
+  max: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many invitation checks. Please wait a moment and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

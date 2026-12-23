@@ -1,0 +1,35 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-3" data-testid="google-tracking">
+  <legend class="sr-only">Advanced tracking</legend>
+  <lfx-ui-input
+    label="Tracking template"
+    size="small"
+    placeholder="{lpurl}?source={_src}"
+    hint="Optional. Starts with {lpurl} or https:// and contains {lpurl}."
+    [value]="tracking().trackingUrlTemplate"
+    (valueChange)="onChange('trackingUrlTemplate', $event)"
+    data-testid="google-tracking-template" />
+  <lfx-ui-input
+    label="Final URL suffix"
+    size="small"
+    placeholder="ref=lfx&amp;team=events"
+    hint="Optional. key=value pairs joined by &amp;, added to the landing page URL."
+    [value]="tracking().finalUrlSuffix"
+    (valueChange)="onChange('finalUrlSuffix', $event)"
+    data-testid="google-tracking-suffix" />
+  <lfx-ui-textarea
+    label="Custom parameters"
+    placeholder="src=kubecon"
+    hint="Optional. One name=value per line, up to 8; use one in the template as {_name}."
+    [value]="tracking().customParameters"
+    (valueChange)="onChange('customParameters', $event)"
+    data-testid="google-tracking-custom-parameters" />
+  <p class="text-xs text-gray-500" data-testid="google-tracking-hint">
+    LFX still adds its own utm_source, utm_medium, utm_campaign, utm_term and utm_content to every final URL, so these fields may not set them.
+  </p>
+  @if (error(); as message) {
+    <p role="alert" class="text-xs text-red-600" data-testid="google-tracking-error">{{ message }}</p>
+  }
+</fieldset>

@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-12-17
+last_updated: 2026-12-22
 intercom_collection: Events
 ---
 
@@ -14,7 +14,7 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card above the list shows up to three upcoming events from projects you contribute to, and **Discover events** opens the Events page in the Foundation lens, or events.linuxfoundation.org in a new tab if you cannot open that lens.
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card comes first on the **Registered** tab and shows up to three upcoming events from projects you contribute to, and **Discover events** opens the Events page in the Foundation lens, or events.linuxfoundation.org in a new tab if you cannot open that lens.
 
 ## Can I register for events from LFX Self Serve?
 
@@ -22,7 +22,7 @@ You start from LFX Self Serve and finish on the event's own site. On the **Recom
 
 ## Can I filter events by project or date?
 
-No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
+No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Registered**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
 
 ## Can I see events I attended in the past?
 
@@ -34,7 +34,7 @@ Check the Events page regularly for new events. Contact your project administrat
 
 ## How do I request a visa support letter?
 
-Open the [**Visa Letters**](../visa-letters/) tab on the Events page and select **New Letter Application**. You can request a letter only for an event you are registered for. See [Request a Visa Support Letter](../visa-letters/).
+Open the [**Visa Letters**](../visa-letters/) tab on the Events page and select **New Letter Application**. You can request a letter only for an event you are registered to attend in person. See [Request a Visa Support Letter](../visa-letters/).
 
 ## How do I apply for travel funding?
 
@@ -44,7 +44,7 @@ Open the [**Travel Funding**](../travel-funding/) tab on the Events page and sel
 
 The **Choose an Event** step depends on what you are applying for:
 
-- **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted, and the event must offer visa letters.
+- **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted and in person, and the event must offer visa letters. A virtual registration, including one for a hybrid event, isn't listed.
 - **Travel funding** — lists every event that offers travel funding and is still accepting applications, whether or not you are registered, followed by a standing community option for events outside the Linux Foundation calendar. If an event is missing, its travel fund application deadline may have passed.
 
 For a visa letter, if you registered recently, wait: a new registration can take 24 to 48 hours to appear in your Events list and in the visa letter **Choose an Event** list. This wait doesn't apply to travel funding, whose list doesn't depend on registration. If your visa letter event is still missing after that, check that you registered with the same email address, or contact the event team using the contact information on the event's website.

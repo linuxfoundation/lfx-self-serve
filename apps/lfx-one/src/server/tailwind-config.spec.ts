@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import createJiti from 'jiti';
-import { MONITOR_PLATFORM_BUTTON_COLORS, ORG_TRAINING_STAT_TILES } from '@lfx-one/shared/constants';
+import { MEETING_DETAILS_VISIBILITY_FILL_CLASSES, MONITOR_PLATFORM_BUTTON_COLORS, ORG_TRAINING_STAT_TILES } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
 // GH-2555 regression guard. Tailwind loads `tailwind.config.js` through jiti's Node/`exports`-map
@@ -70,5 +70,12 @@ describe('tailwind.config.js safelist — Monitor tab platform buttons', () => {
 describe('tailwind.config.js safelist — Org Lens training stat tiles', () => {
   it.each(ORG_TRAINING_STAT_TILES.map((tile) => [tile.key, tile.iconClass]))('safelists the %s tile icon classes', (_key, iconClass) => {
     for (const token of iconClass.split(' ')) expect(config.safelist).toContain(token);
+  });
+});
+
+// The meeting details drawer binds the Private badge's fill from a shared constant (lfx-self-serve#7629).
+describe('tailwind.config.js safelist — meeting details visibility badges', () => {
+  it.each(Object.entries(MEETING_DETAILS_VISIBILITY_FILL_CLASSES))('safelists the %s badge fill', (_kind, fillClass) => {
+    expect(config.safelist).toContain(fillClass);
   });
 });

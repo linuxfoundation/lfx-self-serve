@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, input, linkedSignal, output, PLATFORM_ID, type Signal, signal } from '@angular/core';
+import { Component, computed, inject, input, output, PLATFORM_ID, type Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TableComponent } from '@components/table/table.component';
 import {
-  getYearForRange,
   HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED,
   HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT,
   HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS,
   HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED,
   HEALTH_METRICS_EVENTS_QUERY_PARAMS,
-  HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
 import {
   buildHealthMetricsEventsForecastNote,
@@ -25,7 +23,6 @@ import {
 } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
 import { Skeleton } from 'primeng/skeleton';
 import { catchError, distinctUntilChanged, of, skip, switchMap, tap } from 'rxjs';
 
@@ -68,7 +65,6 @@ import type {
     HealthMetricsThComponent,
     Skeleton,
     TableComponent,
-    UiPaginationComponent,
   ],
   templateUrl: './events-registration-forecast.component.html',
 })
@@ -89,7 +85,7 @@ export class EventsRegistrationForecastComponent {
   public readonly pickerChange = output<HealthMetricsEventsForecastPicker>();
   /**
    * Fires once the section settles, `true` when the foundation has no upcoming event; its height changes, moving
-   * every anchor below. A closed period gives no verdict, so its own note stands and the tab can go blank without it.
+   * every anchor below. A closed period gives no verdict: the tab hides the section then, and can still go blank without it.
    */
   public readonly settled = output<boolean | null>();
   /** Fires as a read starts, so the L2 shell knows this section's height is about to move again. */
@@ -98,7 +94,6 @@ export class EventsRegistrationForecastComponent {
   /** The event a deep link named, which stands until the reader picks another. */
   private readonly linkedEventId = this.route.snapshot.queryParamMap.get(HEALTH_METRICS_EVENTS_QUERY_PARAMS.forecastEvent);
 
-  protected readonly pageSize = HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE;
   protected readonly loading = signal<boolean>(true);
   protected readonly loadFailed = signal<boolean>(false);
   protected readonly curveLoading = signal<boolean>(true);
@@ -112,8 +107,6 @@ export class EventsRegistrationForecastComponent {
   /** No upcoming event to forecast; the shell shows the section's empty state instead. */
   protected readonly empty = computed(() => !this.closedPeriod() && !this.loading() && !this.loadFailed() && this.response().events.length === 0);
   protected readonly response: Signal<HealthMetricsEventsForecast> = this.initResponse();
-
-  protected readonly closedTitle = computed(() => `${getYearForRange(this.chrome.selectedRange())} is a closed period`);
 
   /** A picked or linked event that is no longer upcoming falls back to the soonest one. */
   protected readonly selectedEvent = computed<HealthMetricsEventsForecastEvent | null>(() => {
@@ -150,9 +143,6 @@ export class EventsRegistrationForecastComponent {
   protected readonly rowViews: Signal<HealthMetricsEventsForecastRowView[]> = computed(() =>
     sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events), this.sorting.order(), healthMetricsRowSortValue)
   );
-  /** A new read or a new sort is a different order, so paging restarts. */
-  protected readonly page = linkedSignal({ source: () => ({ response: this.response(), sort: this.sorting.sort() }), computation: () => 0 });
-  protected readonly pageRows = computed(() => this.rowViews().slice(this.page() * this.pageSize, (this.page() + 1) * this.pageSize));
 
   private readonly picker = computed<HealthMetricsEventsForecastPicker>(() => {
     const showing = !this.closedPeriod() && !this.loading() && !this.loadFailed();

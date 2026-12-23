@@ -560,7 +560,19 @@ describe('VotesDashboardComponent personal summary', () => {
     vi.mocked(service.getVotesByProjectPaginated).mockClear();
     vi.mocked(service.getVotesCountByProject).mockClear();
     vi.mocked(service.getVotesSummaryByProject).mockReturnValueOnce(
-      of({ active_votes: 0, closing_soon: 0, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] })
+      of({
+        active_votes: 0,
+        closing_soon: 0,
+        as_of: new Date(NOW).toISOString(),
+        below_quorum_closing_soon: [],
+        closing_soon_awaiting_votes: [],
+        closing_soon_unknown_counts: 0,
+        closing_soon_unmanaged: 0,
+        open_turnout: { responses: 0, invited: 0 },
+        next_close_time: null,
+        draft_votes: [],
+        recently_closed_votes: [],
+      })
     );
     element('votes-management-summary-retry')!.querySelector('button')!.click();
     await settle();
@@ -579,7 +591,19 @@ describe('VotesDashboardComponent personal summary', () => {
     activeContext.set({ uid: 'project-b', name: 'Synthetic B', slug: 'synthetic-b' });
     await settle();
     expect(old.observers).toHaveLength(0);
-    old.next({ active_votes: 99, closing_soon: 99, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] });
+    old.next({
+      active_votes: 99,
+      closing_soon: 99,
+      as_of: new Date(NOW).toISOString(),
+      below_quorum_closing_soon: [],
+      closing_soon_awaiting_votes: [],
+      closing_soon_unknown_counts: 0,
+      closing_soon_unmanaged: 0,
+      open_turnout: { responses: 0, invited: 0 },
+      next_close_time: null,
+      draft_votes: [],
+      recently_closed_votes: [],
+    });
     expect(dashboard['managementSummary']()?.active_votes).toBe(20);
     await selectSummary('closing-soon');
     dashboard['onPageChange']({ first: 10, rows: 10 });

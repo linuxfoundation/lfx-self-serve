@@ -96,6 +96,19 @@ export function googleDemandGenAdGroupNameField(targeting: unknown, demandGenAdG
 }
 
 /**
+ * The single Display ad group's name to send as `googleAdsConfig.displayAdGroupName` (#7400): the create's
+ * Targeting label ({@link campaignNameTargeting}), as Demand Gen sends its own ({@link googleDemandGenAdGroupNameField}).
+ * campaign-service (lfx-v2-campaign-service#822, v1.0.67) names the group by the label alone on a convention-named
+ * campaign, else `<event name> - Display Network | <label>`, instead of `<event name> - Display Network`. `{}` when the
+ * campaign is split into named ad groups (a non-empty `displayAdGroups`), which campaign-service refuses the field
+ * beside. Display only: the caller spreads it into the Display create, since every other type refuses it. Spread-ready.
+ */
+export function googleDisplayAdGroupNameField(targeting: unknown, displayAdGroups: unknown): { displayAdGroupName?: string } {
+  if (Array.isArray(displayAdGroups) && displayAdGroups.length > 0) return {};
+  return { displayAdGroupName: campaignNameTargeting(targeting) };
+}
+
+/**
  * A Google campaign's name in the marketing convention (#6508), with no date:
  * `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <foundation> | <funnel>`.
  * Targeting is the choice made on the create ({@link campaignNameTargeting}, #7193), Prospecting unless

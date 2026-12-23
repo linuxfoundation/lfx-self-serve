@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-/** The rejection reason `settleInBatches` records for every item it never started because `deadlineAt` passed first. */
+/** The rejection reason `settleInBatches` and `settleWithConcurrency` record for every item they never started because `deadlineAt` passed first. */
 export class BatchDeadlineExceededError extends Error {
   public constructor(remaining: number) {
     super(`Batch deadline exceeded with ${remaining} item(s) not attempted`);

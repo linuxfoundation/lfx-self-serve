@@ -24,8 +24,11 @@
 }
 
 <ng-template #panel let-close="close">
-  <!-- Exact px design values: 344px panel (full width on phones), 6px body padding, 40px switch rows; rem undershoots at the 14px root. -->
-  <div class="flex max-h-[min(560px,calc(100vh-220px))] flex-col" data-testid="meetings-home-filters-panel">
+  <!-- Exact px design values: 344px panel (full width on phones), 6px body padding, 40px switch rows; rem undershoots at the 14px root.
+       Field labels match the meeting composer's: text-sm, medium, gray-900. -->
+  <div
+    class="flex max-h-[min(560px,calc(100vh-220px))] flex-col [&_label.label-13]:text-sm [&_label.label-13]:font-medium [&_label.label-13]:text-gray-900"
+    data-testid="meetings-home-filters-panel">
     <div class="flex min-h-0 flex-col gap-[2px] overflow-y-auto p-[6px]">
       @if (showFoundation()) {
         <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
