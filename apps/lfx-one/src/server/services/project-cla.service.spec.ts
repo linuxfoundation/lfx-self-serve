@@ -1751,6 +1751,14 @@ describe('ProjectClaService', () => {
         });
       });
 
+      it('keeps a signed legacy acknowledgement that carries no approval flag', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ ...CONTRIBUTOR_ROW, signatureID: 'legacy-1', signatureApproved: undefined }] });
+
+        const result = await service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID);
+
+        expect(result.contributors.map((contributor) => contributor.signatureId)).toEqual(['legacy-1']);
+      });
+
       it('reads a contributor field of the wrong type as empty rather than failing the list', async () => {
         gatewayFetch.mockResolvedValue({ list: [{ ...CONTRIBUTOR_ROW, name: 7, email: ['contributor@example.org'] }] });
 
@@ -1829,15 +1837,66 @@ describe('ProjectClaService', () => {
         await expect(service.getCclaSignedPdfsZip(req(), CLA_GROUP_ID)).rejects.toMatchObject({ statusCode: 502 });
       });
 
-      it('returns the CCLA CSV and the contributors CSV of one company for LF staff', async () => {
+      it('returns the CCLA CSV for LF staff', async () => {
         isLfStaff.mockResolvedValue(true);
         const csv = Buffer.from('company\n');
         gatewayFetchBinary.mockResolvedValue(csv);
 
         await expect(service.getCclaSignaturesCsv(req(), CLA_GROUP_ID)).resolves.toBe(csv);
-        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).resolves.toBe(csv);
         expect(gatewayFetchBinary.mock.calls[0][1]).toBe(`${SIGNATURES_URL}/ccla/csv`);
-        expect(gatewayFetchBinary.mock.calls[1][1]).toBe(`${SIGNATURES_URL}/company/${COMPANY_ID}/employee/csv`);
+      });
+
+      it('builds the contributors CSV from every page, leaving out invalidated and unsigned acknowledgements', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch
+          .mockResolvedValueOnce({
+            list: [CONTRIBUTOR_ROW, { ...CONTRIBUTOR_ROW, signatureID: 'x2', name: 'Removed Contributor', signatureApproved: false }],
+            nextKey: 'page-2',
+          })
+          .mockResolvedValueOnce({
+            list: [
+              { ...CONTRIBUTOR_ROW, signatureID: 'x3', name: 'Legacy Contributor', signatureApproved: undefined },
+              { ...CONTRIBUTOR_ROW, signatureID: 'x4', name: 'Unsigned Contributor', signatureSigned: false },
+            ],
+          });
+
+        const csv = (await service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).toString('utf8');
+
+        expect(gatewayFetchBinary).not.toHaveBeenCalled();
+        const firstPage = new URL(gatewayFetch.mock.calls[0][1] as string);
+        const secondPage = new URL(gatewayFetch.mock.calls[1][1] as string);
+        expect(`${firstPage.origin}${firstPage.pathname}`).toBe(CONTRIBUTORS_URL);
+        expect(firstPage.searchParams.get('nextKey')).toBeNull();
+        expect(secondPage.searchParams.get('nextKey')).toBe('page-2');
+        expect(csv.replace(/^\ufeff/, '').split('\r\n')).toEqual([
+          'Name,LF Username,GitHub Username,GitLab Username,Email,Date Signed',
+          'Sample Contributor,contributor,contributor-gh,,contributor@example.org,2026-05-04T11:00:00Z',
+          'Legacy Contributor,contributor,contributor-gh,,contributor@example.org,2026-05-04T11:00:00Z',
+        ]);
+      });
+
+      it('stops paging the contributors CSV when EasyCLA repeats its next key', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' }).mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' });
+
+        await service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it('answers 502 rather than a partial contributors CSV when the pages never end', async () => {
+        isLfStaff.mockResolvedValue(true);
+        for (let page = 1; page <= 100; page++) gatewayFetch.mockResolvedValueOnce({ list: [], nextKey: `page-${page}` });
+
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(100);
+      });
+
+      it('answers 502 on a malformed contributors page rather than a partial CSV', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'page-2' }).mockResolvedValueOnce({ list: 'nope' });
+
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
       });
     });
   });
