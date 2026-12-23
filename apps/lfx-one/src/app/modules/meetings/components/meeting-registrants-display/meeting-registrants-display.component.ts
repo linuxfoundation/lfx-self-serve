@@ -53,6 +53,7 @@ import {
   compareMeetingPeopleByHostThenName,
   filterPastMeetingParticipants,
   filterUnindexedMeetingRegistrants,
+  getPersonCompanyName,
   getRegistrantAttendanceStatus,
   getPreviousRsvpHint,
   getRegistrantStatusLabel,
@@ -91,6 +92,7 @@ type RegistrantWithAttendance = MeetingRegistrant & {
   statusClass: string;
   previousHint: string;
   displayName: string;
+  companyName: string | null;
   canResend: boolean;
   canToggleHost: boolean;
   canRemove: boolean;
@@ -1150,6 +1152,7 @@ export class MeetingRegistrantsDisplayComponent {
             statusClass: needsReconfirmation ? 'text-amber-600' : this.statusLabelClass(attendanceStatus),
             previousHint: needsReconfirmation ? getPreviousRsvpHint(registrant.previous_rsvp) : '',
             displayName: registrantDisplayName(registrant),
+            companyName: getPersonCompanyName(registrant.org_name),
             canResend: this.canResendInvite(registrant),
             canToggleHost: this.canToggleHost(registrant),
             canRemove: this.canRemoveGuest(registrant),
@@ -1163,7 +1166,7 @@ export class MeetingRegistrantsDisplayComponent {
             registrant.first_name?.toLowerCase().includes(query) ||
             registrant.last_name?.toLowerCase().includes(query) ||
             registrant.email?.toLowerCase().includes(query) ||
-            registrant.org_name?.toLowerCase().includes(query);
+            registrant.companyName?.toLowerCase().includes(query);
 
           // RSVP filter — must match chip rendering via attendanceStatus.
           // Skip when tracking is off: the selector is hidden, but a reused join-page

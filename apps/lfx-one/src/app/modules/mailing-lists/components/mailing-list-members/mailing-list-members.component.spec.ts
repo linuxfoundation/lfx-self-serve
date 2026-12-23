@@ -103,6 +103,22 @@ describe('MailingListMembersComponent load recovery', () => {
 
     expect(fixture.componentInstance.filteredMembers().map((m) => m.uid)).toEqual(['member-1']);
   });
+
+  it('shows no company for a subscriber stored with the no-company marker', async () => {
+    const member = { uid: 'member-1', email: 'jane@example.com', first_name: 'Jane', last_name: 'Doe' } as MailingListMember;
+    getMembers.mockReturnValue(
+      of([
+        { ...member, organization: 'Individual - No Account' },
+        { ...member, uid: 'member-2', organization: 'Example Company' },
+      ])
+    );
+    const fixture = await mount();
+    const company = (uid: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="member-row-${uid}"] td:nth-child(3)`)?.textContent?.trim();
+
+    expect(company('member-1')).toBe('-');
+    expect(company('member-2')).toBe('Example Company');
+  });
 });
 
 describe('MailingListMembersComponent deleteMember (#5644)', () => {

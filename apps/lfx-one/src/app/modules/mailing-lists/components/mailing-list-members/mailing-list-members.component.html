@@ -103,7 +103,7 @@
         <tr [attr.data-testid]="'member-row-' + member.uid">
           <td>{{ member | fullName }}</td>
           <td>{{ member.job_title || '-' }}</td>
-          <td>{{ member.organization || '-' }}</td>
+          <td>{{ (member.organization | personCompany) || '-' }}</td>
           <td>
             <a [href]="'mailto:' + member.email" class="text-blue-600 hover:text-blue-800 hover:underline">
               {{ member.email }}

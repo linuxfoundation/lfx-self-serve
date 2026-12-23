@@ -125,6 +125,11 @@ export function getCommitteeCompanyName(organization: CommitteeOrganizationRefer
   return isNoCompanyOrganization(organization) ? NO_COMPANY_LABEL : (organization?.name ?? '');
 }
 
+/** A person's company outside groups (meeting guests, mailing list subscribers), or null when it is missing or the "no company" marker. */
+export function getPersonCompanyName(companyName: string | null | undefined): string | null {
+  return isNoCompanyOrganization({ name: companyName ?? '' }) ? null : companyName || null;
+}
+
 /** Whether a member's company satisfies a group that requires one: a name and https website, or explicitly no company. */
 export function committeeCompanyRequirementMet(organization: CommitteeOrganizationReference | null | undefined): boolean {
   return (
