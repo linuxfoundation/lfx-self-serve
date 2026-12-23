@@ -169,6 +169,14 @@ describe('CommitteeMemberImportDialogService', () => {
       expect(dialogService.open).not.toHaveBeenCalled();
     });
 
+    it('says nothing opened when the dialog service registers no dialog', () => {
+      dialogService.open.mockReturnValueOnce(null as never);
+      const opened = vi.fn();
+      service.openWithPastedList(GROUP, PASTE).subscribe(opened);
+
+      expect(opened).toHaveBeenCalledWith(false);
+    });
+
     it('errors, opening nothing, when a snapshot fails', () => {
       committeeService.getCommitteeInvites.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
       const failed = vi.fn();

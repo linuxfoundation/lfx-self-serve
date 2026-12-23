@@ -59,21 +59,25 @@ export class CommitteeMemberImportDialogService {
       .subscribe(() => this.detachAll());
   }
 
-  /** Opens a new preview, or the group's retained run instead of starting a second import. */
-  public openNew(data: MemberImportDialogData): void {
+  /**
+   * Opens a new preview, or the group's retained run instead of starting a second import. Returns true only when a new
+   * preview was registered.
+   */
+  public openNew(data: MemberImportDialogData): boolean {
     const committeeUid = data.committee.uid;
     if (this.importService.getRun(committeeUid)) {
       this.openRun(committeeUid);
-      return;
+      return false;
     }
-    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return;
+    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
     this.open({ ...data, attach: false });
+    return this.dialogs.has(committeeUid);
   }
 
   /**
    * Opens the paste tab, filled and previewed, for a list Add Member hands over (#7154). Reads complete member and
-   * invitation snapshots first; a failed read errors. Emits false, opening nothing, when the group already has a run or
-   * an import view, which would drop the list.
+   * invitation snapshots first; a failed read errors. Emits false when no preview opened, so the caller keeps the list: the
+   * group already has a run or an import view, or the dialog service registered nothing.
    */
   public openWithPastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<boolean> {
     const committeeUid = committee.uid;
@@ -85,8 +89,7 @@ export class CommitteeMemberImportDialogService {
       take(1),
       map(({ members, invites }) => {
         if (this.importService.getRun(committeeUid) || this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
-        this.openNew({ committee, existingMembers: members, existingInvites: invites, inputMode: 'paste', paste });
-        return true;
+        return this.openNew({ committee, existingMembers: members, existingInvites: invites, inputMode: 'paste', paste });
       })
     );
   }

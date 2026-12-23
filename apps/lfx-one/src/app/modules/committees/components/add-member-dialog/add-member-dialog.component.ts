@@ -561,7 +561,7 @@ export class AddMemberDialogComponent {
             this.dialogRef.close(false);
             return;
           }
-          this.warnImportNotOpened('This group already has an import open or a report to dismiss on the Members tab.');
+          this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');
         },
         error: (error: HttpErrorResponse) => {
           this.submitting.set(false);
