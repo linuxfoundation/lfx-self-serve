@@ -167,7 +167,8 @@ export type EventRegisterDiscountView =
   | { kind: 'free_ticket'; text: string }
   | { kind: 'free_with_code'; before: string }
   | { kind: 'pay_on_cvent'; due: string; url: string | null; code: string }
-  | { kind: 'message'; text: string; fallbackUrl: string | null };
+  // `code` is the applied code while the service has not judged it, so it can be taken to the event site; empty once judged unusable.
+  | { kind: 'message'; text: string; fallbackUrl: string | null; code: string };
 
 /** One "Your details" field on the register page. */
 export interface EventRegisterContactField {

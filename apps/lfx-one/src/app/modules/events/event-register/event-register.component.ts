@@ -18,6 +18,7 @@ import { UiComboboxComponent } from '@app/shared/uikit/combobox/combobox.compone
 import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
 import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.component';
+import { takeRegisterLinkCode } from '@app/shared/utils/register-link-code.util';
 import {
   COUNTRIES,
   EVENT_REGISTER_ADDRESS_FIELD_KEYS,
@@ -67,6 +68,7 @@ import {
 import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { distinctUntilChanged, filter, firstValueFrom, map, skip } from 'rxjs';
 
+import { CopyCodeComponent } from './components/copy-code/copy-code.component';
 import { DiscountCodeComponent } from './components/discount-code/discount-code.component';
 import { RegisterFrameComponent } from './components/register-frame/register-frame.component';
 import { EventRegisterDiscountService } from './event-register-discount.service';
@@ -83,6 +85,7 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
   imports: [
     AccountCardComponent,
     CheckboxComponent,
+    CopyCodeComponent,
     DiscountCodeComponent,
     NgTemplateOutlet,
     QrCodeComponent,
@@ -277,6 +280,17 @@ export class EventRegisterComponent {
     const view = this.discountView();
     return view.kind === 'pay_on_cvent' ? view.url : this.paidHandoffUrl();
   });
+  /**
+   * The code to take to the event site, shown with Copy on the form and after a submit that ends there, unless the service judged it unusable.
+   * The "not available in LFX yet" view shows nothing: no setup said this person has discount codes on.
+   */
+  protected readonly siteCode = computed(() => {
+    const view = this.discountView();
+    if (view.kind === 'pay_on_cvent' || view.kind === 'message') {
+      return view.code;
+    }
+    return view.kind === 'free_with_code' && this.fallbackUrl() ? this.discount.appliedCode() : '';
+  });
   /** The Summary card: the chosen ticket, the code that counts towards it and what is left to pay. */
   protected readonly summary = this.initSummary();
 
@@ -291,6 +305,8 @@ export class EventRegisterComponent {
    * so an earlier code's late reload cannot release a later one's.
    */
   private discountReload: object | null = null;
+  /** The last link code read, and the event it came with. */
+  private linkCode: { slug: string; code: string } | null = null;
   /** A new link code arrived while the form was not editable: it is checked when the form returns. */
   private lateLinkCode = false;
   /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
@@ -698,7 +714,8 @@ export class EventRegisterComponent {
 
   /**
    * The register link's `?code=`, taken out of the address bar as soon as it is read, so it is not copied, shared or recorded with the page.
-   * The server render leaves the URL alone.
+   * A full page load has already had it taken out before the app started (`main.ts`); this page keeps it for the event, so starting over
+   * ("Register another") fills it in again. The server render leaves the URL alone.
    */
   private takeLinkCode(): string | null {
     const code = this.route.snapshot.queryParamMap.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
@@ -709,7 +726,12 @@ export class EventRegisterComponent {
       // The router keeps its navigation id in the history state.
       this.location.replaceState(path, params.toString(), this.location.getState());
     }
-    return code;
+    const slug = this.slug();
+    const found = code ?? (this.isBrowser ? takeRegisterLinkCode(slug) : null);
+    if (found !== null) {
+      this.linkCode = { slug, code: found };
+    }
+    return this.linkCode?.slug === slug ? this.linkCode.code : null;
   }
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
