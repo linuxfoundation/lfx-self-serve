@@ -63,13 +63,14 @@ export interface MemberImportValidationIssue {
 export type MemberImportInputMode = 'csv' | 'paste';
 
 /**
- * What Add Member already knows about a list it hands to the import preview (#7154). Each value fills only a blank cell.
+ * What Add Member already knows about a list it hands to the import preview (#7154). A name replaces one written in `text`,
+ * but not one the manager then edits in the preview; the role fills only a blank cell.
  * No company: a group that shows the company field is never handed off.
  */
 export interface MemberImportPastePrefill {
   /** The email box as typed, so `Name <email>` entries keep their names. */
   text: string;
-  /** Names already filled in for an address, keyed by the lowercased address. */
+  /** Names reviewed in Add Member, keyed by the address as listed there; read through `normalizePastedEmail`. */
   names?: Record<string, { first_name: string; last_name: string }>;
   /** Applies to the addresses in `text` only, not to ones pasted into the preview later. */
   role?: string;

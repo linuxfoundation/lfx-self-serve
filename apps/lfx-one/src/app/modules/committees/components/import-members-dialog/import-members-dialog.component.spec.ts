@@ -2061,7 +2061,7 @@ describe('ImportMembersDialogComponent', () => {
       expect(component.mode()).toBe('paste');
     });
 
-    it('previews a list handed over from Add Member at once, filling only what the text left blank', async () => {
+    it('previews a list handed over from Add Member at once, with the names reviewed there', async () => {
       await setup(OPEN_GROUP, [], [], false, 'paste', {
         text: 'ada@example.com\nGrace Typed <grace@example.com>',
         names: {
@@ -2075,7 +2075,7 @@ describe('ImportMembersDialogComponent', () => {
       expect(tab('paste').getAttribute('aria-selected')).toBe('true');
       expect(component.rows().map((row) => [row.status, row.payload?.first_name, row.payload?.last_name, row.payload?.role?.name])).toEqual([
         ['ready', 'Ada', 'Example', 'Chair'],
-        ['ready', 'Grace', 'Typed', 'Chair'],
+        ['ready', 'Other', 'Name', 'Chair'],
       ]);
       expect(committeeService.lookupMemberNames).not.toHaveBeenCalled();
       expect(component.form.controls.send_notification.value).toBe(false);

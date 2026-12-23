@@ -59,23 +59,28 @@ export class CommitteeMemberImportDialogService {
       .subscribe(() => this.detachAll());
   }
 
-  /** Opens a new preview, or the group's retained run instead of starting a second import. */
-  public openNew(data: MemberImportDialogData): void {
+  /**
+   * Opens a new preview, or the group's retained run instead of starting a second import. Returns true only when a new
+   * preview was registered.
+   */
+  public openNew(data: MemberImportDialogData): boolean {
     const committeeUid = data.committee.uid;
     if (this.importService.getRun(committeeUid)) {
       this.openRun(committeeUid);
-      return;
+      return false;
     }
-    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return;
+    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
     this.open({ ...data, attach: false });
+    return this.dialogs.has(committeeUid);
   }
 
   /**
-   * Opens the paste tab, filled and previewed, for a list Add Member hands over (#7154). Reads complete member and
-   * invitation snapshots first; a failed read errors. Emits false, opening nothing, when the group already has a run or
-   * an import view, which would drop the list.
+   * Reads what the paste tab needs for a list Add Member hands over (#7154): complete member and invitation snapshots; a
+   * failed read errors. Emits null when the group already has a run, or an import view is open, either of which would
+   * drop the list. The caller passes the data to openWhenClosed: a closing modal releases the body's scroll lock when
+   * its leave animation ends.
    */
-  public openWithPastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<boolean> {
+  public preparePastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<MemberImportDialogData | null> {
     const committeeUid = committee.uid;
     const params = new HttpParams().set('require_complete', 'true');
     return forkJoin({
@@ -84,9 +89,24 @@ export class CommitteeMemberImportDialogService {
     }).pipe(
       take(1),
       map(({ members, invites }) => {
-        if (this.importService.getRun(committeeUid) || this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
-        this.openNew({ committee, existingMembers: members, existingInvites: invites, inputMode: 'paste', paste });
-        return true;
+        if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
+        return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
+      })
+    );
+  }
+
+  /**
+   * Opens a prepared preview once `closed$` emits. Held as a pending open, so leaving the page or a new subject cancels
+   * it like any other. `onRefused` runs if no preview opens.
+   */
+  public openWhenClosed(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void): void {
+    const committeeUid = data.committee.uid;
+    const pending = new Subscription();
+    this.pendingOpens.set(committeeUid, pending);
+    pending.add(
+      closed$.pipe(take(1)).subscribe(() => {
+        this.pendingOpens.delete(committeeUid);
+        if (!this.openNew(data)) onRefused();
       })
     );
   }
