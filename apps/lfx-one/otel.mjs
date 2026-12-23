@@ -60,9 +60,7 @@ export function isUpstreamCclaSignatureSearch(url) {
   return CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
 }
 
-// Project Lens activity search, on the project page and on a CLA Group. Mirrors the incoming route in credential-redaction.utils.ts.
 const CLA_ACTIVITY_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/(?:cla-groups\/[^/]+\/)?activity\/?$/i;
-// The EasyCLA events request ProjectClaService.fetchEventsPage makes carries the same term.
 export const CLA_EVENTS_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/events\/(?:foundation|project)\/[^/]+\/?$/;
 
 export function isUpstreamClaEventsSearch(url) {

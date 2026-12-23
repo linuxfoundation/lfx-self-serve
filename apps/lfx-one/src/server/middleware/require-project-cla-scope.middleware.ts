@@ -106,7 +106,6 @@ export async function requireProjectClaLfStaff(req: Request, _res: Response, nex
   }
 }
 
-/** The activity export's staff gate, with its own refusal copy. Runs ahead of `requireProjectClaGroup`, like the download gate. */
 export async function requireProjectClaActivityLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     await projectClaService.requireLfStaff(req, 'require_project_cla_activity_lf_staff', PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);

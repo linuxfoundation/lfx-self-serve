@@ -1934,7 +1934,6 @@ describe('ProjectClaService', () => {
       ...overrides,
     });
 
-    /** Answers the CLA Group list read first, then each events page in order. */
     function upstream(groups: EasyClaGroupSummary[], ...pages: unknown[]): void {
       gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
         if (url.includes('/cla-groups')) return { list: groups };

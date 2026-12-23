@@ -461,15 +461,10 @@ function isWellFormedCorporateContributorList(upstream: unknown): upstream is Ea
   return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (nextKey === undefined || typeof nextKey === 'string');
 }
 
-/** A parent project is the foundation of one of its CLA Groups; its log reads EasyCLA's foundation events. */
 export function projectClaActivityScope(projectSfid: string, summaries: readonly EasyClaGroupSummary[]): ProjectClaActivityScope {
   return summaries.some((group) => group.foundation_sfid === projectSfid) ? 'foundation' : 'cla-group';
 }
 
-/**
- * The enrolled project EasyCLA maps to this CLA Group. The caller's own project comes first, because EasyCLA authorizes the read on that
- * project's tree, and a sub-project admin may hold no role on a sibling.
- */
 export function claGroupEventsProjectSfid(projectSfid: string, summary: EasyClaGroupSummary): string | null {
   const enrolled = (summary.project_list ?? []).map((project) => trimmedText(project.project_sfid)).filter((sfid) => sfid !== '');
   if (enrolled.includes(projectSfid)) return projectSfid;
@@ -491,7 +486,6 @@ function activityProjectName(row: EasyClaEvent): string {
   return trimmedText(row.EventProjectName) || trimmedText(row.EventProjectSFName);
 }
 
-/** `null` for a row without an event id, which has nothing to track it by in the browser. */
 export function toProjectClaActivityEntry(row: EasyClaEvent): ProjectClaActivityEntry | null {
   const id = trimmedText(row.EventID);
   if (!id) return null;
@@ -506,7 +500,6 @@ export function toProjectClaActivityEntry(row: EasyClaEvent): ProjectClaActivity
   };
 }
 
-/** The Activity column carries `EventData`, EasyCLA's full audit sentence, as PCC's export does. */
 function toProjectClaActivityCsvRow(row: EasyClaEvent, withClaGroup: boolean): string[] {
   const cells = [trimmedText(row.EventTime), trimmedText(row.EventData), activityActor(row), trimmedText(row.EventCompanyName), activityProjectName(row)];
   return withClaGroup ? [...cells, trimmedText(row.EventCLAGroupName)] : cells;
@@ -1191,7 +1184,6 @@ export class ProjectClaService {
     return { scope: 'cla-group', ...this.toActivityPage(req, operation, upstream) };
   }
 
-  /** `name` is what the export is about: the parent project, or the one CLA Group that covers the project. */
   public async getProjectActivityCsv(req: Request, projectSfid: string): Promise<{ csv: Buffer; name: string }> {
     const operation = 'get_project_cla_activity_csv';
     await this.requireLfStaff(req, operation, PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
@@ -1253,7 +1245,6 @@ export class ProjectClaService {
       throw toProjectClaError(error, operation);
     }
 
-    // A missing event array is a malformed body, not an empty page; EasyCLA sends `Events: []` when there is nothing.
     if (!isWellFormedEventList(upstream)) {
       throw new MicroserviceError('Failed to fetch project EasyCLA activity: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
         operation,
