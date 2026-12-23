@@ -237,12 +237,14 @@
               }
               <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
               @if (needsPayment() && mode() === 'other') {
-                <!-- A code still being checked may make the ticket free, and a failed check already says why above. -->
-                @if (discount.kind !== 'checking' && discount.kind !== 'message') {
-                  <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-other-paid">
-                    {{ unavailableMessage }}
-                  </p>
-                  @if (handoffUrl(); as url) {
+                <!-- A code still being checked may make the ticket free. A failed check says why above, with its own link when it has one. -->
+                @if (discount.kind !== 'checking') {
+                  @if (discount.kind !== 'message') {
+                    <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-other-paid">
+                      {{ unavailableMessage }}
+                    </p>
+                  }
+                  @if (!(discount.kind === 'message' && discount.fallbackUrl) && handoffUrl(); as url) {
                     <a
                       [href]="url"
                       target="_blank"
@@ -393,14 +395,7 @@
           >
         }
         @if (registerOthers()) {
-          <button
-            type="button"
-            class="w-fit text-sm text-blue-600 hover:underline"
-            [disabled]="cancelling()"
-            (click)="registerSomeoneElse()"
-            data-testid="event-register-someone-else">
-            Register someone else
-          </button>
+          <ng-container [ngTemplateOutlet]="someoneElse" />
         }
         <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
       }
@@ -446,6 +441,10 @@
               Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
             </p>
             <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
+          }
+          <!-- Also here: without a cancel offer this view is not replaced by the registered one. -->
+          @if (registerOthers()) {
+            <ng-container [ngTemplateOutlet]="someoneElse" />
           }
         }
         <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
@@ -530,6 +529,17 @@
       }
     </div>
   </lfx-account-card>
+</ng-template>
+
+<ng-template #someoneElse>
+  <button
+    type="button"
+    class="w-fit text-sm text-blue-600 hover:underline"
+    [disabled]="cancelling()"
+    (click)="registerSomeoneElse()"
+    data-testid="event-register-someone-else">
+    Register someone else
+  </button>
 </ng-template>
 
 <ng-template #another>

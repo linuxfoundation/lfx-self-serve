@@ -1882,5 +1882,46 @@ describe('EventRegisterComponent', () => {
       fixture.detectChanges();
       expect(one('event-register-submit')).not.toBeNull();
     });
+
+    it('offers someone else on the confirmation of a registration of their own that cannot be cancelled', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      const pending = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await pending;
+      fixture.detectChanges();
+      expect(page.view()).toBe('confirmed');
+      expect(one('event-register-someone-else')).not.toBeNull();
+    });
+
+    it.each([
+      ['rejected', 'submit_again', 'The registration could not be completed. Please check their details and try again.'],
+      ['rejected', 'none', 'The registration could not be completed.'],
+      ['cancelled', 'none', 'This registration was cancelled. You can register them again.'],
+    ])('words a %s / %s outcome about them', async (status, nextAction, message) => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status, next_action: nextAction });
+      await pending;
+      expect(page.errorMessage()).toBe(message);
+    });
+
+    it('keeps the event site link when a code is refused with no link of its own', async () => {
+      const page = create({ code: 'bad' }) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm({ tickets: [paidTicket] }), registerOthers: true, discountCodes: true });
+      await settle();
+      http.expectOne('/api/events/summit/register/discount-check').flush({
+        valid: false,
+        reason: 'unknown_code',
+        route: 'cvent',
+        price_before: { amount_minor: 1000, currency: 'USD' },
+        price_after: { amount_minor: 1000, currency: 'USD' },
+      });
+      await settle();
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-other-paid-link')?.getAttribute('href')).toContain('https://cvent.example/register');
+    });
   });
 });

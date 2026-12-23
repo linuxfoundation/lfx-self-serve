@@ -1002,7 +1002,7 @@ export class EventRegisterComponent {
     this.idempotencyKey = null;
     if (status.status === 'cancelled') {
       // The service allows registering again after a cancellation: restore the form with a note, not a failure.
-      this.errorMessage.set('This registration was cancelled. You can register again.');
+      this.errorMessage.set(`This registration was cancelled. You can register ${this.mode() === 'other' ? 'them ' : ''}again.`);
       this.setView('form');
       return;
     }
@@ -1030,12 +1030,15 @@ export class EventRegisterComponent {
       this.errorMessage.set(`We could not confirm whether ${whose} registration went through. Please try again later.`);
       this.locked.set(true);
     } else if (action === 'submit_again') {
+      // The service's texts speak to the person registering themselves.
       this.errorMessage.set(
-        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.'
+        this.mode() === 'other'
+          ? 'The registration could not be completed. Please check their details and try again.'
+          : (EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.')
       );
     } else {
       // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
-      this.errorMessage.set('Your registration could not be completed.');
+      this.errorMessage.set(`${this.mode() === 'other' ? 'The' : 'Your'} registration could not be completed.`);
       this.setView('error');
       return;
     }
