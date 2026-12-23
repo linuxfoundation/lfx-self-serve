@@ -1976,3 +1976,34 @@ export interface ProjectClaCachedAccess {
   request: Observable<ProjectClaAccess>;
   expiresAt: number;
 }
+
+/** `foundation` lists every CLA Group of a parent project; `cla-group` lists one CLA Group. */
+export type ProjectClaActivityScope = 'foundation' | 'cla-group';
+
+/** One EasyCLA event in the Project Lens activity log. The summary is EasyCLA's display copy, shown as plain text. */
+export interface ProjectClaActivityEntry {
+  id: string;
+  /** EasyCLA's event time, passed through for the browser to render in the viewer's locale. */
+  when: string;
+  /** `null` when EasyCLA recorded neither a user name nor an LF username. */
+  actor: string | null;
+  summary: string;
+  companyName: string;
+  projectName: string;
+  claGroupName: string;
+}
+
+export interface ProjectClaActivityQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectClaActivityPage {
+  projectUid: string;
+  /** `null` on the project page's log. */
+  claGroupId: string | null;
+  scope: ProjectClaActivityScope;
+  entries: ProjectClaActivityEntry[];
+  /** EasyCLA's opaque cursor for the next page, or `null` on the last one. */
+  nextKey: string | null;
+}

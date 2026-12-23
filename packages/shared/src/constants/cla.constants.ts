@@ -1638,3 +1638,14 @@ export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {
   cancel: 'Cancel',
   confirm: 'Invalidate',
 } as const;
+
+export const PROJECT_CLA_ACTIVITY_PAGE_SIZE = 25;
+
+export const PROJECT_CLA_ACTIVITY_SEARCH_TERM_MAX_LENGTH = 100;
+
+/** Each export page holds up to 10,000 events, so this bounds an export at 200,000 rather than looping on a misbehaving cursor. */
+export const PROJECT_CLA_ACTIVITY_CSV_MAX_PAGES = 20;
+
+export const PROJECT_CLA_ACTIVITY_CSV_HEADER = ['Date-Time', 'Activity', 'Performed By', 'Company Name', 'Project'] as const;
+
+export const PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN = 'CLA Group';
