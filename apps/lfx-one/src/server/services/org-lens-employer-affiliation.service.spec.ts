@@ -61,7 +61,7 @@ function rows(...values: { ACCOUNT_ID: string; ACCOUNT_NAME: string; IS_MEMBER: 
         .replace(/[.,'/]+/g, '')
         .replace(/[^A-Z0-9 ]+/g, ' ')
         .trim()
-        .replace(/ +(LTD|LLC|INC|GMBH|CORP)$/, '')
+        .replace(new RegExp(` +(${LEGAL_FORM_SUFFIXES.join('|')})$`), '')
         .replace(/ +/g, ''),
     })),
   };
