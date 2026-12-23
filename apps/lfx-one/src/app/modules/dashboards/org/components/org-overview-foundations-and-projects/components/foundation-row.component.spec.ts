@@ -147,9 +147,9 @@ describe('FoundationRowComponent all employee view columns', () => {
   });
 
   it.each([
-    [true, false, 'Board member'],
-    [false, true, 'TAC/TOC member'],
-    [true, true, 'Board member|TAC/TOC member'],
+    [true, false, 'Board'],
+    [false, true, 'TAC/TOC'],
+    [true, true, 'Board|TAC/TOC'],
     [false, false, '—'],
   ])('Governance column with board %s and TAC/TOC %s shows %s', async (boardMember, tacTocMember, expected) => {
     // A committee seat alone is not a TAC or TOC seat, so it never adds a tag.
@@ -191,6 +191,6 @@ describe('FoundationRowComponent membership not known (a company with no linked 
 
     expect(el.querySelector('[data-testid$="-membership-not-available"]')).toBeNull();
     expect(el.querySelector('[data-testid$="-tier-ribbon"]')?.textContent).toContain('Non-member');
-    expect(el.querySelector('[data-testid$="-badge-boardMember"]')?.textContent?.trim()).toBe('Board member');
+    expect(el.querySelector('[data-testid$="-badge-boardMember"]')?.textContent?.trim()).toBe('Board');
   });
 });
