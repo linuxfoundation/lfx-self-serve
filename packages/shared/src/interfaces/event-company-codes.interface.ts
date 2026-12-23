@@ -31,13 +31,13 @@ export interface EventCompanyCodeList {
   codes: EventCompanyCodeRow[];
 }
 
-/** The create answer: the only place the code reaches the browser. Never log it, store it or send it to analytics. */
+/** The create answer, which carries the code to the issuer. Never log it, store it or send it to analytics. */
 export interface EventCompanyCodeIssued {
   companyName: string;
   code: string;
 }
 
-/** The event service's `CompanyCode` (`design/design.go`). `code` must not leave the BFF except on create. */
+/** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create and on a company admin's reveal. */
 export interface EventServiceCompanyCode {
   uid: string;
   company_name: string;
@@ -91,6 +91,8 @@ export interface EventCompanyCodeDocument {
   capacity: number;
   used: number;
   expires_on: string;
+  /** False once the code has expired or Cvent no longer offers it. */
+  active: boolean;
   created_at: string;
 }
 
@@ -98,6 +100,13 @@ export interface EventCompanyCodeDocument {
 export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyName'> {
   eventName: string;
   eventSlug: string;
+  active: boolean;
+}
+
+/** A row as the section draws it. */
+export interface OrgCompanyCodeViewRow extends OrgCompanyCodeRow {
+  /** Whether the event's slug can be put in a register link. */
+  hasLink: boolean;
 }
 
 export interface OrgCompanyCodeList {
@@ -110,6 +119,6 @@ export interface OrgCompanyCodeReveal {
 }
 
 /** What the company codes section shows. `hidden` is a refusal: not an admin, or the feature is off. */
-export type OrgCompanyCodesState = { status: 'loading' | 'hidden' | 'error' } | { status: 'ready'; codes: OrgCompanyCodeRow[] };
+export type OrgCompanyCodesState = { status: 'loading' | 'hidden' | 'error' } | { status: 'ready'; codes: OrgCompanyCodeViewRow[] };
 
 export type OrgCompanyCodeCopyKind = 'code' | 'link';

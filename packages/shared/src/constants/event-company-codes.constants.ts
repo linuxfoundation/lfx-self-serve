@@ -5,7 +5,8 @@ import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.i
 import { EVENT_SERVICE_REGISTRATION_SERVICE } from './event-service-registration.constants';
 
 /**
- * LaunchDarkly flag (boolean, default off) for issuing company codes from the event workspace (#7720). The BFF
+ * LaunchDarkly flag (boolean, default off) for company codes: issuing them from the event workspace (#7720) and the
+ * company admins' view (#7721). The BFF
  * evaluates it by LFID username and every company code route answers 404 without it.
  */
 export const EVENT_COMPANY_CODES_FLAG = 'event-company-codes';

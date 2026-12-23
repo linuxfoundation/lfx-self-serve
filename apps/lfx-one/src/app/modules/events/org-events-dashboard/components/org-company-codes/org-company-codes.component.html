@@ -46,45 +46,57 @@
                         <span>Expires {{ row.expiresOn | date: 'mediumDate' }}</span>
                       </span>
                     </div>
-                    <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
-                      <lfx-button
-                        label="Copy code"
-                        size="small"
-                        severity="secondary"
-                        [outlined]="true"
-                        [loading]="busy()?.uid === row.uid && busy()?.kind === 'code'"
-                        [disabled]="!!busy()"
-                        [ariaLabel]="'Copy code for ' + row.eventName"
-                        [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
-                        data-testid="org-company-codes-copy-code"
-                        (onClick)="copy(row, 'code')" />
-                      @if (hasLink(row)) {
+                    @if (row.active) {
+                      <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
                         <lfx-button
-                          label="Copy link"
+                          label="Copy code"
                           size="small"
                           severity="secondary"
                           [outlined]="true"
-                          [loading]="busy()?.uid === row.uid && busy()?.kind === 'link'"
+                          [loading]="busy()?.uid === row.uid && busy()?.kind === 'code'"
                           [disabled]="!!busy()"
-                          [ariaLabel]="'Copy link for ' + row.eventName"
+                          [ariaLabel]="'Copy code for ' + row.eventName"
                           [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
-                          data-testid="org-company-codes-copy-link"
-                          (onClick)="copy(row, 'link')" />
-                      }
-                    </div>
+                          data-testid="org-company-codes-copy-code"
+                          (onClick)="copy(row, 'code')" />
+                        @if (row.hasLink) {
+                          <lfx-button
+                            label="Copy link"
+                            size="small"
+                            severity="secondary"
+                            [outlined]="true"
+                            [loading]="busy()?.uid === row.uid && busy()?.kind === 'link'"
+                            [disabled]="!!busy()"
+                            [ariaLabel]="'Copy link for ' + row.eventName"
+                            [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
+                            data-testid="org-company-codes-copy-link"
+                            (onClick)="copy(row, 'link')" />
+                        }
+                      </div>
+                    } @else {
+                      <span class="text-sm font-medium text-gray-500 sm:shrink-0" data-testid="org-company-codes-inactive">No longer active</span>
+                    }
                   </div>
-                  <p class="m-0 text-sm text-gray-500 empty:hidden" role="status">
+                  <!-- Always rendered: a live region that appears with its text is often not announced. -->
+                  <span class="sr-only" role="status">
                     @if (copied()?.uid === row.uid) {
                       {{ copied()?.kind === 'code' ? 'Code copied.' : 'Link copied.' }}
                     }
-                  </p>
+                  </span>
+                  @if (copied()?.uid === row.uid) {
+                    <p class="m-0 text-sm text-gray-500" aria-hidden="true">{{ copied()?.kind === 'code' ? 'Code copied.' : 'Link copied.' }}</p>
+                  }
                   @if (failure(); as failed) {
                     @if (failed.uid === row.uid) {
                       <p [id]="'org-company-code-error-' + row.uid" class="m-0 text-sm text-red-600" role="alert" data-testid="org-company-codes-row-error">
                         {{ failed.message }}
                       </p>
                       @if (failed.manual) {
-                        <span class="select-all break-all font-mono text-sm text-gray-900" data-dd-privacy="hidden" data-testid="org-company-codes-manual">
+                        <span
+                          class="select-all break-all font-mono text-sm text-gray-900"
+                          data-dd-privacy="hidden"
+                          data-dd-action-name="Company code value"
+                          data-testid="org-company-codes-manual">
                           {{ failed.manual }}
                         </span>
                       }

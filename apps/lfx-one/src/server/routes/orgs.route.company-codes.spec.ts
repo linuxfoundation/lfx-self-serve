@@ -97,6 +97,7 @@ function document(overrides: Record<string, unknown> = {}) {
     capacity: 5,
     used: 2,
     expires_on: '2027-03-31',
+    active: true,
     created_at: '2026-12-01T00:00:00Z',
     code_hint: 'AB12',
     ...overrides,
@@ -114,6 +115,10 @@ let baseUrl: string;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    req.impersonationActive = req.headers['x-test-impersonating'] === 'true';
+    next();
+  });
   app.use('/api/orgs', orgsRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -181,6 +186,13 @@ describe('company event codes routes (#7721)', () => {
     expect(mocks.proxyRequest).not.toHaveBeenCalled();
   });
 
+  it('gives an impersonated session no code', async () => {
+    const res = await fetch(`${baseUrl}${REVEAL}`, { headers: { 'x-test-impersonating': 'true' } });
+
+    expect(res.status).toBe(403);
+    expect(mocks.proxyRequest).not.toHaveBeenCalled();
+  });
+
   it('answers 503, not 403, when the admin check cannot be made', async () => {
     mocks.getRoleGrants.mockResolvedValue({ editors: [], degraded: false, lookupOutcome: 'ok' });
     mocks.checkWriter.mockRejectedValue(new Error('down'));
@@ -217,6 +229,7 @@ describe('company event codes routes (#7721)', () => {
       capacity: 5,
       used: 2,
       expiresOn: '2027-03-31',
+      active: true,
     });
     expect(text).not.toContain(SECRET);
     expect(mocks.proxyRequest).toHaveBeenCalledWith(expect.anything(), 'LFX_V2_SERVICE', '/query/resources', 'GET', {

@@ -26,6 +26,7 @@ const ROW: OrgCompanyCodeRow = {
   capacity: 5,
   used: 2,
   expiresOn: '2027-03-31',
+  active: true,
 };
 
 const refused = (status: number) => throwError(() => new HttpErrorResponse({ status }));
@@ -120,6 +121,14 @@ describe('OrgCompanyCodesComponent', () => {
     expect(events.getOrgCompanyCode).not.toHaveBeenCalled();
   });
 
+  it('offers no copy of a code that is no longer active', async () => {
+    const { find } = await render({ list: of({ codes: [{ ...ROW, active: false }] }) });
+
+    expect(find('org-company-codes-inactive')!.textContent).toContain('No longer active');
+    expect(find('org-company-codes-copy-code')).toBeNull();
+    expect(find('org-company-codes-copy-link')).toBeNull();
+  });
+
   it('copies the code without putting it on the page', async () => {
     const { click, root, events } = await render();
 
@@ -176,6 +185,7 @@ describe('OrgCompanyCodesComponent', () => {
     const manual = find('org-company-codes-manual')!;
     expect(manual.textContent).toContain(SECRET);
     expect(manual.getAttribute('data-dd-privacy')).toBe('hidden');
+    expect(manual.getAttribute('data-dd-action-name')).toBe('Company code value');
   });
 
   it('drops a shown code when the company changes', async () => {

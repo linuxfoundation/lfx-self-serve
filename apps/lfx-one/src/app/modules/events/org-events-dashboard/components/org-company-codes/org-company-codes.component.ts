@@ -65,11 +65,19 @@ export class OrgCompanyCodesComponent {
             startWith(undefined),
             switchMap(() =>
               this.eventsService.getOrgCompanyCodes(orgUid).pipe(
-                map((list): OrgCompanyCodesState => ({ status: 'ready', codes: list.codes })),
-                // A refusal (not an admin, or the flag is off) shows nothing; anything else is an outage the admin can retry.
-                catchError((error: HttpErrorResponse) =>
-                  of<OrgCompanyCodesState>({ status: error.status === 403 || error.status === 404 ? 'hidden' : 'error' })
+                map(
+                  (list): OrgCompanyCodesState => ({
+                    status: 'ready',
+                    codes: list.codes.map((row) => ({ ...row, hasLink: SHARE_KIT_SLUG_PATTERN.test(row.eventSlug) })),
+                  })
                 ),
+                // A refusal (not an admin, or the flag is off) shows nothing; anything else is an outage the admin can retry.
+                catchError((error: HttpErrorResponse) => {
+                  const refused = error.status === 403 || error.status === 404;
+                  // The status only: an outage is worth a line, a refusal is expected.
+                  if (!refused) console.error('Company event codes could not be read', error.status);
+                  return of<OrgCompanyCodesState>({ status: refused ? 'hidden' : 'error' });
+                }),
                 startWith<OrgCompanyCodesState>({ status: 'loading' })
               )
             )
@@ -82,10 +90,6 @@ export class OrgCompanyCodesComponent {
 
   protected reload(): void {
     this.retry$.next();
-  }
-
-  protected hasLink(row: OrgCompanyCodeRow): boolean {
-    return SHARE_KIT_SLUG_PATTERN.test(row.eventSlug);
   }
 
   /**

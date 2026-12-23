@@ -68,6 +68,7 @@ export class OrgCompanyCodesService {
       capacity: document.capacity,
       used: document.used,
       expiresOn: document.expires_on,
+      active: document.active,
     };
   }
 }

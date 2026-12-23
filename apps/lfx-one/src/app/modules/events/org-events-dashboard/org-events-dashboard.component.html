@@ -121,8 +121,10 @@
     </lfx-card>
 
     <!-- Company codes belong to one company: none for a roll-up or a CDP company. -->
-    @if (!isRollUp() && !isCdp() && companyKey()) {
-      <lfx-org-company-codes [orgUid]="companyKey()!" />
+    @if (!isRollUp() && !isCdp()) {
+      @if (companyKey(); as key) {
+        <lfx-org-company-codes [orgUid]="key" />
+      }
     }
 
     <!-- Events Card: tabs + search + table all in one -->

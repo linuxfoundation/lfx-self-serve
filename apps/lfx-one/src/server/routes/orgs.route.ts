@@ -307,7 +307,10 @@ function buildOrgsRouter(): Router {
   // Company event codes (#7721): company admins only, on top of the lens read gate. Codes are revealed one at a time.
   const companyCodesGuards = [blockEmployeeView, orgCompanyCodesController.requireAdmin.bind(orgCompanyCodesController)];
   router.get('/:orgUid/lens/events/company-codes', ...companyCodesGuards, (req, res, next) => orgCompanyCodesController.list(req, res, next));
-  router.get('/:orgUid/lens/events/company-codes/:codeUid/code', ...companyCodesGuards, (req, res, next) => orgCompanyCodesController.reveal(req, res, next));
+  // A working code is a credential, so an impersonated session is not given one.
+  router.get('/:orgUid/lens/events/company-codes/:codeUid/code', blockDuringImpersonation, ...companyCodesGuards, (req, res, next) =>
+    orgCompanyCodesController.reveal(req, res, next)
+  );
   router.get('/:accountId/lens/events/summary', (req, res, next) => orgLensEventsController.getOrgEventsSummary(req, res, next));
   router.get('/:accountId/lens/events/foundations', (req, res, next) => orgLensEventsController.getOrgEventFoundations(req, res, next));
   router.get('/:orgUid/lens/events/:eventId/attendees', blockEmployeeView, (req, res, next) => orgLensEventsController.getEventAttendees(req, res, next));

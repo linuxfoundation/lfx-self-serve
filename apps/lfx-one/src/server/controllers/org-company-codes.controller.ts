@@ -21,7 +21,7 @@ import { OrgCompanyCodesService } from '../services/org-company-codes.service';
 
 /**
  * A company's event codes for its admins (#7721): `/api/orgs/:orgUid/lens/events/company-codes`. A code is never
- * logged: log lines carry ids and statuses only, and an upstream error is never logged whole.
+ * logged: success lines carry ids only, and a failed reveal's upstream error is not logged whole.
  */
 export class OrgCompanyCodesController {
   public constructor(
