@@ -274,11 +274,24 @@ describe('EventsRegistrationForecastComponent', () => {
 
     expect(text('events-registration-forecast-goal-behind')).toContain('Goal: 700');
     expect(query('events-registration-forecast-goal-behind')?.querySelector('[data-testid="health-metrics-progress-fill"]')?.className).toContain('bg-red-400');
-    expect(text('events-registration-forecast-pace-behind')).toBe('Needs action');
+    expect(text('events-registration-forecast-pace-behind')).toBe('Action required');
     expect(query('events-registration-forecast-pace-behind')?.className).toContain('sr-only');
     expect(text('events-registration-forecast-goal-none')).toContain('No goal set');
     expect(query('events-registration-forecast-pace-none')).toBeNull();
     expect(query('events-registration-forecast-goal-none')?.querySelector('[data-testid="health-metrics-progress-fill"]')).toBeNull();
+    expect(text('events-registration-forecast-legend')).toBe('On trackAt riskAction required');
+  });
+
+  it('adds No forecast to the legend when a listed event has a goal but no forecast yet', async () => {
+    await render({ events: [event({ eventId: 'ahead' }), event({ eventId: 'unforecast', forecastAvg: null, forecastHigh: null, forecastLow: null })] });
+
+    expect(text('events-registration-forecast-legend')).toBe('On trackAt riskAction requiredNo forecast');
+  });
+
+  it('shows no legend when no listed event has a goal, as no bar is drawn', async () => {
+    await render({ events: [event({ eventId: 'none', goal: null })] });
+
+    expect(query('events-registration-forecast-legend')).toBeNull();
   });
 
   it('opens on the worst pace with the Registrations arrow, and sorts the whole list on a picked column', async () => {

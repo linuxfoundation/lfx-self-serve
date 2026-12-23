@@ -236,9 +236,7 @@ interface PastEventRow {
   REGISTRATIONS: number | null;
   GOAL: number | null;
   HAS_GOAL: boolean | null;
-  GOAL_MET: boolean | null;
   REVENUE_USD: number | null;
-  PACE_STATUS: string | null;
   EVENT_CITY: string | null;
   EVENT_LOCATION: string | null;
   [periodColumn: string]: unknown;
@@ -605,9 +603,7 @@ export class HealthMetricsEventsService {
         registrations_count AS registrations,
         event_registrations_goal AS goal,
         has_registrations_goal AS has_goal,
-        is_registrations_goal_met AS goal_met,
         total_event_revenue_usd AS revenue_usd,
-        pace_status,
         p.event_city,
         p.event_location,
         ${periodColumns}
@@ -1438,9 +1434,7 @@ function mapPastEvent(row: PastEventRow): HealthMetricsEventsPastEvent | null {
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
     registrations: toNullableNumber(row.REGISTRATIONS),
     goal: hasGoal ? toNullableNumber(row.GOAL) : null,
-    goalMet: hasGoal && row.GOAL_MET !== null ? row.GOAL_MET === true : null,
     revenueUsd: toNullableNumber(row.REVENUE_USD),
-    paceStatus: hasGoal ? row.PACE_STATUS : null,
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[periodColumn('IS_IN_PERIOD', range)] === true),
     ...mapEventPlace(row.EVENT_CITY, row.EVENT_LOCATION),
   };

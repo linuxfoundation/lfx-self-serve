@@ -15,6 +15,7 @@ import {
   HEALTH_METRICS_EVENTS_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
 import {
+  buildHealthMetricsEventsForecastLegend,
   buildHealthMetricsEventsForecastNote,
   buildHealthMetricsEventsForecastRowViews,
   buildHealthMetricsEventsForecastView,
@@ -143,6 +144,7 @@ export class EventsRegistrationForecastComponent {
   protected readonly rowViews: Signal<HealthMetricsEventsForecastRowView[]> = computed(() =>
     sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events), this.sorting.order(), healthMetricsRowSortValue)
   );
+  protected readonly legend = computed(() => buildHealthMetricsEventsForecastLegend(this.response().events));
 
   private readonly picker = computed<HealthMetricsEventsForecastPicker>(() => {
     const showing = !this.closedPeriod() && !this.loading() && !this.loadFailed();

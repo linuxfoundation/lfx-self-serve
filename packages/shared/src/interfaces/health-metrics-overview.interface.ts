@@ -3,7 +3,7 @@
 
 import type { Signal } from '@angular/core';
 
-import type { HealthMetricsEventsForecast, HealthMetricsEventsForecastCurve } from './health-metrics-events.interface';
+import type { HealthMetricsEventLegendItem, HealthMetricsEventsForecast, HealthMetricsEventsForecastCurve } from './health-metrics-events.interface';
 import type { HealthMetricsChartTipView, HealthMetricsL2Range } from './health-metrics-l2.interface';
 import type { HealthMetricsMembersReservedTier } from './health-metrics-members.interface';
 import type { UiBadgeTone, UiBadgeVariant } from './uikit.interface';
@@ -526,14 +526,7 @@ export interface HealthMetricsOverviewEventsView {
   listInfo: string;
   rows: HealthMetricsOverviewEventRowView[];
   /** The status legend: the upcoming names this year, the outcome's words in a past year. */
-  legend: HealthMetricsOverviewEventLegendItem[];
-}
-
-/** One status in the events legend: its dot's fill and its words. */
-export interface HealthMetricsOverviewEventLegendItem {
-  key: string;
-  label: string;
-  dotClass: string;
+  legend: HealthMetricsEventLegendItem[];
 }
 
 /** One program bar; `widthPct` is relative to the largest program. */

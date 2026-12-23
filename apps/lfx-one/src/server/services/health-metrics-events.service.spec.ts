@@ -93,9 +93,7 @@ function pastRow(overrides: Record<string, unknown> = {}) {
     REGISTRATIONS: 900,
     GOAL: 1000,
     HAS_GOAL: true,
-    GOAL_MET: false,
     REVENUE_USD: 0,
-    PACE_STATUS: 'needs_attention',
     EVENT_CITY: 'Springfield',
     EVENT_LOCATION: null,
     IS_IN_PERIOD_YTD: true,
@@ -480,9 +478,7 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
         eventStartDate: '2026-03-10',
         registrations: 900,
         goal: 1000,
-        goalMet: false,
         revenueUsd: 0,
-        paceStatus: 'needs_attention',
         ranges: ['YTD'],
         city: 'Springfield',
         isVirtual: false,
@@ -501,15 +497,15 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     ]);
   });
 
-  it('clears goal, outcome and pace when the view flags no goal, and drops an event with no id', async () => {
+  it('clears the goal when the view flags no goal, and drops an event with no id', async () => {
     execute.mockResolvedValue({
-      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, GOAL_MET: false, PACE_STATUS: null, REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
+      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
     });
 
     const { events } = await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ goal: null, goalMet: null, paceStatus: null, revenueUsd: null });
+    expect(events[0]).toMatchObject({ goal: null, revenueUsd: null });
   });
 
   it('returns measured zeros for every period when the foundation has no closed events', async () => {
