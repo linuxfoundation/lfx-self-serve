@@ -254,10 +254,8 @@ export class AddMemberDialogComponent {
   public readonly directAddRequiresSingleEmail = computed(() => this.organizationRequiredForDirectAdd() && this.categorized().toInvite.length > 1);
   /** True when this list goes to the Import members preview instead of one request per address. */
   public readonly handsOffToImport: Signal<boolean> = this.initHandsOffToImport();
-  /** A retained import report would be shown instead of the list, so it has to be dismissed first. */
-  public readonly importReportBlocks: Signal<boolean> = computed(
-    () => this.handsOffToImport() && !!this.committee?.uid && !!this.importService.getRun(this.committee.uid)
-  );
+  /** A retained run would be shown instead of the list: says what has to happen first, or null when nothing blocks. */
+  public readonly importBlockedNote: Signal<string | null> = this.initImportBlockedNote();
   /** Blocks submit while an import is in flight — otherwise submitting closes the dialog,
    * destroying the import's subscription and silently dropping the selected meeting's
    * registrants before they're appended to the textarea. */
@@ -267,7 +265,7 @@ export class AddMemberDialogComponent {
       !this.importing() &&
       this.categorized().toInvite.length > 0 &&
       (!this.isDirectAdd() || this.collectOnly || this.handsOffToImport() || this.memberNamesStatus() === 'VALID') &&
-      !this.importReportBlocks() &&
+      !this.importBlockedNote() &&
       !this.directAddRequiresSingleEmail() &&
       !(this.showOrganizationField() && this.orgInvalid())
   );
@@ -443,7 +441,7 @@ export class AddMemberDialogComponent {
     }
 
     const handOff = this.handsOffToImport();
-    if (handOff && this.importReportBlocks()) {
+    if (handOff && this.importBlockedNote()) {
       return;
     }
     if (this.isDirectAdd() && !this.collectOnly && !handOff && this.memberNamesForm.invalid) {
@@ -582,6 +580,16 @@ export class AddMemberDialogComponent {
 
   private warnImportNotOpened(detail: string): void {
     this.messageService.add({ severity: 'error', summary: 'Unable to Open Import', detail, life: 6000 });
+  }
+
+  private initImportBlockedNote(): Signal<string | null> {
+    return computed(() => {
+      const run = this.handsOffToImport() && this.committee?.uid ? this.importService.getRun(this.committee.uid) : undefined;
+      if (!run) return null;
+      // A run in progress has no report to dismiss yet.
+      if (run.status === 'importing') return 'An import is running for this group; wait for it to finish.';
+      return 'This group has an import report. Dismiss it on the Members tab first.';
+    });
   }
 
   private initHandsOffToImport(): Signal<boolean> {

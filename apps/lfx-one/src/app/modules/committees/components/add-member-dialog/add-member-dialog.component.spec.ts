@@ -94,7 +94,7 @@ describe('AddMemberDialogComponent existing invitations', () => {
 describe('AddMemberDialogComponent member names', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, retainedRun = false) {
+  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, runStatus?: 'importing' | 'settled') {
     const snapshots = {} as MemberImportDialogData;
     const importDialog = {
       preparePastedList: vi.fn((): Observable<MemberImportDialogData | null> => of(snapshots)),
@@ -122,7 +122,7 @@ describe('AddMemberDialogComponent member names', () => {
         { provide: MeetingService, useValue: meetingService },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
         { provide: CommitteeMemberImportDialogService, useValue: importDialog },
-        { provide: CommitteeMemberImportService, useValue: { getRun: () => (retainedRun ? {} : undefined) } },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => (runStatus ? { status: runStatus } : undefined) } },
         { provide: DynamicDialogRef, useValue: { close, onDestroy: destroyed } },
         {
           provide: DynamicDialogConfig,
@@ -221,13 +221,16 @@ describe('AddMemberDialogComponent member names', () => {
     vi.restoreAllMocks();
   });
 
-  it('blocks the hand-off while the group has an import report', async () => {
-    const { component, fixture, importDialog } = await setup('direct-add', false, {}, true);
+  it.each([
+    ['settled' as const, 'This group has an import report. Dismiss it on the Members tab first.'],
+    ['importing' as const, 'An import is running for this group; wait for it to finish.'],
+  ])('blocks the hand-off while the group has a %s import run', async (status, note) => {
+    const { component, fixture, importDialog } = await setup('direct-add', false, {}, status);
     component.form.controls.emails.setValue(people(6));
     fixture.detectChanges();
 
     expect(component.canSubmit()).toBe(false);
-    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]').textContent.trim()).toBe(note);
     component.onSubmit();
     expect(importDialog.preparePastedList).not.toHaveBeenCalled();
   });
