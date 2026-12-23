@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { FormControl, FormGroup } from '@angular/forms';
+
 import type { MEMBER_IMPORT_COLUMNS } from '../constants/member-import.constants';
 import type { Committee, CommitteeInvite } from './committee.interface';
 import type { TagSeverity } from './components.interface';
@@ -65,6 +67,9 @@ export type MemberImportNameSource = 'typed' | 'account' | 'existing_record';
 
 /** The two name columns a pasted row can be given inline. */
 export type MemberImportNameColumn = 'first_name' | 'last_name';
+
+/** Controls of one pasted row's inline name inputs. */
+export type MemberImportNameControls = Record<MemberImportNameColumn, FormControl<string>>;
 
 /** One data record from the CSV, with its logical source row number (the first CSV record is row 1). */
 export interface MemberImportRecord {
@@ -183,6 +188,8 @@ export interface MemberImportRowView {
   nameSourceLabel: string;
   /** True when the preview offers first and last name inputs for this pasted row. */
   nameEditable: boolean;
+  /** The row's inline name inputs; null when it has none. */
+  nameForm: FormGroup<MemberImportNameControls> | null;
   statusLabel: string;
   statusSeverity: TagSeverity;
   /** Every non-empty supplied cell, for the row detail area. */

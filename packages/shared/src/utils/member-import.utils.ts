@@ -35,7 +35,8 @@ import type {
   MemberImportRow,
   MemberImportValidationIssue,
 } from '../interfaces/member-import.interface';
-import { segmentNamedEmailText } from './email.utils';
+import { segmentNamedEmailText, trimWrapping } from './email.utils';
+import { isEmailShape } from './identity.utils';
 import { buildCommitteeOrganizationPayload } from './invitation.utils';
 
 const COLUMN_BY_HEADER_KEY = new Map<string, MemberImportColumn>(MEMBER_IMPORT_COLUMNS.map((column) => [headerKey(column), column]));
@@ -328,7 +329,8 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
 
   const add = (address: string, name: string): void => {
     const email = address.toLowerCase();
-    if (!MEMBER_IMPORT_EMAIL_PATTERN.test(email)) {
+    // Both rules: the row validator's, and the one the name-lookup route applies, so one typo can't fail a whole chunk.
+    if (!MEMBER_IMPORT_EMAIL_PATTERN.test(email) || !isEmailShape(email)) {
       invalid.push(address);
       return;
     }
@@ -350,7 +352,7 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
       continue;
     }
     for (const token of segment.text.split(/[\s,;]+/)) {
-      const address = token.replace(/^["'([]+|["')\].:]+$/g, '');
+      const address = trimWrapping(token, '"\'([', '"\')].:');
       if (address) {
         add(address, '');
       }

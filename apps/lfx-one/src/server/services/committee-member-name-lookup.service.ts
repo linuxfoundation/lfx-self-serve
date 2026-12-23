@@ -6,6 +6,7 @@ import {
   MEMBER_NAME_LOOKUP_ACCOUNT_BUDGET_MS,
   MEMBER_NAME_LOOKUP_ACCOUNT_CONCURRENCY,
   MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE,
+  MEMBER_NAME_LOOKUP_QUERY_BUDGET_MS,
   MEMBER_NAME_LOOKUP_QUERY_MAX_PAGES,
   QUERY_SERVICE_MAX_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
@@ -43,20 +44,19 @@ export class CommitteeMemberNameLookupService {
       return [...requested.keys()].filter((email) => !found.has(email));
     };
 
+    const deadlineAt = Date.now() + MEMBER_NAME_LOOKUP_QUERY_BUDGET_MS;
+    // A failed search (an outage, or the budget running out) ends the record pass; the account lookups still run.
     for (const type of ['committee_member', 'v1_meeting_registrant'] as const) {
       const pending = missing();
-      for (let start = 0; start < pending.length; start += MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE) {
+      for (let start = 0; failedQueries === 0 && start < pending.length; start += MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE) {
         const batch = pending.slice(start, start + MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE);
         const spellings = batch.flatMap((email) => [...(requested.get(email) ?? [])]);
         const query =
           type === 'committee_member'
             ? { type, tags: spellings.map((email) => `email:${email}`) }
             : { type, parent: '', filters_or: [...spellings.map((email) => `email:${email}`), ...batch.map((email) => `case_insensitive_email:${email}`)] };
-        const records = await this.queryRecords(req, query);
-        if (records === null) {
-          failedQueries++;
-          continue;
-        }
+        const { records, failed } = await this.queryRecords(req, query, deadlineAt);
+        if (failed) failedQueries++;
         results.push(...this.pickRecordNames(records, new Set(batch)));
       }
     }
@@ -77,25 +77,30 @@ export class CommitteeMemberNameLookupService {
     return results;
   }
 
-  /** Every matching record, or null when the query failed; a partial read is still used. */
-  private async queryRecords(req: Request, query: Record<string, unknown>): Promise<MemberNameRecord[] | null> {
+  /** The matching records read, and whether the search failed; a partial read is still used. */
+  private async queryRecords(req: Request, query: Record<string, unknown>, deadlineAt: number): Promise<{ records: MemberNameRecord[]; failed: boolean }> {
     const records: MemberNameRecord[] = [];
     let pageToken: string | undefined;
     try {
       for (let page = 0; page < MEMBER_NAME_LOOKUP_QUERY_MAX_PAGES; page++) {
-        const response = await this.microserviceProxy.proxyRequest<QueryServiceResponse<MemberNameRecord>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          ...query,
-          page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
-          ...(pageToken && { page_token: pageToken }),
-        });
+        const response = await this.microserviceProxy.proxyRequest<QueryServiceResponse<MemberNameRecord>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          { ...query, page_size: QUERY_SERVICE_MAX_PAGE_SIZE, ...(pageToken && { page_token: pageToken }) },
+          undefined,
+          undefined,
+          { deadlineAt }
+        );
         records.push(...response.resources.map((resource) => resource.data));
         pageToken = response.page_token;
         if (!pageToken) break;
       }
     } catch {
-      return records.length > 0 ? records : null;
+      return { records, failed: true };
     }
-    return records;
+    return { records, failed: false };
   }
 
   /** One result per requested address, from the most recently updated record that has both names. */

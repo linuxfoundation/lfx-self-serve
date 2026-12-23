@@ -32,6 +32,12 @@ export const MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE = 25;
 /** Pages read per search before giving up on the rest of the matches. */
 export const MEMBER_NAME_LOOKUP_QUERY_MAX_PAGES = 5;
 
+/** Time budget for the record searches of one request; the first failed search ends them. */
+export const MEMBER_NAME_LOOKUP_QUERY_BUDGET_MS = 8_000;
+
+/** Entries the paste preview lists when reporting what it left out. */
+export const MEMBER_IMPORT_PASTE_REPORTED_INVALID_MAX = 10;
+
 /** Per-user budget for the name-lookup route: one full 1,000-email paste is 20 requests. */
 export const MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 export const MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX = 30;

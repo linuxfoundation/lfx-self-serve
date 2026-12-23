@@ -17,6 +17,7 @@ import {
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupRequest,
   CommitteeMemberNameLookupResponse,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
@@ -289,7 +290,9 @@ export class CommitteeService {
    */
   public lookupMemberNames(committeeId: string, emails: string[]): Observable<CommitteeMemberNameLookupResponse> {
     return this.http
-      .post<CommitteeMemberNameLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/name-lookup`, { emails })
+      .post<CommitteeMemberNameLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/name-lookup`, {
+        emails,
+      } satisfies CommitteeMemberNameLookupRequest)
       .pipe(take(1));
   }
 

@@ -1870,7 +1870,7 @@ describe('ImportMembersDialogComponent', () => {
     }
 
     async function type(testId: string, value: string): Promise<void> {
-      const input = query(testId) as HTMLInputElement;
+      const input = query(testId)?.querySelector('input') as HTMLInputElement;
       input.value = value;
       input.dispatchEvent(new Event('input'));
       await render();
@@ -1917,6 +1917,17 @@ describe('ImportMembersDialogComponent', () => {
       expect(component.rows()[0].status).toBe('ready');
       expect(query('import-members-first-name-1')).toBe(first);
       expect(query('import-members-name-source-1')?.textContent).toContain('Typed');
+    });
+
+    it('leaves the text as typed while the row takes the trimmed name', async () => {
+      await setupPaste();
+      await paste('grace@example.com');
+      await answer(0);
+
+      await type('import-members-first-name-1', 'Mary ');
+
+      expect(query('import-members-first-name-1')?.querySelector('input')?.value).toBe('Mary ');
+      expect(component.rows()[0].cells.first_name).toBe('Mary');
     });
 
     it('never sends a row without both names', async () => {

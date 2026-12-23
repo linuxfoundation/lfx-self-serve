@@ -10,6 +10,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { FileUploadComponent } from '@components/file-upload/file-upload.component';
 import { FilterPillsComponent } from '@components/filter-pills/filter-pills.component';
+import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
@@ -24,6 +25,7 @@ import {
   MEMBER_IMPORT_PAGE_SIZE,
   MEMBER_IMPORT_PASTE_MAX_CHARS,
   MEMBER_IMPORT_PASTE_MAX_EMAILS,
+  MEMBER_IMPORT_PASTE_REPORTED_INVALID_MAX,
   MEMBER_IMPORT_STATUS_DISPLAY,
   MEMBER_IMPORT_TEMPLATE_FILENAME,
   MEMBER_NAME_LOOKUP_MAX_EMAILS,
@@ -38,6 +40,7 @@ import {
   MemberImportFieldGuide,
   MemberImportGroupRules,
   MemberImportNameColumn,
+  MemberImportNameControls,
   MemberImportRecord,
   MemberImportRow,
   MemberImportRowStatus,
@@ -98,6 +101,7 @@ import { catchError, concatMap, from, of, pairwise, Subscription, takeWhile } fr
     CheckboxComponent,
     FileUploadComponent,
     FilterPillsComponent,
+    InputTextComponent,
     TableComponent,
     TagComponent,
     TextareaComponent,
@@ -148,8 +152,11 @@ export class ImportMembersDialogComponent {
   });
   /** True while names are being looked up; rows can't be edited or imported until it ends. */
   public readonly lookingUp = signal(false);
-  /** Pasted rows that lacked a name after the lookup; their inputs stay once filled. */
-  private readonly nameInputRows = signal<ReadonlySet<number>>(new Set());
+  /**
+   * Name inputs of the pasted rows that lacked a name after the lookup, by row number; they stay once filled. The control keeps
+   * the text as typed, so trimming never edits what is in the box; the row gets the trimmed value.
+   */
+  private readonly nameForms = signal<ReadonlyMap<number, FormGroup<MemberImportNameControls>>>(new Map());
   private lookup?: Subscription;
 
   public fileName = signal<string | null>(null);
@@ -266,7 +273,11 @@ export class ImportMembersDialogComponent {
     }
     const notices: string[] = [];
     if (invalid.length > 0) {
-      notices.push(`Left out ${invalid.length} ${invalid.length === 1 ? 'entry that is' : 'entries that are'} not an email address: ${invalid.join(', ')}`);
+      const listed = invalid.slice(0, MEMBER_IMPORT_PASTE_REPORTED_INVALID_MAX).join(', ');
+      const more = invalid.length - MEMBER_IMPORT_PASTE_REPORTED_INVALID_MAX;
+      notices.push(
+        `Left out ${invalid.length} ${invalid.length === 1 ? 'entry that is' : 'entries that are'} not an email address: ${listed}${more > 0 ? ` and ${more} more` : ''}`
+      );
     }
     if (duplicates.length > 0) {
       notices.push(`Listed once: ${duplicates.length} repeated ${duplicates.length === 1 ? 'address' : 'addresses'}.`);
@@ -275,18 +286,6 @@ export class ImportMembersDialogComponent {
     this.setPreviewRecords(records);
     this.previewPhase.set('preview');
     this.lookUpNames(records);
-  }
-
-  public onNameInput(rowNumber: number, column: MemberImportNameColumn, event: Event): void {
-    if (this.closing() || this.phase() !== 'preview') {
-      return;
-    }
-    const value = (event.target as HTMLInputElement).value.trim();
-    this.setPreviewRecords(
-      this.toRecords(this.previewRows()).map((record) =>
-        record.rowNumber === rowNumber ? { ...record, cells: { ...record.cells, [column]: value }, nameSource: 'typed' } : record
-      )
-    );
   }
 
   /** Invalid rows with their original values and problems, to fix and import again. */
@@ -485,7 +484,8 @@ export class ImportMembersDialogComponent {
           organization: cells.organization_name ?? '',
           governance: [cells.role, cells.voting_status].filter(Boolean).join(' · '),
           nameSourceLabel: row.nameSource ? MEMBER_IMPORT_NAME_SOURCE_LABELS[row.nameSource] : '',
-          nameEditable: this.phase() === 'preview' && !this.lookingUp() && row.status !== 'skipped' && this.nameInputRows().has(row.rowNumber),
+          nameEditable: this.phase() === 'preview' && !this.lookingUp() && row.status !== 'skipped' && this.nameForms().has(row.rowNumber),
+          nameForm: this.nameForms().get(row.rowNumber) ?? null,
           statusLabel: display.label,
           statusSeverity: display.severity,
           details: this.fieldGuide.flatMap(({ column }) => (cells[column] ? [{ column, value: cells[column] }] : [])),
@@ -515,7 +515,9 @@ export class ImportMembersDialogComponent {
     return computed(() => {
       const statuses = Object.keys(MEMBER_IMPORT_STATUS_DISPLAY) as MemberImportRowStatus[];
       const options = statuses.flatMap((status): FilterPillOption[] => {
-        const count = this.countRows(status);
+        // While Invalid is selected its pill counts what the table shows, so it stays after the last name is typed.
+        const count =
+          status === 'invalid' && this.statusFilter() === status ? this.rows().filter((row) => this.matchesFilter(row, status)).length : this.countRows(status);
         if (count === 0) {
           return [];
         }
@@ -642,7 +644,7 @@ export class ImportMembersDialogComponent {
 
   /** A row keeps its place under Invalid while its name is being typed, so the input doesn't vanish mid-word. */
   private matchesFilter(row: MemberImportRow, filter: MemberImportStatusFilter): boolean {
-    return row.status === filter || (filter === 'invalid' && row.status === 'ready' && this.nameInputRows().has(row.rowNumber));
+    return row.status === filter || (filter === 'invalid' && row.status === 'ready' && this.nameForms().has(row.rowNumber));
   }
 
   private toRecords(rows: MemberImportRow[]): MemberImportRecord[] {
@@ -656,7 +658,7 @@ export class ImportMembersDialogComponent {
   private resetPreview(): void {
     this.lookup?.unsubscribe();
     this.lookingUp.set(false);
-    this.nameInputRows.set(new Set());
+    this.nameForms.set(new Map());
     this.previewRows.set([]);
     this.previewPhase.set('select');
     this.fileErrors.set([]);
@@ -712,8 +714,30 @@ export class ImportMembersDialogComponent {
   }
 
   private finishLookup(): void {
-    this.nameInputRows.set(new Set(this.previewRows().flatMap((row) => (row.status === 'invalid' ? [row.rowNumber] : []))));
+    this.nameForms.set(new Map(this.previewRows().flatMap((row) => (row.status === 'invalid' ? [[row.rowNumber, this.createNameForm(row)] as const] : []))));
     this.lookingUp.set(false);
+  }
+
+  private createNameForm({ rowNumber, cells }: MemberImportRow): FormGroup<MemberImportNameControls> {
+    const form = new FormGroup({
+      first_name: new FormControl(cells.first_name ?? '', { nonNullable: true }),
+      last_name: new FormControl(cells.last_name ?? '', { nonNullable: true }),
+    });
+    for (const column of ['first_name', 'last_name'] as const) {
+      form.controls[column].valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.setRowName(rowNumber, column, value));
+    }
+    return form;
+  }
+
+  private setRowName(rowNumber: number, column: MemberImportNameColumn, value: string): void {
+    if (this.closing() || this.phase() !== 'preview') {
+      return;
+    }
+    this.setPreviewRecords(
+      this.toRecords(this.previewRows()).map((record) =>
+        record.rowNumber === rowNumber ? { ...record, cells: { ...record.cells, [column]: value.trim() }, nameSource: 'typed' } : record
+      )
+    );
   }
 
   /** Problem statuses read red and added rows green; the rest keep the default pill style. */

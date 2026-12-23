@@ -259,7 +259,7 @@ function unquote(token: string): string {
 }
 
 /** Drops leading characters in `head` and trailing ones in `tail`; a loop, as an end-anchored regex backtracks on long runs. */
-function trimWrapping(value: string, head: string, tail: string): string {
+export function trimWrapping(value: string, head: string, tail: string): string {
   let start = 0;
   let end = value.length;
   while (start < end && head.includes(value[start])) start++;

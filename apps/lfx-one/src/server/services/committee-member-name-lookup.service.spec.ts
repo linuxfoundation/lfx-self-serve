@@ -65,8 +65,7 @@ describe('CommitteeMemberNameLookupService', () => {
   it('uses the caller token for every search', async () => {
     await service.lookupNames(req, [address('a')]);
 
-    // No options argument, so no token override.
-    expect(proxyRequest.mock.calls.every((call) => call.length === 5)).toBe(true);
+    expect(proxyRequest.mock.calls.every((call) => call[7].bearerToken === undefined && call[7].deadlineAt > 0)).toBe(true);
   });
 
   it('searches both spellings of an address and in batches', async () => {
@@ -95,6 +94,15 @@ describe('CommitteeMemberNameLookupService', () => {
     );
 
     expect(await service.lookupNames(req, [address('a')])).toEqual([{ email: address('a'), first_name: 'New', last_name: 'Name', source: 'existing_record' }]);
+  });
+
+  it('stops searching records after the first failed search, and still looks up accounts', async () => {
+    proxyRequest.mockRejectedValue(new Error('down'));
+    lookupAccount.mockResolvedValue({ first_name: 'Ava', last_name: 'Account' });
+    const many = Array.from({ length: MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE + 1 }, (_, i) => address(`p${i}`));
+
+    expect(await service.lookupNames(req, many)).toHaveLength(many.length);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
   });
 
   it('drops an account that has no full name', async () => {

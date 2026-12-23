@@ -134,6 +134,11 @@ describe('otel.mjs invite-token redaction', () => {
     );
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=committee_uid%3Aabc&tags=email%3Aada%40example.com', base))).toBe(true);
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member', base))).toBe(false);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=v1_meeting_registrant&filters_or=email%3Aada%40example.com', base))).toBe(true);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=v1_meeting_registrant&filters_or=case_insensitive_email%3Aada%40example.com', base))).toBe(
+      true
+    );
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=v1_meeting_registrant&filters_or=meeting_id%3Aabc', base))).toBe(false);
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee&name=example', base))).toBe(false);
     expect(isUpstreamPeopleSearch(new URL('/search?type=committee_member&name=Ada', base))).toBe(false);
     expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamPeopleSearch\(url\)/);

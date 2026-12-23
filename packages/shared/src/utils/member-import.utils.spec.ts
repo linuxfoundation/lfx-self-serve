@@ -853,6 +853,10 @@ describe('parsePastedMembers', () => {
     expect(result.invalid).toEqual([]);
   });
 
+  it('rejects a dotless domain, which the lookup route would refuse for its whole chunk', () => {
+    expect(parsePastedMembers('user@localhost').invalid).toEqual(['user@localhost']);
+  });
+
   it('reports entries that are not addresses', () => {
     expect(parsePastedMembers(`nobody ${address('a')} x@`).invalid).toEqual(['nobody', 'x@']);
   });

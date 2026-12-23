@@ -301,24 +301,24 @@
           </td>
           <td class="align-top text-sm text-gray-900">
             <div class="flex flex-col gap-1">
-              @if (view.nameEditable) {
-                <input
-                  type="text"
-                  class="w-full min-w-24 rounded-md border border-gray-300 px-2 py-1 text-sm"
+              @if (view.nameEditable && view.nameForm) {
+                <lfx-input-text
+                  [form]="view.nameForm"
+                  control="first_name"
+                  size="small"
+                  styleClass="w-full min-w-24"
                   placeholder="First name"
-                  [attr.aria-label]="'First name for ' + view.row.email"
-                  [attr.maxlength]="nameMaxLength"
-                  [value]="view.row.cells.first_name ?? ''"
-                  (input)="onNameInput(view.row.rowNumber, 'first_name', $event)"
+                  [ariaLabel]="'First name for ' + view.row.email"
+                  [maxlength]="nameMaxLength"
                   [attr.data-testid]="'import-members-first-name-' + view.row.rowNumber" />
-                <input
-                  type="text"
-                  class="w-full min-w-24 rounded-md border border-gray-300 px-2 py-1 text-sm"
+                <lfx-input-text
+                  [form]="view.nameForm"
+                  control="last_name"
+                  size="small"
+                  styleClass="w-full min-w-24"
                   placeholder="Last name"
-                  [attr.aria-label]="'Last name for ' + view.row.email"
-                  [attr.maxlength]="nameMaxLength"
-                  [value]="view.row.cells.last_name ?? ''"
-                  (input)="onNameInput(view.row.rowNumber, 'last_name', $event)"
+                  [ariaLabel]="'Last name for ' + view.row.email"
+                  [maxlength]="nameMaxLength"
                   [attr.data-testid]="'import-members-last-name-' + view.row.rowNumber" />
               } @else {
                 <span>{{ view.name || '—' }}</span>

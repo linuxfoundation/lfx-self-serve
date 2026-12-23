@@ -7,6 +7,7 @@ import { computed, DestroyRef, inject, Injectable, PLATFORM_ID, Signal, signal }
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   COMMITTEE_INVITE_CONCURRENCY,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   MEMBER_IMPORT_BULK_CHUNK_SIZE,
   MEMBER_IMPORT_FATAL_HTTP_STATUSES,
   MEMBER_IMPORT_MAX_PAUSES,
@@ -766,7 +767,7 @@ export class CommitteeMemberImportService {
     if (err.status === 401) {
       return 'Your session has expired. Sign in again, then retry.';
     }
-    if (err.status === 403) {
+    if (err.status === 403 && err.error?.code !== IMPERSONATION_READ_ONLY_ERROR_CODE) {
       return 'You no longer have permission to manage this group.';
     }
     if (err.status === 404) {

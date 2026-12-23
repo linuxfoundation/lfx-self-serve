@@ -99,14 +99,14 @@ Status filters stay available while the import runs and in the results. If the s
 
 ### Paste emails instead of a CSV
 
-1. Select **Paste emails**, next to **Import Members** on the group's **Members** tab (on a redesigned group page, the clipboard button in the toolbar). It's also on the **Add Members** step when you create or edit a group.
+1. Select **Paste emails**, next to **Import Members** on the group's **Members** tab. It's also on the **Add Members** step when you create or edit a group.
 2. Paste up to 1,000 addresses, separated by commas, semicolons, spaces or new lines. `Name <email>` entries keep the name you give. Repeated addresses are listed once, and anything that isn't an email address is reported and left out.
 3. Optionally select **Send notification emails to added members**. Notifications are off by default.
 4. Select **Preview**. LFX fills in first and last names it can find, first from members of groups and meetings you can see, then from the person's LF account. Each name is labeled **Typed**, **Existing record** or **LF account**, so check them before adding anyone.
 5. For rows still missing a name, type the **First name** and **Last name** in the table. A row becomes **Ready** once it has both. Rows left without both names are not added; **Download rows missing names** saves them as a CSV you can fill in and import later.
 6. Select **Add _N_ members** (or **Import _N_ members** while creating or editing a group).
 
-Names aren't looked up while you create a new group, so type them in the preview. A pasted list can't carry a company, so for groups with voting or a business email requirement use a CSV. Names aren't looked up while impersonating, and members can't be added in bulk then.
+A pasted list can't carry a company, so for groups with voting or a business email requirement use a CSV. Names aren't looked up while impersonating, and members can't be added in bulk then.
 
 ### Keep working while an import runs
 
