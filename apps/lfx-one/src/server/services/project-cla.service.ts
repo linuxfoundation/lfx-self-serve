@@ -6,6 +6,8 @@ import {
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES,
   PROJECT_CCLA_CONTRIBUTORS_MAX,
   PROJECT_CCLA_SIGNATURES_PAGE_SIZE,
   PROJECT_GITLAB_GROUP_COPY,
@@ -88,8 +90,6 @@ import { ProjectClaAccessService } from './project-cla-access.service';
 import { ProjectService } from './project.service';
 
 const SERVICE = 'project_cla_service';
-const CCLA_CONTRIBUTORS_CSV_MAX_PAGES = 100;
-const CCLA_CONTRIBUTORS_CSV_HEADER = ['Name', 'LF Username', 'GitHub Username', 'GitLab Username', 'Email', 'Date Signed'];
 
 export function toProjectClaError(error: unknown, operation: string): unknown {
   if (!(error instanceof MicroserviceError)) return error;
@@ -426,6 +426,14 @@ export function toProjectCclaContributor(row: EasyClaCorporateContributor): Proj
 
 function isApprovedCclaContributor(row: EasyClaCorporateContributor): boolean {
   return row.signatureSigned === true && row.signatureApproved !== false;
+}
+
+function incompleteContributorsCsv(operation: string, reason: string): MicroserviceError {
+  return new MicroserviceError(`Failed to export project CCLA contributors: ${reason}`, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+  });
 }
 
 function approvedCclaContributors(rows: EasyClaCorporateContributor[]): ProjectCclaContributor[] {
@@ -1044,21 +1052,20 @@ export class ProjectClaService {
     const rows: EasyClaCorporateContributor[] = [];
     let nextKey: string | undefined;
     for (let page = 0; ; page++) {
-      if (page === CCLA_CONTRIBUTORS_CSV_MAX_PAGES) {
-        throw new MicroserviceError('Failed to export project CCLA contributors: too many pages from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
-          operation,
-          service: SERVICE,
-          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
-        });
+      if (page === PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES) {
+        throw incompleteContributorsCsv(operation, 'too many pages from upstream');
       }
       const upstream = await this.fetchCclaContributorPage(req, operation, claGroupId, companyId, nextKey);
       rows.push(...(upstream.list ?? []));
-      if (!upstream.nextKey || upstream.nextKey === nextKey) break;
+      if (!upstream.nextKey) break;
+      if (upstream.nextKey === nextKey) {
+        throw incompleteContributorsCsv(operation, 'upstream repeated its next key');
+      }
       nextKey = upstream.nextKey;
     }
 
     const csv = rowsToCsv([
-      CCLA_CONTRIBUTORS_CSV_HEADER,
+      PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
       ...approvedCclaContributors(rows).map((contributor) => [
         contributor.name,
         contributor.lfUsername,

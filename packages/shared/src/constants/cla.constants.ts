@@ -1553,6 +1553,10 @@ export const PROJECT_CCLA_NEXT_KEY_MAX_LENGTH = 2048;
 
 export const PROJECT_CCLA_CONTRIBUTORS_MAX = 1000;
 
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES = 100;
+
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER = ['Name', 'LF Username', 'GitHub Username', 'GitLab Username', 'Email', 'Date Signed'] as const;
+
 export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {
   title: 'Invalidate Record',
   prompt: 'Are you sure you want to invalidate the following record?',

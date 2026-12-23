@@ -1875,12 +1875,11 @@ describe('ProjectClaService', () => {
         ]);
       });
 
-      it('stops paging the contributors CSV when EasyCLA repeats its next key', async () => {
+      it('answers 502 rather than a partial contributors CSV when EasyCLA repeats its next key', async () => {
         isLfStaff.mockResolvedValue(true);
         gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' }).mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' });
 
-        await service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID);
-
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
         expect(gatewayFetch).toHaveBeenCalledTimes(2);
       });
 
