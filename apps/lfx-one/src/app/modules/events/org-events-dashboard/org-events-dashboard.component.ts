@@ -87,6 +87,7 @@ import {
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 
 import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
+import { OrgCompanyCodesComponent } from './components/org-company-codes/org-company-codes.component';
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
 import { OrgEventsTableComponent } from './components/org-events-table/org-events-table.component';
@@ -107,6 +108,7 @@ import { OrgEventsTableComponent } from './components/org-events-table/org-event
     DiscoverEventsButtonComponent,
     EventAttendeesDrawerComponent,
     EventSpeakersDrawerComponent,
+    OrgCompanyCodesComponent,
     OrgEventsTableComponent,
   ],
   templateUrl: './org-events-dashboard.component.html',
@@ -171,7 +173,7 @@ export class OrgEventsDashboardComponent {
    */
   public readonly isCdp = this.lensCompany.isCdp;
   // The key the Events reads take: the selected account's id, or the CDP id.
-  private readonly companyKey = computed(() => this.lensCompany.company().key);
+  public readonly companyKey = computed(() => this.lensCompany.company().key);
   public readonly companyName = computed(() => this.lensCompany.company().name ?? '');
   public readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
   public readonly statusOptions = computed(() =>

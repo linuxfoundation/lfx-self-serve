@@ -5,8 +5,6 @@ import {
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
-  EVENT_COMPANY_CODES_FLAG,
-  EVENT_COMPANY_CODES_OPERATION,
   EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
@@ -18,7 +16,8 @@ import { isLocalDateOnlyString } from '@lfx-one/shared/utils/date-time.utils';
 import { isCompanyCodeCapacity, isCompanyCodeValue } from '@lfx-one/shared/utils/event-company-codes.utils';
 import { NextFunction, Request, Response } from 'express';
 
-import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { MicroserviceError, ServiceValidationError } from '../errors';
+import { requireCompanyCodesOffered } from '../middleware/require-company-codes-offered.middleware';
 import { EventCompanyCodesService } from '../services/event-company-codes.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
@@ -33,21 +32,9 @@ export class EventCompanyCodesController {
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()
   ) {}
 
-  /**
-   * Runs before the access guard, so without the flag every caller gets the same 404. No answer of these routes, a
-   * refusal included, may be kept by a cache.
-   */
-  public async requireOffered(req: Request, res: Response, next: NextFunction): Promise<void> {
-    res.setHeader('Cache-Control', 'no-store');
-    try {
-      if (!(await this.flags.isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false))) {
-        next(new ResourceNotFoundError('Company codes', undefined, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION }));
-        return;
-      }
-      next();
-    } catch (error) {
-      next(error);
-    }
+  /** Runs before the access guard; see {@link requireCompanyCodesOffered}. */
+  public requireOffered(req: Request, res: Response, next: NextFunction): Promise<void> {
+    return requireCompanyCodesOffered(this.flags, req, res, next);
   }
 
   public async list(req: Request, res: Response, next: NextFunction): Promise<void> {

@@ -1,0 +1,73 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import type {
+  EventCompanyCodeDocument,
+  EventServiceCompanyCode,
+  OrgCompanyCodeReveal,
+  OrgCompanyCodeRow,
+  QueryServiceResponse,
+} from '@lfx-one/shared/interfaces';
+import type { Request } from 'express';
+
+import { ResourceNotFoundError } from '../errors';
+import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import { MicroserviceProxyService } from './microservice-proxy.service';
+
+/**
+ * A company's event codes (#7721). The list is the query service's `company_event_code` documents, which never hold a
+ * code and which it filters to what the signed-in person may read; a parent or child company's admin is admitted by the
+ * platform's cascade, and no roll-up rule is added here. A code is revealed by the event service, one at a time, and
+ * nothing here logs a body.
+ */
+export class OrgCompanyCodesService {
+  public constructor(private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService()) {}
+
+  public async list(req: Request, orgUid: string): Promise<OrgCompanyCodeRow[]> {
+    const documents = await this.documents(req, orgUid);
+    return documents.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((document) => this.toRow(document));
+  }
+
+  public async reveal(req: Request, orgUid: string, codeUid: string): Promise<OrgCompanyCodeReveal> {
+    // The event is the index's answer, never the caller's, and only a code of this company is looked for.
+    const document = (await this.documents(req, orgUid)).find((candidate) => candidate.uid === codeUid);
+    if (!document) {
+      throw new ResourceNotFoundError('Company code', codeUid, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
+    }
+    const path = `/events/${encodeURIComponent(document.event_uid)}/companies/${encodeURIComponent(orgUid)}/company-codes/${encodeURIComponent(codeUid)}`;
+    const answer = await this.proxy.proxyRequest<EventServiceCompanyCode>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
+    return { code: answer.code };
+  }
+
+  private async documents(req: Request, orgUid: string): Promise<EventCompanyCodeDocument[]> {
+    const documents = await fetchAllQueryResources<EventCompanyCodeDocument>(
+      req,
+      (pageToken) =>
+        this.proxy.proxyRequest<QueryServiceResponse<EventCompanyCodeDocument>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          v: '1',
+          type: 'company_event_code',
+          tags: `b2b_org_uid:${orgUid}`,
+          page_size: 200,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
+    );
+    return documents.filter((document) => document.company_uid === orgUid);
+  }
+
+  /** Built field by field: only these reach the browser. */
+  private toRow(document: EventCompanyCodeDocument): OrgCompanyCodeRow {
+    return {
+      uid: document.uid,
+      eventName: document.event_name,
+      eventSlug: document.event_slug,
+      method: document.method,
+      value: document.value,
+      currency: document.currency,
+      capacity: document.capacity,
+      used: document.used,
+      expiresOn: document.expires_on,
+    };
+  }
+}

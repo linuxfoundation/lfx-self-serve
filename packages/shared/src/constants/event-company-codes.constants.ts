@@ -41,3 +41,9 @@ export const EVENT_COMPANY_CODE_METHOD_OPTIONS: { label: string; value: EventCom
   { label: 'Percent', value: 'percent' },
   { label: 'Amount', value: 'amount' },
 ];
+
+/** Company view copy (#7721). */
+export const ORG_COMPANY_CODES_EMPTY_MESSAGE = 'Your company has no event codes yet.';
+export const ORG_COMPANY_CODES_LIST_ERROR_MESSAGE = "We couldn't load your codes. Try again.";
+export const ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE = "This code isn't available to you.";
+export const ORG_COMPANY_CODE_COPY_FAILED_MESSAGE = "We couldn't copy it. Select the text below and copy it yourself.";

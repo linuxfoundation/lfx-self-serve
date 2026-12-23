@@ -1,0 +1,101 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (state(); as view) {
+  @if (view.status !== 'hidden') {
+    <lfx-card data-testid="org-company-codes">
+      <div class="flex flex-col gap-4">
+        <h2 class="m-0 text-base font-semibold text-gray-900">Event codes</h2>
+
+        @if (view.status === 'loading') {
+          <div class="flex flex-col gap-3" data-testid="org-company-codes-loading">
+            <p-skeleton height="2.5rem" />
+            <p-skeleton height="2.5rem" />
+          </div>
+        } @else if (view.status === 'error') {
+          <div class="flex flex-col items-start gap-2">
+            <p id="org-company-codes-list-error" class="m-0 text-sm text-red-600" role="alert" data-testid="org-company-codes-error">{{ listErrorMessage }}</p>
+            <lfx-button
+              label="Try again"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              ariaDescribedBy="org-company-codes-list-error"
+              data-testid="org-company-codes-retry"
+              (onClick)="reload()" />
+          </div>
+        } @else if (view.status === 'ready') {
+          @if (view.codes.length === 0) {
+            <p class="m-0 text-sm text-gray-500" data-testid="org-company-codes-empty">{{ emptyMessage }}</p>
+          } @else {
+            <ul class="m-0 flex list-none flex-col divide-y divide-gray-200 p-0">
+              @for (row of view.codes; track row.uid) {
+                <li class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0" data-testid="org-company-codes-row">
+                  <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <div class="flex min-w-0 flex-col gap-1">
+                      <span class="break-words text-sm font-medium text-gray-900">{{ row.eventName }}</span>
+                      <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-500">
+                        <span>
+                          @if (row.method === 'percent') {
+                            {{ row.value }}% off
+                          } @else {
+                            {{ row.value | currency: row.currency }} off
+                          }
+                        </span>
+                        <span>{{ row.used | number }} of {{ row.capacity | number }} used</span>
+                        <span>Expires {{ row.expiresOn | date: 'mediumDate' }}</span>
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+                      <lfx-button
+                        label="Copy code"
+                        size="small"
+                        severity="secondary"
+                        [outlined]="true"
+                        [loading]="busy()?.uid === row.uid && busy()?.kind === 'code'"
+                        [disabled]="!!busy()"
+                        [ariaLabel]="'Copy code for ' + row.eventName"
+                        [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
+                        data-testid="org-company-codes-copy-code"
+                        (onClick)="copy(row, 'code')" />
+                      @if (hasLink(row)) {
+                        <lfx-button
+                          label="Copy link"
+                          size="small"
+                          severity="secondary"
+                          [outlined]="true"
+                          [loading]="busy()?.uid === row.uid && busy()?.kind === 'link'"
+                          [disabled]="!!busy()"
+                          [ariaLabel]="'Copy link for ' + row.eventName"
+                          [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
+                          data-testid="org-company-codes-copy-link"
+                          (onClick)="copy(row, 'link')" />
+                      }
+                    </div>
+                  </div>
+                  <p class="m-0 text-sm text-gray-500 empty:hidden" role="status">
+                    @if (copied()?.uid === row.uid) {
+                      {{ copied()?.kind === 'code' ? 'Code copied.' : 'Link copied.' }}
+                    }
+                  </p>
+                  @if (failure(); as failed) {
+                    @if (failed.uid === row.uid) {
+                      <p [id]="'org-company-code-error-' + row.uid" class="m-0 text-sm text-red-600" role="alert" data-testid="org-company-codes-row-error">
+                        {{ failed.message }}
+                      </p>
+                      @if (failed.manual) {
+                        <span class="select-all break-all font-mono text-sm text-gray-900" data-dd-privacy="hidden" data-testid="org-company-codes-manual">
+                          {{ failed.manual }}
+                        </span>
+                      }
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          }
+        }
+      </div>
+    </lfx-card>
+  }
+}

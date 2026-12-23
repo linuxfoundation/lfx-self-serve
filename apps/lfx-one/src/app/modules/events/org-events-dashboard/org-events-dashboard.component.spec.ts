@@ -148,6 +148,15 @@ describe('OrgEventsDashboardComponent', () => {
     });
   });
 
+  it('asks for company codes for one company only, never a roll-up (#7721)', async () => {
+    const single = await render(null);
+    expect(single.el.querySelector('lfx-org-company-codes')).not.toBeNull();
+
+    TestBed.resetTestingModule();
+    const rollUp = await render(null, { rollUp: true });
+    expect(rollUp.el.querySelector('lfx-org-company-codes')).toBeNull();
+  });
+
   it('replaces the page with the contractor-no-grant state and neither names the organization nor reads its events', async () => {
     const { el, eventsService } = await render('contractor-no-grant');
 
