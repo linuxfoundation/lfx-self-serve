@@ -1016,7 +1016,7 @@ describe('EventRegisterComponent', () => {
       const page = await openPaid({ code: 'half' });
       await answer(owes);
 
-      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Finish on Cvent');
+      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Copy the code, then continue on Cvent from the last step.');
       expect(text('event-register-discount-code')).toBe('HALF');
       expect(element('event-register-discount-copy')).not.toBeNull();
       lastStep();
