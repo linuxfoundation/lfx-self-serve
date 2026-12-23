@@ -149,7 +149,7 @@ export type EventRegisterDiscountView =
   | { kind: 'checking' }
   | { kind: 'free_ticket'; text: string }
   | { kind: 'free_with_code'; before: string }
-  | { kind: 'pay_on_cvent'; ticketName: string; due: string; url: string | null; code: string }
+  | { kind: 'pay_on_cvent'; due: string; url: string | null; code: string }
   | { kind: 'message'; text: string; fallbackUrl: string | null };
 
 /** One "Your details" field on the register page. */

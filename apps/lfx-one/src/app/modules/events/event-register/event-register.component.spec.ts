@@ -992,9 +992,7 @@ describe('EventRegisterComponent', () => {
       const page = await openPaid({ code: 'half' });
       await answer(owes);
 
-      expect(text('event-register-discount-cvent').replace(/\s+/g, ' ')).toContain(
-        'This code leaves $5.00 to pay. On Cvent, choose the Pass a registration type and enter this code in the payment section.'
-      );
+      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Finish on Cvent');
       expect(text('event-register-discount-code')).toBe('HALF');
       expect(element('event-register-discount-continue')?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-discount-copy')).not.toBeNull();
@@ -1012,7 +1010,6 @@ describe('EventRegisterComponent', () => {
       const hrefOf = (testId: string) => new URL(element(testId)?.getAttribute('href') ?? '');
       const plain = hrefOf('event-register-paid-continue');
       expect(plain.pathname).toBe('/ticket-b');
-      expect(text('event-register-paid-type')).toBe('On Cvent, choose the Pass b registration type.');
 
       await typeCode('half');
       await answer({ ...owes, fallback_url: chosen.registration_url });

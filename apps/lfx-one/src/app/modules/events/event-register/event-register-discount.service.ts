@@ -177,13 +177,7 @@ export class EventRegisterDiscountService {
     if (!result.valid) {
       return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE, fallbackUrl: null };
     }
-    return {
-      kind: 'pay_on_cvent',
-      ticketName: ticket.name,
-      due: format(result.price_after),
-      url: cventUrl(result.fallback_url),
-      code: result.fallback_code ?? this.appliedCode(),
-    };
+    return { kind: 'pay_on_cvent', due: format(result.price_after), url: cventUrl(result.fallback_url), code: result.fallback_code ?? this.appliedCode() };
   }
 
   private onCheckError(error: unknown, key: string, ticket: EventServiceFormTicket): 'form_changed' | void {
