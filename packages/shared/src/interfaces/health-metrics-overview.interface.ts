@@ -132,7 +132,7 @@ export interface HealthMetricsOverviewEvent {
   forecastAvg: number | null;
   forecastHigh: number | null;
   /**
-   * Upcoming only: the proposals' pace against last year's edition, on the same scale. `null` with no previous
+   * Upcoming only: the proposals' pace against last year's edition, `high`, `medium` or `low`. `null` with no previous
    * edition, no proposals yet, or once the event has started.
    */
   proposalsCompScore: string | null;

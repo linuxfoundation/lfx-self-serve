@@ -1289,7 +1289,7 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   const proposals = event.totalProposals ?? 0;
   const hasProposals = proposals > 0;
   const note = event.cfpStatus?.toLowerCase() === 'in review' ? 'CFP In Review' : 'N/A';
-  // Past proposals are green, as the design draws them; upcoming ones take their pace, as registrations do.
+  // Past proposals are green, as the design draws them; upcoming ones take their proposals' pace against last year.
   const status = isPast
     ? { barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, statusLabel: null, gauge: { ...ACCENT_GAUGE, tone: 'level' as const, level: 'high' as const } }
     : statusFields(paceStatus(event.proposalsCompScore));
@@ -1312,7 +1312,6 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   };
 }
 
-/** The stacked list's line follows the status level alone, never the progress. */
 /** This year's legend: the three statuses, and No forecast only when a listed event shows it. */
 function upcomingLegend(rows: HealthMetricsOverviewEventRowView[]): HealthMetricsEventLegendItem[] {
   const usesNoForecast = rows.some((row) => row.registrations.gauge.tone === 'muted');
@@ -1321,6 +1320,7 @@ function upcomingLegend(rows: HealthMetricsOverviewEventRowView[]): HealthMetric
     : HEALTH_METRICS_OVERVIEW_EVENT_LEGEND;
 }
 
+/** The stacked list's line follows the status level alone, never the progress. */
 function eventLineClass(gauge: HealthMetricsOverviewEventGaugeView): string {
   return gauge.tone === 'level' && gauge.level ? HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES[gauge.level] : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none;
 }
@@ -1331,8 +1331,9 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 }
 
 /**
- * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events take their pace and
- * past ones their share of the goal. An unmeasured count draws a grey bar with no status, so it never reads as missed.
+ * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events read their forecast
+ * against the goal (grey No forecast before there is one) and past ones their share of the goal. An unmeasured count
+ * draws a grey bar with no status, so it never reads as missed.
  */
 function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;

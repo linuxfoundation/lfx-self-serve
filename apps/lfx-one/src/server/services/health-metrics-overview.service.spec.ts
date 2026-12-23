@@ -347,7 +347,8 @@ describe('HealthMetricsOverviewService.getEvents', () => {
 
     const index = readIndex('upcoming');
     expect(sql(index)).toContain(`FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f`);
-    expect(sql(index)).toContain('WHERE f.foundation_slug = ?\n          AND f.is_all_projects = TRUE');
+    expect(sql(index)).toContain('WHERE f.foundation_slug = ?');
+    expect(sql(index)).toContain('AND f.is_all_projects = TRUE');
     expect(sql(index)).toContain(HEALTH_METRICS_FORECAST_ROW_PER_EVENT);
     expect(sql(index)).toContain('LEFT JOIN forecast fc ON fc.event_id = r.event_id');
   });
