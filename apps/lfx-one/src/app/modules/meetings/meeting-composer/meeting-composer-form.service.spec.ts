@@ -170,6 +170,41 @@ describe('MeetingComposerFormService — submit generation guard', () => {
     });
   });
 
+  // PCC-1745: a guest picked from a group can land without the group link; the organizer has to be told.
+  it('warns which guests were added without their group, even when every guest was saved', () => {
+    createMeeting.mockReturnValue(of({ id: 'meeting-1' } as Meeting));
+    addMeetingRegistrants.mockReturnValue(
+      of({
+        summary: { successful: 1, failed: 0 },
+        without_group: [{ email: 'guest@example.com', committee_uid: 'c-1', committee_name: 'Security WG' }],
+      })
+    );
+    service.registrantUpdates.set({ toAdd: [REGISTRANT], toUpdate: [], toDelete: [] });
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(emissions).toEqual([{ id: 'meeting-1' }]);
+    expect(messageAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: 'Guests not linked to their group',
+        detail: expect.stringContaining('Security WG: guest@example.com'),
+        styleClass: 'dd-privacy-mask',
+      })
+    );
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('could not be saved') }));
+  });
+
+  it('does not show the group notice when no guest lost their group', () => {
+    createMeeting.mockReturnValue(of({ id: 'meeting-1' } as Meeting));
+    service.registrantUpdates.set({ toAdd: [REGISTRANT], toUpdate: [], toDelete: [] });
+
+    service.submit().subscribe();
+
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Guests not linked to their group' }));
+  });
+
   it('stays silent about partial saves when nothing was queued to attach', () => {
     const created = new Subject<Meeting>();
     createMeeting.mockReturnValue(created);
