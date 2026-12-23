@@ -1,0 +1,32 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (codes(); as rows) {
+  <lfx-event-workspace-panel title="Company codes" testId="event-workspace-company-codes">
+    @if (rows.length === 0) {
+      <p class="m-0 text-sm text-gray-500" data-testid="event-workspace-company-codes-none">No codes issued yet.</p>
+    } @else {
+      <ul class="m-0 flex list-none flex-col gap-3 p-0">
+        @for (row of rows; track row.uid) {
+          <li class="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4" data-testid="event-workspace-company-codes-row">
+            <span class="min-w-0 break-words text-sm font-medium text-gray-900">{{ row.companyName }}</span>
+            <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-500 sm:shrink-0">
+              <span>
+                @if (row.method === 'percent') {
+                  {{ row.value }}% off
+                } @else {
+                  {{ row.value | currency: row.currency }} off
+                }
+              </span>
+              <span>{{ row.used | number }} of {{ row.capacity | number }} used</span>
+              <span>Expires {{ row.expiresOn | date: 'mediumDate' }}</span>
+            </span>
+          </li>
+        }
+      </ul>
+    }
+    <div panelAction>
+      <lfx-button label="Issue code" size="small" (onClick)="issue()" data-testid="event-workspace-company-codes-issue" />
+    </div>
+  </lfx-event-workspace-panel>
+}

@@ -223,6 +223,7 @@ export * from './health-metrics-engagement.interface';
 
 // Foundation lens event workspace (#6720) interfaces
 export * from './event-workspace.interface';
+export * from './event-company-codes.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
