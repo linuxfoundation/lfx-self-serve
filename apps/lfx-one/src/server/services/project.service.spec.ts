@@ -4078,9 +4078,12 @@ describe('ProjectService — formation definition', () => {
     expect(updateWithETag).not.toHaveBeenCalled();
   });
 
-  it('passes the upstream stale-version refusal through', async () => {
-    updateWithETag.mockRejectedValue(Object.assign(new Error('stale'), { statusCode: 412 }));
+  it.each([
+    [403, 'not allowed'],
+    [412, 'stale version'],
+  ])('passes the upstream %i refusal through (%s)', async (statusCode, reason) => {
+    updateWithETag.mockRejectedValue(Object.assign(new Error(reason), { statusCode }));
 
-    await expect(service.updateFormationDefinition(req, 'project-1', '2', {})).rejects.toMatchObject({ statusCode: 412 });
+    await expect(service.updateFormationDefinition(req, 'project-1', '2', {})).rejects.toMatchObject({ statusCode });
   });
 });

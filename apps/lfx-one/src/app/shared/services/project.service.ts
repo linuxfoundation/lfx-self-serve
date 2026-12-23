@@ -64,9 +64,13 @@ export class ProjectService {
 
   /** Reads a project's licensing and governance fields with the version a write must be based on. Errors propagate. */
   public getFormationDefinition(uid: string): Observable<VersionedFormationDefinition> {
-    return this.http
-      .get<FormationDefinition>(`/api/projects/${encodeURIComponent(uid)}/formation-definition`, { observe: 'response' })
-      .pipe(map((response) => ({ definition: response.body as FormationDefinition, etag: response.headers.get(HTTP_HEADERS.ETAG) ?? '' })));
+    return this.http.get<FormationDefinition>(`/api/projects/${encodeURIComponent(uid)}/formation-definition`, { observe: 'response' }).pipe(
+      map((response) => ({ definition: response.body as FormationDefinition, etag: response.headers.get(HTTP_HEADERS.ETAG) ?? '' })),
+      catchError((error) => {
+        console.error('Failed to fetch formation definition:', error);
+        return throwError(() => error);
+      })
+    );
   }
 
   /** Replaces a project's licensing and governance fields. A field left out is cleared; a stale `etag` is refused (412). */

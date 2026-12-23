@@ -3,6 +3,7 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { FORMATION_DEFINITION_ERROR_MESSAGES } from '@lfx-one/shared/constants';
@@ -32,21 +33,35 @@ interface DrawerState {
   conflict(): boolean;
   loadFailed(): boolean;
   onSave(): void;
+  onReload(): void;
 }
+
+/** State is asserted without rendering; the template has its own cases below. */
+@Component({ selector: 'lfx-formation-definition-edit-drawer-state', template: '' })
+class DrawerStateHost extends FormationDefinitionEditDrawerComponent {}
 
 describe('FormationDefinitionEditDrawerComponent', () => {
   let fixture: ComponentFixture<FormationDefinitionEditDrawerComponent>;
   const state = (): DrawerState => fixture.componentInstance as unknown as DrawerState;
 
-  async function render(options: { stored?: FormationDefinition; etag?: string; save?: ReturnType<typeof vi.fn> } = {}) {
+  async function render(
+    options: {
+      stored?: FormationDefinition;
+      etag?: string;
+      save?: ReturnType<typeof vi.fn>;
+      load?: ReturnType<typeof vi.fn>;
+      component?: typeof FormationDefinitionEditDrawerComponent;
+    } = {}
+  ) {
     TestBed.resetTestingModule();
-    const getFormationDefinition = vi.fn(() => of({ definition: options.stored ?? STORED, etag: options.etag ?? '5' }));
+    const component = options.component ?? DrawerStateHost;
+    const getFormationDefinition = options.load ?? vi.fn(() => of({ definition: options.stored ?? STORED, etag: options.etag ?? '5' }));
     const save = options.save ?? vi.fn(() => of(undefined));
     const add = vi.fn();
     const close = vi.fn();
 
     await TestBed.configureTestingModule({
-      imports: [FormationDefinitionEditDrawerComponent],
+      imports: [component],
       providers: [
         provideNoopAnimations(),
         { provide: DIALOG_DATA, useValue: { projectUid: 'proj-1', save } },
@@ -56,7 +71,7 @@ describe('FormationDefinitionEditDrawerComponent', () => {
       ],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(FormationDefinitionEditDrawerComponent);
+    fixture = TestBed.createComponent(component);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -145,5 +160,79 @@ describe('FormationDefinitionEditDrawerComponent', () => {
 
     expect(state().loadFailed()).toBe(true);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reads the new version on reload, clears the conflict and saves with it', async () => {
+    const load = vi
+      .fn()
+      .mockReturnValueOnce(of({ definition: STORED, etag: '5' }))
+      .mockReturnValueOnce(of({ definition: STORED, etag: '6' }));
+    const save = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of(undefined));
+    await render({ load, save });
+
+    state().dataLicense.set('CC0-1.0');
+    state().onSave();
+    state().onReload();
+
+    expect(state().conflict()).toBe(false);
+    expect(state().errorMessage()).toBeNull();
+
+    state().dataLicense.set('CC0-1.0');
+    state().onSave();
+
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ data_license: 'CC0-1.0' }), '6');
+  });
+
+  describe('template', () => {
+    const query = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+
+    it('shows each stored value in its own labelled control', async () => {
+      await render({
+        component: FormationDefinitionEditDrawerComponent,
+        stored: {
+          uid: 'proj-1',
+          software_license: 'MIT',
+          specification_license: 'RAND',
+          documentation_license: 'CC-BY-4.0',
+          data_license: 'ODbL-1.0',
+          contribution_agreement_needed: 'Not Defined',
+          contribution_agreement_url: 'https://cascade-data.example/agreement',
+          governance_document_url: 'https://cascade-data.example/governance',
+          has_repositories: false,
+        },
+      });
+
+      for (const [testId, label, value] of [
+        ['software-license', 'Software license', 'MIT'],
+        ['specification-license', 'Specification license', 'RAND'],
+        ['documentation-license', 'Documentation license', 'CC-BY-4.0'],
+        ['data-license', 'Data license', 'ODbL-1.0'],
+        ['agreement-needed', 'Contribution agreement needed', 'Not Defined'],
+      ]) {
+        const control = query(`formation-definition-${testId}`);
+        expect(control?.textContent).toContain(label);
+        expect(control?.textContent).toContain(value);
+      }
+      expect(query('formation-definition-agreement-url')?.querySelector('input')?.value).toBe('https://cascade-data.example/agreement');
+      expect(query('formation-definition-governance-url')?.querySelector('input')?.value).toBe('https://cascade-data.example/governance');
+      expect(query('formation-definition-has-repositories')?.querySelector('input')?.checked).toBe(false);
+    });
+
+    it('shows the conflict message with a way to reload', async () => {
+      await render({
+        component: FormationDefinitionEditDrawerComponent,
+        save: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 412 }))),
+      });
+
+      state().dataLicense.set('CC0-1.0');
+      state().onSave();
+      fixture.detectChanges();
+
+      expect(query('formation-definition-edit-error')?.textContent).toContain(FORMATION_DEFINITION_ERROR_MESSAGES.conflict);
+      expect(query('formation-definition-edit-reload')).not.toBeNull();
+    });
   });
 });

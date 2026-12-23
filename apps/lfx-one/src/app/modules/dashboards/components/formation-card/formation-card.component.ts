@@ -114,13 +114,12 @@ export class FormationCardComponent {
   public readonly formation = input<FormationCardRecord | null>(null);
 
   /**
-   * Whether to offer the stage / legal-entity edit panel (#5134) — the project's `writer` flag
-   * and formation-team membership, both resolved by the host. Only the foundation formation page
-   * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
+   * Whether to offer the two edit drawers (stage and legal entity, licensing and governance): the project's `writer` flag and
+   * formation-team membership, both resolved by the host. `false`, the default, keeps the read-only card.
    */
   public readonly canEditRecord = input<boolean>(false);
   /**
-   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
+   * Renders only the actions (edit buttons and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
    * when the viewer has neither. The project Dashboard's formation status block embeds the card this way, so the edit action (formation
    * team) and the admin-tool link (the card's own auditor check) survive without a second Formation card (#7083).
    */
