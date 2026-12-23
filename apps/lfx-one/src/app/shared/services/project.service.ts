@@ -3,9 +3,11 @@
 
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable, signal, WritableSignal } from '@angular/core';
-import { WRITER_SUMMARY_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, WRITER_SUMMARY_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import {
   CreateProjectDocumentRequest,
+  FormationDefinition,
+  FormationDefinitionFields,
   PendingActionItem,
   Project,
   ProjectDocument,
@@ -13,6 +15,7 @@ import {
   ProjectRoleCheckOptions,
   UpdateDocumentRequest,
   UpdateFormationRecordRequest,
+  VersionedFormationDefinition,
   WriterSummary,
 } from '@lfx-one/shared/interfaces';
 import { BehaviorSubject, catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
@@ -57,6 +60,24 @@ export class ProjectService {
         this.evictProjectCaches();
       })
     );
+  }
+
+  /** Reads a project's licensing and governance fields with the version a write must be based on. Errors propagate. */
+  public getFormationDefinition(uid: string): Observable<VersionedFormationDefinition> {
+    return this.http.get<FormationDefinition>(`/api/projects/${encodeURIComponent(uid)}/formation-definition`, { observe: 'response' }).pipe(
+      map((response) => ({ definition: response.body as FormationDefinition, etag: response.headers.get(HTTP_HEADERS.ETAG) ?? '' })),
+      catchError((error) => {
+        console.error('Failed to fetch formation definition:', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /** Replaces a project's licensing and governance fields. A field left out is cleared; a stale `etag` is refused (412). */
+  public updateFormationDefinition(uid: string, fields: FormationDefinitionFields, etag: string): Observable<FormationDefinition> {
+    return this.http.put<FormationDefinition>(`/api/projects/${encodeURIComponent(uid)}/formation-definition`, fields, {
+      headers: { [HTTP_HEADERS.IF_MATCH]: etag },
+    });
   }
 
   public getProjects(params?: HttpParams): Observable<Project[]> {

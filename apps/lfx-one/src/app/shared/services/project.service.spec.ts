@@ -655,3 +655,36 @@ describe('ProjectService.updateProjectDocument', () => {
     expect(error).toEqual({ status: 409 });
   });
 });
+
+describe('ProjectService formation definition', () => {
+  let service: ProjectService;
+  let httpGet: ReturnType<typeof vi.fn>;
+  let httpPut: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    httpGet = vi.fn().mockReturnValue(of({ body: { uid: 'proj-1' }, headers: { get: () => '4' } }));
+    httpPut = vi.fn().mockReturnValue(of({ uid: 'proj-1' }));
+    TestBed.configureTestingModule({
+      providers: [{ provide: HttpClient, useValue: { get: httpGet, post: vi.fn(), put: httpPut, patch: vi.fn(), delete: vi.fn() } }],
+    });
+    service = TestBed.inject(ProjectService);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('returns the definition with the ETag response header', () => {
+    let result: unknown = null;
+    service.getFormationDefinition('proj-1').subscribe((value) => (result = value));
+
+    expect(httpGet).toHaveBeenCalledWith('/api/projects/proj-1/formation-definition', { observe: 'response' });
+    expect(result).toEqual({ definition: { uid: 'proj-1' }, etag: '4' });
+  });
+
+  it('sends the version as If-Match on the write', () => {
+    service.updateFormationDefinition('proj-1', { software_license: 'MIT' }, '4').subscribe();
+
+    expect(httpPut).toHaveBeenCalledWith('/api/projects/proj-1/formation-definition', { software_license: 'MIT' }, { headers: { 'If-Match': '4' } });
+  });
+});

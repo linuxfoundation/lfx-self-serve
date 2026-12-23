@@ -85,7 +85,11 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const keywordHistoryConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/campaign-keyword-history.constants')>(
     '../../../../../packages/shared/src/constants/campaign-keyword-history.constants'
   );
+  const formationDefinitionConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/formation-definition.constants')>(
+    '../../../../../packages/shared/src/constants/formation-definition.constants'
+  );
   return {
+    ...formationDefinitionConstants,
     ...formationRecordConstants,
     ...writerGrantsConstants,
     ...keywordHistoryConstants,
@@ -4035,5 +4039,51 @@ describe('ProjectService.getProjectDocuments — deleted meeting artifacts', () 
       'past_meeting_transcript:tr-live',
       'past_meeting_summary:sum-live',
     ]);
+  });
+});
+
+describe('ProjectService — formation definition', () => {
+  let service: ProjectService;
+  const req = { path: '/api/projects/project-1/formation-definition' } as Request;
+
+  beforeEach(() => {
+    fetchWithETag.mockReset();
+    updateWithETag.mockReset();
+    fetchWithETag.mockResolvedValue({ data: { uid: 'project-1', software_license: 'MIT' }, etag: '3' });
+    updateWithETag.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _etag: unknown, body: unknown) => body);
+    service = new ProjectService();
+  });
+
+  it('returns the stored definition with its ETag', async () => {
+    await expect(service.getFormationDefinition(req, 'project-1')).resolves.toEqual({ definition: { uid: 'project-1', software_license: 'MIT' }, etag: '3' });
+    expect(fetchWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/projects/project-1/formation', 'get_formation_definition');
+  });
+
+  it('replaces the definition under the caller ETag, without reading first', async () => {
+    await service.updateFormationDefinition(req, 'project-1', '3', { software_license: 'Apache-2.0', data_license: '' });
+
+    expect(fetchWithETag).not.toHaveBeenCalled();
+    expect(updateWithETag).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/projects/project-1/formation',
+      '3',
+      { software_license: 'Apache-2.0' },
+      'update_formation_definition'
+    );
+  });
+
+  it('refuses an invalid body before any upstream call', async () => {
+    await expect(service.updateFormationDefinition(req, 'project-1', '3', { software_license: 'nope' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(updateWithETag).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 'not allowed'],
+    [412, 'stale version'],
+  ])('passes the upstream %i refusal through (%s)', async (statusCode, reason) => {
+    updateWithETag.mockRejectedValue(Object.assign(new Error(reason), { statusCode }));
+
+    await expect(service.updateFormationDefinition(req, 'project-1', '2', {})).rejects.toMatchObject({ statusCode });
   });
 });

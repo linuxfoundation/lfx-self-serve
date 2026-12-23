@@ -393,6 +393,15 @@ describe('FormationCardComponent', () => {
       return openDrawer.mock.calls[0][1] as DrawerConfig;
     }
 
+    it('opens the licensing and governance drawer with the project uid and a save callback', async () => {
+      await renderWithInput(formation());
+      fixture.componentRef.setInput('canEditRecord', true);
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('[data-testid="formation-card-edit-definition-button"] button') as HTMLButtonElement).click();
+
+      expect((openDrawer.mock.calls[0][1] as { data: unknown }).data).toEqual({ projectUid: 'child-uid', save: expect.any(Function) });
+    });
+
     it('opens the edit drawer through UiDrawerService with the project uid and a save callback', async () => {
       const config = await openEditDrawer();
 

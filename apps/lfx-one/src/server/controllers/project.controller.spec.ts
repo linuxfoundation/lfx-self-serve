@@ -29,6 +29,8 @@ const { computeIsFoundationMock, generateM2MTokenMock, isUuidMock, meetingSvc, p
     getProjectSlugs: vi.fn(),
     getCompleteWriterSummary: vi.fn(),
     getProjectSettings: vi.fn(),
+    getFormationDefinition: vi.fn(),
+    updateFormationDefinition: vi.fn(),
     updateProjectStaff: vi.fn(),
     updateProjectPermissions: vi.fn(),
     getProjectDocumentMetadata: vi.fn(),
@@ -78,6 +80,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     LENS_REDIRECT_RESOURCES: actual.LENS_REDIRECT_RESOURCES,
     EDITABLE_STAFF_ROLES: staffConstants.EDITABLE_STAFF_ROLES,
     EMAIL_REGEX: regexConstants.EMAIL_REGEX,
+    HTTP_HEADERS: { ETAG: 'ETag', IF_MATCH: 'If-Match' },
   };
 });
 vi.mock('@lfx-one/shared/enums', () => ({ MeetingVisibility: { PUBLIC: 'public', PRIVATE: 'private' } }));
@@ -1773,5 +1776,51 @@ describe('ProjectController.updateProjectDocument', () => {
 
     expect(next).toHaveBeenCalledWith(failure);
     expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectController — formation definition', () => {
+  let controller: ProjectController;
+
+  function reqRes(headers: Record<string, string> = {}) {
+    const req = { params: { uid: PROJECT_UID }, body: { software_license: 'MIT' }, get: (name: string) => headers[name] } as any;
+    const res = { json: vi.fn(), set: vi.fn() } as any;
+    return { req, res, next: vi.fn() };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new ProjectController();
+  });
+
+  it('returns the definition with its ETag, excluded from HTTP caching', async () => {
+    projectSvc.getFormationDefinition.mockResolvedValue({ definition: { uid: PROJECT_UID }, etag: '3' });
+    const { req, res, next } = reqRes();
+
+    await controller.getFormationDefinition(req, res, next);
+
+    expect(res.set).toHaveBeenCalledWith('ETag', '3');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: PROJECT_UID });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('passes If-Match to the write', async () => {
+    projectSvc.updateFormationDefinition.mockResolvedValue({ uid: PROJECT_UID });
+    const { req, res, next } = reqRes({ 'If-Match': '3' });
+
+    await controller.updateFormationDefinition(req, res, next);
+
+    expect(projectSvc.updateFormationDefinition).toHaveBeenCalledWith(req, PROJECT_UID, '3', { software_license: 'MIT' });
+    expect(res.json).toHaveBeenCalledWith({ uid: PROJECT_UID });
+  });
+
+  it('refuses a write without If-Match before calling the service', async () => {
+    const { req, res, next } = reqRes();
+
+    await controller.updateFormationDefinition(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+    expect(projectSvc.updateFormationDefinition).not.toHaveBeenCalled();
   });
 });

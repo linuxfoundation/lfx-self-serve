@@ -52,6 +52,15 @@
             styleClass="w-full"
             (onClick)="onEdit()"
             data-testid="formation-card-edit-button" />
+          <lfx-button
+            label="Edit licensing and governance"
+            icon="fa-light fa-scale-balanced"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            styleClass="w-full"
+            (onClick)="onEditDefinition()"
+            data-testid="formation-card-edit-definition-button" />
         </div>
       } @else if (!actionsOnly()) {
         <p class="text-xs text-gray-500">Stage and legal entity are set by the formation team and appear here within minutes.</p>

@@ -7,6 +7,7 @@ import {
   DOCUMENT_UPDATE_TYPES,
   EDITABLE_STAFF_ROLES,
   EMAIL_REGEX,
+  HTTP_HEADERS,
   LENS_REDIRECT_RESOURCES,
   PROJECT_DOCUMENT_NAME_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
@@ -522,6 +523,66 @@ export class ProjectController {
       const result = await this.projectService.updateFormationRecord(req, uid, req.body);
 
       logger.success(req, 'update_formation_record_request', startTime, { uid });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /projects/:uid/formation-definition - Read a project's licensing and governance fields. The `ETag` header
+   * carries the version to send back as `If-Match` on the write.
+   */
+  public async getFormationDefinition(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'get_formation_definition_request', { uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'get_formation_definition', service: 'project_controller' })) {
+        return;
+      }
+
+      const { definition, etag } = await this.projectService.getFormationDefinition(req, uid);
+
+      logger.success(req, 'get_formation_definition_request', startTime, { uid });
+
+      // The ETag is the upstream revision, not a hash of this response, so it must not take part in HTTP caching.
+      res.set('Cache-Control', 'no-store');
+      res.set(HTTP_HEADERS.ETAG, etag);
+      res.json(definition);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * PUT /projects/:uid/formation-definition - Replace a project's licensing and governance fields. Requires the
+   * `If-Match` header with the ETag from the read.
+   */
+  public async updateFormationDefinition(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'update_formation_definition_request', { uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'update_formation_definition', service: 'project_controller' })) {
+        return;
+      }
+
+      const etag = req.get(HTTP_HEADERS.IF_MATCH)?.trim();
+      if (!etag) {
+        next(
+          ServiceValidationError.forField(HTTP_HEADERS.IF_MATCH, 'The If-Match header is required', {
+            operation: 'update_formation_definition',
+            service: 'project_controller',
+          })
+        );
+        return;
+      }
+
+      const result = await this.projectService.updateFormationDefinition(req, uid, etag, req.body);
+
+      logger.success(req, 'update_formation_definition_request', startTime, { uid });
 
       res.json(result);
     } catch (error) {

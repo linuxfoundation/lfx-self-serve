@@ -1,15 +1,23 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ComponentType } from '@angular/cdk/portal';
 import { Component, computed, DestroyRef, inject, input, output, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { environment } from '@environments/environment';
-import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE, FORMATION_SOURCES_SUCCESS_MESSAGE } from '@lfx-one/shared/constants';
+import {
+  FORMATION_DEFINITION_SUCCESS_MESSAGE,
+  FORMATION_RECORD_ERROR_MESSAGES,
+  FORMATION_RECORD_SUCCESS_MESSAGE,
+  FORMATION_SOURCES_SUCCESS_MESSAGE,
+} from '@lfx-one/shared/constants';
 import type {
   FormationCardRecord,
   FormationCardView,
+  FormationDefinitionEditDrawerData,
+  FormationDefinitionFields,
   FormationRecordEditDrawerData,
   UpdateFormationRecordRequest,
   UpdateFormationSourcesRequest,
@@ -23,6 +31,7 @@ import { MessageService } from 'primeng/api';
 import { SkeletonModule } from 'primeng/skeleton';
 import { filter, map, Observable, ReplaySubject, switchMap, take } from 'rxjs';
 
+import { FormationDefinitionEditDrawerComponent } from '../formation-definition-edit-drawer/formation-definition-edit-drawer.component';
 import { FormationRecordEditDrawerComponent } from '../formation-record-edit-drawer/formation-record-edit-drawer.component';
 
 /**
@@ -105,13 +114,12 @@ export class FormationCardComponent {
   public readonly formation = input<FormationCardRecord | null>(null);
 
   /**
-   * Whether to offer the stage / legal-entity edit panel (#5134) — the project's `writer` flag
-   * and formation-team membership, both resolved by the host. Only the foundation formation page
-   * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
+   * Whether to offer the two edit drawers (stage and legal entity, licensing and governance): the project's `writer` flag and
+   * formation-team membership, both resolved by the host. `false`, the default, keeps the read-only card.
    */
   public readonly canEditRecord = input<boolean>(false);
   /**
-   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
+   * Renders only the actions (edit buttons and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
    * when the viewer has neither. The project Dashboard's formation status block embeds the card this way, so the edit action (formation
    * team) and the admin-tool link (the card's own auditor check) survive without a second Formation card (#7083).
    */
@@ -164,14 +172,40 @@ export class FormationCardComponent {
     const projectUid = this.view()?.uid;
     if (!projectUid) return;
 
+    this.openEditDrawer(
+      FormationRecordEditDrawerComponent,
+      (isDismissing): FormationRecordEditDrawerData => ({
+        projectUid,
+        save: (changes: UpdateFormationRecordRequest) => this.saveRecord(projectUid, changes, isDismissing),
+        saveSources: (changes: UpdateFormationSourcesRequest) => this.saveSources(projectUid, changes, isDismissing),
+      })
+    );
+  }
+
+  /** Opens the licensing and governance drawer. As with {@link onEdit}, the card owns the write. */
+  protected onEditDefinition(): void {
+    const projectUid = this.view()?.uid;
+    if (!projectUid) return;
+
+    this.openEditDrawer(
+      FormationDefinitionEditDrawerComponent,
+      (isDismissing): FormationDefinitionEditDrawerData => ({
+        projectUid,
+        save: (fields: FormationDefinitionFields, etag: string) =>
+          this.runDetached(this.projectService.updateFormationDefinition(projectUid, fields, etag), isDismissing, () => {
+            this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_DEFINITION_SUCCESS_MESSAGE });
+          }),
+      })
+    );
+  }
+
+  private openEditDrawer<D, C>(component: ComponentType<C>, buildData: (isDismissing: () => boolean) => D): void {
     // Per open: set as soon as a dismissal is requested (Escape, backdrop, header close ask `canClose` before the exit
     // animation starts) and again once `closed` fires, so a failure in either window is surfaced as a toast.
     let dismissing = false;
-    const save = (changes: UpdateFormationRecordRequest): Observable<void> => this.saveRecord(projectUid, changes, () => dismissing);
-    const saveSources = (changes: UpdateFormationSourcesRequest): Observable<void> => this.saveSources(projectUid, changes, () => dismissing);
     this.drawerService
-      .open<boolean, FormationRecordEditDrawerData, FormationRecordEditDrawerComponent>(FormationRecordEditDrawerComponent, {
-        data: { projectUid, save, saveSources },
+      .open<boolean, D, C>(component, {
+        data: buildData(() => dismissing),
         width: 520,
         // Never blocks: the write is the card's, so closing mid-PUT is safe. It only records that the drawer is on its way out.
         canClose: () => {

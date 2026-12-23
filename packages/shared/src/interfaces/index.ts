@@ -505,3 +505,4 @@ export * from './wallet-pass.interface';
 export * from './formation-companies.interface';
 export * from './meeting-export-document.interface';
 export * from './formation-sources.interface';
+export * from './formation-definition.interface';
