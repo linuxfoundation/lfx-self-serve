@@ -96,6 +96,19 @@ describe('CommitteeMemberNameLookupService', () => {
     expect(await service.lookupNames(req, [address('a')])).toEqual([{ email: address('a'), first_name: 'New', last_name: 'Name', source: 'existing_record' }]);
   });
 
+  it.each(['updated_at', 'modified_at'])('compares %s as times when the fractional precision differs', async (field) => {
+    const newer = { email: address('a'), first_name: 'New', last_name: 'Name', [field]: '2026-01-01T12:00:00.123Z' };
+    const older = { email: address('a'), first_name: 'Old', last_name: 'Name', [field]: '2026-01-01T12:00:00.12Z' };
+    for (const records of [
+      [older, newer],
+      [newer, older],
+    ]) {
+      proxyRequest.mockImplementation((_req, _svc, _path, _method, query) => Promise.resolve(query.type === 'committee_member' ? page(...records) : page()));
+
+      expect((await service.lookupNames(req, [address('a')]))[0].first_name).toBe('New');
+    }
+  });
+
   it('stops searching records after the first failed search, and still looks up accounts', async () => {
     proxyRequest.mockRejectedValue(new Error('down'));
     lookupAccount.mockResolvedValue({ first_name: 'Ava', last_name: 'Account' });

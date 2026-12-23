@@ -170,6 +170,8 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/events`                                             | events             | counts            |
 | GET    | `/:p/lens/events/:p/attendees`                                | events             | blocked           |
 | GET    | `/:p/lens/events/:p/speakers`                                 | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes`                               | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes/:p/code`                       | events             | blocked           |
 | GET    | `/:p/lens/events/foundations`                                 | events             | counts            |
 | GET    | `/:p/lens/events/summary`                                     | events             | counts            |
 | GET    | `/:p/lens/foundations-and-projects`                           | overview           | redacted          |

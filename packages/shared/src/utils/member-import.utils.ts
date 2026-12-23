@@ -30,6 +30,7 @@ import type {
   MemberImportFieldGuide,
   MemberImportGroupRules,
   MemberImportParseResult,
+  MemberImportPastePrefill,
   MemberImportPasteResult,
   MemberImportRecord,
   MemberImportRow,
@@ -353,11 +354,11 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
 
   for (const segment of segmentNamedEmailText(raw)) {
     if ('email' in segment) {
-      add(segment.email, segment.name);
+      add(unwrapAddress(segment.email), segment.name);
       continue;
     }
     for (const token of segment.text.split(/[\s,;]+/)) {
-      const address = unquote(trimWrapping(token, '"([', '")].:'));
+      const address = unwrapAddress(token);
       if (address) {
         add(address, '');
       }
@@ -390,14 +391,45 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
   });
 }
 
+/** Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). */
+export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
+  const handedOver = new Set(parsePastedMembers(prefill.text).records.map(({ cells }) => cells.email));
+  return records.map((record) => {
+    const cells = { ...record.cells };
+    const names = prefill.names?.[(cells.email ?? '').toLowerCase()];
+    let named = false;
+    for (const column of ['first_name', 'last_name'] as const) {
+      const value = names?.[column].trim();
+      if (!cells[column] && value) {
+        cells[column] = value;
+        named = true;
+      }
+    }
+    if (prefill.role && handedOver.has(cells.email)) cells.role = cells.role || prefill.role;
+    return { ...record, cells, ...(named && { nameSource: record.nameSource ?? 'typed' }) };
+  });
+}
+
 /** True when both names are present, so the row can be written. Names are never invented (#6055). */
 export function hasMemberNames(member: { first_name?: string | null; last_name?: string | null } | null | undefined): boolean {
   return !!member?.first_name?.trim() && !!member.last_name?.trim();
 }
 
-/** Drop single quotes only as a pair around the whole entry: a lone leading apostrophe can be part of the address. */
-function unquote(value: string): string {
-  return value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1) : value;
+/**
+ * Peel quotes, parentheses and angle or square brackets off an entry, however deeply nested, until none remain. Single quotes
+ * come off only as a pair around the whole entry: a lone leading apostrophe can be part of the address.
+ */
+function unwrapAddress(value: string): string {
+  let current = value;
+  let previous: string;
+  do {
+    previous = current;
+    current = trimWrapping(current, '"([<', '")]>.:');
+    if (current.startsWith("'") && current.endsWith("'")) {
+      current = current.slice(1, -1);
+    }
+  } while (current !== previous);
+  return current;
 }
 
 /** `First Rest Of Name`, or `Last, First`. A single word is a first name only; an address is never a name. */

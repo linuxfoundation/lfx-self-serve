@@ -15,6 +15,7 @@ import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
+  MEMBER_IMPORT_INPUT_TABS,
   MEMBER_IMPORT_INVALID_ROWS_FILENAME,
   MEMBER_IMPORT_MAX_FILE_BYTES,
   MEMBER_IMPORT_MAX_PAUSES,
@@ -39,6 +40,7 @@ import {
   MemberImportDialogPhase,
   MemberImportFieldGuide,
   MemberImportGroupRules,
+  MemberImportInputMode,
   MemberImportNameColumn,
   MemberImportNameControls,
   MemberImportRecord,
@@ -47,9 +49,12 @@ import {
   MemberImportRowView,
   MemberImportRun,
   MemberImportStatusFilter,
+  MemberImportTabDraft,
   StagedCommitteeMemberRequest,
+  UiTabItem,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMemberImportPastePrefill,
   applyMemberNameLookup,
   buildMemberImportInvalidRowsCsv,
   committeeRequiresOrganization,
@@ -66,6 +71,7 @@ import {
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
+import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { TablePageEvent } from 'primeng/table';
@@ -86,7 +92,8 @@ import { catchError, concatMap, from, of, pairwise, Subscription, takeWhile } fr
  * validated against, instead of a new preview, and closes if that run is gone. Stop
  * import is separate. An inline spinner stays active through automatic recovery; processed counts
  * come only from results. Never resolves organizations, creates invitations, or changes permissions.
- * In paste mode (#7154) a pasted email list takes the place of the file: names are looked up once per
+ * The two tabs, Upload CSV and Paste emails, each keep their own preview. A pasted email list (#7154) takes the
+ * place of the file: names are looked up once per
  * paste for the addresses that lack one, rows still missing a name take first and last name inline, and
  * the rows then go through the same preview and write path. A group not created yet has no writer grant
  * to check, so it gets no lookup.
@@ -106,6 +113,7 @@ import { catchError, concatMap, from, of, pairwise, Subscription, takeWhile } fr
     TagComponent,
     TextareaComponent,
     UiSpinnerComponent,
+    UiTabsComponent,
   ],
   templateUrl: './import-members-dialog.component.html',
   styleUrl: './import-members-dialog.component.scss',
@@ -129,7 +137,10 @@ export class ImportMembersDialogComponent {
   private readonly committeeUid: string = this.data.committee.uid;
   public readonly committeeName: string = this.data.committee.name;
   public readonly collectOnly = !!this.data.collectOnly;
-  public readonly pasteMode = this.data.inputMode === 'paste';
+  /** The chosen tab; a retained run overrides it (see `mode`). */
+  private readonly inputTab = signal<MemberImportInputMode>(this.data.inputMode ?? 'csv');
+  /** The other tab's preview, so switching tabs discards nothing. */
+  private readonly drafts = new Map<MemberImportInputMode, MemberImportTabDraft>();
   public readonly maxPastedEmails = MEMBER_IMPORT_PASTE_MAX_EMAILS;
   public readonly nameMaxLength = MEMBER_IMPORT_NAME_MAX_LENGTH;
   /** A retained run keeps the rules its rows were validated against; only a new preview uses the group's current rules. */
@@ -177,6 +188,12 @@ export class ImportMembersDialogComponent {
   /** This subject's retained run for the pinned group; wizard collection never starts or shows one. */
   private readonly run: Signal<MemberImportRun | undefined> = this.initRun();
   public readonly phase: Signal<MemberImportDialogPhase> = this.initPhase();
+  /** A retained run shows the labels of the tab it came from: only a CSV run has a file name. */
+  public readonly mode: Signal<MemberImportInputMode> = this.initMode();
+  public readonly pasteMode: Signal<boolean> = computed(() => this.mode() === 'paste');
+  public readonly tabs: Signal<UiTabItem[]> = this.initTabs();
+  /** Hidden where nothing can be imported: the paste tab of a group that requires a company. */
+  public readonly showNotificationChoice: Signal<boolean> = computed(() => !this.pasteMode() || !this.rules.requiresOrganization);
   public readonly rows: Signal<MemberImportRow[]> = computed(() => this.run()?.rows ?? this.previewRows());
   /** The confirmed file, kept with the run so a reopened view still names it. */
   public readonly runFileName = computed(() => this.run()?.fileName ?? null);
@@ -241,6 +258,35 @@ export class ImportMembersDialogComponent {
     this.initRunTransitions();
     this.initSubjectChange();
     this.initRunLoss();
+    this.initPastePrefill();
+  }
+
+  /** Shows the other tab with its own preview. Refused while a file is being read or names are being looked up. */
+  public selectTab(value: string): void {
+    const next = value as MemberImportInputMode;
+    if (next === this.mode() || !this.canChooseFile() || this.lookingUp()) {
+      return;
+    }
+    this.drafts.set(this.inputTab(), {
+      previewPhase: this.previewPhase(),
+      previewRows: this.previewRows(),
+      nameForms: this.nameForms(),
+      fileName: this.fileName(),
+      fileErrors: this.fileErrors(),
+      fileNotices: this.fileNotices(),
+      statusFilter: this.statusFilter(),
+      tableFirst: this.tableFirst(),
+    });
+    const draft = this.drafts.get(next);
+    this.inputTab.set(next);
+    this.previewPhase.set(draft?.previewPhase ?? 'select');
+    this.previewRows.set(draft?.previewRows ?? []);
+    this.nameForms.set(draft?.nameForms ?? new Map());
+    this.fileName.set(draft?.fileName ?? null);
+    this.fileErrors.set(draft?.fileErrors ?? []);
+    this.fileNotices.set(draft?.fileNotices ?? []);
+    this.statusFilter.set(draft?.statusFilter ?? 'all');
+    this.tableFirst.set(draft?.tableFirst ?? 0);
   }
 
   /** Table row identity, so typing a name doesn't rebuild the row and drop focus. */
@@ -257,7 +303,7 @@ export class ImportMembersDialogComponent {
 
   /** Reads the pasted list into preview rows, then looks up the missing names. Replaces any earlier preview. */
   public previewPaste(): void {
-    if (!this.pasteMode || !this.canChooseFile()) {
+    if (!this.pasteMode() || !this.canChooseFile()) {
       return;
     }
     this.resetPreview();
@@ -267,7 +313,9 @@ export class ImportMembersDialogComponent {
       return;
     }
 
-    const { records, invalid, duplicates } = parsePastedMembers(pasted);
+    const parsed = parsePastedMembers(pasted);
+    const { invalid, duplicates } = parsed;
+    const records = this.data.paste ? applyMemberImportPastePrefill(parsed.records, this.data.paste) : parsed.records;
     if (records.length === 0) {
       this.fileErrors.set(['No email addresses found. Paste one or more addresses.']);
       return;
@@ -298,7 +346,7 @@ export class ImportMembersDialogComponent {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
-    const fileName = this.pasteMode ? MEMBER_IMPORT_MISSING_NAMES_FILENAME : MEMBER_IMPORT_INVALID_ROWS_FILENAME;
+    const fileName = this.pasteMode() ? MEMBER_IMPORT_MISSING_NAMES_FILENAME : MEMBER_IMPORT_INVALID_ROWS_FILENAME;
     downloadCsv(fileName, buildMemberImportInvalidRowsCsv(this.rows(), this.rules));
   }
 
@@ -448,6 +496,27 @@ export class ImportMembersDialogComponent {
         votingEnabled: !!this.data.committee.enable_voting,
       }
     );
+  }
+
+  private initMode(): Signal<MemberImportInputMode> {
+    return computed(() => {
+      const run = this.run();
+      if (!run) return this.inputTab();
+      return run.fileName === null ? 'paste' : 'csv';
+    });
+  }
+
+  private initTabs(): Signal<UiTabItem[]> {
+    return computed(() => {
+      const locked = this.reading() || this.lookingUp();
+      return MEMBER_IMPORT_INPUT_TABS.map((tab) => ({ ...tab, disabled: locked && tab.value !== this.mode() }));
+    });
+  }
+
+  private initPastePrefill(): void {
+    if (!this.data.paste || this.data.attach || this.run()) return;
+    this.pasteForm.controls.emails.setValue(this.data.paste.text);
+    this.previewPaste();
   }
 
   private initPendingInvites(invites: CommitteeInvite[]): Record<string, string> {
@@ -642,7 +711,7 @@ export class ImportMembersDialogComponent {
         }
         default:
           if (this.fileErrors().length === 0) return '';
-          return `The ${this.pasteMode ? 'list could not be previewed' : 'file could not be imported'}. See the errors below.`;
+          return `The ${this.pasteMode() ? 'list could not be previewed' : 'file could not be imported'}. See the errors below.`;
       }
     });
   }
