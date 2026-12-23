@@ -94,14 +94,29 @@ export function getMeetingDetailsFeatures(
 }
 
 /**
- * "Scheduled in America/New_York (EST)" when the meeting's own zone differs from the viewer's, else null.
- * @description The abbreviation is the meeting zone's at `start`, so it follows daylight saving time.
+ * "Scheduled in America/New_York (EST) · 10:00 AM" when the meeting's own zone differs from the viewer's, else null.
+ * @description The abbreviation and the time are the meeting zone's at `start`, so they follow daylight saving time.
+ * The time matters because every other time on the page is in the viewer's zone: naming the zone alone left a
+ * viewer to work out the meeting-local time themselves (PCC-1704).
  */
 export function getMeetingScheduledZoneLabel(timeZone: string | null | undefined, start: string, viewerTimeZone: string): string | null {
   const zone = timeZone?.trim();
   if (!zone || zone === viewerTimeZone) return null;
   const abbreviation = getTimezoneAbbreviation(start, zone);
-  return abbreviation ? `Scheduled in ${zone} (${abbreviation})` : `Scheduled in ${zone}`;
+  const base = abbreviation ? `Scheduled in ${zone} (${abbreviation})` : `Scheduled in ${zone}`;
+  const time = formatTimeInZone(start, zone);
+  return time ? `${base} · ${time}` : base;
+}
+
+/** "9:00 PM" for `start` in `timeZone`, or '' when the date or the zone cannot be read. */
+function formatTimeInZone(start: string, timeZone: string): string {
+  const date = new Date(start);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(date);
+  } catch {
+    return '';
+  }
 }
 
 /**
