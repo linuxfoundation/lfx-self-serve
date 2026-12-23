@@ -601,8 +601,17 @@ export class OrgPeopleDirectoryService {
       .map(([key]) => key);
     const listedOwners = OrgPeopleDirectoryService.listedOwnersByEmail(byKey, companyEmails);
     const owners = new Map<string, OrgAllEmployeeRowInternal>();
+    const deadline = Date.now() + NATS_CONFIG.LOOKUP_BATCH_BUDGET_MS;
 
     for (let start = 0; start < candidates.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
+      // One answer per batch keeps the all-failed stop below from firing, so slow lookups also need a time limit.
+      if (Date.now() > deadline) {
+        logger.warning(req, 'get_org_people_directory', 'Account lookup budget exceeded; leaving the remaining rows unmerged', {
+          candidates: candidates.length,
+          attempted: start,
+        });
+        break;
+      }
       const outcomes = await Promise.all(
         candidates.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY).map(async (key) => {
           const email = key.slice('email:'.length);

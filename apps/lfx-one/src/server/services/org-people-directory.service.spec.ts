@@ -1877,6 +1877,26 @@ describe('OrgPeopleDirectoryService.merge — a seat under an address the stored
     expect(lookupUsernameByEmail).toHaveBeenCalledTimes(20);
   });
 
+  it('stops looking up once the time budget is spent, keeping what was resolved', async () => {
+    fetchAllOrgSeats.mockResolvedValue(unmatchedSeats());
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    lookupUsernameByEmail.mockImplementationOnce(async () => {
+      now += 15001;
+      return found('dclarke');
+    });
+    lookupUsernameByEmail.mockResolvedValue({ status: 'failed' });
+
+    try {
+      const { rows } = await run();
+
+      expect(lookupUsernameByEmail).toHaveBeenCalledTimes(10);
+      expect(rows).toHaveLength(25);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('keeps an existing address match when the list names another person', async () => {
     getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow({ emails: [OTHER] }), other()]));
     getCompanyEmailsForAccount.mockResolvedValue([listed('p-other')]);
