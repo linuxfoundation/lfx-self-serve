@@ -81,7 +81,6 @@
               @for (row of rowList; track row.entry.id) {
                 <tr class="border-t border-gray-100 align-top" data-testid="project-cla-activity-log-row">
                   <td class="px-4 py-2 whitespace-nowrap text-gray-500">{{ row.whenLabel }}</td>
-                  <!-- EasyCLA's summary is display copy: plain text, never parsed or linked. -->
                   <td class="px-4 py-2 text-gray-900">{{ row.summary }}</td>
                   <td class="px-4 py-2 text-gray-700">{{ row.actor }}</td>
                   <td class="px-4 py-2 text-gray-700">{{ row.companyName }}</td>

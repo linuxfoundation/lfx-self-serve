@@ -74,7 +74,6 @@ export class ProjectClaGroupDetailComponent {
 
   protected readonly ready = computed((): ProjectClaGroupDetailReadyState | null => this.initReady());
 
-  /** The Activity Log tab needs ACS `foundation_events:view_all`, the check PCC shows its log for. */
   protected readonly tabs = computed((): readonly (typeof PROJECT_CLA_DETAIL_TABS)[number][] =>
     this.ready()?.canViewActivity ? PROJECT_CLA_DETAIL_TABS : PROJECT_CLA_DETAIL_TABS.filter((tab) => tab.id !== 'activity')
   );

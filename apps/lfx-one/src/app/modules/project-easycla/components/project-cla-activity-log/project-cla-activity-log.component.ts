@@ -26,10 +26,6 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, Observable, of, startWith, Subscription, switchMap } from 'rxjs';
 
-/**
- * EasyCLA's activity log for the project page (`claGroupId` `null`) or one CLA Group. Search runs on EasyCLA, so it covers the whole log,
- * not only the loaded rows. A parent project's log spans its CLA Groups and adds a CLA Group column.
- */
 @Component({
   selector: 'lfx-project-cla-activity-log',
   imports: [ButtonComponent, InputTextComponent],

@@ -68,7 +68,6 @@ export class ProjectEasyclaComponent {
 
   protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
 
-  /** The Activity Log tab needs ACS `foundation_events:view_all`; without it the page is the CLA Group list alone. */
   protected readonly canViewActivity = computed((): boolean => {
     const state = this.state();
     return state.kind === 'ready' && state.canViewActivity;

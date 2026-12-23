@@ -316,7 +316,6 @@ export class ProjectEasyclaService {
     return `${this.cclaContributorsUrl(projectUid, claGroupId, companyId)}/csv`;
   }
 
-  /** `claGroupId` `null` reads the project page's log; a CLA Group id reads that group's. */
   public listActivity(projectUid: string, claGroupId: string | null, query: ProjectClaActivityQuery): Observable<ProjectClaActivityPage> {
     let params = strictHttpParams();
     if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);

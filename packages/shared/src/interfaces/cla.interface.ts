@@ -2006,7 +2006,6 @@ export interface ProjectClaActivityPage {
 
 export type ProjectEasyclaPageTab = (typeof PROJECT_CLA_PAGE_TABS)[number]['id'];
 
-/** An activity entry with its display text; an empty field reads as an em dash. */
 export interface ProjectClaActivityRow {
   entry: ProjectClaActivityEntry;
   whenLabel: string;
