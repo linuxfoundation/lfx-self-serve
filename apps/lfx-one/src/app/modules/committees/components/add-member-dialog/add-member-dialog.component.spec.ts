@@ -98,7 +98,7 @@ describe('AddMemberDialogComponent member names', () => {
     const snapshots = {} as MemberImportDialogData;
     const importDialog = {
       preparePastedList: vi.fn((): Observable<MemberImportDialogData | null> => of(snapshots)),
-      openNew: vi.fn(() => true),
+      openWhenClosed: vi.fn<(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void) => void>(),
     };
     const destroyed = new Subject<void>();
     const committeeService = {
@@ -188,18 +188,14 @@ describe('AddMemberDialogComponent member names', () => {
     expect(committeeService.createCommitteeMember).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledWith(false);
     // The preview waits for this dialog to be destroyed.
-    expect(importDialog.openNew).not.toHaveBeenCalled();
-    fixture.destroy();
-    destroyed.next();
-    expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith(snapshots);
+    expect(importDialog.openWhenClosed).toHaveBeenCalledExactlyOnceWith(snapshots, destroyed, expect.any(Function));
   });
 
   it('says the list was not carried over when the preview does not open', async () => {
-    const { component, importDialog, destroyed, message } = await setup();
-    importDialog.openNew.mockReturnValue(false);
+    const { component, importDialog, message } = await setup();
+    importDialog.openWhenClosed.mockImplementation((_data, _closed$, onRefused) => onRefused());
     component.form.controls.emails.setValue(people(6));
     component.onSubmit();
-    destroyed.next();
 
     expect(message).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unable to Open Import' }));
   });

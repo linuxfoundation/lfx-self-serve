@@ -77,8 +77,8 @@ export class CommitteeMemberImportDialogService {
   /**
    * Reads what the paste tab needs for a list Add Member hands over (#7154): complete member and invitation snapshots; a
    * failed read errors. Emits null when the group already has a run, or an import view is open, either of which would
-   * drop the list. The caller passes the data to openNew once its own dialog is destroyed: a closing modal releases the
-   * body's scroll lock when its leave animation ends.
+   * drop the list. The caller passes the data to openWhenClosed: a closing modal releases the body's scroll lock when
+   * its leave animation ends.
    */
   public preparePastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<MemberImportDialogData | null> {
     const committeeUid = committee.uid;
@@ -91,6 +91,22 @@ export class CommitteeMemberImportDialogService {
       map(({ members, invites }) => {
         if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
         return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
+      })
+    );
+  }
+
+  /**
+   * Opens a prepared preview once `closed$` emits. Held as a pending open, so leaving the page or a new subject cancels
+   * it like any other. `onRefused` runs if no preview opens.
+   */
+  public openWhenClosed(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void): void {
+    const committeeUid = data.committee.uid;
+    const pending = new Subscription();
+    this.pendingOpens.set(committeeUid, pending);
+    pending.add(
+      closed$.pipe(take(1)).subscribe(() => {
+        this.pendingOpens.delete(committeeUid);
+        if (!this.openNew(data)) onRefused();
       })
     );
   }

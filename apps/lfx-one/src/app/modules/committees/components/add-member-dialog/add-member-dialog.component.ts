@@ -562,12 +562,10 @@ export class AddMemberDialogComponent {
             this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');
             return;
           }
-          // Deliberately outlives this component: onDestroy fires as it goes.
-          this.dialogRef.onDestroy.pipe(take(1)).subscribe(() => {
-            if (!this.importDialogService.openNew(data)) {
-              this.warnImportNotOpened('Your list was not carried over. Open Import members and paste it again.');
-            }
-          });
+          // The service holds this: it outlives the component, and leaving the page cancels it.
+          this.importDialogService.openWhenClosed(data, this.dialogRef.onDestroy, () =>
+            this.warnImportNotOpened('Your list was not carried over. Open Import members and paste it again.')
+          );
           this.dialogRef.close(false);
         },
         error: (error: HttpErrorResponse) => {

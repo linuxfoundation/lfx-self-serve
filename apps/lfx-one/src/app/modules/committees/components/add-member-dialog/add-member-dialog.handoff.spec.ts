@@ -8,7 +8,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { Router } from '@angular/router';
+import { NavigationStart, Router } from '@angular/router';
 import { CommitteeMemberImportDialogService } from '@app/shared/services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@app/shared/services/committee-member-import.service';
 import { CommitteeService } from '@app/shared/services/committee.service';
@@ -33,7 +33,9 @@ describe('Add Member hand-off to Import members: body scroll lock (#7154)', () =
     document.body.classList.remove('p-overflow-hidden');
   });
 
-  it('keeps the page locked while the preview is open', async () => {
+  /** Opens Add Member in a real dialog and submits six addresses. */
+  async function handOff() {
+    const routerEvents = new Subject<unknown>();
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
@@ -41,7 +43,7 @@ describe('Add Member hand-off to Import members: body scroll lock (#7154)', () =
         provideHttpClientTesting(),
         DialogService,
         { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: Router, useValue: { events: new Subject() } },
+        { provide: Router, useValue: { events: routerEvents } },
         {
           provide: CommitteeService,
           useValue: { getCommitteeMembers: vi.fn(() => of([])), getCommitteeInvites: vi.fn(() => of([])) },
@@ -68,11 +70,26 @@ describe('Add Member hand-off to Import members: body scroll lock (#7154)', () =
     addMember.form.controls.emails.setValue(Array.from({ length: 6 }, (_, i) => `person${i}@example.com`).join('\n'));
     addMember.onSubmit();
 
+    return { opened, routerEvents };
+  }
+
+  it('keeps the page locked while the preview is open', async () => {
+    const { opened } = await handOff();
+
     await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(document.querySelectorAll('.p-dialog')).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 500));
 
     expect(document.body.textContent).toContain('preview');
     expect(document.body.classList).toContain('p-overflow-hidden');
+  });
+
+  it('opens no preview when the page is left while Add Member is closing', async () => {
+    const { opened, routerEvents } = await handOff();
+
+    routerEvents.next(new NavigationStart(1, '/elsewhere'));
+    await vi.waitFor(() => expect(document.querySelector('.p-dialog')).toBeNull());
+
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 });
