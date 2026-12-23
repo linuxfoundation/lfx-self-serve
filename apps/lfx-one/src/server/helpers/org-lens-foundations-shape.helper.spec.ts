@@ -126,4 +126,19 @@ describe('shapeOrgLensFoundationsResponse', () => {
     expect(result.rows.map((r) => r.meetingsThisWeek?.total)).toEqual([3, 4, 0]);
     expect(result.statStrip.meetingsThisWeek.total).toBe(7);
   });
+
+  it('carries the technical influence on its own, while the Projects tile still counts the combined level', () => {
+    const rows = [raw({ PROJECT_INFLUENCE_MAX_BUCKET: 'Leading', PROJECT_TECHNICAL_INFLUENCE: 'Participating' })];
+    const result = shapeOrgLensFoundationsResponse('key', rows, null, ORG_LENS_MEMBERSHIP_AVAILABLE);
+
+    expect(result.rows[0].projects[0]).toMatchObject({ influence: 'Leading', technicalInfluence: 'Participating' });
+    expect(result.statStrip.projects).toMatchObject({ leading: 1, participating: 0 });
+  });
+
+  it('reads a missing technical level as Silent, as lf-dbt does for an unknown one', () => {
+    const rows = [raw({ PROJECT_TECHNICAL_INFLUENCE: null })];
+    const result = shapeOrgLensFoundationsResponse('key', rows, null, ORG_LENS_MEMBERSHIP_AVAILABLE);
+
+    expect(result.rows[0].projects[0].technicalInfluence).toBe('Silent');
+  });
 });
