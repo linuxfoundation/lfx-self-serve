@@ -8,6 +8,9 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type {
+  ProjectCclaContributorList,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
   ProjectClaAccess,
   ProjectClaCachedAccess,
   ProjectClaDownloadLink,
@@ -282,6 +285,41 @@ export class ProjectEasyclaService {
   /** Same-origin, so the browser downloads it from an ordinary link with the session cookie. */
   public iclaCsvUrl(projectUid: string, claGroupId: string): string {
     return `${this.iclaUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  public listCclaSignatures(projectUid: string, claGroupId: string, query: ProjectCclaSignatureQuery): Observable<ProjectCclaSignaturePage> {
+    let params = strictHttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectCclaSignaturePage>(`${this.cclaUrl(projectUid, claGroupId)}/signatures`, { params });
+  }
+
+  public listCclaContributors(projectUid: string, claGroupId: string, companyId: string): Observable<ProjectCclaContributorList> {
+    return this.http.get<ProjectCclaContributorList>(this.cclaContributorsUrl(projectUid, claGroupId, companyId));
+  }
+
+  public getCclaSignedDocument(projectUid: string, claGroupId: string, signatureId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.cclaUrl(projectUid, claGroupId)}/signatures/${encodeURIComponent(signatureId)}/document`);
+  }
+
+  public getCclaSignedPdfs(projectUid: string, claGroupId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.cclaUrl(projectUid, claGroupId)}/pdfs`);
+  }
+
+  public cclaCsvUrl(projectUid: string, claGroupId: string): string {
+    return `${this.cclaUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  public cclaContributorsCsvUrl(projectUid: string, claGroupId: string, companyId: string): string {
+    return `${this.cclaContributorsUrl(projectUid, claGroupId, companyId)}/csv`;
+  }
+
+  private cclaUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/ccla`;
+  }
+
+  private cclaContributorsUrl(projectUid: string, claGroupId: string, companyId: string): string {
+    return `${this.cclaUrl(projectUid, claGroupId)}/companies/${encodeURIComponent(companyId)}/contributors`;
   }
 
   private iclaUrl(projectUid: string, claGroupId: string): string {
