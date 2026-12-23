@@ -26,10 +26,23 @@ export const ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION =
   "Maintainer roles: people named as maintainers in a project's governance files, counted once per project, credited to their current employer, " +
   `in ${ORG_DEFAULT_PROJECT_SCOPE_LABEL} over the ${ORG_LENS_DEFAULT_TIME_RANGE_LABEL.toLowerCase()}, team members left out. The chart shows the roles held in each month.`;
 
-/** The counting rule per project on the Overview and in the Memberships projects drawer: LF projects, the Org Lens default range. */
+/** The counting rule per project in the Memberships projects drawer: LF projects, the Org Lens default range. */
 export const ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION =
   "Maintainer roles: people named as maintainers in a project's governance files, counted once per project, credited to their current employer, " +
   `in LF projects over the ${ORG_LENS_DEFAULT_TIME_RANGE_LABEL.toLowerCase()}, team members left out.`;
+
+/** The hover on the Overview's per-project Maintainers column; the counting is the same as {@link ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION}. */
+export const ORG_OVERVIEW_PROJECT_MAINTAINER_ROLES_DEFINITION =
+  "Maintainer roles: people named as maintainers in a project's governance files, counted once per project, credited to their current employer, " +
+  `in LF projects over the ${ORG_LENS_DEFAULT_TIME_RANGE_LABEL.toLowerCase()}.`;
+
+/** The hover on the Overview's per-project Contributors column (lf-dbt's foundation projects detail: past 12 months). */
+export const ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION =
+  'Contributors: people from your company with at least one code contribution (commit, pull request, review or comment) on this project in the past 12 months.';
+
+/** The hover on the Overview's per-project Collaborators column (lf-dbt's foundation projects detail: past 12 months). */
+export const ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION =
+  'Collaborators: people from your company with collaboration activity on this project in the past 12 months, such as issues, discussions, documentation, chat or mailing-list messages. A person can be counted as both a contributor and a collaborator.';
 
 /** The window of the Overview's maintainer counts (card headline, Foundations & Projects, Memberships drawer): the Org Lens default range. */
 export const ORG_OVERVIEW_MAINTAINER_ROLES_RANGE: OrgLensTimeRange = ORG_LENS_DEFAULT_TIME_RANGE;

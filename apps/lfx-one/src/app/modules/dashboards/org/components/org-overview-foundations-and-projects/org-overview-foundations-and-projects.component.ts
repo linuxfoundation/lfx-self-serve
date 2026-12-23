@@ -25,8 +25,9 @@ import {
   ORG_LENS_FOUNDATIONS_INITIAL_STATE,
   ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG,
   ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP,
-  ORG_LF_MAINTAINER_ROLES_LABEL,
-  ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION,
+  ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION,
+  ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION,
+  ORG_OVERVIEW_PROJECT_MAINTAINER_ROLES_DEFINITION,
 } from '@lfx-one/shared/constants';
 import type {
   OrgLensFoundationRow,
@@ -106,8 +107,9 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly columnCount: Signal<number> = computed(() => (this.viewMode.isEmployeeView() ? 3 : 4));
 
   protected readonly commitsDefinition = ORG_COMMITS_DEFINITION;
-  protected readonly maintainerRolesLabel = ORG_LF_MAINTAINER_ROLES_LABEL;
-  protected readonly maintainerRolesDefinition = ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION;
+  protected readonly maintainerRolesDefinition = ORG_OVERVIEW_PROJECT_MAINTAINER_ROLES_DEFINITION;
+  protected readonly contributorsDefinition = ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION;
+  protected readonly collaboratorsDefinition = ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION;
 
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;

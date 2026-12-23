@@ -100,18 +100,18 @@
                     @if (row.projects.length === 0) {
                       <p class="italic text-gray-500 text-sm">No projects from this foundation are currently active for your company.</p>
                     } @else {
-                      <div
-                        class="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500"
-                        [attr.data-testid]="'org-overview-foundations-and-projects-row-' + (row.foundationSlug || row.foundationId) + '-detail-caption'">
-                        Projects Involved ({{ row.projects.length }})
-                      </div>
                       <table class="w-full text-sm">
                         <thead>
                           <tr class="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
-                            <th class="py-2 font-medium">Project</th>
+                            <th
+                              class="py-2 font-medium"
+                              [attr.data-testid]="'org-overview-foundations-and-projects-row-' + (row.foundationSlug || row.foundationId) + '-detail-caption'">
+                              Projects involved ({{ row.projects.length }})
+                            </th>
+                            <th class="py-2 font-medium" data-testid="org-overview-foundations-and-projects-technical-influence-header">Technical influence</th>
                             <th class="py-2 font-medium text-right">
                               <span class="inline-flex items-center justify-end gap-1" data-testid="org-overview-foundations-and-projects-maintainers-header">
-                                {{ maintainerRolesLabel }}
+                                Maintainers
                                 <button
                                   type="button"
                                   class="inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -124,8 +124,36 @@
                                 </button>
                               </span>
                             </th>
-                            <th class="py-2 font-medium text-right">Contributors</th>
-                            <th class="py-2 font-medium text-right">Collaborators</th>
+                            <th class="py-2 font-medium text-right">
+                              <span class="inline-flex items-center justify-end gap-1" data-testid="org-overview-foundations-and-projects-contributors-header">
+                                Contributors
+                                <button
+                                  type="button"
+                                  class="inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                  aria-label="How contributors are counted"
+                                  [pTooltip]="contributorsDefinition"
+                                  tooltipPosition="top"
+                                  tooltipEvent="both"
+                                  data-testid="org-overview-foundations-and-projects-contributors-info">
+                                  <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+                                </button>
+                              </span>
+                            </th>
+                            <th class="py-2 font-medium text-right">
+                              <span class="inline-flex items-center justify-end gap-1" data-testid="org-overview-foundations-and-projects-collaborators-header">
+                                Collaborators
+                                <button
+                                  type="button"
+                                  class="inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                  aria-label="How collaborators are counted"
+                                  [pTooltip]="collaboratorsDefinition"
+                                  tooltipPosition="top"
+                                  tooltipEvent="both"
+                                  data-testid="org-overview-foundations-and-projects-collaborators-info">
+                                  <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+                                </button>
+                              </span>
+                            </th>
                             <th class="py-2 font-medium text-right">
                               <span class="inline-flex items-center justify-end gap-1" data-testid="org-overview-foundations-and-projects-commits-header">
                                 Commits (last 12 months)
@@ -160,25 +188,12 @@
                                 (project.projectSlug && project.projectSlug.length > 0 ? project.projectSlug : project.projectId)
                               ">
                               <td class="py-2">
-                                <span class="inline-flex items-center gap-2">
-                                  @switch (project.influence) {
-                                    @case ('Leading') {
-                                      <span
-                                        class="inline-block w-2 h-2 rounded-full bg-emerald-700"
-                                        [attr.aria-label]="project.influence + ' influence'"></span>
-                                    }
-                                    @case ('Contributing') {
-                                      <span class="inline-block w-2 h-2 rounded-full bg-blue-500" [attr.aria-label]="project.influence + ' influence'"></span>
-                                    }
-                                    @case ('Participating') {
-                                      <span class="inline-block w-2 h-2 rounded-full bg-amber-500" [attr.aria-label]="project.influence + ' influence'"></span>
-                                    }
-                                    @default {
-                                      <span class="inline-block w-2 h-2 rounded-full bg-gray-400" [attr.aria-label]="project.influence + ' influence'"></span>
-                                    }
-                                  }
-                                  <span class="text-gray-900">{{ project.projectName }}</span>
-                                </span>
+                                <span class="text-gray-900">{{ project.projectName }}</span>
+                              </td>
+                              <td
+                                class="py-2 text-gray-700"
+                                [attr.data-testid]="'org-overview-foundations-and-projects-project-' + project.projectId + '-technical-influence'">
+                                {{ project.technicalInfluence }}
                               </td>
                               <!-- LF maintainer roles only: a non-LF project, or roles that are unavailable (null), show a dash, not a misleading zero. -->
                               <td

@@ -36,6 +36,7 @@ function projectRow(projectId: string, isLf: boolean): Record<string, unknown> {
     PROJECT_NAME: projectId,
     PROJECT_IS_LF_PROJECT: isLf,
     PROJECT_INFLUENCE_MAX_BUCKET: 'Leading',
+    PROJECT_TECHNICAL_INFLUENCE: 'Participating',
   };
 }
 

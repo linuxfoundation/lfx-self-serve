@@ -57,7 +57,18 @@ const ALLOWED = {
     'meetingsThisWeek',
     'projects',
   ],
-  project: ['projectId', 'projectSlug', 'projectName', 'isLfProject', 'influence', 'maintainers', 'contributors', 'collaborators', 'commits'],
+  project: [
+    'projectId',
+    'projectSlug',
+    'projectName',
+    'isLfProject',
+    'technicalInfluence',
+    'influence',
+    'maintainers',
+    'contributors',
+    'collaborators',
+    'commits',
+  ],
 } as const;
 
 /** Every key of every object in `value`, flattened: a person-level key anywhere fails the allow-list. */
@@ -108,6 +119,7 @@ function rawFoundationRow(overrides: Record<string, unknown> = {}) {
     PROJECT_NAME: 'Visible',
     PROJECT_IS_LF_PROJECT: true,
     PROJECT_INFLUENCE_MAX_BUCKET: 'Contributing',
+    PROJECT_TECHNICAL_INFLUENCE: 'Participating',
     PROJECT_CONTRIBUTORS_COUNT: 4,
     PROJECT_COLLABORATORS_COUNT: 2,
     PROJECT_COMMITS_COUNT: 30,

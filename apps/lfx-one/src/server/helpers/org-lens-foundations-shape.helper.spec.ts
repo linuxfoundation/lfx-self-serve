@@ -43,6 +43,7 @@ function raw(overrides: Partial<OrgLensFoundationsRawRow>): OrgLensFoundationsRa
     PROJECT_NAME: 'Project',
     PROJECT_IS_LF_PROJECT: true,
     PROJECT_INFLUENCE_MAX_BUCKET: 'Contributing',
+    PROJECT_TECHNICAL_INFLUENCE: 'Participating',
     PROJECT_CONTRIBUTORS_COUNT: 3,
     PROJECT_COLLABORATORS_COUNT: 1,
     PROJECT_COMMITS_COUNT: 10,
