@@ -450,7 +450,8 @@ export class HealthMetricsOverviewService {
 
   /**
    * The registrations view keys events by foundation id, so the slug resolves through the at-a-glance rollup. The
-   * forecast comes from the row the Events tab reads, so both show the same status.
+   * forecast and its goal come from the row the Events tab reads, so both show the same status; an event with no
+   * forecast row keeps the registrations view's goal.
    */
   private async getUpcomingEvents(req: Request, query: HealthMetricsOverviewQuery): Promise<UpcomingEventRow[]> {
     const sql = `
@@ -464,7 +465,8 @@ export class HealthMetricsOverviewService {
         SELECT
           f.event_id,
           f.event_forecast_registrations_avg AS forecast_avg,
-          f.event_forecast_registrations_high AS forecast_high
+          f.event_forecast_registrations_high AS forecast_high,
+          f.event_registrations_goal AS forecast_goal
         FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
         WHERE f.foundation_slug = ?
           AND f.is_all_projects = TRUE
@@ -477,7 +479,7 @@ export class HealthMetricsOverviewService {
         r.event_end_date,
         NULLIF(TRIM(r.event_city), '') AS event_city,
         r.count_registrations_all_time AS registrations,
-        r.event_registrations_goal AS registrations_goal,
+        COALESCE(fc.forecast_goal, r.event_registrations_goal) AS registrations_goal,
         fc.forecast_avg,
         fc.forecast_high,
         NULLIF(TRIM(r.proposals_comp_score), '') AS proposals_comp_score,

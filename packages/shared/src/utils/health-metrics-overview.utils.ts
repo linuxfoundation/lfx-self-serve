@@ -1333,7 +1333,7 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 /**
  * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events read their forecast
  * against the goal (grey No forecast before there is one) and past ones their share of the goal. An unmeasured count
- * draws a grey bar with no status, so it never reads as missed.
+ * draws a grey bar with no progress, so it never reads as missed; an upcoming one still shows its forecast's status.
  */
 function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
@@ -1360,13 +1360,15 @@ function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolea
     compactValue: compactRegistrations(countLabel, 'Goal:', formatCount(goal)),
   };
   if (event.registrations === null) {
+    // The forecast's verdict needs no count, so an upcoming event keeps it; the progress itself stays unmeasured.
+    const status = isPast ? null : forecastStatusFields(event, goal);
     return {
       ...side,
       widthPct: 0,
       barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.muted,
-      statusLabel: null,
-      gauge: { ...ACCENT_GAUGE, unmeasured: true },
-      lineClass: HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
+      statusLabel: status?.statusLabel ?? null,
+      gauge: { ...(status?.gauge ?? ACCENT_GAUGE), unmeasured: true },
+      lineClass: status ? eventLineClass(status.gauge) : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
     };
   }
 

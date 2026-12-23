@@ -610,6 +610,24 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     });
   });
 
+  it('keeps an upcoming forecast status when the count is unknown, with the progress left unmeasured', () => {
+    const uncounted = {
+      ...events,
+      upcoming: [event({ registrations: null }), event({ eventId: 'e2', registrations: null, forecastAvg: null, forecastHigh: null })],
+    };
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, uncounted, 'YTD');
+
+    expect(view.rows[0].registrations).toMatchObject({
+      widthPct: 0,
+      barClass: 'bg-gray-300',
+      statusLabel: 'At risk',
+      gauge: { tone: 'level', level: 'mid', unmeasured: true },
+      lineClass: 'border-l-amber-400',
+    });
+    expect(view.rows[1].registrations).toMatchObject({ statusLabel: 'No forecast', gauge: { tone: 'muted', unmeasured: true } });
+    expect(view.legend.map((item) => item.label)).toContain('No forecast');
+  });
+
   it('reads an upcoming event with a goal but no forecast yet as No forecast, grey, and adds it to the legend', () => {
     const unforecast = { ...events, upcoming: [event({ forecastAvg: null, forecastHigh: null })] };
     const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, unforecast, 'YTD');
