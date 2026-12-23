@@ -4,6 +4,7 @@
 import {
   DEFAULT_ORG_SCOPE,
   DEFAULT_ORG_TEAM_MEMBERS,
+  NATS_CONFIG,
   ORG_PEOPLE_DIRECTORY_CACHE_ROW_KEYS,
   ORG_UNRANGED_ROSTER_FILTERS,
   VALKEY_CACHE,
@@ -47,9 +48,6 @@ import { OrgLensPeopleService } from './org-lens-people.service';
 import { toStoredRow, toWireResponse } from './org-people-wire.mapper';
 import { OrgPeopleKeyContactsService } from './org-people-key-contacts.service';
 import { withPerUserCache } from './valkey.service';
-
-// Bounds the concurrent auth-service lookups a single directory build makes.
-const EMAIL_LOOKUP_CONCURRENCY = 10;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -604,9 +602,9 @@ export class OrgPeopleDirectoryService {
     const listedOwners = OrgPeopleDirectoryService.listedOwnersByEmail(byKey, companyEmails);
     const owners = new Map<string, OrgAllEmployeeRowInternal>();
 
-    for (let start = 0; start < candidates.length; start += EMAIL_LOOKUP_CONCURRENCY) {
+    for (let start = 0; start < candidates.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
       const outcomes = await Promise.all(
-        candidates.slice(start, start + EMAIL_LOOKUP_CONCURRENCY).map(async (key) => {
+        candidates.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY).map(async (key) => {
           const email = key.slice('email:'.length);
           const lookup = await this.emailService.lookupUsernameByEmail(req, email);
           if (lookup.status === 'failed') return lookup.status;
@@ -620,7 +618,7 @@ export class OrgPeopleDirectoryService {
       if (outcomes.every((status) => status === 'failed')) {
         logger.warning(req, 'get_org_people_directory', 'Every account lookup in a batch failed; leaving the remaining rows unmerged', {
           candidates: candidates.length,
-          attempted: Math.min(start + EMAIL_LOOKUP_CONCURRENCY, candidates.length),
+          attempted: Math.min(start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY, candidates.length),
         });
         break;
       }

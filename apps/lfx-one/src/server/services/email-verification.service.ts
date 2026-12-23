@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NATS_CONFIG } from '@lfx-one/shared/constants';
+import { AUTH_SERVICE_USER_NOT_FOUND_MESSAGES, NATS_CONFIG } from '@lfx-one/shared/constants';
 import { NatsSubjects } from '@lfx-one/shared/enums';
 import {
   AddAliasNatsResponse,
@@ -20,9 +20,6 @@ import { Request } from 'express';
 import { AuthenticationError, MicroserviceError } from '../errors';
 import { logger } from './logger.service';
 import { NatsService } from './nats.service';
-
-// Auth-service sends misses and provider errors in one envelope with no error code, so only these exact messages are a miss.
-const USER_NOT_FOUND_MESSAGES: ReadonlySet<unknown> = new Set(['user not found', 'not found', 'user not found by criteria']);
 
 /**
  * Service for email identity verification via NATS
@@ -215,8 +212,8 @@ export class EmailVerificationService {
         const parsed = JSON.parse(reply);
         if (typeof parsed === 'string') {
           reply = parsed.trim();
-        } else if (typeof parsed === 'object' && parsed !== null && (parsed.success === false || parsed.error)) {
-          if (USER_NOT_FOUND_MESSAGES.has(parsed.error)) return { status: 'not_found' };
+        } else if (typeof parsed === 'object') {
+          if (AUTH_SERVICE_USER_NOT_FOUND_MESSAGES.has(parsed?.error)) return { status: 'not_found' };
           logger.warning(req, 'lookup_username_by_email', 'Email lookup returned an error');
           return { status: 'failed' };
         }

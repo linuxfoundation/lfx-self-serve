@@ -125,6 +125,7 @@ vi.mock('@lfx-one/shared/interfaces', () => ({}));
 // The stored column list is re-exported from its REAL module, so the guard and round-trip tests run
 // against the writer's actual contract rather than a copy that could silently drift from it.
 vi.mock('@lfx-one/shared/constants', async () => ({
+  ...(await vi.importActual<object>('@lfx-one/shared/constants/api.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-lens-cache.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-commit-filters.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-people.constants')),
