@@ -27,7 +27,7 @@ function foundation(overrides: Partial<OrgLensFoundationRow>): OrgLensFoundation
     membershipTierDisplayName: 'Gold Member',
     projectCount: 0,
     badges: { orgRole: null, votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 0.5 },
-    governanceSeats: { boardMember: true, committeeMember: false },
+    governanceSeats: { boardMember: true, committeeMember: false, tacTocMember: false },
     projects: [],
     ...overrides,
   } as OrgLensFoundationRow;

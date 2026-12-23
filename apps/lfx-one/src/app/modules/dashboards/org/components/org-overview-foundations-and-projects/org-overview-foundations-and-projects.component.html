@@ -63,20 +63,7 @@
                 <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-board-member-header">Board Member</th>
                 <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-committee-member-header">Committee Member</th>
               } @else {
-                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-company-role-header">
-                  <span class="inline-flex items-center gap-2">
-                    Company Role
-                    @if (!membershipAvailable()) {
-                      <lfx-tag
-                        [value]="membershipUnavailableTag"
-                        [tooltip]="membershipUnavailableTooltip"
-                        [outlined]="true"
-                        [rounded]="true"
-                        styleClass="normal-case tracking-normal"
-                        data-testid="org-overview-foundations-and-projects-company-role-not-available" />
-                    }
-                  </span>
-                </th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-governance-header">Governance</th>
                 <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-voting-status-header">
                   <span class="inline-flex items-center gap-2">
                     Voting Status

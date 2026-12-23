@@ -239,7 +239,7 @@ export const rollUpFoundationsAndProjects = (organization: OrgLensRowOrganizatio
       membershipTierDisplayName: 'Gold',
       projectCount: 1,
       badges: { orgRole: 'Member', votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 1 },
-      governanceSeats: { boardMember: false, committeeMember: false },
+      governanceSeats: { boardMember: false, committeeMember: false, tacTocMember: false },
       projects: [],
     },
   ],

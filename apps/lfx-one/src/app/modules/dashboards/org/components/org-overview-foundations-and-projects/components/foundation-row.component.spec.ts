@@ -21,7 +21,7 @@ const row = (rowKind: OrgLensFoundationRow['rowKind'] = 'member'): OrgLensFounda
   membershipTierDisplayName: null,
   projectCount: 2,
   badges: { orgRole: 'Member', votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 0.5 },
-  governanceSeats: { boardMember: true, committeeMember: false },
+  governanceSeats: { boardMember: true, committeeMember: false, tacTocMember: false },
   projects: [],
 });
 
@@ -130,20 +130,34 @@ describe('FoundationRowComponent all employee view columns', () => {
   const text = (host: HTMLElement, suffix: string): string | undefined => host.querySelector(`[data-testid$="-${suffix}"]`)?.textContent?.trim();
 
   it('shows Board member and Committee member as Yes or No, and no role, voting or governance badges', async () => {
-    const host = await render(true, { boardMember: true, committeeMember: false });
+    const host = await render(true, { boardMember: true, committeeMember: false, tacTocMember: true });
 
     expect(text(host, 'board-member')).toBe('Yes');
     expect(text(host, 'committee-member')).toBe('No');
-    expect(host.querySelector('[data-testid$="-badge-orgRole"]')).toBeNull();
+    expect(host.querySelector('[data-testid$="-governance"]')).toBeNull();
     expect(host.querySelector('[data-testid$="-badge-votingStatus"]')).toBeNull();
     expect(host.querySelector('[data-testid$="-badge-governanceParticipation"]')).toBeNull();
   });
 
-  it('keeps the role, voting and governance badges outside the all employee view', async () => {
-    const host = await render(false, { boardMember: true, committeeMember: true });
+  it('keeps the governance, voting and participation badges outside the all employee view', async () => {
+    const host = await render(false, { boardMember: true, committeeMember: true, tacTocMember: false });
 
-    expect(host.querySelector('[data-testid$="-badge-orgRole"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid$="-governance"]')).not.toBeNull();
     expect(host.querySelector('[data-testid$="-board-member"]')).toBeNull();
+  });
+
+  it.each([
+    [true, false, 'Board member'],
+    [false, true, 'TAC/TOC member'],
+    [true, true, 'Board member|TAC/TOC member'],
+    [false, false, '—'],
+  ])('Governance column with board %s and TAC/TOC %s shows %s', async (boardMember, tacTocMember, expected) => {
+    // A committee seat alone is not a TAC or TOC seat, so it never adds a tag.
+    const host = await render(false, { boardMember, committeeMember: true, tacTocMember });
+    const cell = host.querySelector('[data-testid$="-governance"]') as HTMLElement;
+    const tags = Array.from(cell.querySelectorAll('span')).map((span) => span.textContent?.trim());
+
+    expect(tags.join('|')).toBe(expected);
   });
 });
 
@@ -162,22 +176,21 @@ describe('FoundationRowComponent membership not known (a company with no linked 
   };
   const unknown = { orgRole: null, votingStatus: null, governanceParticipation: 'Partial', governanceAttendancePct: 0.5 } as const;
 
-  it('never says "Non-member": the subtitle is the "Not available" tag, and Company Role and Voting Status show the default dash', async () => {
+  it('never says "Non-member": the subtitle is the "Not available" tag, and Voting Status shows the default dash', async () => {
     const el = await render('lf_membership_unknown', unknown);
 
     expect(el.textContent).not.toMatch(/non-member/i);
     expect(el.querySelector('[data-testid$="-membership-not-available"]')?.textContent?.trim()).toBe('Not available');
     expect(el.querySelector('[data-testid$="-tier-ribbon"]')).toBeNull();
-    expect(el.querySelector('[data-testid$="-badge-orgRole"]')?.textContent?.trim()).toBe('—');
     expect(el.querySelector('[data-testid$="-badge-votingStatus"]')?.textContent?.trim()).toBe('—');
     expect(el.querySelector('[data-testid$="-badge-governanceParticipation"]')?.textContent?.trim()).toBe('Partial');
   });
 
   it('leaves an account row exactly as it was: its tier ribbon and its own badges', async () => {
-    const el = await render('non_member', { orgRole: 'Non-Member', votingStatus: '—' });
+    const el = await render('non_member', { votingStatus: '—' });
 
     expect(el.querySelector('[data-testid$="-membership-not-available"]')).toBeNull();
     expect(el.querySelector('[data-testid$="-tier-ribbon"]')?.textContent).toContain('Non-member');
-    expect(el.querySelector('[data-testid$="-badge-orgRole"]')?.textContent?.trim()).toBe('Non-Member');
+    expect(el.querySelector('[data-testid$="-badge-boardMember"]')?.textContent?.trim()).toBe('Board member');
   });
 });

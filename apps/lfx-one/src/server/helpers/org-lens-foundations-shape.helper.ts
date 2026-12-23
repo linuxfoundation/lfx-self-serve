@@ -34,7 +34,8 @@ export function shapeOrgLensFoundationsResponse(
   companyKey: string,
   rawRows: OrgLensFoundationsRawRow[],
   maintainerRoles: ReadonlyMap<string, number> | null,
-  membership: OrgLensMembershipAvailability
+  membership: OrgLensMembershipAvailability,
+  tacTocFoundationIds: ReadonlySet<string>
 ): OrgLensFoundationsAndProjectsResponse {
   const accountName = rawRows[0].ACCOUNT_NAME ?? 'Unknown Account';
 
@@ -87,6 +88,7 @@ export function shapeOrgLensFoundationsResponse(
         governanceSeats: {
           boardMember: (raw.BOARD_MEMBER_SEAT_COUNT ?? 0) > 0,
           committeeMember: (raw.COMMITTEE_MEMBER_SEAT_COUNT ?? 0) > 0,
+          tacTocMember: tacTocFoundationIds.has(raw.FOUNDATION_ID),
         },
         meetingsThisWeek: toMeetingCounts(raw, raw.ROW_KIND !== 'outside_lf'),
         projects: [],
