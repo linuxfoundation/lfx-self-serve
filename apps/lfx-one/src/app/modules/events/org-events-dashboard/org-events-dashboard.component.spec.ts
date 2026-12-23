@@ -109,7 +109,10 @@ async function render(
       { provide: EventsService, useValue: eventsService },
       MessageService,
       { provide: IntercomService, useValue: { show: vi.fn() } },
-      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+      {
+        provide: OrgRoleGrantsService,
+        useValue: { correlationId: signal(null), loaded: signal(false), loadedAtMs: signal(null), editorSet: signal(new Set<string>()) },
+      },
       {
         provide: OrgLensEmptyStateService,
         useValue: {

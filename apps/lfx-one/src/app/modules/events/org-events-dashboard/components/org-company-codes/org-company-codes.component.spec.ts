@@ -8,7 +8,7 @@ import type { OrgCompanyCodeList, OrgCompanyCodeRow } from '@lfx-one/shared/inte
 import { EventsService } from '@services/events.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgCompanyCodesComponent } from './org-company-codes.component';
@@ -183,9 +183,27 @@ describe('OrgCompanyCodesComponent', () => {
     await click('org-company-codes-copy-code');
 
     const manual = find('org-company-codes-manual')!;
-    expect(manual.textContent).toContain(SECRET);
+    expect((manual as HTMLInputElement).value).toBe(SECRET);
+    expect((manual as HTMLInputElement).readOnly).toBe(true);
+    expect(manual.getAttribute('aria-label')).toContain('Example Summit 2027');
     expect(manual.getAttribute('data-dd-privacy')).toBe('hidden');
     expect(manual.getAttribute('data-dd-action-name')).toBe('Company code value');
+  });
+
+  it('never writes a late answer for the company left behind', async () => {
+    const late = new Subject<{ code: string }>();
+    const { find, fixture, events } = await render();
+    events.getOrgCompanyCode.mockReturnValueOnce(late);
+    find('org-company-codes-copy-code')!.querySelector('button')!.click();
+
+    fixture.componentRef.setInput('orgUid', '0014100000BetaAAAA');
+    await fixture.whenStable();
+    late.next({ code: SECRET });
+    late.complete();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(find('org-company-codes-manual')).toBeNull();
   });
 
   it('drops a shown code when the company changes', async () => {

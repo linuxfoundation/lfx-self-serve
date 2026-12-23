@@ -3,7 +3,7 @@
 
 import { CurrencyPipe, DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
@@ -51,9 +51,13 @@ export class OrgCompanyCodesComponent {
   protected readonly copied = signal<{ uid: string; kind: OrgCompanyCodeCopyKind } | null>(null);
   protected readonly failure = signal<{ uid: string; message: string; manual?: string } | null>(null);
   private readonly retry$ = new Subject<void>();
+  /** Moves on whenever the rows on screen stop being the ones a copy was started from. */
+  private generation = 0;
 
   public constructor() {
     if (!isPlatformBrowser(this.platformId)) return;
+
+    inject(DestroyRef).onDestroy(() => this.generation++);
 
     const offered = computed(() => this.flagOn() && this.canEdit());
     combineLatest([toObservable(this.orgUid), toObservable(offered)])
@@ -88,6 +92,10 @@ export class OrgCompanyCodesComponent {
       .subscribe((state) => this.state.set(state));
   }
 
+  protected selectAll(event: FocusEvent): void {
+    (event.target as HTMLInputElement).select();
+  }
+
   protected reload(): void {
     this.retry$.next();
   }
@@ -100,9 +108,14 @@ export class OrgCompanyCodesComponent {
     if (!isPlatformBrowser(this.platformId) || this.busy()) return;
     const orgUid = this.orgUid();
     this.clear();
+    const generation = this.generation;
     this.busy.set({ uid: row.uid, kind });
 
-    const text = firstValueFrom(this.eventsService.getOrgCompanyCode(orgUid, row.uid)).then(({ code }) => this.textFor(row, kind, code));
+    // A superseded copy rejects, so a late answer never reaches the clipboard over a newer one.
+    const text = firstValueFrom(this.eventsService.getOrgCompanyCode(orgUid, row.uid)).then(({ code }) => {
+      if (generation !== this.generation) throw new Error('Superseded copy');
+      return this.textFor(row, kind, code);
+    });
     // Awaited below; this only stops a failed fetch being reported as unhandled while the clipboard is still busy.
     text.catch(() => undefined);
     const written = this.writeDeferred(text);
@@ -112,15 +125,16 @@ export class OrgCompanyCodesComponent {
       value = await text;
     } catch (error) {
       await written;
-      if (orgUid !== this.orgUid()) return;
+      if (generation !== this.generation) return;
       this.busy.set(null);
       this.failure.set({ uid: row.uid, message: this.revealMessage(error) });
       return;
     }
 
-    const done = (await written) || (await this.writeText(value));
+    let done = await written;
+    if (!done && generation === this.generation) done = await this.writeText(value);
     // The company changed while this was on its way: nothing of the old one is shown.
-    if (orgUid !== this.orgUid()) return;
+    if (generation !== this.generation) return;
     this.busy.set(null);
     if (done) {
       this.copied.set({ uid: row.uid, kind });
@@ -161,6 +175,7 @@ export class OrgCompanyCodesComponent {
   }
 
   private clear(): void {
+    this.generation++;
     this.busy.set(null);
     this.copied.set(null);
     this.failure.set(null);

@@ -92,13 +92,16 @@
                         {{ failed.message }}
                       </p>
                       @if (failed.manual) {
-                        <span
-                          class="select-all break-all font-mono text-sm text-gray-900"
+                        <input
+                          type="text"
+                          readonly
+                          class="w-full rounded-md border border-gray-300 px-2 py-1 font-mono text-sm text-gray-900"
+                          [value]="failed.manual"
+                          [attr.aria-label]="'Code or link to copy for ' + row.eventName"
+                          (focus)="selectAll($event)"
                           data-dd-privacy="hidden"
                           data-dd-action-name="Company code value"
-                          data-testid="org-company-codes-manual">
-                          {{ failed.manual }}
-                        </span>
+                          data-testid="org-company-codes-manual" />
                       }
                     }
                   }
