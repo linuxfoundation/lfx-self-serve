@@ -280,15 +280,16 @@ export class EventRegisterComponent {
     const view = this.discountView();
     return view.kind === 'pay_on_cvent' ? view.url : this.paidHandoffUrl();
   });
-  /** The code to take to the event site: shown with Copy wherever the person is sent there, unless the service judged it unusable. */
+  /**
+   * The code to take to the event site, shown with Copy on the form and after a submit that ends there, unless the service judged it unusable.
+   * The "not available in LFX yet" view shows nothing: no setup said this person has discount codes on.
+   */
   protected readonly siteCode = computed(() => {
     const view = this.discountView();
-    if (view.kind === 'pay_on_cvent') {
+    if (view.kind === 'pay_on_cvent' || view.kind === 'message') {
       return view.code;
     }
-    const uncheckedWithLink = view.kind === 'message' && !!view.fallbackUrl;
-    const coveredButSentToSite = view.kind === 'free_with_code' && !!this.fallbackUrl();
-    return uncheckedWithLink || coveredButSentToSite ? this.discount.appliedCode() : '';
+    return view.kind === 'free_with_code' && this.fallbackUrl() ? this.discount.appliedCode() : '';
   });
   /** The Summary card: the chosen ticket, the code that counts towards it and what is left to pay. */
   protected readonly summary = this.initSummary();

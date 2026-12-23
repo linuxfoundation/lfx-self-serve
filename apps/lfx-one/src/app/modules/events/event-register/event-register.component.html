@@ -239,9 +239,9 @@
                     data-testid="event-register-summary-discount-fallback"
                     >Register on the event site</a
                   >
-                  @if (siteCode(); as code) {
-                    <lfx-event-register-copy-code [code]="code" />
-                  }
+                }
+                @if (discount.code) {
+                  <lfx-event-register-copy-code [code]="discount.code" />
                 }
               }
               <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->

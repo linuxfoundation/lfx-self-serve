@@ -1290,6 +1290,23 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-discount-copy')).not.toBeNull();
     });
 
+    it('keeps the code with Copy beside Continue on Cvent when the check is rate limited', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '12' } });
+      expect(text('event-register-discount-code')).toBe('ACME');
+      lastStep();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+      expect(text('event-register-discount-code')).toBe('ACME');
+    });
+
+    it('offers no copy of a code the service refuses outright', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      expect(element('event-register-discount-copy')).toBeNull();
+      lastStep();
+      expect(element('event-register-discount-copy')).toBeNull();
+    });
+
     it('keeps the code with Copy when a submit sends the person to the event site', async () => {
       const page = await openPaid({ code: 'acme' });
       await answer(free);

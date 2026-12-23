@@ -54,8 +54,9 @@
         <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-discount-fallback"
           >Register on the event site</a
         >
-        <!-- The check could not run, so the code is unjudged: it can still be taken to the event site. -->
-        <lfx-event-register-copy-code [code]="discount.appliedCode()" />
+      }
+      @if (state.code) {
+        <lfx-event-register-copy-code [code]="state.code" />
       }
     }
   }
