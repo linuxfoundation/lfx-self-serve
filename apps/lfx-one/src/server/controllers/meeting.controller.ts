@@ -1087,28 +1087,29 @@ export class MeetingController {
       // Tell the organizer which guests landed without their group. Only guests that were actually
       // added count: a failed row is already reported in `failures`. `results` is index-aligned with
       // the registrants that were sent, and `withoutGroup` carries that same index.
-      const guestsWithoutGroup: GuestWithoutGroup[] = withoutGroup
-        .filter((guest) => results[guest.index]?.status === 'fulfilled')
-        .map((guest) => ({
-          email: guest.email,
-          committee_uid: guest.committee_uid,
-          ...(guest.committee_name ? { committee_name: guest.committee_name } : {}),
-        }));
+      const addedWithoutGroup = withoutGroup.filter((guest) => results[guest.index]?.status === 'fulfilled');
+      const guestsWithoutGroup: GuestWithoutGroup[] = addedWithoutGroup.map((guest) => ({
+        email: guest.email,
+        committee_uid: guest.committee_uid,
+        ...(guest.committee_name ? { committee_name: guest.committee_name } : {}),
+      }));
 
-      if (guestsWithoutGroup.length > 0) {
+      if (addedWithoutGroup.length > 0) {
         batchResponse.without_group = guestsWithoutGroup;
 
         // One stable message per occurrence so the count of affected meetings can be read straight off
-        // the logs. Group UIDs are logged only where the server confirmed them (the lookup answered
-        // "no v1 counterpart"); a `not_in_meeting` UID is unvalidated client content, so it is counted.
-        const confirmedGroupUids = [...new Set(withoutGroup.filter((g) => g.reason === 'no_v1_mapping').map((g) => g.committee_uid))];
+        // the logs. Every field comes from `addedWithoutGroup`, so a guest whose add failed (and the group
+        // only they picked) never shows up here. Group UIDs are logged only where the server confirmed them
+        // (the lookup answered "no v1 counterpart"); a `not_in_meeting` UID is unvalidated client content,
+        // so it is counted.
+        const noV1Mapping = addedWithoutGroup.filter((guest) => guest.reason === 'no_v1_mapping');
         logger.warning(req, 'add_meeting_registrants', 'Guests added without their group', {
           meeting_id: uid,
           project_uid: meetingCommittees.projectUid,
-          guest_count: guestsWithoutGroup.length,
-          no_v1_mapping_count: withoutGroup.filter((g) => g.reason === 'no_v1_mapping').length,
-          not_in_meeting_count: withoutGroup.filter((g) => g.reason === 'not_in_meeting').length,
-          group_uids: confirmedGroupUids,
+          guest_count: addedWithoutGroup.length,
+          no_v1_mapping_count: noV1Mapping.length,
+          not_in_meeting_count: addedWithoutGroup.length - noV1Mapping.length,
+          group_uids: [...new Set(noV1Mapping.map((guest) => guest.committee_uid))],
         });
       }
 

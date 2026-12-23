@@ -190,6 +190,7 @@ describe('MeetingComposerFormService — submit generation guard', () => {
         severity: 'warn',
         summary: 'Guests not linked to their group',
         detail: expect.stringContaining('Security WG: guest@example.com'),
+        styleClass: 'dd-privacy-mask',
       })
     );
     expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining('could not be saved') }));

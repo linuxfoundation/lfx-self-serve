@@ -3130,13 +3130,14 @@ export class MeetingComposerFormService {
    * Tells the organizer which guests were added without the group they were picked from (PCC-1745).
    * @description Runs ahead of the failure reporters' early return, because a save where every guest was added
    * has no failures to report yet still needs this notice. It names guests and groups only, not the form, so
-   * it is the same for a save whose composer has since moved on.
+   * it is the same for a save whose composer has since moved on. The text carries guest emails, so the toast is
+   * masked from Session Replay like the other guest toasts.
    */
   private reportGuestsWithoutGroup(registrants: MeetingRegistrantOperationResult[]): void {
     const detail = describeGuestsWithoutGroup(registrants.flatMap((result) => result.withoutGroup ?? []));
 
     if (detail) {
-      this.messageService.add({ severity: 'warn', summary: 'Guests not linked to their group', detail, life: 10000 });
+      this.messageService.add({ severity: 'warn', summary: 'Guests not linked to their group', detail, life: 10000, styleClass: 'dd-privacy-mask' });
     }
   }
 

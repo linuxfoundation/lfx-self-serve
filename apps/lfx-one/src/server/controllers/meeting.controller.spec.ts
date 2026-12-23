@@ -567,6 +567,36 @@ describe('MeetingController', () => {
         );
       });
 
+      it('builds the log from the guests that were added, not the ones whose add failed', async () => {
+        meetingSvc.getMeetingById.mockResolvedValue({
+          project_uid: 'proj-1',
+          committees: [
+            { uid: V2_COMMITTEE_UID, name: 'Security WG' },
+            { uid: 'cmte-v2-other', name: 'Other WG' },
+          ],
+        });
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID, 'cmte-v2-other']) });
+        meetingSvc.addMeetingRegistrant.mockImplementation((_req: Request, registrant: { email: string }) =>
+          registrant.email === 'a@example.com' ? Promise.reject(new Error('duplicate')) : Promise.resolve(registrant)
+        );
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: 'cmte-v2-other' },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'c@example.com', committee_uid: 'cmte-v2-not-on-meeting' },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, buildRes(), next);
+
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({ guest_count: 2, no_v1_mapping_count: 1, not_in_meeting_count: 1, group_uids: [V2_COMMITTEE_UID] })
+        );
+      });
+
       it('leaves without_group off when every group guest kept their group, and for a null committee_uid', async () => {
         resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map([[V2_COMMITTEE_UID, V1_COMMITTEE_SFID]]), confirmedUnresolved: new Set() });
         const res = buildRes();

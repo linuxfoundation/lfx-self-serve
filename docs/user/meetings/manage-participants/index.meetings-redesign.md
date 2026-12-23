@@ -60,6 +60,8 @@ The menu lists only the groups you can manage. If you see "Only groups you can m
 
 Guests added through a group show **via {group name}** under their name, so you can tell them apart from people you added directly.
 
+If a group can't be linked to the meeting when you save, its guests are still invited, but as direct guests. A **Guests not linked to their group** warning names the guests and the group. They receive the invitation but won't show under the group.
+
 If a group's members fail to load, a notice explains that they haven't been added as guests. Try again before you save.
 
 #### What happens when someone leaves a group
