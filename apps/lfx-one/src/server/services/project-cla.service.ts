@@ -1078,6 +1078,16 @@ export class ProjectClaService {
     return Buffer.from(`\ufeff${csv}`, 'utf8');
   }
 
+  public async requireLfStaff(req: Request, operation: string): Promise<void> {
+    if (!(await this.projectClaAccessService.isLfStaff(req))) {
+      throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
+      });
+    }
+  }
+
   private async fetchCclaContributorPage(
     req: Request,
     operation: string,
@@ -1110,16 +1120,6 @@ export class ProjectClaService {
       });
     }
     return upstream;
-  }
-
-  public async requireLfStaff(req: Request, operation: string): Promise<void> {
-    if (!(await this.projectClaAccessService.isLfStaff(req))) {
-      throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
-        operation,
-        service: SERVICE,
-        clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
-      });
-    }
   }
 
   private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
