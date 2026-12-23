@@ -183,6 +183,7 @@ import {
   UserInfo,
   WebActivitiesSummaryResponse,
   WebActivityDomainDetail,
+  DirectoryLookupOptions,
 } from '@lfx-one/shared/interfaces';
 import type {
   AccessCheckRequest,
@@ -1334,13 +1335,14 @@ export class ProjectService {
    * @throws ResourceNotFoundError only for an explicit directory miss
    * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
-  public async resolveEmailToUsername(req: Request, email: string): Promise<string> {
+  public async resolveEmailToUsername(req: Request, email: string, options: DirectoryLookupOptions = {}): Promise<string> {
+    const log = this.directoryLog(options);
     const codec = this.natsService.getCodec();
 
     // Normalize email input
     const normalizedEmail = email.trim().toLowerCase();
 
-    const startTime = logger.startOperation(req, 'resolve_email_to_username', { email: maskEmailForLogs(normalizedEmail) });
+    const startTime = log.startOperation(req, 'resolve_email_to_username', { email: maskEmailForLogs(normalizedEmail) });
 
     try {
       const response = await this.natsService.request(NatsSubjects.EMAIL_TO_USERNAME, codec.encode(normalizedEmail), { timeout: NATS_CONFIG.REQUEST_TIMEOUT });
@@ -1361,7 +1363,7 @@ export class ProjectService {
               path: '/nats/email-to-username',
             });
           }
-          logger.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
+          log.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
             email: maskEmailForLogs(normalizedEmail),
           });
 
@@ -1401,7 +1403,7 @@ export class ProjectService {
       username = username.trim();
 
       if (!username || username === '') {
-        logger.warning(req, 'resolve_email_to_username', 'Empty username returned from NATS', {
+        log.warning(req, 'resolve_email_to_username', 'Empty username returned from NATS', {
           email: maskEmailForLogs(normalizedEmail),
         });
 
@@ -1414,7 +1416,7 @@ export class ProjectService {
         });
       }
 
-      logger.success(req, 'resolve_email_to_username', startTime, {
+      log.success(req, 'resolve_email_to_username', startTime, {
         email: maskEmailForLogs(normalizedEmail),
         username: maskIdentifierForLogs(username),
       });
@@ -1459,8 +1461,10 @@ export class ProjectService {
   /** Directory lookup with structured names for callers that prefill separate name fields. */
   public async getUserInfoWithNameParts(
     req: Request,
-    usernameOrEmail: string
+    usernameOrEmail: string,
+    options: DirectoryLookupOptions = {}
   ): Promise<{ name: string; email: string; username: string; avatar?: string } & OidcNameParts> {
+    const log = this.directoryLog(options);
     const codec = this.natsService.getCodec();
 
     // For emails, resolve to username for the NATS lookup
@@ -1470,14 +1474,14 @@ export class ProjectService {
 
     if (usernameOrEmail.includes('@')) {
       originalEmail = usernameOrEmail;
-      usernameForLookup = await this.resolveEmailToUsername(req, usernameOrEmail);
-      logger.debug(req, 'get_user_info', 'Email resolved to username', {
+      usernameForLookup = await this.resolveEmailToUsername(req, usernameOrEmail, options);
+      log.debug(req, 'get_user_info', 'Email resolved to username', {
         email: maskEmailForLogs(originalEmail),
         resolved_username: maskIdentifierForLogs(usernameForLookup),
       });
     }
 
-    const startTime = logger.startOperation(req, 'get_user_info', { username: maskIdentifierForLogs(usernameForLookup) });
+    const startTime = log.startOperation(req, 'get_user_info', { username: maskIdentifierForLogs(usernameForLookup) });
 
     try {
       const response = await this.natsService.request(NatsSubjects.USER_METADATA_READ, codec.encode(usernameForLookup), {
@@ -1507,7 +1511,7 @@ export class ProjectService {
             path: '/nats/user-metadata-read',
           });
         }
-        logger.warning(req, 'get_user_info', 'User metadata not found via NATS', {
+        log.warning(req, 'get_user_info', 'User metadata not found via NATS', {
           username: maskIdentifierForLogs(usernameForLookup),
         });
 
@@ -1542,7 +1546,7 @@ export class ProjectService {
         result.avatar = userData.picture;
       }
 
-      logger.success(req, 'get_user_info', startTime, { username: maskIdentifierForLogs(usernameForLookup) });
+      log.success(req, 'get_user_info', startTime, { username: maskIdentifierForLogs(usernameForLookup) });
 
       return result;
     } catch (error) {
@@ -9936,5 +9940,10 @@ export class ProjectService {
       parent_uid: file.folder_uid,
       project_uid: file.project_uid,
     };
+  }
+
+  /** The request logger, or a no-op for bulk callers that may log counts only and never one line per person (#7154). */
+  private directoryLog({ quiet }: DirectoryLookupOptions): Pick<typeof logger, 'startOperation' | 'success' | 'warning' | 'debug'> {
+    return quiet ? { startOperation: () => Date.now(), success: () => undefined, warning: () => undefined, debug: () => undefined } : logger;
   }
 }

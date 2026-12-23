@@ -1,10 +1,10 @@
 ---
 title: Manage Groups
-description: How to view a group's tabs, edit a group, manage members and applications, import members from a CSV, and delete a group.
+description: How to view a group's tabs, edit a group, manage members and applications, import members from a CSV or a pasted email list, and delete a group.
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-12-17
+last_updated: 2026-12-23
 intercom_collection: Committees
 ---
 
@@ -55,6 +55,8 @@ To change only the name, type, parent, join mode, features, or chat channel, you
 
 1. Open the group and go to the **Members** tab.
 2. Select **Add Member**, then find people or type their emails. **Find people** searches people already in groups you can see, by name, LF username or email. If you manage the group, entering someone's full primary or verified email also finds their LF account, even when they're in no group you can see; the result shows the **LF Account** label. If you've already picked that account from search, a result for another email on the same account shows **Added** while the first address is still in the list. A partial address or a name only searches groups you can see. A result that isn't linked to an LF account says **Not linked to an LF account**, and adding it creates a member who isn't linked to any LF account; to link one, add them by their account email instead. When nothing matches, the search says so and reminds you that no match doesn't mean the person has no LF account: you can always add or invite them by typing or pasting their email in **Email addresses**. Review each person's **First name** and **Last name** before confirming. Search and meeting imports fill in available names; complete any missing names. Both names are required, must contain more than whitespace, and can be up to 100 characters each. **Add Members** stays unavailable until every person has valid names. If the group has voting, you can also set the new member's **Voting status** when adding them. Voting status dates can still be set from **Edit**. (This applies when you add members directly, not when you send invitations.) For managers, **Add Member** followed by **Import Members** appears on the right of the member filter pills, above search and dropdown filters. On narrower screens, the controls wrap as needed. Members who can only send invitations see **Invite Someone** instead; sending an invitation does not require names. When you add someone directly, a pending invitation to the same email is removed. A pending invitation sent to another verified email on the same LF account is removed too, without showing you that address. If that check can't finish, an **Invitation Check Incomplete** message says so, and you can review the **Pending** tab.
+   When you add people directly, **Send notification email** is selected by default. Clear it to add them without an email.
+
 3. Each row has an actions menu with **Send Message** (opens an email to the member), **Edit** (change role, voting status, or permission), and **Remove** (asks you to confirm).
 
 The roster shows **Name**, **Email** (hidden from visitors), **Company**, and, when the group has voting, **Role** and **Voting Status**. When engagement metrics are turned on for your account, **Meetings** and **Engagement** columns appear for people with access to them. The last column is **Permission**.
@@ -80,7 +82,7 @@ See [Join, Apply to, and Leave a Group](../join-and-leave-a-group/) for what the
 
 ## Import members from a CSV
 
-If you can manage a group's members, you can add many people at once from a CSV file. Import is available on an existing group's **Members** tab, in **Edit Group → Add Members**, and on the **Add Members** step when you create a new group. It does not send invitations or create groups.
+If you can manage a group's members, you can add many people at once from a CSV file. Import is available on an existing group's **Members** tab, in **Edit Group → Add Members**, and on the **Add Members** step when you create a new group. It does not send invitations or create groups. If you only have email addresses, see [Paste emails instead of a CSV](#paste-emails-instead-of-a-csv).
 
 ### Import from the Members tab
 
@@ -90,10 +92,21 @@ If you can manage a group's members, you can add many people at once from a CSV 
 4. Fill in one member per row and save the file as **CSV UTF-8 (comma delimited)**. Column order and capitalization don't matter, and spaces, hyphens and underscores in column names are ignored, so `First Name` matches `first_name` and `E-mail` matches `email`. Columns the import doesn't use are ignored and listed in a notice above the preview.
 5. Select **Choose CSV file**. Nothing is added yet — you see a preview of every row first.
 6. Review the preview. Each row is **Ready**, **Invalid**, or **Skipped**, and invalid rows list their problems. Select a status pill above the table, such as **Invalid (3)**, to show only those rows, or **All** to show every row again. Invalid rows don't block the import: they are skipped and nothing is sent for them. To fix them, select **Download invalid rows** to save a CSV with their original values and an **errors** column describing each problem, or correct your file and choose it again. You can also remove a row from the preview.
-7. Optionally select **Send notification emails to added members**. Notifications are off by default, the same as **Add Member**.
+7. Optionally select **Send notification emails to added members**. Notifications are off by default for imports, unlike **Add Member**.
 8. Select **Add _N_ members**. If the file has invalid rows, the button says how many are skipped, for example **Add 27 members (skip 3 invalid)**. Rows are added in batches, one batch at a time. While the import runs, each row shows **Not yet submitted**, **Adding…**, or **Pending** until it settles. A small spinner beside **Importing members…** shows activity, with an **_X_ of _Y_ processed** count that updates as batch results arrive. Processed rows include added, skipped, and failed outcomes; check each row's status to see whether it was added. During automatic recovery, the spinner and **Importing members…** remain visible, with **Waiting for the service. We'll retry automatically.** beneath them. No action is needed from you; the count stays unchanged until more results are confirmed. A retry run preserves **Outcome unknown** for an unconfirmed earlier attempt until that row is sent again.
 
 Status filters stay available while the import runs and in the results. If the selected status no longer has rows, the table returns to **All** and keeps showing all rows until you select another status.
+
+### Paste emails instead of a CSV
+
+1. Select **Paste emails**, next to **Import Members** on the group's **Members** tab. It's also on the **Add Members** step when you create or edit a group.
+2. Paste up to 1,000 addresses, separated by commas, semicolons, spaces or new lines. `Name <email>` entries keep the name you give. Repeated addresses are listed once, and anything that isn't an email address is reported and left out.
+3. Optionally select **Send notification emails to added members**. Notifications are off by default.
+4. Select **Preview**. LFX fills in first and last names it can find, first from members of groups and meetings you can see, then from the person's LF account. Each name is labeled **Typed**, **Existing record** or **LF account**, so check them before adding anyone.
+5. For rows still missing a name, type the **First name** and **Last name** in the table. A row becomes **Ready** once it has both. Rows left without both names are not added; **Download rows missing names** saves them as a CSV you can fill in and import later.
+6. Select **Add _N_ members** (or **Import _N_ members** while creating or editing a group).
+
+A pasted list can't carry a company, so for groups with voting or a business email requirement use a CSV. Names aren't looked up while impersonating, and members can't be added in bulk then.
 
 ### Keep working while an import runs
 
@@ -119,7 +132,7 @@ Correct the member values, save as **CSV UTF-8 (comma delimited)**, and choose t
 1. When creating a group, select **Create Group** on the **Settings** step to reach **Add Members**. When editing, open **Edit Group** and go to the **Add Members** step.
 2. Select **Import Members** alongside **Invite by email**, **Add with details**, and **Add myself**. To add yourself instead, see [Add Members](../create-committee/#step-4-add-members).
 3. Download the template or choose a CSV file, then review the preview. Required company and voting fields reflect the group's current settings in the form.
-4. Optionally select **Send notification emails to added members**. Notifications are off by default; this choice is retained when you edit staged members or move between steps.
+4. Optionally select **Send notification emails to added members**. Notifications are off by default for imports; this choice is retained when you edit staged members or move between steps.
 5. Select **Import _N_ members**. As on the Members tab, invalid rows are skipped and the button says how many, for example **Import 27 members (skip 3 invalid)**; use **Download invalid rows** to fix them later. The dialog closes and the imported members appear in the editable list with a **New** badge. Nothing has been saved yet; you can edit or remove them before saving.
 6. Select **Done** (when creating) or **Update Group** (when editing) to save the pending member additions along with your other changes. Imported members are saved in batches after your other member changes. If the service asks to slow down, saving pauses and resumes automatically, up to three times. A cooldown longer than two minutes stops automatic recovery. Wait until that cooldown ends before trying again; selecting **Done** or **Update Group** again does not send imported members early. Cancelling the CSV preview, selecting **Skip For Now**, or leaving without saving does not add those members or revoke their invitations. When creating, the group itself has already been saved; only the pending members are discarded.
 

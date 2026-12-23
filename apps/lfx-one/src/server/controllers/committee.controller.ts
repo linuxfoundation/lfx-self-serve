@@ -8,6 +8,7 @@ import {
   COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
   DOCUMENT_UPDATE_TYPES,
   MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
 } from '@lfx-one/shared/constants';
 import { MeetingVisibility } from '@lfx-one/shared/enums';
 import {
@@ -15,6 +16,7 @@ import {
   CommitteeCreateData,
   CommitteeInviteAccountReconcileResponse,
   CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupResponse,
   CommitteeOrganizationReference,
   CommitteeUpdateData,
   CreateCommitteeDocumentRequest,
@@ -41,6 +43,7 @@ import { getStringQueryParam, validateFoundationUidParameter } from '../helpers/
 import { GroupsEngagementStatsService } from '../services/groups-engagement-stats.service';
 import { logger } from '../services/logger.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
+import { CommitteeMemberNameLookupService } from '../services/committee-member-name-lookup.service';
 import { CommitteeService } from '../services/committee.service';
 import { MeetingService } from '../services/meeting.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
@@ -53,6 +56,7 @@ const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export class CommitteeController {
   private committeeService: CommitteeService = new CommitteeService();
   private meetingService: MeetingService = new MeetingService();
+  private committeeMemberNameLookupService: CommitteeMemberNameLookupService = new CommitteeMemberNameLookupService();
   private groupsEngagementStatsService: GroupsEngagementStatsService = new GroupsEngagementStatsService();
 
   /**
@@ -618,6 +622,49 @@ export class CommitteeController {
       logger.success(req, 'lookup_committee_member_account', startTime, { committee_id: id, found: result !== null });
 
       const response: CommitteeMemberAccountLookupResponse = { result };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/members/name-lookup
+   *
+   * Names for a pasted email list (#7154). Only the group's writers may call it. The body is validated before
+   * `assertCommitteeWrite`, which runs before any lookup. Each result carries the address, both names and the
+   * source, nothing else; only counts are logged.
+   */
+  public async lookupCommitteeMemberNames(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'lookup_committee_member_names', { committee_id: id });
+    const invalid = (field: string, message: string): ServiceValidationError =>
+      ServiceValidationError.forField(field, message, { operation: 'lookup_committee_member_names', service: 'committee_controller', path: req.path });
+
+    try {
+      if (!id || !isUuid(id)) {
+        next(invalid('id', 'Committee ID must be a valid UUID'));
+        return;
+      }
+
+      const emails: unknown = req.body?.emails;
+      if (
+        !Array.isArray(emails) ||
+        emails.length === 0 ||
+        emails.length > MEMBER_NAME_LOOKUP_MAX_EMAILS ||
+        !emails.every((email) => typeof email === 'string' && isEmailShape(email))
+      ) {
+        next(invalid('emails', `Provide 1 to ${MEMBER_NAME_LOOKUP_MAX_EMAILS} email addresses`));
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'lookup_committee_member_names');
+
+      const results = await this.committeeMemberNameLookupService.lookupNames(req, emails);
+
+      logger.success(req, 'lookup_committee_member_names', startTime, { committee_id: id, requested: emails.length, found: results.length });
+
+      const response: CommitteeMemberNameLookupResponse = { results };
       res.json(response);
     } catch (error) {
       next(error);

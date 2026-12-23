@@ -2543,7 +2543,7 @@ describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
 
     const row = await new CommitteeService().lookupMemberAccountByEmail(req, '  Ada@Acme-Motors.example ');
 
-    expect(getUserInfoWithNameParts).toHaveBeenCalledWith(req, EMAIL);
+    expect(getUserInfoWithNameParts).toHaveBeenCalledWith(req, EMAIL, {});
     expect(row).toEqual({
       uid: 'ada-lovelace',
       email: EMAIL,

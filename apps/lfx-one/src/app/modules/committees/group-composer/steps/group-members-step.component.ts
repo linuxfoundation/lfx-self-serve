@@ -12,6 +12,7 @@ import type {
   CreateCommitteeMemberRequest,
   GroupMemberRow,
   MemberImportDialogData,
+  MemberImportInputMode,
   StagedCommitteeMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -126,15 +127,16 @@ export class GroupMembersStepComponent {
     });
   }
 
-  protected onImport(): void {
+  protected onImport(inputMode: MemberImportInputMode = 'csv'): void {
     const data: MemberImportDialogData = {
       committee: this.draftCommittee(),
       existingMembers: this.members().map((member) => ({ email: member.email }) as CommitteeMember),
       existingInvites: [],
       collectOnly: true,
+      inputMode,
     };
     const ref = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members',
+      header: inputMode === 'paste' ? 'Add Members from Pasted Emails' : 'Import Members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

@@ -37,7 +37,15 @@ interface PendingBulk {
 function readyRows(count: number, start = 0): MemberImportRow[] {
   return Array.from({ length: count }, (_, i) => {
     const email = `person${start + i}@example.com`;
-    return { rowNumber: start + i + 1, email, normalizedEmail: email, cells: { email }, status: 'ready', issues: [], payload: { email } };
+    return {
+      rowNumber: start + i + 1,
+      email,
+      normalizedEmail: email,
+      cells: { email },
+      status: 'ready',
+      issues: [],
+      payload: { email, first_name: 'First', last_name: 'Last' },
+    };
   });
 }
 
@@ -553,7 +561,10 @@ describe('CommitteeMemberImportService', () => {
         committeeUid: 'group-a',
         committeeName: 'Group group-a',
         skipNotification: false,
-        members: Array.from({ length: count }, (_, index) => ({ payload: { email: `staged${index}@example.com` }, pendingInviteUids: inviteUids(index) })),
+        members: Array.from({ length: count }, (_, index) => ({
+          payload: { email: `staged${index}@example.com`, first_name: 'First', last_name: 'Last' },
+          pendingInviteUids: inviteUids(index),
+        })),
         ...patch,
       };
     }
@@ -595,7 +606,13 @@ describe('CommitteeMemberImportService', () => {
 
     it('passes the notification choice through and carries the created member', () => {
       run(staged(1, { skipNotification: true }));
-      expect(committeeService.bulkCreateCommitteeMembers).toHaveBeenCalledWith('group-a', [{ email: 'staged0@example.com' }], { skipNotification: true });
+      expect(committeeService.bulkCreateCommitteeMembers).toHaveBeenCalledWith(
+        'group-a',
+        [{ email: 'staged0@example.com', first_name: 'First', last_name: 'Last' }],
+        {
+          skipNotification: true,
+        }
+      );
       const member = { uid: 'member-0', email: 'staged0@example.com' } as CommitteeMember;
       pending[0].response.next({
         results: [{ index: 0, email: 'staged0@example.com', status: 'added', retryable: false, member_uid: 'member-0', member }],

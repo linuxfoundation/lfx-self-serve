@@ -4,7 +4,7 @@ description: Frequently asked questions about groups (committees) in LFX Self Se
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, faq, governance, join, leave]
-last_updated: 2026-12-17
+last_updated: 2026-12-23
 intercom_collection: Committees
 ---
 
@@ -52,7 +52,7 @@ What you see depends on your access and the group's settings. Managers and audit
 
 ## How do I add members to a group?
 
-Open the group, go to the **Members** tab, and select **Add Member**. **Find people** searches people in groups you can see, by name, LF username or email; if you manage the group, entering a full primary or verified email also finds that person's LF account. You can always add someone by typing their email, even when the search finds no match. In an Invite Only group, members who aren't managers see **Invite Someone** instead. See [Manage Groups](../manage-committees/#add-or-remove-members).
+Open the group, go to the **Members** tab, and select **Add Member**. **Find people** searches people in groups you can see, by name, LF username or email; if you manage the group, entering a full primary or verified email also finds that person's LF account. You can always add someone by typing their email, even when the search finds no match. **Add Member** sends a notification email by default; clear the checkbox to add people without one. In an Invite Only group, members who aren't managers see **Invite Someone** instead. See [Manage Groups](../manage-committees/#add-or-remove-members).
 
 ## Does adding someone to a group give them a permission?
 
@@ -61,6 +61,8 @@ No. Adding someone to a group makes them a member; it doesn't make them a manage
 ## Can I add many members at once?
 
 Yes. If you can manage the group's members, use **Import Members** on the group's **Members** tab to add up to 500 people from a CSV file, including each person's name, company, role, and voting details. The import adds people directly as members after you review a preview — it does not send invitations, change anyone's permissions, or create groups. You can also select **Import Members** on the **Add Members** step when creating or editing a group; there, members stay pending in the editable list until you select **Done** or **Update Group**. See [Import members from a CSV](../manage-committees/#import-members-from-a-csv).
+
+If you only have email addresses, select **Paste emails**: up to 1,000 at once, with names filled in where LFX can find them and typed in the preview otherwise. See [Paste emails instead of a CSV](../manage-committees/#paste-emails-instead-of-a-csv). Imports and pasted lists send notification emails only if you tick the box.
 
 **Add Member** is quicker for a few people: you can paste email addresses or import a meeting's registrants, then review each person's first and last name. Available search or meeting names are filled in; complete any missing names before adding people. CSV imports also require both names for every new member, including people with an LF Account. Groups that require a company need one person at a time in **Add Member**. Members who can only send invitations see **Invite Someone** instead and cannot import a CSV; invitations still need only an email address.
 

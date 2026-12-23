@@ -17,6 +17,7 @@ import type { CommitteeMember, CommitteeMemberBulkCreateRowResult } from '../int
 import type { MemberImportCells, MemberImportGroupRules, MemberImportRow } from '../interfaces/member-import.interface';
 import { rowsToCsv } from './file.utils';
 import {
+  applyMemberNameLookup,
   buildMemberImportInvalidRowsCsv,
   buildMemberImportPayload,
   classifyMemberImportBulkResult,
@@ -24,8 +25,10 @@ import {
   getMemberImportFieldGuide,
   getMemberImportRetryDelayMs,
   getMemberImportTemplateHeaders,
+  hasMemberNames,
   isMemberImportRowRetryable,
   parseMemberImportCsv,
+  parsePastedMembers,
   prepareMemberImportRows,
   validateMemberImportRow,
 } from './member-import.utils';
@@ -831,5 +834,92 @@ describe('getMemberImportRetryDelayMs', () => {
   it('backs off by pause number without a header', () => {
     expect([0, 1, 2].map((pause) => getMemberImportRetryDelayMs(null, pause, now))).toEqual([...MEMBER_IMPORT_PAUSE_DELAYS_MS]);
     expect(MEMBER_IMPORT_PAUSE_DELAYS_MS).toEqual([15_000, 30_000, 60_000]);
+  });
+});
+
+describe('parsePastedMembers', () => {
+  const address = (name: string): string => `${name}@example.com`;
+
+  it('splits on commas, semicolons, spaces and new lines, lowercasing and de-duplicating', () => {
+    const result = parsePastedMembers(`${address('a')}, ${address('b')};${address('c')} ${address('d')}\n${address('A')}`);
+
+    expect(result.records.map(({ rowNumber, cells }) => [rowNumber, cells.email])).toEqual([
+      [1, address('a')],
+      [2, address('b')],
+      [3, address('c')],
+      [4, address('d')],
+    ]);
+    expect(result.duplicates).toEqual([address('a')]);
+    expect(result.invalid).toEqual([]);
+  });
+
+  it('rejects a dotless domain, which the lookup route would refuse for its whole chunk', () => {
+    expect(parsePastedMembers('user@localhost').invalid).toEqual(['user@localhost']);
+  });
+
+  it('keeps a leading apostrophe that is part of the address, and drops only a surrounding pair', () => {
+    const quoted = `'${address('ops')}`;
+
+    expect(parsePastedMembers(quoted).records[0].cells.email).toBe(quoted);
+    expect(parsePastedMembers(`('${address('ops')}')`).records[0].cells.email).toBe(address('ops'));
+  });
+
+  it('keeps the pasted spelling for the lookup while the address is written lowercased', () => {
+    const [record] = parsePastedMembers(address('ops').toUpperCase()).records;
+
+    expect(record.cells.email).toBe(address('ops'));
+    expect(record.pastedEmail).toBe(address('ops').toUpperCase());
+  });
+
+  it('reports entries that are not addresses', () => {
+    expect(parsePastedMembers(`nobody ${address('a')} x@`).invalid).toEqual(['nobody', 'x@']);
+  });
+
+  it('keeps names from "Name <email>", including a quoted "Last, First"', () => {
+    const result = parsePastedMembers(`Ada Van Example <${address('ada')}>, "Sample, Sam" <${address('sam')}>\nSolo <${address('solo')}>`);
+
+    expect(result.records.map(({ cells, nameSource }) => [cells.first_name, cells.last_name, nameSource])).toEqual([
+      ['Ada', 'Van Example', 'typed'],
+      ['Sam', 'Sample', 'typed'],
+      ['Solo', undefined, 'typed'],
+    ]);
+  });
+
+  it('takes a name from a later repeat when the first occurrence had none', () => {
+    const result = parsePastedMembers(`${address('a')}\nAda Example <${address('a')}>`);
+
+    expect(result.records).toEqual([{ rowNumber: 1, cells: { email: address('a'), first_name: 'Ada', last_name: 'Example' }, nameSource: 'typed' }]);
+  });
+});
+
+describe('applyMemberNameLookup', () => {
+  const email = 'a@example.com';
+  const found = { email, first_name: 'Found', last_name: 'Name', source: 'account' as const };
+
+  it('fills a row without a name and records the source', () => {
+    expect(applyMemberNameLookup([{ rowNumber: 1, cells: { email } }], [found])).toEqual([
+      { rowNumber: 1, cells: { email, first_name: 'Found', last_name: 'Name' }, nameSource: 'account' },
+    ]);
+  });
+
+  it('never replaces a typed name, and only fills what was left blank', () => {
+    const typed = { rowNumber: 1, cells: { email, first_name: 'Typed' }, nameSource: 'typed' as const };
+
+    expect(applyMemberNameLookup([typed], [found])[0]).toEqual({ ...typed, cells: { email, first_name: 'Typed', last_name: 'Name' } });
+  });
+
+  it('ignores a result that lacks either name', () => {
+    const record = { rowNumber: 1, cells: { email } };
+
+    expect(applyMemberNameLookup([record], [{ ...found, last_name: ' ' }])).toEqual([record]);
+  });
+});
+
+describe('hasMemberNames', () => {
+  it('requires both names to be non-blank', () => {
+    expect(hasMemberNames({ first_name: 'A', last_name: 'B' })).toBe(true);
+    expect(hasMemberNames({ first_name: 'A', last_name: ' ' })).toBe(false);
+    expect(hasMemberNames({ first_name: 'A' })).toBe(false);
+    expect(hasMemberNames(null)).toBe(false);
   });
 });
