@@ -1746,6 +1746,16 @@ describe('OrgLensPeopleService person-key company emails', () => {
       expect(rosterRead?.[1]).toEqual([ACCOUNT, '30d', 'all']);
     });
 
+    it('keeps the real part of a name that sits beside a placeholder, and falls back to the email when none is left', async () => {
+      addRangeRow(ACCOUNT, personKey, '30d', false, 'ada', 'Ada [[unknown]]', 'ada@company.example', 3);
+      addRangeRow(ACCOUNT, 'person-placeholder', '30d', false, 'nobody', '[[Unknown]] [unknown]', 'nobody@company.example', 1);
+
+      const { rows } = await service.getAllEmployees(ACCOUNT, '30d', FILTERS);
+
+      expect(rows.find((row) => row.personKey === personKey)).toMatchObject({ name: 'Ada', firstName: 'Ada' });
+      expect(rows.find((row) => row.personKey === 'person-placeholder')?.name).toBe('nobody@company.example');
+    });
+
     it("reads Past 2 years as the warehouse's 730d rows, apart from the other ranges", async () => {
       addRangeRow(ACCOUNT, personKey, '365d', false, 'recent', 'Recent Person', 'recent@company.example', 3);
       addRangeRow(ACCOUNT, personKey, '730d', false, 'recent', 'Recent Person', 'recent@company.example', 7);

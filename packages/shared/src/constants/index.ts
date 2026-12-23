@@ -105,6 +105,7 @@ export * from './org-profile.constants';
 export * from './foundation-projects.constants';
 export * from './marketing-impact.constants';
 export * from './org-people.constants';
+export * from './display-name.constants';
 export * from './org-lens-time-range.constants';
 export * from './org-maintainer-roles.constants';
 export * from './org-contributions.constants';
