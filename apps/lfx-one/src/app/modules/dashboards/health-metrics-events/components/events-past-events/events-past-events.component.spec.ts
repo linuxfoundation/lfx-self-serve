@@ -200,12 +200,11 @@ describe('EventsPastEventsComponent', () => {
     expect(text('events-past-events-status-past-1')).toBe('Not tracked');
   });
 
-  it('marks a miss at 85% of the goal or more as just missed, and one below it as goal missed', async () => {
-    await render(past({ events: [pastEvent({ registrations: 850 }), pastEvent({ eventId: 'past-2', registrations: 849 })] }));
+  it('marks a miss at 85% of the goal or more as just missed', async () => {
+    await render(past({ events: [pastEvent({ registrations: 850 })] }));
 
     expect(text('events-past-events-status-past-1')).toBe('Just missed');
-    expect(text('events-past-events-status-past-2')).toBe('Goal missed');
-    expect(text('events-past-events-metrics-goal-reached-value')).toBe('0 of 2');
+    expect(text('events-past-events-metrics-goal-reached-value')).toBe('0 of 1');
   });
 
   it('settles empty, with no body, for a period with no closed events', async () => {

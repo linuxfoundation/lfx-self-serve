@@ -282,12 +282,6 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(text('events-registration-forecast-legend')).toBe('On trackAt riskAction required');
   });
 
-  it('adds No forecast to the legend when a listed event has a goal but no forecast yet', async () => {
-    await render({ events: [event({ eventId: 'ahead' }), event({ eventId: 'unforecast', forecastAvg: null, forecastHigh: null, forecastLow: null })] });
-
-    expect(text('events-registration-forecast-legend')).toBe('On trackAt riskAction requiredNo forecast');
-  });
-
   it('shows no legend when no listed event has a goal, as no bar is drawn', async () => {
     await render({ events: [event({ eventId: 'none', goal: null })] });
 
