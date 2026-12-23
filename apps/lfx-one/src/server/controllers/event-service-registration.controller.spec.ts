@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const service = vi.hoisted(() => ({
   getPageState: vi.fn(),
   register: vi.fn(),
+  registerOnBehalf: vi.fn(),
   getStatus: vi.fn(),
   cancel: vi.fn(),
   eventSiteUrl: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock('../services/event-service-registration.service', () => ({
   EventServiceRegistrationService: class {
     public getPageState = service.getPageState;
     public register = service.register;
+    public registerOnBehalf = service.registerOnBehalf;
     public getStatus = service.getStatus;
     public cancel = service.cancel;
     public eventSiteUrl = service.eventSiteUrl;
@@ -39,11 +41,14 @@ import { EventServiceRegistrationController } from './event-service-registration
 
 const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
 
-function call(overrides: { params?: Record<string, string>; headers?: Record<string, string>; body?: unknown; impersonating?: boolean } = {}) {
+function call(
+  overrides: { params?: Record<string, string>; headers?: Record<string, string>; body?: unknown; impersonating?: boolean; query?: Record<string, string> } = {}
+) {
   const req = {
     ...(overrides.impersonating ? { impersonationActive: true } : {}),
     oidc: { user: { sub: 'auth0|u' } },
     params: { slug: 'summit', ...(overrides.params ?? {}) },
+    query: overrides.query ?? {},
     body: overrides.body ?? { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [] },
     header: (name: string) => (overrides.headers ?? { 'Idempotency-Key': KEY })[name],
   } as never;
@@ -69,11 +74,11 @@ describe('EventServiceRegistrationController', () => {
       service.getPageState.mockResolvedValue({ kind: 'form', form: {} });
       const on = call();
       await controller.getSetup(on.req, on.res as never, on.next);
-      expect(on.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, discountCodes: true });
+      expect(on.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: true });
       flag.discounts = false;
       const off = call();
       await controller.getSetup(off.req, off.res as never, off.next);
-      expect(off.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, discountCodes: false });
+      expect(off.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: false });
     });
 
     it('proxies a check with the trimmed code and never logs it', async () => {
@@ -313,12 +318,90 @@ describe('EventServiceRegistrationController', () => {
       service.getPageState.mockResolvedValueOnce(form);
       let c = call({ impersonating: true });
       await controller.getSetup(c.req, c.res as never, c.next);
-      expect(c.res.json).toHaveBeenCalledWith({ ...form, discountCodes: true });
+      expect(c.res.json).toHaveBeenCalledWith({ ...form, registerOthers: true, discountCodes: true });
 
       service.getStatus.mockResolvedValueOnce({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
       c = call({ params: { registrationUid: 'r1' } });
       await controller.getStatus(c.req, c.res as never, c.next);
       expect(c.res.json.mock.calls[0][0].confirmation_number).toBe('CONF-1');
+    });
+  });
+
+  describe('register someone else (#7006)', () => {
+    const EMAIL = 'attendee@acme-motors.example';
+    const body = {
+      attendeeEmail: ` ${EMAIL} `,
+      registrationTypeId: 't',
+      admissionItemId: 'a',
+      formRevision: 'r',
+      answers: [],
+      contact: { first_name: 'Sam', last_name: 'Rivera' },
+    };
+    const logged = () => JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((args: unknown[]) => args.slice(1))));
+
+    it('without the flag is 403 not_allowed and the event service is never asked', async () => {
+      flag.enabled = false;
+      const c = call({ body });
+      await controller.registerOnBehalf(c.req, c.res as never, c.next);
+      expect(service.registerOnBehalf).not.toHaveBeenCalled();
+      expect(c.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'not_allowed' }));
+      expect(logged()).not.toContain(EMAIL);
+    });
+
+    it('sends the trimmed email and never logs it', async () => {
+      service.registerOnBehalf.mockResolvedValueOnce({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+      const c = call({ body });
+      await controller.registerOnBehalf(c.req, c.res as never, c.next);
+      expect(service.registerOnBehalf.mock.calls[0][3]).toMatchObject({ attendeeEmail: EMAIL, contact: body.contact });
+      expect(c.res.status).toHaveBeenCalledWith(200);
+      expect(logged()).not.toContain(EMAIL);
+    });
+
+    it.each([
+      ['a malformed email', { ...body, attendeeEmail: 'not-an-email@' }],
+      ['a missing last name', { ...body, contact: { first_name: 'Sam', last_name: ' ' } }],
+      ['no contact', { ...body, contact: undefined }],
+    ])('refuses %s without echoing what was typed', async (_name, input) => {
+      const c = call({ body: input });
+      await controller.registerOnBehalf(c.req, c.res as never, c.next);
+      expect(service.registerOnBehalf).not.toHaveBeenCalled();
+      const error = c.next.mock.calls[0][0];
+      expect(error.statusCode).toBe(400);
+      expect(JSON.stringify([error.message, error.toResponse()])).not.toContain('not-an-email');
+    });
+
+    it.each([
+      [404, 'attendee_not_found'],
+      [409, 'already_registered'],
+      [400, 'invalid_request'],
+      [503, 'upstream_unavailable'],
+    ])('passes %i %s on and logs neither the email nor the upstream message', async (status, code) => {
+      const message = `attendee_email got value "${EMAIL}"`;
+      service.registerOnBehalf.mockRejectedValueOnce(new MicroserviceError(message, status, 'X', { errorBody: { code, message } }));
+      const c = call({ body });
+      await controller.registerOnBehalf(c.req, c.res as never, c.next);
+      expect(c.res.status).toHaveBeenCalledWith(status);
+      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code });
+      expect(JSON.stringify(c.res.json.mock.calls[0][0])).not.toContain(EMAIL);
+      expect(logged()).not.toContain(EMAIL);
+    });
+
+    it.each([
+      [403, 'not_allowed'],
+      [409, 'registration_unavailable'],
+    ])('adds the event site link to %i %s when the service sent none', async (status, code) => {
+      service.registerOnBehalf.mockRejectedValueOnce(new MicroserviceError('x', status, 'X', { errorBody: { code } }));
+      service.eventSiteUrl.mockResolvedValueOnce('https://cvent.example/e');
+      const c = call({ body });
+      await controller.registerOnBehalf(c.req, c.res as never, c.next);
+      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code, fallback_url: 'https://cvent.example/e' });
+    });
+
+    it('setup for someone else asks the service for that form', async () => {
+      service.getPageState.mockResolvedValueOnce({ kind: 'form', form: {} });
+      const c = call({ query: { for: 'other' } });
+      await controller.getSetup(c.req, c.res as never, c.next);
+      expect(service.getPageState).toHaveBeenCalledWith(c.req, 'summit', true);
     });
   });
 });

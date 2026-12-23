@@ -12,6 +12,8 @@ import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.comp
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
 import { UiButtonComponent } from '@app/shared/uikit/button/button.component';
+import { UiChoiceboxGroupComponent } from '@app/shared/uikit/choicebox/choicebox-group.component';
+import { UiChoiceboxComponent } from '@app/shared/uikit/choicebox/choicebox.component';
 import { UiComboboxComponent } from '@app/shared/uikit/combobox/combobox.component';
 import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
@@ -19,7 +21,9 @@ import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.compone
 import {
   COUNTRIES,
   EVENT_REGISTER_ADDRESS_FIELD_KEYS,
+  EVENT_REGISTER_ALREADY_REGISTERED_MESSAGE,
   EVENT_REGISTER_ANSWER_MAX_LENGTH,
+  EVENT_REGISTER_ATTENDEE_NOT_FOUND_MESSAGE,
   EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
   EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
@@ -31,7 +35,14 @@ import {
   EVENT_REGISTER_DISCOUNT_CODE_PARAM,
   EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS,
   EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
+  EVENT_REGISTER_EMAIL_INVALID_MESSAGE,
+  EVENT_REGISTER_EMAIL_MAX_LENGTH,
+  EVENT_REGISTER_EMAIL_PATTERN,
+  EVENT_REGISTER_FOR_OTHER,
   EVENT_REGISTER_INVALID_FIELDS_MESSAGE,
+  EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE,
+  EVENT_REGISTER_ON_BEHALF_SELF_HINT,
+  EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
@@ -44,6 +55,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountView,
+  EventRegisterMode,
   EventRegisterPageState,
   EventRegisterPageView,
   EventServiceAnswer,
@@ -63,6 +75,8 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
  * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. A paid ticket is registered here only with a discount code that
  * brings it to zero; otherwise the page shows the price and sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
+ * With "Someone else" (#7006) the details, answers and consents are the attendee's, typed by the caller: nothing is prefilled from the caller's
+ * profile, the attendee's email goes only into the submit body, and no confirmation number comes back.
  */
 @Component({
   selector: 'lfx-event-register',
@@ -77,6 +91,8 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
     RegisterFrameComponent,
     RouterLink,
     UiButtonComponent,
+    UiChoiceboxComponent,
+    UiChoiceboxGroupComponent,
     UiComboboxComponent,
     UiInputComponent,
     UiOptionComponent,
@@ -127,6 +143,16 @@ export class EventRegisterComponent {
   /** The contact values the setup filled in from the LFX profile, and what the fields hold now. */
   private readonly profileContact = signal<Record<string, string>>({});
   private readonly contactValues = signal<Record<string, string>>({});
+  protected readonly unavailableMessage = EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE;
+  protected readonly emailMaxLength = EVENT_REGISTER_EMAIL_MAX_LENGTH;
+  /** Who the form is for. */
+  protected readonly mode = signal<EventRegisterMode>('self');
+  /** The BFF says "Someone else" may be offered. */
+  protected readonly registerOthers = signal(false);
+  /** Opened from "You're registered", where only someone else is left to register. */
+  protected readonly otherOnly = signal(false);
+  /** The first name typed for the attendee, for the confirmation. */
+  protected readonly attendeeName = signal('');
 
   /**
    * The page's form. `ticket` holds the selected ticket key, `contact` the "Your details" fields shown on screen (only these are submitted) and
@@ -139,12 +165,21 @@ export class EventRegisterComponent {
       FormControl<string>
     >
   );
+  /** The attendee's email and details, apart from the caller's own so neither shows up in the other. Never prefilled. */
+  protected readonly attendeeGroup = new FormGroup<Record<string, FormControl<string>>>(
+    Object.fromEntries(['email', ...EVENT_REGISTER_CONTACT_FIELDS.map((f) => f.key)].map((key) => [key, new FormControl<string>('', { nonNullable: true })]))
+  );
+  /** The details on screen, and the only ones submitted. */
+  protected readonly activeContact = computed(() => (this.mode() === 'other' ? this.attendeeGroup : this.contactGroup));
+  protected readonly modeGroup = new FormGroup({ mode: new FormControl<EventRegisterMode>('self', { nonNullable: true }) });
   protected readonly answersGroup: FormGroup = new FormGroup({});
   /** The one confirmation box that stands for every required consent on the form: ticking it agrees to each. */
   protected readonly consentGroup = new FormGroup({ agree: new FormControl<boolean>(false, { nonNullable: true }) });
   private readonly registration = new FormGroup({
     ticketGroup: this.ticketGroup,
     contactGroup: this.contactGroup,
+    attendeeGroup: this.attendeeGroup,
+    modeGroup: this.modeGroup,
     answersGroup: this.answersGroup,
     consentGroup: this.consentGroup,
   });
@@ -157,9 +192,11 @@ export class EventRegisterComponent {
   protected readonly showsForm = computed(() => ['form', 'submitting'].includes(this.view()) && !!this.form());
   /** The fields of the "Your details" card and of the "Address and contact" card. */
   protected readonly contactCards = this.initContactCards();
-  protected readonly detailsSubtitle = computed(() => (Object.values(this.profileContact()).some(Boolean) ? 'From your LFX profile.' : ''));
+  protected readonly detailsSubtitle = computed(() =>
+    this.mode() === 'self' && Object.values(this.profileContact()).some(Boolean) ? 'From your LFX profile.' : ''
+  );
   /** The one company suggestion is the profile's; any other can be typed. */
-  protected readonly companyOptions = computed(() => [this.profileContact()['company']?.trim() ?? ''].filter(Boolean));
+  protected readonly companyOptions = computed(() => (this.mode() === 'self' ? [this.profileContact()['company']?.trim() ?? ''].filter(Boolean) : []));
   protected readonly countryOptions = this.initCountryOptions();
   protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
     const id = this.selectedTicketId();
@@ -265,10 +302,13 @@ export class EventRegisterComponent {
     // Any edit starts a new attempt (a new Idempotency-Key). While a submit is in flight the controls are disabled, and a programmatic change
     // must not drop the key of the request that is on the wire.
     this.registration.valueChanges.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
-      this.contactValues.set(this.contactGroup.getRawValue());
       if (this.view() === 'submitting') {
         return;
       }
+      if (this.mode() !== this.modeGroup.controls.mode.value) {
+        this.switchMode(this.modeGroup.controls.mode.value);
+      }
+      this.contactValues.set(this.activeContact().getRawValue());
       const ticketChanged = this.selectedTicketId() !== this.ticketGroup.controls.ticket.value;
       this.selectedTicketId.set(this.ticketGroup.controls.ticket.value);
       this.idempotencyKey = null;
@@ -389,6 +429,16 @@ export class EventRegisterComponent {
     this.openEvent(this.slug());
   }
 
+  /** From "You're registered": the form again, for someone else only. */
+  protected registerSomeoneElse(): void {
+    this.openEvent(this.slug(), { mode: 'other', otherOnly: true });
+  }
+
+  /** After registering someone: an empty form for the next person. */
+  protected registerAnother(): void {
+    this.openEvent(this.slug(), { mode: 'other', otherOnly: this.otherOnly() });
+  }
+
   /** Enter or the step's primary button: the next step, or registering on the last one. */
   protected advance(): void {
     if (this.step() < this.steps.length - 1) {
@@ -409,7 +459,7 @@ export class EventRegisterComponent {
     this.fieldErrors.set(new Set(Object.keys(problems)));
     this.fieldMessages.set(problems);
     if (Object.keys(problems).length > 0) {
-      this.contactGroup.markAllAsTouched();
+      this.activeContact().markAllAsTouched();
       this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
       return;
     }
@@ -494,7 +544,7 @@ export class EventRegisterComponent {
     const contact: Record<string, string> = Object.fromEntries(
       EVENT_REGISTER_CONTACT_FIELDS.filter((f) => f.key !== 'region_code' || this.isUs())
         .map((f) => {
-          const value = (this.contactGroup.controls[f.key].value ?? '').trim();
+          const value = (this.activeContact().controls[f.key].value ?? '').trim();
           return [f.key, f.key === 'region_code' || f.key === 'country_code' ? value.toUpperCase() : value] as const;
         })
         .filter(([, value]) => value !== '')
@@ -504,12 +554,16 @@ export class EventRegisterComponent {
     }
     const attribution = this.attribution;
     const generation = this.generation;
+    const forOther = this.mode() === 'other';
+    const attendee = forOther ? { attendeeEmail: this.attendeeGroup.controls['email'].value.trim() } : {};
+    this.attendeeName.set(forOther ? (contact['first_name'] ?? '') : '');
 
     try {
       const result = await firstValueFrom(
         this.http.post<EventServiceRegistrationStatus>(
-          `/api/events/${encodeURIComponent(this.slug())}/register`,
+          `/api/events/${encodeURIComponent(this.slug())}/register${forOther ? '/on-behalf' : ''}`,
           {
+            ...attendee,
             registrationTypeId: ticket.registration_type_id,
             admissionItemId: ticket.admission_item_id,
             formRevision: form.form_revision,
@@ -585,7 +639,18 @@ export class EventRegisterComponent {
 
   /** The step a validation problem is on: contact fields are on "Your details", answers and the consent box on the last one. */
   private stepOf(key: string): number {
-    return EVENT_REGISTER_CONTACT_FIELDS.some((field) => field.key === key) ? 1 : 2;
+    return key === 'email' || EVENT_REGISTER_CONTACT_FIELDS.some((field) => field.key === key) ? 1 : 2;
+  }
+
+  /** Answers, consents and corrections belong to the person they were given for, so they do not follow a change of who that is. */
+  private switchMode(mode: EventRegisterMode): void {
+    this.mode.set(mode);
+    this.answersGroup.reset({}, { emitEvent: false });
+    this.consentGroup.reset({ agree: false }, { emitEvent: false });
+    this.fieldErrors.set(new Set());
+    this.fieldMessages.set({});
+    this.errorMessage.set(null);
+    this.fallbackUrl.set(null);
   }
 
   private focusStepHeading(): void {
@@ -664,7 +729,7 @@ export class EventRegisterComponent {
   }
 
   /** Starts over for an event: nothing from the previous one (form, answers, errors, a registration, a pending poll) may show on this one. */
-  private openEvent(slug: string): void {
+  private openEvent(slug: string, { mode, otherOnly }: { mode: EventRegisterMode; otherOnly: boolean } = { mode: 'self', otherOnly: false }): void {
     this.generation += 1;
     this.slug.set(slug);
     this.form.set(null);
@@ -685,6 +750,13 @@ export class EventRegisterComponent {
     this.cancelNotice.set(null);
     this.idempotencyKey = null;
     this.idempotencyCode = null;
+    this.modeGroup.controls.mode.setValue(mode, { emitEvent: false });
+    this.mode.set(mode);
+    this.otherOnly.set(otherOnly);
+    this.registerOthers.set(false);
+    this.attendeeName.set('');
+    this.attendeeGroup.reset(undefined, { emitEvent: false });
+    this.contactValues.set(this.activeContact().getRawValue());
     this.applyingCode.set(false);
     this.discountReload = null;
     this.lateLinkCode = false;
@@ -697,7 +769,7 @@ export class EventRegisterComponent {
 
   private async load(generation: number): Promise<void> {
     try {
-      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(this.setupUrl()));
       if (generation === this.generation) {
         this.applyState(state);
       }
@@ -709,6 +781,11 @@ export class EventRegisterComponent {
     }
   }
 
+  private setupUrl(): string {
+    const query = this.mode() === 'other' ? `?for=${EVENT_REGISTER_FOR_OTHER}` : '';
+    return `/api/events/${encodeURIComponent(this.slug())}/register/setup${query}`;
+  }
+
   /** Shows what the setup says; also used after a form_changed reload, where the person may now be registered or the event closed. */
   private applyState(state: EventRegisterPageState): void {
     switch (state.kind) {
@@ -717,6 +794,7 @@ export class EventRegisterComponent {
         this.registeredTicketName.set(state.ticketName ?? null);
         this.registrationUid.set(state.registrationUid ?? null);
         this.canCancel.set(state.canCancel === true && !!state.registrationUid);
+        this.registerOthers.set(state.registerOthers === true);
         this.setView('registered');
         return;
       case 'unavailable':
@@ -724,6 +802,7 @@ export class EventRegisterComponent {
         this.setView('unavailable');
         return;
       case 'form': {
+        this.registerOthers.set(state.registerOthers === true);
         this.discount.enabled.set(state.discountCodes === true);
         this.discount.forget();
         this.applyForm(state.form);
@@ -767,13 +846,14 @@ export class EventRegisterComponent {
       }
     });
 
-    if (!this.contactSeeded) {
+    // The form for someone else carries no contact, so it never seeds the caller's own fields.
+    if (!this.contactSeeded && this.mode() === 'self') {
       this.contactSeeded = true;
       for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
         this.contactGroup.controls[field.key].setValue(next.contact?.[field.key] ?? '', { emitEvent: false });
       }
       this.profileContact.set(this.contactGroup.getRawValue());
-      this.contactValues.set(this.contactGroup.getRawValue());
+      this.contactValues.set(this.activeContact().getRawValue());
     }
 
     this.form.set(next);
@@ -826,9 +906,12 @@ export class EventRegisterComponent {
       // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
       // (a confirmed idempotent retry too): keep polling until the status carries it.
       if (this.isFinal(status)) {
-        this.confirmationNumber.set(status.confirmation_number ?? null);
+        // Never kept for someone else: it is their check-in credential.
+        this.confirmationNumber.set(this.mode() === 'other' ? null : (status.confirmation_number ?? null));
         this.setView('confirmed');
-        void this.offerCancel(generation);
+        if (this.mode() === 'self') {
+          void this.offerCancel(generation);
+        }
         return;
       }
       // failed_needs_attention with next_action check_status is still being established by the service: keep polling.
@@ -865,8 +948,9 @@ export class EventRegisterComponent {
         // 401/403/404 will not get better by waiting (expired session, not this person's attempt): stop and say so.
         // Anything else is transient: keep waiting on the same schedule.
         if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          const whose = this.mode() === 'other' ? 'the' : 'your';
           this.errorMessage.set(
-            error.status === 401 ? 'Your session expired. Please sign in again to check your registration.' : 'We could not check this registration.'
+            error.status === 401 ? `Your session expired. Please sign in again to check ${whose} registration.` : 'We could not check this registration.'
           );
           this.setView('error');
           return;
@@ -892,6 +976,11 @@ export class EventRegisterComponent {
 
   /** Polling has stopped for good, so the page must not ask the person to wait: a confirmed registration is shown as it is, anything else says to reload later. */
   private onPollTimeout(status: EventServiceRegistrationStatus): void {
+    if (this.mode() === 'other') {
+      this.errorMessage.set(EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE);
+      this.setView('error');
+      return;
+    }
     if (status.status === 'confirmed' && status.next_action !== 'check_status') {
       // The service says confirmed but never sent the number: show the confirmation without it rather than leaving the page on "Confirming".
       this.confirmationNumber.set(null);
@@ -904,7 +993,8 @@ export class EventRegisterComponent {
   }
 
   private isFinal(status: EventServiceRegistrationStatus): boolean {
-    return status.status === 'confirmed' && status.next_action !== 'check_status' && !!status.confirmation_number;
+    // The caller is never given someone else's confirmation number, so it is not waited for.
+    return status.status === 'confirmed' && status.next_action !== 'check_status' && (this.mode() === 'other' || !!status.confirmation_number);
   }
 
   private onRejected(status: EventServiceRegistrationStatus): void {
@@ -912,7 +1002,7 @@ export class EventRegisterComponent {
     this.idempotencyKey = null;
     if (status.status === 'cancelled') {
       // The service allows registering again after a cancellation: restore the form with a note, not a failure.
-      this.errorMessage.set('This registration was cancelled. You can register again.');
+      this.errorMessage.set(`This registration was cancelled. You can register ${this.mode() === 'other' ? 'them ' : ''}again.`);
       this.setView('form');
       return;
     }
@@ -926,20 +1016,30 @@ export class EventRegisterComponent {
    */
   private applyNextAction(action: string | undefined, errorCode: string | undefined): void {
     if (action === 'use_fallback') {
-      this.errorMessage.set(EVENT_REGISTER_USE_FALLBACK_MESSAGES[errorCode ?? ''] ?? 'Registration for this event continues on the event site.');
+      // The other use_fallback texts speak to the person about their own profile.
+      let message = EVENT_REGISTER_USE_FALLBACK_MESSAGES[errorCode ?? ''];
+      if (this.mode() === 'other') {
+        message = errorCode === 'already_registered' ? EVENT_REGISTER_ALREADY_REGISTERED_MESSAGE : '';
+      }
+      this.errorMessage.set(message || 'Registration for this event continues on the event site.');
       this.setView('error');
       return;
     }
     if (action === 'retry_later') {
-      this.errorMessage.set('We could not confirm whether your registration went through. Please try again later.');
+      const whose = this.mode() === 'other' ? 'the' : 'your';
+      this.errorMessage.set(`We could not confirm whether ${whose} registration went through. Please try again later.`);
       this.locked.set(true);
     } else if (action === 'submit_again') {
-      this.errorMessage.set(
-        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.'
-      );
+      let message =
+        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.';
+      // The outage text fits anyone; the others speak to the person registering themselves.
+      if (this.mode() === 'other' && errorCode !== 'upstream_unavailable') {
+        message = 'The registration could not be completed. Please check their details and try again.';
+      }
+      this.errorMessage.set(message);
     } else {
       // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
-      this.errorMessage.set('Your registration could not be completed.');
+      this.errorMessage.set(`${this.mode() === 'other' ? 'The' : 'Your'} registration could not be completed.`);
       this.setView('error');
       return;
     }
@@ -994,13 +1094,41 @@ export class EventRegisterComponent {
       void this.recheckDiscount(error, code);
       return;
     }
+    if (this.mode() === 'other' && this.handleOnBehalfError(code)) {
+      return;
+    }
     this.errorMessage.set(this.messageFor(error));
     if (http?.status === 429) {
       this.startCooldown(this.retryAfterSeconds(http.headers.get('Retry-After')));
     }
-    const terminal = code === 'registration_unavailable' || code === 'impersonation_not_allowed' || code === 'IMPERSONATION_READ_ONLY';
+    const terminal = ['registration_unavailable', 'impersonation_not_allowed', 'IMPERSONATION_READ_ONLY', 'not_allowed'].includes(code);
     // 503 and network errors keep the key (retry is safe); everything else returns to the form.
     this.setView(terminal ? 'error' : 'form');
+  }
+
+  /** The refusals only registering someone else has. Returns whether this was one. */
+  private handleOnBehalfError(code: string): boolean {
+    if (code === 'attendee_not_found') {
+      this.setView('form');
+      this.fieldErrors.set(new Set(['email']));
+      this.fieldMessages.set({ email: EVENT_REGISTER_ATTENDEE_NOT_FOUND_MESSAGE });
+      this.goToStep(1);
+      this.errorMessage.set(EVENT_REGISTER_ATTENDEE_NOT_FOUND_MESSAGE);
+      return true;
+    }
+    if (code === 'already_registered') {
+      this.errorMessage.set(EVENT_REGISTER_ALREADY_REGISTERED_MESSAGE);
+      this.setView('error');
+      return true;
+    }
+    if (code === 'invalid_request') {
+      this.errorMessage.set(
+        this.otherOnly() ? EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE : `${EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE} ${EVENT_REGISTER_ON_BEHALF_SELF_HINT}`
+      );
+      this.setView('form');
+      return true;
+    }
+    return false;
   }
 
   /** After a refused submit with a code. If the code still brings the ticket to zero, the refusal was about something else. */
@@ -1020,7 +1148,7 @@ export class EventRegisterComponent {
   private async reloadFormKeepingAnswers(stillWanted: () => boolean = () => true): Promise<boolean> {
     const generation = this.generation;
     try {
-      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(this.setupUrl()));
       if (generation === this.generation && stillWanted()) {
         this.applyState(state);
         return true;
@@ -1038,7 +1166,7 @@ export class EventRegisterComponent {
 
   /** A blank country counts as the US (the profile default), so a prefilled state stays valid until the person picks another country. */
   private isUs(): boolean {
-    const country = (this.contactGroup.controls['country_code']?.value ?? '').trim().toUpperCase();
+    const country = (this.activeContact().controls['country_code']?.value ?? '').trim().toUpperCase();
     return country === '' || country === 'US';
   }
 
@@ -1048,8 +1176,14 @@ export class EventRegisterComponent {
    */
   private validate(form: EventServiceRegistrationForm): Record<string, string> {
     const problems: Record<string, string> = {};
+    if (this.mode() === 'other') {
+      const email = this.attendeeGroup.controls['email'].value.trim();
+      if (email.length > EVENT_REGISTER_EMAIL_MAX_LENGTH || !EVENT_REGISTER_EMAIL_PATTERN.test(email)) {
+        problems['email'] = EVENT_REGISTER_EMAIL_INVALID_MESSAGE;
+      }
+    }
     for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
-      const value = this.contactGroup.controls[field.key].value ?? '';
+      const value = this.activeContact().controls[field.key].value ?? '';
       const code = value.trim().toUpperCase();
       if (field.required && !value.trim()) {
         problems[field.key] = `${field.label} is required.`;
