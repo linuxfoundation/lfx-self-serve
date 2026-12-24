@@ -7,6 +7,7 @@ import type {
   MentorshipMenteeApplyUpstreamErrorState,
   MentorshipMenteeDemographicRow,
   MentorshipMenteeRegisterFieldErrors,
+  MentorshipMenteeStipendStep,
 } from '../interfaces/mentorship-mentee.interface';
 import type { MentorshipRegisterFailureOptions } from '../interfaces/mentorship.interface';
 import { COUNTRIES } from './countries.constants';
@@ -223,14 +224,23 @@ export const MENTORSHIP_MENTEE_STIPEND_TAB = { value: 'stipend' as const, label:
 // Stipend tab — the same text for every paid program: no amounts, dates or payment status
 // ---------------------------------------------------------------------------
 
-export const MENTORSHIP_MENTEE_STIPEND_INTRO =
-  'Your program pays a stipend. After your offer letter, Expensify emails you an invitation to set up your account. You claim each installment yourself by submitting an expense report in Expensify, after a satisfactory evaluation. Your Program Admin approves the report and the Linux Foundation pays you.';
-export const MENTORSHIP_MENTEE_STIPEND_CONTACT =
-  'For questions about the stipend of your program, or if the invitation has not arrived, contact your Program Admin.';
+export const MENTORSHIP_MENTEE_STIPEND_TITLE = 'Your program pays a stipend';
+export const MENTORSHIP_MENTEE_STIPEND_INTRO = 'You claim it yourself in Expensify, the tool the Linux Foundation uses to pay stipends.';
+export const MENTORSHIP_MENTEE_STIPEND_STEPS_TITLE = 'How to claim your stipend';
+/** The claim steps, in order. The step with `linksGetPaid` ends with a link to the Get Paid guide. */
+export const MENTORSHIP_MENTEE_STIPEND_STEPS: readonly MentorshipMenteeStipendStep[] = [
+  { title: 'Get a satisfactory evaluation', description: 'You claim each installment after a satisfactory evaluation.' },
+  { title: 'Submit an expense report in Expensify', description: 'One report per installment.', linksGetPaid: true },
+  { title: 'Your Program Admin approves it', description: 'Then the Linux Foundation pays you.' },
+];
+export const MENTORSHIP_MENTEE_STIPEND_GUIDES_TITLE = 'Guides';
+export const MENTORSHIP_MENTEE_STIPEND_CONTACT = 'Questions about the stipend of your program? Contact your Program Admin.';
 export const MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL = 'Open Expensify';
 export const MENTORSHIP_EXPENSIFY_URL = 'https://www.expensify.com';
 export const MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL = 'Get Paid';
+export const MENTORSHIP_MENTEE_STIPEND_GET_PAID_DESCRIPTION = 'Step-by-step guide to the expense report';
 export const MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL = 'Stipend Amounts by Country';
+export const MENTORSHIP_MENTEE_STIPEND_AMOUNTS_DESCRIPTION = 'Guideline amounts by country of residence';
 /** Paths of the stipend guides on the mentorship site, joined to its base with `buildMentorshipDocsUrl`. */
 export const MENTORSHIP_STIPEND_GET_PAID_PATH = '/docs/stipends/get-paid';
 export const MENTORSHIP_STIPEND_AMOUNTS_PATH = '/docs/stipends/stipend-amounts';

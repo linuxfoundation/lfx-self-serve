@@ -11,11 +11,17 @@ import {
   MENTORSHIP_EXPENSIFY_URL,
   MENTORSHIP_MENTEE_APPLICATION_STATUS_CLASSES,
   MENTORSHIP_MENTEE_APPLICATION_STATUS_LABELS,
+  MENTORSHIP_MENTEE_STIPEND_AMOUNTS_DESCRIPTION,
   MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL,
   MENTORSHIP_MENTEE_STIPEND_CONTACT,
   MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL,
+  MENTORSHIP_MENTEE_STIPEND_GET_PAID_DESCRIPTION,
   MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL,
+  MENTORSHIP_MENTEE_STIPEND_GUIDES_TITLE,
   MENTORSHIP_MENTEE_STIPEND_INTRO,
+  MENTORSHIP_MENTEE_STIPEND_STEPS,
+  MENTORSHIP_MENTEE_STIPEND_STEPS_TITLE,
+  MENTORSHIP_MENTEE_STIPEND_TITLE,
   MENTORSHIP_STIPEND_AMOUNTS_PATH,
   MENTORSHIP_STIPEND_GET_PAID_PATH,
 } from '@lfx-one/shared/constants';
@@ -23,6 +29,8 @@ import { MentorshipMenteeApplication } from '@lfx-one/shared/interfaces';
 import { buildMentorshipDocsUrl, findMentorshipMenteeStipendApplication, mentorshipMenteeDisplayStatus } from '@lfx-one/shared/utils';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { catchError, map, of, switchMap, tap } from 'rxjs';
+
+import { ProgramLinkComponent } from '../../components/program-link/program-link.component';
 
 /**
  * The Stipend tab (linuxfoundation/lfx-mentorship#521): how an accepted or graduated mentee of a paid program claims the
@@ -34,7 +42,7 @@ import { catchError, map, of, switchMap, tap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-mentorship-mentee-stipend',
-  imports: [NgClass, RouteLoadingComponent],
+  imports: [NgClass, ProgramLinkComponent, RouteLoadingComponent],
   templateUrl: './mentee-stipend.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -43,14 +51,25 @@ export class MenteeStipendComponent {
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
 
+  protected readonly title = MENTORSHIP_MENTEE_STIPEND_TITLE;
   protected readonly intro = MENTORSHIP_MENTEE_STIPEND_INTRO;
+  protected readonly stepsTitle = MENTORSHIP_MENTEE_STIPEND_STEPS_TITLE;
+  protected readonly steps = MENTORSHIP_MENTEE_STIPEND_STEPS;
+  protected readonly guidesTitle = MENTORSHIP_MENTEE_STIPEND_GUIDES_TITLE;
   protected readonly contact = MENTORSHIP_MENTEE_STIPEND_CONTACT;
   protected readonly expensifyLabel = MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL;
   protected readonly expensifyUrl = MENTORSHIP_EXPENSIFY_URL;
   protected readonly getPaidLabel = MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL;
   protected readonly getPaidUrl = buildMentorshipDocsUrl(environment.urls.mentorship, MENTORSHIP_STIPEND_GET_PAID_PATH);
-  protected readonly amountsLabel = MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL;
-  protected readonly amountsUrl = buildMentorshipDocsUrl(environment.urls.mentorship, MENTORSHIP_STIPEND_AMOUNTS_PATH);
+  protected readonly guides = [
+    { label: this.getPaidLabel, description: MENTORSHIP_MENTEE_STIPEND_GET_PAID_DESCRIPTION, url: this.getPaidUrl, testId: 'mentee-stipend-get-paid' },
+    {
+      label: MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL,
+      description: MENTORSHIP_MENTEE_STIPEND_AMOUNTS_DESCRIPTION,
+      url: buildMentorshipDocsUrl(environment.urls.mentorship, MENTORSHIP_STIPEND_AMOUNTS_PATH),
+      testId: 'mentee-stipend-amounts',
+    },
+  ] as const;
 
   /** The application the tab is about; `undefined` while it loads. */
   protected readonly application: Signal<MentorshipMenteeApplication | null | undefined> = this.initApplication();
