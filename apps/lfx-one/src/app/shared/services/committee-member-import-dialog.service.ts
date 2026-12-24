@@ -79,7 +79,7 @@ export class CommitteeMemberImportDialogService {
   /**
    * Reads what the paste tab needs for a list Add Member hands over (#7154): complete member and invitation snapshots; a
    * failed read errors. Emits null when the group already has a run, or an import view is open, either of which would
-   * drop the list, or when the page was left during the read. The caller passes the data to openWhenClosed: a closing modal releases the body's scroll lock when
+   * drop the list. Completes without emitting when the page was left during the read. The caller passes the data to openWhenClosed: a closing modal releases the body's scroll lock when
    * its leave animation ends.
    */
   public preparePastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<MemberImportDialogData | null> {
@@ -92,8 +92,8 @@ export class CommitteeMemberImportDialogService {
         invites: this.committeeService.getCommitteeInvites(committeeUid, params),
       }).pipe(
         take(1),
+        filter(() => departures === this.departures),
         map(({ members, invites }) => {
-          if (departures !== this.departures) return null;
           if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
           return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
         })

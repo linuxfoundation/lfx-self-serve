@@ -79,6 +79,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import {
   catchError,
   debounceTime,
+  defaultIfEmpty,
   distinctUntilChanged,
   EMPTY,
   expand,
@@ -554,9 +555,14 @@ export class AddMemberDialogComponent {
 
     this.importDialogService
       .preparePastedList({ ...this.committee!, uid: committeeId }, prefill)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(defaultIfEmpty(undefined), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
+          // The page was left during the read: nothing is in the way, so there is nothing to say.
+          if (data === undefined) {
+            this.submitting.set(false);
+            return;
+          }
           if (!data) {
             this.submitting.set(false);
             this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');

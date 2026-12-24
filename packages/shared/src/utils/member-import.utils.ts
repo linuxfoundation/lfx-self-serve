@@ -394,7 +394,8 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
 
 /**
  * A typed address list read as the paste preview reads it, for Add Member's counts: `Name <email>`, quoted and bracketed
- * entries are one address each, and display names are not reported as bad ones.
+ * entries are one address each, and display names are not reported as bad ones. Addresses follow the member form's rule, so
+ * non-ASCII ones are not valid, for invitations too.
  */
 export function parseMemberEmailList(raw: string | null | undefined): EmailListParseResult {
   const { records, invalid, duplicates } = parsePastedMembers(raw);

@@ -26,7 +26,7 @@ import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -203,6 +203,17 @@ describe('AddMemberDialogComponent member names', () => {
     expect(close).toHaveBeenCalledWith(false);
     // The preview waits for this dialog to be destroyed.
     expect(importDialog.openWhenClosed).toHaveBeenCalledExactlyOnceWith(snapshots, destroyed, expect.any(Function));
+  });
+
+  it('says nothing, and stays usable, when the page was left during the read', async () => {
+    const { component, importDialog, close, message } = await setup();
+    importDialog.preparePastedList.mockReturnValue(EMPTY);
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(component.submitting()).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
   });
 
   it('says the list was not carried over when the preview does not open', async () => {

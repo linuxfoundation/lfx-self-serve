@@ -28,6 +28,7 @@ import {
   getMemberImportTemplateHeaders,
   hasMemberNames,
   isMemberImportRowRetryable,
+  parseMemberEmailList,
   parseMemberImportCsv,
   parsePastedMembers,
   prepareMemberImportRows,
@@ -908,6 +909,21 @@ describe('parsePastedMembers', () => {
     const result = parsePastedMembers(`${address('a')}\nAda Example <${address('a')}>`);
 
     expect(result.records).toEqual([{ rowNumber: 1, cells: { email: address('a'), first_name: 'Ada', last_name: 'Example' }, nameSource: 'typed' }]);
+  });
+});
+
+describe('parseMemberEmailList', () => {
+  const email = 'ada@example.com';
+
+  it.each([
+    ['a named address', `Ada Test <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a quoted address', `"${email}"`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a bracketed address', `(${email.toUpperCase()})`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a repeated address', `${email}, <${email}>`, { valid: [email], invalid: [], duplicates: [email] }],
+    ['a word that is no address', `nobody, ${email}`, { valid: [email], invalid: ['nobody'], duplicates: [] }],
+    ['a non-ASCII address', 'jörg@example.com', { valid: [], invalid: ['jörg@example.com'], duplicates: [] }],
+  ])('reads %s', (_label, raw, expected) => {
+    expect(parseMemberEmailList(raw)).toEqual(expected);
   });
 });
 

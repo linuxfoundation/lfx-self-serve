@@ -180,13 +180,15 @@ describe('CommitteeMemberImportDialogService', () => {
       const members = new Subject<never[]>();
       committeeService.getCommitteeMembers.mockReturnValue(members);
       const prepared = vi.fn();
-      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
+      const completed = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe({ next: prepared, complete: completed });
 
       routerEvents.next(new NavigationStart(1, '/elsewhere'));
       members.next([]);
       members.complete();
 
-      expect(prepared).toHaveBeenCalledWith(null);
+      expect(prepared).not.toHaveBeenCalled();
+      expect(completed).toHaveBeenCalled();
     });
 
     it('errors, opening nothing, when a snapshot fails', () => {
