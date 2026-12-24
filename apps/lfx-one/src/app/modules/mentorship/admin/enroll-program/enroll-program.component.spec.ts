@@ -576,6 +576,7 @@ describe('EnrollProgramComponent — edit mode', () => {
     prerequisites: [{ id: 'imported-0', name: 'Essay', description: 'Why you.', required: true, requireFile: false, custom: true, dueDate: '2020-01-15' }],
     logoUrl: 'https://cdn.example/logo.png',
     acceptMentorRequests: false,
+    isPaid: true,
   };
 
   let fixture: ComponentFixture<EnrollProgramComponent>;

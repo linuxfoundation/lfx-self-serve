@@ -378,6 +378,7 @@ describe('EnrollDetailsStepComponent — import from an existing program', () =>
     prerequisites: [{ id: 'imported-0', name: 'Read the guide', description: 'Chapter one', required: true, requireFile: false, custom: true }],
     logoUrl: '',
     acceptMentorRequests: false,
+    isPaid: false,
   };
   let fixture: ComponentFixture<EnrollDetailsStepComponent>;
   let form: FormGroup;
@@ -703,6 +704,7 @@ describe('EnrollDetailsStepComponent — lens project scope (lfx-mentorship#398)
     prerequisites: [],
     logoUrl: '',
     acceptMentorRequests: false,
+    isPaid: false,
   };
   let fixture: ComponentFixture<EnrollDetailsStepComponent>;
   let form: FormGroup;

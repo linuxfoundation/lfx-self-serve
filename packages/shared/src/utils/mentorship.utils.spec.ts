@@ -656,6 +656,7 @@ describe('formFromMentorshipEnrollImport', () => {
     ],
     logoUrl: 'https://cdn.example/logo.png',
     acceptMentorRequests: true,
+    isPaid: true,
   };
 
   it('copies the details, technologies and skills', () => {
@@ -818,6 +819,7 @@ describe('formFromMentorshipEnrollEdit', () => {
     prerequisites: [],
     logoUrl: 'https://cdn.example/logo.png',
     acceptMentorRequests: true,
+    isPaid: true,
   };
   const term: MentorshipProgramTerm = {
     id: 'term-uuid-1',
