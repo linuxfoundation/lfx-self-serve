@@ -122,12 +122,20 @@ describe('mapMentorshipMenteeApplication', () => {
       programName: 'Test Program',
       programLogoUrl: 'https://example.com/logo.png',
       projectName: 'Test Project',
+      programIsPaid: false,
       term: { id: 'term-1', name: 'Fall 2026' },
       upstreamStatus: 'pending',
       createdOn: '2026-06-28T10:00:00Z',
       updatedOn: '2026-06-29T10:00:00Z',
       tasks: [mapMentorshipMenteeApplicationTask(baseTask, '2026-08-01')],
     });
+  });
+
+  it("keeps the program's stipend answer, and reads a missing one as unpaid", () => {
+    const paid = { ...baseApplication, program: { id: 'prog-1', name: 'Test Program', slug: 'test-program', is_paid: true } };
+    expect(mapMentorshipMenteeApplication(paid, []).programIsPaid).toBe(true);
+    expect(mapMentorshipMenteeApplication({ ...paid, program: { ...paid.program, is_paid: false } }, []).programIsPaid).toBe(false);
+    expect(mapMentorshipMenteeApplication({ ...baseApplication, program: undefined }, []).programIsPaid).toBe(false);
   });
 
   it('leaves the project out when the program has none', () => {

@@ -64,6 +64,7 @@ export const mapMentorshipMenteeApplication = (
   programName: application.program?.name ?? '',
   programLogoUrl: application.program?.logo_url || undefined,
   projectName: application.program?.project_name || undefined,
+  programIsPaid: application.program?.is_paid === true,
   term: {
     id: application.term?.id ?? application.program_term_id,
     name: application.term?.name ?? '',
