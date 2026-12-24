@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { PLATFORM_ID } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
@@ -18,7 +19,7 @@ describe('MenteeStipendComponent', () => {
   let fixture: ComponentFixture<MenteeStipendComponent>;
   let navigate: ReturnType<typeof vi.fn>;
 
-  const render = async (applications: MentorshipMenteeApplication[], fail = false): Promise<void> => {
+  const render = async (applications: MentorshipMenteeApplication[], fail = false, platform = 'browser'): Promise<void> => {
     navigate = vi.fn().mockResolvedValue(true);
     const menteeService = menteeServiceTestDouble(applications);
     if (fail) menteeService.getMenteeApplications.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
@@ -28,6 +29,7 @@ describe('MenteeStipendComponent', () => {
       providers: [
         { provide: MentorshipMenteeService, useValue: menteeService },
         { provide: Router, useValue: { navigate } },
+        { provide: PLATFORM_ID, useValue: platform },
       ],
     });
     fixture = TestBed.createComponent(MenteeStipendComponent);
@@ -84,6 +86,13 @@ describe('MenteeStipendComponent', () => {
 
     expect(byTestId('mentee-stipend')).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/mentorship/mentee/overview'], { replaceUrl: true });
+  });
+
+  it('leaves the redirect to the browser during the server render', async () => {
+    await render([], false, 'server');
+
+    expect(byTestId('mentee-stipend')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('sends the mentee to Overview, where the error shows, when the read fails', async () => {

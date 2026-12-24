@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NgClass } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, Signal } from '@angular/core';
+import { isPlatformBrowser, NgClass } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
@@ -29,7 +29,8 @@ import { catchError, map, of, switchMap, tap } from 'rxjs';
  * stipend. The text is the same for every paid program, with no amounts, dates or payment status.
  *
  * `menteeStipendGuard` lets only such a mentee in. The tab reads the same cached applications, and sends the mentee to Overview
- * when they no longer have such an application, or the read fails there, where its error shows.
+ * when they no longer have such an application, or the read fails there, where its error shows. Only the browser redirects: the
+ * server render may read the applications without the session cookie, and the browser runs the same check.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-stipend',
@@ -40,6 +41,7 @@ import { catchError, map, of, switchMap, tap } from 'rxjs';
 export class MenteeStipendComponent {
   private readonly menteeService = inject(MentorshipMenteeService);
   private readonly router = inject(Router);
+  private readonly platformId = inject(PLATFORM_ID);
 
   protected readonly intro = MENTORSHIP_MENTEE_STIPEND_INTRO;
   protected readonly contact = MENTORSHIP_MENTEE_STIPEND_CONTACT;
@@ -76,7 +78,7 @@ export class MenteeStipendComponent {
           )
         ),
         tap((application) => {
-          if (!application) void this.router.navigate(['/mentorship/mentee/overview'], { replaceUrl: true });
+          if (!application && isPlatformBrowser(this.platformId)) void this.router.navigate(['/mentorship/mentee/overview'], { replaceUrl: true });
         })
       ),
       { initialValue: undefined }

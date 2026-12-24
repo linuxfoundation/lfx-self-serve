@@ -218,7 +218,6 @@ export const MENTORSHIP_MENTEE_TABS = [
  * application on a program that pays a stipend. Graduated counts because the second installment is claimed after graduation.
  */
 export const MENTORSHIP_MENTEE_STIPEND_TAB = { value: 'stipend' as const, label: 'Stipend' } as const;
-export const MENTORSHIP_MENTEE_STIPEND_URL = '/mentorship/mentee/stipend';
 
 // ---------------------------------------------------------------------------
 // Stipend tab — the same text for every paid program: no amounts, dates or payment status

@@ -12,7 +12,7 @@ import {
   MENTORSHIP_MENTEE_STIPEND_TAB,
   MENTORSHIP_MENTEE_TABS,
 } from '@lfx-one/shared/constants';
-import { MentorshipMenteeApplication, MentorshipMenteeOverview, MentorshipMenteePageTab } from '@lfx-one/shared/interfaces';
+import { MentorshipMenteeApplication, MentorshipMenteeOverview, MentorshipMenteePageTab, TabOption } from '@lfx-one/shared/interfaces';
 import { buildMentorshipMenteeOverview, buildMentorshipProgramsUrl, findMentorshipMenteeStipendApplication } from '@lfx-one/shared/utils';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { catchError, filter, map, of, switchMap } from 'rxjs';
@@ -54,7 +54,7 @@ export class MenteePageComponent {
     return applications ? buildMentorshipMenteeOverview(applications) : null;
   });
 
-  protected readonly tabs = computed<readonly { value: MentorshipMenteePageTab; label: string }[]>(() => {
+  protected readonly tabs = computed<readonly TabOption<MentorshipMenteePageTab>[]>(() => {
     const applications = this.applications();
     return applications && findMentorshipMenteeStipendApplication(applications)
       ? [...MENTORSHIP_MENTEE_TABS, MENTORSHIP_MENTEE_STIPEND_TAB]
