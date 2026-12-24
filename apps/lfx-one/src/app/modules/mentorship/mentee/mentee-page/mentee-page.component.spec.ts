@@ -208,6 +208,16 @@ describe('MenteePageComponent', () => {
     expect(tasksTab()?.textContent).toContain('1 open');
   });
 
+  it('re-reads the applications after a navigation, so a failed read recovers without a cache clear', async () => {
+    await bootstrap({ url: '/mentorship/mentee/profile', fail: true });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+    menteeService.getMenteeApplications.mockReturnValue(of({ data: [menteeTestApplication({ upstreamStatus: 'accepted', programIsPaid: true })], total: 1 }));
+    navigateTo('/mentorship/mentee/overview');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile', 'Stipend']);
+  });
+
   // ---- Keyboard navigation --------------------------------------------------
 
   it('navigates with ArrowRight from overview to My Tasks', async () => {

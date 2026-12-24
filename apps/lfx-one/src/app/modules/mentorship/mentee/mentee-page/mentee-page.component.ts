@@ -27,7 +27,8 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
  * The shell reads the same cached applications as its tabs to decide whether to show
  * "Find a Program", the "N open" badge on My Tasks and the Stipend tab. A failed read
  * hides all three; the routed tab shows the error and its Retry refreshes the shell
- * through `menteeApplicationsRevision`.
+ * through `menteeApplicationsRevision`. The shell also re-reads after each navigation,
+ * so a read that succeeds in another tab after the shell's failed brings them back.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-page',
@@ -45,6 +46,7 @@ export class MenteePageComponent {
   protected readonly title = MENTORSHIP_MENTEE_SHELL_TITLE;
   protected readonly findProgramLabel = MENTORSHIP_MENTEE_FIND_PROGRAM_LABEL;
   protected readonly findProgramUrl = buildMentorshipProgramsUrl(environment.urls.mentorship);
+  private readonly currentUrl: Signal<string> = this.initCurrentUrl();
   /** The mentee's applications, or null while loading or after a failed read. */
   private readonly applications: Signal<MentorshipMenteeApplication[] | null> = this.initApplications();
 
@@ -64,8 +66,6 @@ export class MenteePageComponent {
   protected readonly showFindProgram = computed(() => this.overview()?.phase === 'applicant');
 
   protected readonly openTaskCount = computed(() => this.overview()?.openTaskCount ?? 0);
-
-  private readonly currentUrl: Signal<string> = this.initCurrentUrl();
 
   protected readonly activeTab = computed<MentorshipMenteePageTab>(() => this.resolveActiveTab(this.currentUrl()));
 
@@ -94,8 +94,11 @@ export class MenteePageComponent {
   }
 
   private initApplications(): Signal<MentorshipMenteeApplication[] | null> {
+    // A cached response replays without a request, so re-reading on navigation only fetches
+    // when the slot is empty, as it is after a failed read.
+    const reread = computed(() => [this.menteeService.menteeApplicationsRevision(), this.currentUrl()]);
     return toSignal(
-      toObservable(this.menteeService.menteeApplicationsRevision).pipe(
+      toObservable(reread).pipe(
         switchMap(() =>
           this.menteeService.getMenteeApplications().pipe(
             map((response): MentorshipMenteeApplication[] | null => response.data),
