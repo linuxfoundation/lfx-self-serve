@@ -1033,12 +1033,15 @@ describe('EventRegisterComponent', () => {
       page.ticketGroup.controls['ticket'].setValue('rt:b');
       await settle();
 
-      const hrefOf = (testId: string) => new URL(element(testId)?.getAttribute('href') ?? '');
+      const hrefOf = (testId: string) => new URL(href(testId) ?? '');
+      lastStep();
       const plain = hrefOf('event-register-paid-continue');
       expect(plain.pathname).toBe('/ticket-b');
 
+      goTo(0);
       await typeCode('half');
       await answer({ ...owes, fallback_url: chosen.registration_url });
+      lastStep();
       const withCode = hrefOf('event-register-discount-continue');
       expect(withCode.pathname).toBe('/ticket-b');
       for (const url of [plain, withCode]) {
