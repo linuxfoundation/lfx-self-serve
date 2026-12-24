@@ -176,6 +176,19 @@ describe('CommitteeMemberImportDialogService', () => {
       expect(service.openNew({ committee: GROUP, existingMembers: [], existingInvites: [] })).toBe(false);
     });
 
+    it('hands nothing over when the page is left while the snapshots are being read', () => {
+      const members = new Subject<never[]>();
+      committeeService.getCommitteeMembers.mockReturnValue(members);
+      const prepared = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
+
+      routerEvents.next(new NavigationStart(1, '/elsewhere'));
+      members.next([]);
+      members.complete();
+
+      expect(prepared).toHaveBeenCalledWith(null);
+    });
+
     it('errors, opening nothing, when a snapshot fails', () => {
       committeeService.getCommitteeInvites.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
       const failed = vi.fn();
