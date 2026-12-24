@@ -15,7 +15,10 @@
       idPrefix="mentorship-enroll"
       [error]="errors().skills" />
 
-    <fieldset class="flex flex-col gap-1" data-testid="mentorship-enroll-is-paid" aria-describedby="mentorship-enroll-is-paid-help">
+    <fieldset
+      class="flex flex-col gap-1"
+      data-testid="mentorship-enroll-is-paid"
+      [attr.aria-describedby]="errors().isPaid ? 'mentorship-enroll-is-paid-help mentorship-enroll-is-paid-error' : 'mentorship-enroll-is-paid-help'">
       <legend class="text-sm font-medium text-gray-700">{{ isPaidLabel }} <span class="text-red-500">*</span></legend>
       <p id="mentorship-enroll-is-paid-help" class="text-sm text-gray-500 mb-1">{{ isPaidHelper }}</p>
       <div class="flex items-center gap-6">
@@ -29,7 +32,7 @@
         <lfx-radio-button [form]="form()" control="isPaid" name="mentorship-enroll-is-paid" [value]="false" label="No" inputId="mentorship-enroll-is-paid-no" />
       </div>
       @if (errors().isPaid) {
-        <p class="text-xs text-red-600" data-testid="mentorship-enroll-is-paid-error">{{ errors().isPaid }}</p>
+        <p id="mentorship-enroll-is-paid-error" class="text-xs text-red-600" data-testid="mentorship-enroll-is-paid-error">{{ errors().isPaid }}</p>
       }
     </fieldset>
 
