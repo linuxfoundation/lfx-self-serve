@@ -10,7 +10,24 @@ import { Committee, MemberImportAccessCheck, MemberImportAccessState, MemberImpo
 import { canManageCommitteeMembers } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, defer, EMPTY, filter, finalize, forkJoin, ignoreElements, map, merge, Observable, of, share, Subscription, take, tap } from 'rxjs';
+import {
+  catchError,
+  defer,
+  EMPTY,
+  filter,
+  finalize,
+  forkJoin,
+  ignoreElements,
+  map,
+  merge,
+  Observable,
+  of,
+  share,
+  Subscription,
+  take,
+  tap,
+  throwError,
+} from 'rxjs';
 
 import { CommitteeMemberImportService } from './committee-member-import.service';
 import { CommitteeService } from './committee.service';
@@ -96,7 +113,9 @@ export class CommitteeMemberImportDialogService {
         map(({ members, invites }) => {
           if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
           return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
-        })
+        }),
+        // A failed read of an abandoned hand-off is not reported either.
+        catchError((error: unknown) => (departures === this.departures ? throwError(() => error) : EMPTY))
       );
     });
   }

@@ -191,6 +191,20 @@ describe('CommitteeMemberImportDialogService', () => {
       expect(completed).toHaveBeenCalled();
     });
 
+    it('reports no error when a read fails after the page was left', () => {
+      const members = new Subject<never[]>();
+      committeeService.getCommitteeMembers.mockReturnValue(members);
+      const failed = vi.fn();
+      const completed = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe({ error: failed, complete: completed });
+
+      routerEvents.next(new NavigationStart(1, '/elsewhere'));
+      members.error(new HttpErrorResponse({ status: 503 }));
+
+      expect(failed).not.toHaveBeenCalled();
+      expect(completed).toHaveBeenCalled();
+    });
+
     it('errors, opening nothing, when a snapshot fails', () => {
       committeeService.getCommitteeInvites.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
       const failed = vi.fn();
