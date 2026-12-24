@@ -7,6 +7,7 @@ import { ProjectClasController } from '../controllers/project-clas.controller';
 import {
   blockProjectClaWritesDuringImpersonation,
   requireIclaInvalidationReason,
+  requireProjectClaActivityLfStaff,
   requireProjectClaFlag,
   requireProjectClaGroup,
   requireProjectClaLfStaff,
@@ -23,6 +24,12 @@ router.use(requireProjectClaScope);
 router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
 router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
 router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
+router.get('/activity', (req, res, next) => projectClasController.listProjectActivity(req, res, next));
+router.get('/activity/csv', requireProjectClaActivityLfStaff, (req, res, next) => projectClasController.getProjectActivityCsv(req, res, next));
+router.get('/cla-groups/:claGroupId/activity', requireProjectClaGroup, (req, res, next) => projectClasController.listClaGroupActivity(req, res, next));
+router.get('/cla-groups/:claGroupId/activity/csv', requireProjectClaActivityLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getClaGroupActivityCsv(req, res, next)
+);
 router.get('/github/organizations', (req, res, next) => projectClasController.listGithubOrganizations(req, res, next));
 router.post('/github/organizations', (req, res, next) => projectClasController.addGithubOrganization(req, res, next));
 router.delete('/github/organizations/:organizationName', (req, res, next) => projectClasController.disassociateGithubOrganization(req, res, next));

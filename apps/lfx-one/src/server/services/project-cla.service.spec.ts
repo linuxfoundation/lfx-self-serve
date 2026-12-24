@@ -17,6 +17,7 @@ const {
   gerritInstancePermissions,
   hasGitlabPermission,
   canViewSignatures,
+  canViewEvents,
   gatewayFetchBinary,
 } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
@@ -28,6 +29,7 @@ const {
   gerritInstancePermissions: vi.fn(),
   hasGitlabPermission: vi.fn(),
   canViewSignatures: vi.fn(),
+  canViewEvents: vi.fn(),
   gatewayFetchBinary: vi.fn(),
 }));
 
@@ -48,6 +50,7 @@ vi.mock('./project-cla-access.service', () => ({
     public gerritInstancePermissions = gerritInstancePermissions;
     public hasGitlabPermission = hasGitlabPermission;
     public canViewSignatures = canViewSignatures;
+    public canViewEvents = canViewEvents;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -55,6 +58,7 @@ vi.mock('./logger.service', () => ({
 }));
 
 import {
+  PROJECT_CLA_ACTIVITY_ERRORS,
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
@@ -64,7 +68,15 @@ import {
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { ProjectClaService, toProjectCclaSignature, toProjectClaError, toProjectIclaSignature } from './project-cla.service';
+import {
+  claGroupEventsProjectSfid,
+  ProjectClaService,
+  projectClaActivityScope,
+  toProjectCclaSignature,
+  toProjectClaActivityEntry,
+  toProjectClaError,
+  toProjectIclaSignature,
+} from './project-cla.service';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const PROJECT_SFID = 'a0900000000TestAAA';
@@ -113,6 +125,7 @@ describe('ProjectClaService', () => {
     gerritInstancePermissions.mockResolvedValue({ view: true, remove: true });
     hasGitlabPermission.mockResolvedValue(true);
     canViewSignatures.mockResolvedValue(true);
+    canViewEvents.mockResolvedValue(true);
     service = new ProjectClaService();
   });
 
@@ -1896,6 +1909,280 @@ describe('ProjectClaService', () => {
         gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'page-2' }).mockResolvedValueOnce({ list: 'nope' });
 
         await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+    });
+  });
+
+  describe('activity log (#7769)', () => {
+    const FOUNDATION_SFID = 'a0900000000FounAAA';
+    const SIBLING_SFID = 'a0900000000SiblAAA';
+    const EVENTS_URL = 'https://gw.example.org/cla-service/v4/events';
+    const EVENT = {
+      EventID: 'e-1',
+      EventTime: '2026-12-01T10:00:00Z',
+      UserName: 'Sample Admin',
+      LfUsername: 'sample-admin',
+      EventSummary: 'Sample Admin added a GitHub organization.',
+      EventData: 'Sample Admin added the GitHub organization example-org to the project.',
+      EventCompanyName: 'Example Corp',
+      EventProjectName: 'Sample Project',
+      EventCLAGroupName: 'Synthetic CLA Group',
+    };
+    const groupWith = (sfids: string[], overrides: Partial<EasyClaGroupSummary> = {}): EasyClaGroupSummary => ({
+      ...SUMMARY,
+      project_list: sfids.map((sfid) => ({ project_sfid: sfid })),
+      ...overrides,
+    });
+
+    function upstream(groups: EasyClaGroupSummary[], ...pages: unknown[]): void {
+      gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+        if (url.includes('/cla-groups')) return { list: groups };
+        if (pages.length === 0) throw new Error(`unexpected request ${url}`);
+        const page = pages.shift();
+        if (page instanceof Error) throw page;
+        return page;
+      });
+    }
+
+    function eventCalls(): URL[] {
+      return gatewayFetch.mock.calls.map((call) => new URL(call[1] as string)).filter((url) => url.pathname.includes('/v4/events/'));
+    }
+
+    describe('projectClaActivityScope', () => {
+      it('is foundation when the project is the foundation of one of its CLA Groups, cla-group otherwise', () => {
+        expect(projectClaActivityScope(FOUNDATION_SFID, [groupWith([], { foundation_sfid: FOUNDATION_SFID })])).toBe('foundation');
+        expect(projectClaActivityScope(PROJECT_SFID, [groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })])).toBe('cla-group');
+        expect(projectClaActivityScope(PROJECT_SFID, [])).toBe('cla-group');
+      });
+    });
+
+    describe('claGroupEventsProjectSfid', () => {
+      it('prefers the route project when it is enrolled, else the first enrolled project, else none', () => {
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, groupWith([SIBLING_SFID, PROJECT_SFID]))).toBe(PROJECT_SFID);
+        expect(claGroupEventsProjectSfid(FOUNDATION_SFID, groupWith(['', SIBLING_SFID, PROJECT_SFID]))).toBe(SIBLING_SFID);
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, groupWith([]))).toBeNull();
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, { ...SUMMARY, project_list: undefined })).toBeNull();
+      });
+    });
+
+    describe('toProjectClaActivityEntry', () => {
+      it('maps the summary, actor, company, project and CLA Group, and never the full audit sentence', () => {
+        expect(toProjectClaActivityEntry(EVENT)).toEqual({
+          id: 'e-1',
+          when: '2026-12-01T10:00:00Z',
+          actor: 'Sample Admin',
+          summary: 'Sample Admin added a GitHub organization.',
+          companyName: 'Example Corp',
+          projectName: 'Sample Project',
+          claGroupName: 'Synthetic CLA Group',
+        });
+      });
+
+      it('falls back to the LF username and the Salesforce project name, and leaves an unknown actor null', () => {
+        expect(toProjectClaActivityEntry({ ...EVENT, UserName: ' ', EventProjectName: '', EventProjectSFName: 'Sample SF Project' })).toMatchObject({
+          actor: 'sample-admin',
+          projectName: 'Sample SF Project',
+        });
+        expect(toProjectClaActivityEntry({ ...EVENT, UserName: '', LfUsername: '' })?.actor).toBeNull();
+      });
+
+      it('drops a row without an event id', () => {
+        expect(toProjectClaActivityEntry({ ...EVENT, EventID: ' ' })).toBeNull();
+      });
+    });
+
+    describe('listProjectActivity', () => {
+      it('reads the foundation events of a parent project, 25 at a time, with the search term and next key', async () => {
+        upstream([groupWith([], { foundation_sfid: FOUNDATION_SFID })], { Events: [EVENT, { ...EVENT, EventID: '' }], NextKey: 'ab+cd/ef==' });
+
+        const page = await service.listProjectActivity(req(), FOUNDATION_SFID, { searchTerm: 'example', nextKey: 'k1==' });
+
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/foundation/${FOUNDATION_SFID}`);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ pageSize: '25', searchTerm: 'example', nextKey: 'k1==' });
+        expect(gatewayFetch.mock.calls.at(-1)?.[2]).toMatchObject({ redactResponseBodyFromLogs: true, bypassCache: true });
+        expect(page).toEqual({ scope: 'foundation', entries: [toProjectClaActivityEntry(EVENT)], nextKey: 'ab+cd/ef==' });
+      });
+
+      it('reads the project events of any other project, the CLA Group that covers it', async () => {
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })], { Events: [] });
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).resolves.toEqual({ scope: 'cla-group', entries: [], nextKey: null });
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/project/${PROJECT_SFID}`);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ pageSize: '25' });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view EasyCLA events', async () => {
+        canViewEvents.mockResolvedValue(false);
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it.each([[{}], [{ Events: null }], [{ Events: ['nope'] }], [{ Events: [], NextKey: 7 }], [null]])(
+        'answers 502 on a malformed response %j rather than an empty list',
+        async (body) => {
+          upstream([], body);
+
+          await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({
+            statusCode: 502,
+            clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+          });
+        }
+      );
+
+      it('maps an EasyCLA refusal to the lens error', async () => {
+        gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+          if (url.includes('/cla-groups')) return { list: [] };
+          throw upstreamError(403);
+        });
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+
+      it('reads with the impersonated user’s token while impersonating', async () => {
+        isImpersonating.mockReturnValue(true);
+        upstream([], { Events: [] });
+
+        await service.listProjectActivity(req(), PROJECT_SFID, {});
+
+        expect(gatewayFetch.mock.calls.at(-1)?.[2]).toMatchObject({ bearerToken: 'v2-token' });
+      });
+    });
+
+    describe('listClaGroupActivity', () => {
+      it('reads the project events of the route project when it is enrolled', async () => {
+        upstream([], { Events: [EVENT] });
+
+        const page = await service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([SIBLING_SFID, PROJECT_SFID]), { searchTerm: 'example' });
+
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/project/${PROJECT_SFID}`);
+        expect(url.searchParams.get('searchTerm')).toBe('example');
+        expect(page).toEqual({ scope: 'cla-group', entries: [toProjectClaActivityEntry(EVENT)], nextKey: null });
+      });
+
+      it('reads through the first enrolled project on a parent project that is not itself enrolled', async () => {
+        upstream([], { Events: [] });
+
+        await service.listClaGroupActivity(req(), FOUNDATION_SFID, groupWith([SIBLING_SFID]), {});
+
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${SIBLING_SFID}`);
+      });
+
+      it('answers an empty page, without asking EasyCLA, for a CLA Group with no enrolled project', async () => {
+        await expect(service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([]), {})).resolves.toEqual({ scope: 'cla-group', entries: [], nextKey: null });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view EasyCLA events', async () => {
+        canViewEvents.mockResolvedValue(false);
+
+        await expect(service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([PROJECT_SFID]), {})).rejects.toMatchObject({ statusCode: 403 });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('activity CSV', () => {
+      it.each([
+        ['getProjectActivityCsv', () => service.getProjectActivityCsv(req(), PROJECT_SFID)],
+        ['getClaGroupActivityCsv', () => service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))],
+      ])('%s answers 403 with its own copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
+        isLfStaff.mockResolvedValue(false);
+
+        await expect(call()).rejects.toMatchObject({ statusCode: 403, clientMessage: PROJECT_CLA_ACTIVITY_ERRORS.staffOnly });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('builds a parent project’s CSV from every page, with the full audit sentence and a CLA Group column', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream(
+          [groupWith([], { foundation_sfid: FOUNDATION_SFID, foundation_name: 'Sample Foundation' })],
+          { Events: [EVENT], NextKey: 'page-2' },
+          { Events: [{ ...EVENT, EventID: '', EventData: '=HYPERLINK("x")', UserName: '', LfUsername: '', EventCompanyName: '' }] }
+        );
+
+        const { csv, name } = await service.getProjectActivityCsv(req(), FOUNDATION_SFID);
+
+        const [first, second] = eventCalls();
+        expect(first.pathname).toBe(`/cla-service/v4/events/foundation/${FOUNDATION_SFID}`);
+        expect(Object.fromEntries(first.searchParams)).toEqual({ returnAllEvents: 'true' });
+        expect(Object.fromEntries(second.searchParams)).toEqual({ returnAllEvents: 'true', nextKey: 'page-2' });
+        expect(name).toBe('Sample Foundation');
+        const text = csv.toString('utf8');
+        expect(text.startsWith('\ufeff')).toBe(true);
+        const lines = text.slice(1).split('\r\n');
+        expect(lines[0]).toBe('Date-Time,Activity,Performed By,Company Name,Project,CLA Group');
+        expect(lines[1]).toBe(
+          '2026-12-01T10:00:00Z,Sample Admin added the GitHub organization example-org to the project.,Sample Admin,Example Corp,Sample Project,Synthetic CLA Group'
+        );
+        expect(lines[2]).toBe(`2026-12-01T10:00:00Z,"'=HYPERLINK(""x"")",,,Sample Project,Synthetic CLA Group`);
+        expect(lines).toHaveLength(3);
+      });
+
+      it('names a sub-project’s CSV after the one CLA Group that covers it, without a CLA Group column', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })], { Events: [EVENT] });
+
+        const { csv, name } = await service.getProjectActivityCsv(req(), PROJECT_SFID);
+
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${PROJECT_SFID}`);
+        expect(name).toBe('Synthetic CLA Group');
+        expect(csv.toString('utf8').slice(1).split('\r\n')[0]).toBe('Date-Time,Activity,Performed By,Company Name,Project');
+      });
+
+      it('builds one CLA Group’s CSV through its enrolled project, and a header-only CSV when none is enrolled', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT] });
+
+        const csv = await service.getClaGroupActivityCsv(req(), FOUNDATION_SFID, groupWith([SIBLING_SFID]));
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${SIBLING_SFID}`);
+        expect(csv.toString('utf8').slice(1).split('\r\n')).toHaveLength(2);
+
+        gatewayFetch.mockClear();
+        const empty = await service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([]));
+        expect(empty.toString('utf8').slice(1)).toBe('Date-Time,Activity,Performed By,Company Name,Project');
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 rather than a partial CSV when EasyCLA repeats its next key', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT], NextKey: 'same' }, { Events: [EVENT], NextKey: 'same' });
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
+        expect(eventCalls()).toHaveLength(2);
+      });
+
+      it('answers 502 rather than a partial CSV when the pages never end', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], ...Array.from({ length: 20 }, (_unused, page) => ({ Events: [], NextKey: `page-${page + 1}` })));
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
+        expect(eventCalls()).toHaveLength(20);
+      });
+
+      it.each([
+        ['getClaGroupActivityCsv', () => service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))],
+        ['getProjectActivityCsv', () => service.getProjectActivityCsv(req(), PROJECT_SFID)],
+      ])('%s answers 502 rather than a partial CSV when EasyCLA fails a later page', async (_name, call) => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: 'a0900000000FounAAA' })], { Events: [EVENT], NextKey: 'page-2' }, upstreamError(500));
+
+        await expect(call()).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+        expect(eventCalls()).toHaveLength(2);
+        expect(eventCalls()[1].searchParams.get('nextKey')).toBe('page-2');
+      });
+
+      it('answers 502 on a malformed page rather than a partial CSV', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT], NextKey: 'page-2' }, { Events: 'nope' });
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
       });
     });
   });

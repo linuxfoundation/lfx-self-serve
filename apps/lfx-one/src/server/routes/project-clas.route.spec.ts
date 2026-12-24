@@ -37,6 +37,10 @@ const {
   getCclaSignedPdfsZip,
   getCclaSignaturesCsv,
   getCclaContributorsCsv,
+  listProjectActivity,
+  listClaGroupActivity,
+  getProjectActivityCsv,
+  getClaGroupActivityCsv,
   requireLfStaff,
   isImpersonating,
   getEffectiveUsername,
@@ -72,6 +76,10 @@ const {
   getCclaSignedPdfsZip: vi.fn(),
   getCclaSignaturesCsv: vi.fn(),
   getCclaContributorsCsv: vi.fn(),
+  listProjectActivity: vi.fn(),
+  listClaGroupActivity: vi.fn(),
+  getProjectActivityCsv: vi.fn(),
+  getClaGroupActivityCsv: vi.fn(),
   requireLfStaff: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
@@ -110,6 +118,10 @@ vi.mock('../services/project-cla.service', () => ({
     public getCclaSignedPdfsZip = getCclaSignedPdfsZip;
     public getCclaSignaturesCsv = getCclaSignaturesCsv;
     public getCclaContributorsCsv = getCclaContributorsCsv;
+    public listProjectActivity = listProjectActivity;
+    public listClaGroupActivity = listClaGroupActivity;
+    public getProjectActivityCsv = getProjectActivityCsv;
+    public getClaGroupActivityCsv = getClaGroupActivityCsv;
     public requireLfStaff = requireLfStaff;
   },
 }));
@@ -126,11 +138,17 @@ vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ACTIVITY_ERRORS,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_PERMISSION_CHECKS,
+  PROJECT_LENS_CLA_M4_ENABLED_FLAG,
+} from '@lfx-one/shared/constants';
 import type {
   ProjectCclaContributor,
   ProjectCclaSignature,
   ProjectClaAccess,
+  ProjectClaActivityEntry,
   ProjectClaGroup,
   ProjectClaGroupDetail,
   ProjectClaPermissions,
@@ -285,6 +303,17 @@ const CCLA_CONTRIBUTOR: ProjectCclaContributor = {
   signedOn: '2026-05-04T11:00:00Z',
 };
 
+const ACTIVITY_NEXT_KEY = 'eyJldmVudF9pZCI6eyJTIjoiYWJjIn19';
+const ACTIVITY_ENTRY: ProjectClaActivityEntry = {
+  id: 'e-1',
+  when: '2026-12-01T10:00:00Z',
+  actor: 'Sample Admin',
+  summary: 'Sample Admin added a GitHub organization.',
+  companyName: 'Example Corp',
+  projectName: 'Sample Project',
+  claGroupName: 'Synthetic CLA Group',
+};
+
 describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -322,6 +351,10 @@ describe('project lens EasyCLA routes (#6709)', () => {
     getCclaSignaturesCsv.mockResolvedValue(Buffer.from('company\n'));
     getCclaContributorsCsv.mockResolvedValue(Buffer.from('name,email\n'));
     requireLfStaff.mockResolvedValue(undefined);
+    listProjectActivity.mockResolvedValue({ scope: 'foundation', entries: [ACTIVITY_ENTRY], nextKey: null });
+    listClaGroupActivity.mockResolvedValue({ scope: 'cla-group', entries: [ACTIVITY_ENTRY], nextKey: null });
+    getProjectActivityCsv.mockResolvedValue({ csv: Buffer.from('Date-Time\n'), name: 'Synthetic Foundation' });
+    getClaGroupActivityCsv.mockResolvedValue(Buffer.from('Date-Time\n'));
   });
 
   describe('feature flag (#6710)', () => {
@@ -938,6 +971,105 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect((await call(SIGNATURES)).status).toBe(200);
       expect((await call(CONTRIBUTORS)).status).toBe(200);
+    });
+  });
+
+  describe('activity log (#7769)', () => {
+    const GROUP_ACTIVITY = `/cla-groups/${GROUP_ID}/activity`;
+
+    it("lists a page of the project's activity with its scope and next key", async () => {
+      listProjectActivity.mockResolvedValue({ scope: 'foundation', entries: [ACTIVITY_ENTRY], nextKey: ACTIVITY_NEXT_KEY });
+
+      const { status, body } = await call('/activity');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: null, scope: 'foundation', entries: [ACTIVITY_ENTRY], nextKey: ACTIVITY_NEXT_KEY });
+      expect(listProjectActivity).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, {});
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+    });
+
+    it("lists a page of one CLA Group's activity", async () => {
+      const { status, body } = await call(GROUP_ACTIVITY);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, scope: 'cla-group', entries: [ACTIVITY_ENTRY], nextKey: null });
+      expect(listClaGroupActivity).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, SUMMARY, {});
+    });
+
+    it.each([['/activity'], [GROUP_ACTIVITY]])('passes a trimmed search term and a base64 next key through on %s', async (path) => {
+      await call(`${path}?searchTerm=${encodeURIComponent('  Example Corp ')}&nextKey=${encodeURIComponent('ab+cd/ef==')}`);
+
+      const service = path === '/activity' ? listProjectActivity : listClaGroupActivity;
+      expect(service.mock.calls[0].at(-1)).toEqual({ searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' });
+    });
+
+    it.each([
+      ['a next key that is not base64', '?nextKey=not%20base64'],
+      ['a next key over 2048 characters', `?nextKey=${'a'.repeat(2049)}`],
+      ['a repeated next key', '?nextKey=abc&nextKey=def'],
+      ['a repeated search term', '?searchTerm=a&searchTerm=b'],
+      ['a search term over 100 characters', `?searchTerm=${'a'.repeat(101)}`],
+    ])('rejects %s without asking EasyCLA', async (_label, query) => {
+      expect((await call(`/activity${query}`)).status).toBe(400);
+      expect((await call(`${GROUP_ACTIVITY}${query}`)).status).toBe(400);
+      expect(listProjectActivity).not.toHaveBeenCalled();
+      expect(listClaGroupActivity).not.toHaveBeenCalled();
+    });
+
+    it('refuses the activity of a CLA Group outside the project', async () => {
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}/activity`);
+
+      expect(status).toBe(404);
+      expect(listClaGroupActivity).not.toHaveBeenCalled();
+    });
+
+    it('relays a 403 from the service rather than an empty list', async () => {
+      listProjectActivity.mockRejectedValue(new MicroserviceError('forbidden', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      expect((await call('/activity')).status).toBe(403);
+    });
+
+    it.each([
+      ['/activity/csv', 'Synthetic Foundation EasyCLA activity.csv'],
+      [`${GROUP_ACTIVITY}/csv`, 'Synthetic CLA Group EasyCLA activity.csv'],
+    ])('serves %s as an attachment', async (path, fileName) => {
+      const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla${path}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/csv');
+      expect(response.headers.get('content-disposition')).toContain(`filename="${fileName}"`);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe('Date-Time\n');
+    });
+
+    it('names the project export generically when there is nothing to name it after', async () => {
+      getProjectActivityCsv.mockResolvedValue({ csv: Buffer.from('Date-Time\n'), name: '' });
+
+      const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla/activity/csv`);
+
+      expect(response.headers.get('content-disposition')).toContain('filename="EasyCLA activity.csv"');
+    });
+
+    it.each([['/activity/csv'], [`${GROUP_ACTIVITY}/csv`]])(
+      'answers 403 for %s to a caller who is not LF staff, before the CLA Group lookup, with the activity copy',
+      async (path) => {
+        requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+        const { status } = await call(path);
+
+        expect(status).toBe(403);
+        expect(requireLfStaff).toHaveBeenCalledWith(expect.anything(), 'require_project_cla_activity_lf_staff', PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
+        expect(listClaGroupSummaries).not.toHaveBeenCalled();
+        expect(getProjectActivityCsv).not.toHaveBeenCalled();
+        expect(getClaGroupActivityCsv).not.toHaveBeenCalled();
+      }
+    );
+
+    it('does not ask for the LF staff role on the lists', async () => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      expect((await call('/activity')).status).toBe(200);
+      expect((await call(GROUP_ACTIVITY)).status).toBe(200);
     });
   });
 

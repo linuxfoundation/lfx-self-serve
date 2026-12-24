@@ -1638,3 +1638,17 @@ export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {
   cancel: 'Cancel',
   confirm: 'Invalidate',
 } as const;
+
+export const PROJECT_CLA_ACTIVITY_PAGE_SIZE = 25;
+
+export const PROJECT_CLA_ACTIVITY_SEARCH_TERM_MAX_LENGTH = 100;
+
+export const PROJECT_CLA_ACTIVITY_CSV_MAX_PAGES = 20;
+
+export const PROJECT_CLA_ACTIVITY_CSV_HEADER = ['Date-Time', 'Activity', 'Performed By', 'Company Name', 'Project'] as const;
+
+export const PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN = 'CLA Group';
+
+export const PROJECT_CLA_ACTIVITY_ERRORS = {
+  staffOnly: 'The activity log export is available to LF staff only.',
+} as const;

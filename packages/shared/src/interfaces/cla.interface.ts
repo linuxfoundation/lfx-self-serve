@@ -1976,3 +1976,28 @@ export interface ProjectClaCachedAccess {
   request: Observable<ProjectClaAccess>;
   expiresAt: number;
 }
+
+export type ProjectClaActivityScope = 'foundation' | 'cla-group';
+
+export interface ProjectClaActivityEntry {
+  id: string;
+  when: string;
+  actor: string | null;
+  summary: string;
+  companyName: string;
+  projectName: string;
+  claGroupName: string;
+}
+
+export interface ProjectClaActivityQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectClaActivityPage {
+  projectUid: string;
+  claGroupId: string | null;
+  scope: ProjectClaActivityScope;
+  entries: ProjectClaActivityEntry[];
+  nextKey: string | null;
+}

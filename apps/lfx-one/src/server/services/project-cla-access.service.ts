@@ -52,6 +52,10 @@ export class ProjectClaAccessService {
     return (await this.checkPermissions(req, projectSfid)).projectSignaturesView === true;
   }
 
+  public async canViewEvents(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).foundationEventsView === true;
+  }
+
   public async hasGitlabPermission(
     req: Request,
     projectSfid: string,

@@ -122,6 +122,7 @@ export * from './project-github-org.utils';
 export * from './project-gitlab-group.utils';
 export * from './project-icla-signature.utils';
 export * from './project-ccla-signature.utils';
+export * from './project-cla-activity.utils';
 export * from './org-cla-signatory.utils';
 export * from './org-cla-view.utils';
 export * from './committee-engagement-classifier.utils';

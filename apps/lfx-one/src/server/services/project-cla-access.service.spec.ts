@@ -166,6 +166,25 @@ describe('ProjectClaAccessService', () => {
     });
   });
 
+  describe('canViewEvents (#7769)', () => {
+    it('reads foundation_events view_all, the check PCC gates its activity log on', async () => {
+      answer({ [`foundation_events:view_all:project:${PROJECT_SFID}`]: true }, { Permissions: [] });
+      await expect(service.canViewEvents(req, PROJECT_SFID)).resolves.toBe(true);
+
+      answer(
+        { [`foundation_events:view_all:project:${PROJECT_SFID}`]: false, [`project_signatures:view_all:project:${PROJECT_SFID}`]: true },
+        { Permissions: [] }
+      );
+      await expect(service.canViewEvents(req, PROJECT_SFID)).resolves.toBe(false);
+    });
+
+    it('rejects as unavailable rather than reading an outage as a refusal', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.canViewEvents(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+  });
+
   it('never answers for the impersonator when the target token is missing', async () => {
     isImpersonating.mockReturnValue(true);
     answer({ [VIEW]: true }, { Permissions: [{ Resource: 'lf' }] });
