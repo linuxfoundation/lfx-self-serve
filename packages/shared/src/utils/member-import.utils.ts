@@ -358,7 +358,7 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
       // A quoted address that is not the bracketed one is an entry of its own, not that address's display name.
       const named = normalizePastedEmail(segment.name);
       // Anything address-like goes to `add`, so a malformed one is reported instead of dropped; "Ada @ Acme" is a name.
-      if (/^[^\s@]+@[^\s@]+$/.test(named) && named !== normalizePastedEmail(segment.email)) add(unwrapAddress(segment.name), '');
+      if (named.includes('@') && !/\s/.test(named) && named !== normalizePastedEmail(segment.email)) add(unwrapAddress(segment.name), '');
       add(unwrapAddress(segment.email), segment.name);
       continue;
     }
