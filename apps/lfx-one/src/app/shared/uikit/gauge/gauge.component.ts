@@ -31,8 +31,11 @@ export class UiGaugeComponent {
   public readonly label = input.required<string>();
   /** `tiny` 20px, `small` 32px, `default` 64px, `large` 128px, or a number of px for a size the scale lacks, such as a 52px table cell. The number inside only shows from 64px up. */
   public readonly size = input<'tiny' | 'small' | 'default' | 'large' | number>('default');
-  /** `level` colours the arc by value: high 67 and up is green, mid 34 to 66 is amber, low below 34 is red. `accent` is blue, for values with no good or bad meaning. */
-  public readonly tone = input<'level' | 'accent'>('level');
+  /**
+   * `level` colours the arc by value: high 67 and up is green, mid 34 to 66 is amber, low below 34 is red. `accent` is
+   * blue, for values with no good or bad meaning. `muted` is grey, for a value with no verdict yet.
+   */
+  public readonly tone = input<'level' | 'accent' | 'muted'>('level');
   /** Sets the level colour directly, for a caller whose own rule decides good and bad, such as pacing against a goal. Overrides the value thresholds of the `level` tone. */
   public readonly level = input<'high' | 'mid' | 'low' | null>(null);
   /** `default` is a 10-unit ring with round ends. `thin` is an 8-unit ring with square ends, for dense rows of gauges. */
@@ -104,6 +107,7 @@ export class UiGaugeComponent {
       if (this.tone() === 'accent' || this.indeterminate()) {
         return `${base} stroke-ui-accent-500`;
       }
+      if (this.tone() === 'muted') return `${base} stroke-ui-neutral-400`;
       const levels = { high: 'stroke-ui-success-600', mid: 'stroke-ui-warning-500', low: 'stroke-ui-danger-600' };
       const level = this.level();
       if (level) return `${base} ${levels[level]}`;

@@ -23,9 +23,7 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventStartDate: '2026-03-10',
     registrations: 1200,
     goal: 1000,
-    goalMet: true,
     revenueUsd: 125000,
-    paceStatus: 'healthy',
     ranges: ['YTD'],
     city: 'Toronto',
     isVirtual: false,
@@ -46,8 +44,6 @@ function past(overrides: Partial<HealthMetricsEventsPast> = {}): HealthMetricsEv
         eventId: 'past-2',
         eventName: 'Member Summit',
         goal: null,
-        goalMet: null,
-        paceStatus: null,
         registrations: 300,
         revenueUsd: 0,
         ranges: ['YTD', 'COMPLETED_YEAR'],
@@ -198,14 +194,14 @@ describe('EventsPastEventsComponent', () => {
   });
 
   it('reads goals with no measured outcome as not tracked, never as unset', async () => {
-    await render(past({ events: [pastEvent({ registrations: null, goalMet: null })] }));
+    await render(past({ events: [pastEvent({ registrations: null })] }));
 
     expect(text('events-past-events-metrics-goal-reached-value')).toBe('—');
     expect(text('events-past-events-status-past-1')).toBe('Not tracked');
   });
 
-  it('marks a within-reach miss as just missed', async () => {
-    await render(past({ events: [pastEvent({ registrations: 900, goalMet: false, paceStatus: 'needs_attention' })] }));
+  it('marks a miss at 85% of the goal or more as just missed', async () => {
+    await render(past({ events: [pastEvent({ registrations: 850 })] }));
 
     expect(text('events-past-events-status-past-1')).toBe('Just missed');
     expect(text('events-past-events-metrics-goal-reached-value')).toBe('0 of 1');

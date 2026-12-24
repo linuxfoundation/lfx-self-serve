@@ -6,10 +6,12 @@ import { lfxColors } from './colors.constants';
 import { HEALTH_METRICS_COUNTRY_NAME_EXTRAS } from './health-metrics-world-map.constants';
 import { HEALTH_METRICS_L2_EMPTY_SOURCES } from './health-metrics-l2.constants';
 import type {
+  HealthMetricsEventStatus,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlanceSortKey,
   HealthMetricsEventsForecast,
   HealthMetricsEventsForecastCurve,
+  HealthMetricsEventsForecastStatus,
   HealthMetricsEventsForecastSortKey,
   HealthMetricsEventsGeography,
   HealthMetricsEventsOrganizations,
@@ -17,6 +19,7 @@ import type {
   HealthMetricsEventsOrganizationsSortKey,
   HealthMetricsEventsPast,
   HealthMetricsEventsPastSortKey,
+  HealthMetricsEventsPastStatus,
   HealthMetricsEventsQueryParams,
   HealthMetricsEventsRegistrationsGrowth,
   HealthMetricsEventsRegistrationsGrowthMetricOption,
@@ -149,15 +152,38 @@ export const HEALTH_METRICS_EVENTS_QUERY_PARAMS = {
 } as const satisfies Record<string, keyof HealthMetricsEventsQueryParams>;
 
 /**
+ * A started event's registrations as a share of its goal: at or above `reached` it is on track (a past event reached its
+ * goal), at or above `nearMiss` at risk (just missed), below that action required (missed).
+ */
+export const HEALTH_METRICS_EVENT_GOAL_SHARES = { reached: 1, nearMiss: 0.85 } as const;
+
+/** The shared event status under the forecast card's own status names. */
+export const HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsForecastStatus>> = {
+  onTrack: 'on-track',
+  atRisk: 'at-risk',
+  action: 'action',
+};
+
+/** The shared goal rule's status as a closed event's pill. */
+export const HEALTH_METRICS_EVENTS_PAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsPastStatus>> = {
+  onTrack: 'hit',
+  atRisk: 'near-miss',
+  action: 'missed',
+};
+
+/**
  * The goal bar by the forecast against the goal (EVT-01): its fill, gray with no forecast, and the words a screen reader
  * hears in place of the colour.
  */
 export const HEALTH_METRICS_EVENTS_FORECAST_PACES = {
-  action: { fillClass: 'bg-red-400', label: 'Needs action' },
-  atRisk: { fillClass: 'bg-amber-400', label: 'Needs attention' },
+  action: { fillClass: 'bg-red-400', label: 'Action required' },
+  atRisk: { fillClass: 'bg-amber-400', label: 'At risk' },
   onTrack: { fillClass: 'bg-emerald-500', label: 'On track' },
   none: { fillClass: 'bg-gray-400', label: 'No forecast' },
 } as const;
+
+/** The upcoming list's legend order; No forecast shows only when a listed event has a goal but no forecast yet. */
+export const HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER = ['onTrack', 'atRisk', 'action', 'none'] as const;
 
 /** A forecast this many times its goal reads as a stale goal, not an over-performing event. */
 export const HEALTH_METRICS_EVENTS_FORECAST_STALE_GOAL_RATIO = 3;
@@ -183,7 +209,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED: HealthMetricsEventsForec
 /** Read-failed / no-event value for the curve: no formats, which the chart renders as no curve. */
 export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [] };
 
-/** Status pills for a closed event, as design-system badges. A missed goal splits on the model's pace band at close; `unmeasured` has no outcome read. */
+/** Status pills for a closed event, as design-system badges, by its registrations against its goal; `unmeasured` has no count. */
 export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {
   hit: { label: 'Goal reached', tone: 'success' },
   'near-miss': { label: 'Just missed', tone: 'warning' },
@@ -191,9 +217,6 @@ export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {
   'no-goal': { label: 'No goal set', tone: 'neutral' },
   unmeasured: { label: 'Not tracked', tone: 'neutral' },
 } as const satisfies Record<string, { label: string; tone: UiBadgeTone }>;
-
-/** The model's pace band for an event that finished within reach of its goal. */
-export const HEALTH_METRICS_EVENTS_PAST_NEAR_MISS_PACE = 'needs_attention';
 
 /**
  * Closed events read per foundation across the four periods; one past it flags a truncated read.

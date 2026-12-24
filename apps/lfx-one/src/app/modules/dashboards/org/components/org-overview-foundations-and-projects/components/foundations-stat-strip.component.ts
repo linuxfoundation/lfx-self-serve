@@ -28,7 +28,6 @@ export class FoundationsStatStripComponent {
   public readonly tileOpen = output<OrgLensTilePanelKind>();
 
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
-  protected readonly governanceNote = 'Company-wide counts from People: Board members plus Committee individuals. Someone in both groups counts in both.';
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
 
   protected readonly tiles = computed(() => this.initTiles());
@@ -142,7 +141,7 @@ export class FoundationsStatStripComponent {
 
   private tileAriaLabel(tile: Omit<OrgLensStatTile, 'ariaLabel'>): string {
     if (!tile.openable) return '';
-    const details = tile.kind === 'governance' ? ` ${tile.detail}. ${this.governanceNote}` : '';
+    const details = tile.kind === 'governance' ? ` ${tile.detail}.` : '';
     return `${tile.label}: ${tile.total}.${details} Show details`;
   }
 }

@@ -28,6 +28,7 @@ export const High: Story = {};
 export const Mid: Story = { args: { value: 58 } };
 export const Low: Story = { args: { value: 21 } };
 export const Accent: Story = { args: { value: 64, tone: 'accent' } };
+export const Muted: Story = { args: { value: 64, tone: 'muted' } };
 export const Large: Story = { args: { size: 'large' } };
 export const Small: Story = { args: { size: 'small', value: 75 } };
 export const Tiny: Story = { args: { size: 'tiny', value: 40 } };

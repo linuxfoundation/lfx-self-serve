@@ -21,6 +21,7 @@ import {
 } from '../constants/member-import.constants';
 import { LINKEDIN_PROFILE_PATTERN } from '../constants/validation.constants';
 import type { CommitteeMemberBulkCreateRowResult, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type { EmailListParseResult } from '../interfaces/committee.interface';
 import type {
   CommitteeMemberNameLookupResult,
   MemberImportCells,
@@ -329,7 +330,7 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
   const duplicates = new Set<string>();
 
   const add = (address: string, name: string): void => {
-    const email = address.toLowerCase();
+    const email = normalizePastedEmail(address);
     // Both rules: the row validator's, and the one the name-lookup route applies, so one typo can't fail a whole chunk.
     if (!MEMBER_IMPORT_EMAIL_PATTERN.test(email) || !isEmailShape(email)) {
       invalid.push(address);
@@ -354,6 +355,10 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
 
   for (const segment of segmentNamedEmailText(raw)) {
     if ('email' in segment) {
+      // A quoted address that is not the bracketed one is an entry of its own, not that address's display name.
+      const named = normalizePastedEmail(segment.name);
+      // Anything address-like goes to `add`, so a malformed one is reported instead of dropped; "Ada @ Acme" is a name.
+      if (named.includes('@') && !/\s/.test(named) && named !== normalizePastedEmail(segment.email)) add(unwrapAddress(segment.name), '');
       add(unwrapAddress(segment.email), segment.name);
       continue;
     }
@@ -391,22 +396,57 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
   });
 }
 
-/** Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). */
-export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
-  const handedOver = new Set(parsePastedMembers(prefill.text).records.map(({ cells }) => cells.email));
+/**
+ * A typed address list read as the paste preview reads it, for Add Member's counts: `Name <email>`, quoted and bracketed
+ * entries are one address each, and display names are not reported as bad ones. Addresses follow the member form's rule, so
+ * non-ASCII ones are not valid, for invitations too.
+ */
+export function parseMemberEmailList(raw: string | null | undefined): EmailListParseResult {
+  const { records, invalid, duplicates } = parsePastedMembers(raw);
+  return { valid: records.flatMap(({ cells }) => (cells.email ? [cells.email] : [])), invalid, duplicates };
+}
+
+/**
+ * The key an entry is matched under: wrappers peeled, lowercased. The paste parser and the Add Member hand-off share it, so a
+ * name typed beside `<ada@example.com>` is found on the row for `ada@example.com`.
+ */
+export function normalizePastedEmail(value: string): string {
+  return unwrapAddress(value.trim()).toLowerCase();
+}
+
+/**
+ * Apply what Add Member already knew to the pasted rows (#7154). A name from its fields was reviewed there, so it wins over a
+ * name in the handed-over text, and lookup never replaces it. Once the manager edits a name in the list, the list wins for
+ * that address: pass the same `edited` set to every preview, which this adds to. A role in the text wins over the selected one.
+ */
+export function applyMemberImportPastePrefill(
+  records: MemberImportRecord[],
+  prefill: MemberImportPastePrefill,
+  edited: Set<string> = new Set<string>()
+): MemberImportRecord[] {
+  const handedOver = new Map(parsePastedMembers(prefill.text).records.map(({ cells }) => [cells.email, cells]));
+  // Reversed so the first of two spellings of one address wins, as it does in the parser.
+  const namesByEmail = new Map(
+    Object.entries(prefill.names ?? {})
+      .reverse()
+      .map(([key, names]) => [normalizePastedEmail(key), names])
+  );
   return records.map((record) => {
     const cells = { ...record.cells };
-    const names = prefill.names?.[(cells.email ?? '').toLowerCase()];
+    const names = namesByEmail.get(normalizePastedEmail(cells.email ?? ''));
+    const original = handedOver.get(cells.email);
+    if (original && (cells.first_name !== original.first_name || cells.last_name !== original.last_name)) edited.add(original.email ?? '');
+    const unedited = !!original && !edited.has(original.email ?? '');
     let named = false;
     for (const column of ['first_name', 'last_name'] as const) {
       const value = names?.[column].trim();
-      if (!cells[column] && value) {
+      if (value && (unedited || !cells[column])) {
         cells[column] = value;
         named = true;
       }
     }
     if (prefill.role && handedOver.has(cells.email)) cells.role = cells.role || prefill.role;
-    return { ...record, cells, ...(named && { nameSource: record.nameSource ?? 'typed' }) };
+    return { ...record, cells, ...(named && { nameSource: 'typed' as const }) };
   });
 }
 

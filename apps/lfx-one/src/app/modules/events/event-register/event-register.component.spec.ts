@@ -1027,6 +1027,38 @@ describe('EventRegisterComponent', () => {
       http.expectNone(SUBMIT);
     });
 
+    it('hands off to the chosen ticket, on both paths, with nothing but tracking in the link', async () => {
+      const chosen = { ...paid('b'), registration_url: 'https://cvent.example/ticket-b' };
+      const page = await openPaid({}, [paid('a'), chosen]);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+
+      const hrefOf = (testId: string) => new URL(href(testId) ?? '');
+      // Next through Your details and Questions, as a person does.
+      const next = async (): Promise<void> => {
+        element('event-register-next')?.querySelector('button')?.click();
+        await settle();
+      };
+      await next();
+      await next();
+      const plain = hrefOf('event-register-paid-continue');
+      expect(plain.pathname).toBe('/ticket-b');
+
+      // Back to the ticket step for the code, then forward again.
+      goTo(0);
+      await settle();
+      await typeCode('half');
+      await answer({ ...owes, fallback_url: chosen.registration_url });
+      await next();
+      await next();
+      const withCode = hrefOf('event-register-discount-continue');
+      expect(withCode.pathname).toBe('/ticket-b');
+      for (const url of [plain, withCode]) {
+        expect([...url.searchParams.keys()].filter((key) => !key.startsWith('utm_'))).toEqual([]);
+        expect(url.toString().toLowerCase()).not.toContain('half');
+      }
+    });
+
     it('says an invalid code is not valid and keeps the paid handoff', async () => {
       await openPaid({ code: 'nope' });
       await answer({ valid: false, reason: 'unknown_code', route: 'cvent', price_before: usd(1000), price_after: usd(1000) });

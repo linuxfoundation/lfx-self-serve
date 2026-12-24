@@ -16,6 +16,7 @@ import {
   CommitteeMember,
   DecoratedCommitteeSearchResult,
   MeetingRegistrant,
+  MemberImportDialogData,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
@@ -25,7 +26,7 @@ import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { Observable, of, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -93,8 +94,13 @@ describe('AddMemberDialogComponent existing invitations', () => {
 describe('AddMemberDialogComponent member names', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, retainedRun = false) {
-    const importDialog = { openWithPastedList: vi.fn((): Observable<boolean> => of(true)) };
+  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, runStatus?: 'importing' | 'settled') {
+    const snapshots = {} as MemberImportDialogData;
+    const importDialog = {
+      preparePastedList: vi.fn((): Observable<MemberImportDialogData | null> => of(snapshots)),
+      openWhenClosed: vi.fn<(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void) => void>(),
+    };
+    const destroyed = new Subject<void>();
     const committeeService = {
       createCommitteeMember: vi.fn(() => of({} as CommitteeMember)),
       createCommitteeInvite: vi.fn(() => of({} as CommitteeInvite)),
@@ -116,8 +122,8 @@ describe('AddMemberDialogComponent member names', () => {
         { provide: MeetingService, useValue: meetingService },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
         { provide: CommitteeMemberImportDialogService, useValue: importDialog },
-        { provide: CommitteeMemberImportService, useValue: { getRun: () => (retainedRun ? {} : undefined) } },
-        { provide: DynamicDialogRef, useValue: { close } },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => (runStatus ? { status: runStatus } : undefined) } },
+        { provide: DynamicDialogRef, useValue: { close, onDestroy: destroyed } },
         {
           provide: DynamicDialogConfig,
           useValue: {
@@ -134,8 +140,22 @@ describe('AddMemberDialogComponent member names', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(AddMemberDialogComponent);
     fixture.detectChanges();
-    return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message };
+    return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message, destroyed, snapshots };
   }
+
+  it('counts named, quoted and bracketed addresses as the import preview does', async () => {
+    const { component, fixture } = await setup();
+    component.form.controls.emails.setValue(
+      'Ada Test <ada.test@example.com>, b1.test@example.com, "b2.test@example.com", (b3.test@example.com), <existing@example.com>'
+    );
+    fixture.detectChanges();
+
+    expect(component.parsed().invalid).toEqual([]);
+    expect(component.categorized().toInvite).toEqual(['ada.test@example.com', 'b1.test@example.com', 'b2.test@example.com', 'b3.test@example.com']);
+    expect(component.categorized().alreadyMembers).toEqual(['existing@example.com']);
+    expect(component.memberNamesForm.getRawValue().map((row) => row.email)).toEqual(component.categorized().toInvite);
+    expect(fixture.nativeElement.textContent).not.toContain('not valid');
+  });
 
   it('sends notification emails by default', async () => {
     const { component } = await setup();
@@ -157,11 +177,11 @@ describe('AddMemberDialogComponent member names', () => {
 
     expect(committeeService.createCommitteeMember).toHaveBeenCalledTimes(5);
     expect(committeeService.createCommitteeMember).toHaveBeenCalledWith('committee-1', expect.anything(), { skipNotification: false });
-    expect(importDialog.openWithPastedList).not.toHaveBeenCalled();
+    expect(importDialog.preparePastedList).not.toHaveBeenCalled();
   });
 
   it('hands 6 addresses to the import preview without asking for names or writing anything', async () => {
-    const { component, fixture, committeeService, importDialog, close } = await setup();
+    const { component, fixture, committeeService, importDialog, close, destroyed, snapshots } = await setup();
     component.form.controls.emails.setValue(people(6));
     component.memberNamesForm.at(0).patchValue({ first_name: ' Ada ', last_name: 'Example' });
     component.form.controls.role.setValue('Chair');
@@ -174,22 +194,44 @@ describe('AddMemberDialogComponent member names', () => {
     expect(component.canSubmit()).toBe(true);
     component.onSubmit();
 
-    expect(importDialog.openWithPastedList).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uid: 'committee-1' }), {
+    expect(importDialog.preparePastedList).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uid: 'committee-1' }), {
       text: people(6),
       names: { 'person0@example.com': { first_name: 'Ada', last_name: 'Example' } },
       role: 'Chair',
     });
     expect(committeeService.createCommitteeMember).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledWith(false);
+    // The preview waits for this dialog to be destroyed.
+    expect(importDialog.openWhenClosed).toHaveBeenCalledExactlyOnceWith(snapshots, destroyed, expect.any(Function));
+  });
+
+  it('says nothing, and stays usable, when the page was left during the read', async () => {
+    const { component, importDialog, close, message } = await setup();
+    importDialog.preparePastedList.mockReturnValue(EMPTY);
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(component.submitting()).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
+  });
+
+  it('says the list was not carried over when the preview does not open', async () => {
+    const { component, importDialog, message } = await setup();
+    importDialog.openWhenClosed.mockImplementation((_data, _closed$, onRefused) => onRefused());
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(message).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unable to Open Import' }));
   });
 
   it.each([
-    ['the snapshots fail to load', (): Observable<boolean> => throwError(() => new HttpErrorResponse({ status: 503 }))],
-    ['an import view is already open', (): Observable<boolean> => of(false)],
+    ['the snapshots fail to load', (): Observable<MemberImportDialogData | null> => throwError(() => new HttpErrorResponse({ status: 503 }))],
+    ['an import view is already open', (): Observable<MemberImportDialogData | null> => of(null)],
   ])('stays open with the list when %s', async (_label, answer) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { component, importDialog, close, message } = await setup();
-    importDialog.openWithPastedList.mockImplementation(answer);
+    importDialog.preparePastedList.mockImplementation(answer);
     component.form.controls.emails.setValue(people(6));
     component.onSubmit();
 
@@ -200,15 +242,18 @@ describe('AddMemberDialogComponent member names', () => {
     vi.restoreAllMocks();
   });
 
-  it('blocks the hand-off while the group has an import report', async () => {
-    const { component, fixture, importDialog } = await setup('direct-add', false, {}, true);
+  it.each([
+    ['settled' as const, 'This group has an import report. Dismiss it on the Members tab first.'],
+    ['importing' as const, 'An import is running for this group; wait for it to finish.'],
+  ])('blocks the hand-off while the group has a %s import run', async (status, note) => {
+    const { component, fixture, importDialog } = await setup('direct-add', false, {}, status);
     component.form.controls.emails.setValue(people(6));
     fixture.detectChanges();
 
     expect(component.canSubmit()).toBe(false);
-    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]').textContent.trim()).toBe(note);
     component.onSubmit();
-    expect(importDialog.openWithPastedList).not.toHaveBeenCalled();
+    expect(importDialog.preparePastedList).not.toHaveBeenCalled();
   });
 
   it.each([

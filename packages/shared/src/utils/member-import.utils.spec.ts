@@ -14,7 +14,7 @@ import {
 } from '../constants/member-import.constants';
 import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type { CommitteeMember, CommitteeMemberBulkCreateRowResult } from '../interfaces/member.interface';
-import type { MemberImportCells, MemberImportGroupRules, MemberImportRow } from '../interfaces/member-import.interface';
+import type { MemberImportCells, MemberImportGroupRules, MemberImportPastePrefill, MemberImportRow } from '../interfaces/member-import.interface';
 import { rowsToCsv } from './file.utils';
 import {
   applyMemberImportPastePrefill,
@@ -28,6 +28,7 @@ import {
   getMemberImportTemplateHeaders,
   hasMemberNames,
   isMemberImportRowRetryable,
+  parseMemberEmailList,
   parseMemberImportCsv,
   parsePastedMembers,
   prepareMemberImportRows,
@@ -911,17 +912,77 @@ describe('parsePastedMembers', () => {
   });
 });
 
+describe('parseMemberEmailList', () => {
+  const email = 'ada@example.com';
+
+  it.each([
+    ['a named address', `Ada Test <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a quoted address', `"${email}"`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a bracketed address', `(${email.toUpperCase()})`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a repeated address', `${email}, <${email}>`, { valid: [email], invalid: [], duplicates: [email] }],
+    ['a quoted address before a bracketed one', `"${email}" <grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['the same on two lines', `"${email}"\n<grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['an address quoted as its own display name', `"${email}" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a malformed quoted address before a bracketed one', `"ada@example" <${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['the same malformed one on two lines', `"ada@example"\n<${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['a quoted address with no domain', `"ada@" <${email}>`, { valid: [email], invalid: ['ada@'], duplicates: [] }],
+    ['a quoted address with no local part', `"@example.com" <${email}>`, { valid: [email], invalid: ['@example.com'], duplicates: [] }],
+    ['a quoted address with two at signs', `"ada@@example.com" <${email}>`, { valid: [email], invalid: ['ada@@example.com'], duplicates: [] }],
+    ['a display name with a spaced at sign', `"Ada @ Acme" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a word that is no address', `nobody, ${email}`, { valid: [email], invalid: ['nobody'], duplicates: [] }],
+    ['a non-ASCII address', 'jörg@example.com', { valid: [], invalid: ['jörg@example.com'], duplicates: [] }],
+  ])('reads %s', (_label, raw, expected) => {
+    expect(parseMemberEmailList(raw)).toEqual(expected);
+  });
+});
+
 describe('applyMemberImportPastePrefill', () => {
   const email = 'ops@example.com';
   const prefill = { text: email, names: { [email]: { first_name: 'Pre', last_name: 'Filled' } }, role: 'Chair' };
-  const apply = (pasted: string, given = prefill) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given)[0];
+  const apply = (pasted: string, given: MemberImportPastePrefill = prefill) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given)[0];
 
   it.each([
     ['a row with no name', email, { email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' }],
-    ['a row with a typed first name', `Typed <${email}>`, { email, first_name: 'Typed', last_name: 'Filled', role: 'Chair' }],
     ['an address that was not handed over', 'later@example.com', { email: 'later@example.com' }],
-  ])('fills only the blank cells of %s', (_label, pasted, cells) => {
+  ])('applies what Add Member knew to %s', (_label, pasted, cells) => {
     expect(apply(pasted).cells).toEqual(cells);
+  });
+
+  // Add Member lists an address as typed, wrappers and all, and keys its name fields by that.
+  it.each([`<${email}>`, `"${email}"`, `(${email})`, `'(${email.toUpperCase()})'`])('finds a name keyed as %s', (key) => {
+    const given = { ...prefill, text: key, names: { [key]: { first_name: 'Pre', last_name: 'Filled' } } };
+    expect(apply(key, given).cells).toEqual({ email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' });
+  });
+
+  it('replaces a display name handed over in the text with the one reviewed in Add Member', () => {
+    const text = `Pasted Name <${email}>`;
+    expect(apply(text, { ...prefill, text }).cells).toEqual({ email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' });
+  });
+
+  // Preview again runs the prefill over the edited list, so a correction made there has to stick.
+  it.each([
+    ['a name written beside a handed-over address', email, `New Name <${email}>`],
+    ['a changed name', `Pasted Name <${email}>`, `New Name <${email}>`],
+  ])('keeps %s on a later preview', (_label, text, edited) => {
+    expect(apply(edited, { ...prefill, text }).cells).toMatchObject({ first_name: 'New', last_name: 'Name' });
+  });
+
+  // Add Member can list one address twice, bare and wrapped; the preview keeps the first, so its name goes with it.
+  it('takes the first name reviewed when two spellings are one address', () => {
+    const names = { [email]: { first_name: 'First', last_name: 'Entry' }, [`<${email}>`]: { first_name: 'Later', last_name: 'Entry' } };
+    const text = `${email}\n<${email}>`;
+    expect(apply(text, { ...prefill, text, names }).cells).toMatchObject({ first_name: 'First', last_name: 'Entry' });
+  });
+
+  it('keeps a correction that goes back to the name first handed over', () => {
+    const text = `Pasted Name <${email}>`;
+    const given = { ...prefill, text };
+    const edited = new Set<string>();
+    const preview = (pasted: string) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given, edited)[0].cells;
+
+    expect(preview(text)).toMatchObject({ first_name: 'Pre' });
+    expect(preview(`New Name <${email}>`)).toMatchObject({ first_name: 'New' });
+    expect(preview(text)).toMatchObject({ first_name: 'Pasted', last_name: 'Name' });
   });
 
   it('labels a filled name as typed, and no name when the prefill is blank', () => {

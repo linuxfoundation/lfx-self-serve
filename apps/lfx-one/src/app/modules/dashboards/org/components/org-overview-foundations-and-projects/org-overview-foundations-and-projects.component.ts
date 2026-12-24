@@ -99,7 +99,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     };
   });
 
-  /** The all employee view shows Board member and Committee member columns (yes or no) in place of the role, voting and governance columns. */
+  /** The all employee view shows Board member and Committee member columns (yes or no) in place of the governance, voting and participation columns. */
   protected readonly employeeView: Signal<boolean> = this.viewMode.isEmployeeView;
 
   /** Columns of the foundations table, for the detail row's colspan. */
@@ -157,7 +157,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
 
   /**
    * False when the response says the membership figures are not known (a company with no linked account): the
-   * Foundations tile and the Company Role and Voting Status headers then carry the "Not available" tag. A response
+   * Foundations tile and the Voting Status header then carry the "Not available" tag. A response
    * without the field (an account answer cached before it existed) reads as known.
    */
   protected readonly membershipAvailable = computed<boolean>(() => this.state().data?.membership?.available !== false);

@@ -151,8 +151,8 @@ export function isMeetingInvitePrimarySentinel(value: string | null | undefined)
 }
 
 /**
- * Parse a free-text blob of email addresses (bulk-invite input) into normalized,
- * de-duplicated buckets.
+ * Parse a free-text blob of bare email addresses (the project application's formation list) into normalized,
+ * de-duplicated buckets. Add Member input goes through `parseMemberEmailList`.
  *
  * Addresses may be separated by any mix of commas, semicolons, whitespace, or
  * newlines — the formats people paste from spreadsheets, "To:" lines, and lists.

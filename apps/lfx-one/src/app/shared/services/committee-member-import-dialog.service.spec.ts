@@ -144,35 +144,71 @@ describe('CommitteeMemberImportDialogService', () => {
     });
   });
 
-  describe('openWithPastedList', () => {
+  describe('preparePastedList', () => {
     const PASTE = { text: 'ada@example.com' };
 
-    it('opens the paste tab from complete member and invitation snapshots', () => {
-      const opened = vi.fn();
-      service.openWithPastedList(GROUP, PASTE).subscribe(opened);
+    it('reads complete member and invitation snapshots, and opens the paste tab from them', () => {
+      const prepared = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
 
       for (const read of [committeeService.getCommitteeMembers, committeeService.getCommitteeInvites]) {
         expect(read).toHaveBeenCalledExactlyOnceWith(GROUP.uid, expect.anything());
         expect(read.mock.calls[0][1].get('require_complete')).toBe('true');
       }
+      expect(dialogService.open).not.toHaveBeenCalled();
+      expect(service.openNew(prepared.mock.calls[0][0])).toBe(true);
       expect(openedData()).toEqual({ committee: GROUP, existingMembers: [], existingInvites: [], inputMode: 'paste', paste: PASTE, attach: false });
       expect(dialogService.open.mock.calls[0][1].header).toBe('Import members');
-      expect(opened).toHaveBeenCalledWith(true);
     });
 
-    it('opens nothing, and says so, when the group already has a retained run', () => {
+    it('hands nothing over when the group already has a retained run', () => {
       retain();
-      const opened = vi.fn();
-      service.openWithPastedList(GROUP, PASTE).subscribe(opened);
+      const prepared = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
 
-      expect(opened).toHaveBeenCalledWith(false);
+      expect(prepared).toHaveBeenCalledWith(null);
       expect(dialogService.open).not.toHaveBeenCalled();
+    });
+
+    it('says nothing opened when the dialog service registers no dialog', () => {
+      dialogService.open.mockReturnValueOnce(null as never);
+
+      expect(service.openNew({ committee: GROUP, existingMembers: [], existingInvites: [] })).toBe(false);
+    });
+
+    it('hands nothing over when the page is left while the snapshots are being read', () => {
+      const members = new Subject<never[]>();
+      committeeService.getCommitteeMembers.mockReturnValue(members);
+      const prepared = vi.fn();
+      const completed = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe({ next: prepared, complete: completed });
+
+      routerEvents.next(new NavigationStart(1, '/elsewhere'));
+      members.next([]);
+      members.complete();
+
+      expect(prepared).not.toHaveBeenCalled();
+      expect(completed).toHaveBeenCalled();
+    });
+
+    it('reports no error when a read fails after the page was left', () => {
+      const members = new Subject<never[]>();
+      committeeService.getCommitteeMembers.mockReturnValue(members);
+      const failed = vi.fn();
+      const completed = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe({ error: failed, complete: completed });
+
+      routerEvents.next(new NavigationStart(1, '/elsewhere'));
+      members.error(new HttpErrorResponse({ status: 503 }));
+
+      expect(failed).not.toHaveBeenCalled();
+      expect(completed).toHaveBeenCalled();
     });
 
     it('errors, opening nothing, when a snapshot fails', () => {
       committeeService.getCommitteeInvites.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
       const failed = vi.fn();
-      service.openWithPastedList(GROUP, PASTE).subscribe({ error: failed });
+      service.preparePastedList(GROUP, PASTE).subscribe({ error: failed });
 
       expect(failed).toHaveBeenCalled();
       expect(dialogService.open).not.toHaveBeenCalled();

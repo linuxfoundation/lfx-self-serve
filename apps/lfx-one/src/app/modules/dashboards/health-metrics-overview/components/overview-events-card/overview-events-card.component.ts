@@ -7,7 +7,6 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   HEALTH_METRICS_OVERVIEW_CARDS,
   HEALTH_METRICS_OVERVIEW_EMPTY_COPY,
-  HEALTH_METRICS_OVERVIEW_EVENT_LEGEND,
   HEALTH_METRICS_OVERVIEW_EVENTS_ACTIONS_MIN_WIDTH_PX,
   HEALTH_METRICS_OVERVIEW_EVENTS_INFO,
   HEALTH_METRICS_OVERVIEW_EVENTS_PAGE_SIZE,
@@ -67,7 +66,6 @@ export class OverviewEventsCardComponent {
   protected readonly pastLink = HEALTH_METRICS_OVERVIEW_EXPLORE_LINKS.pastEvents;
   protected readonly speakersLink = HEALTH_METRICS_OVERVIEW_EXPLORE_LINKS.speakers;
   protected readonly info = HEALTH_METRICS_OVERVIEW_EVENTS_INFO;
-  protected readonly legend = HEALTH_METRICS_OVERVIEW_EVENT_LEGEND;
   protected readonly pastClass = HEALTH_METRICS_OVERVIEW_FILL_CLASSES.blue;
   protected readonly upcomingHatch = HEALTH_METRICS_OVERVIEW_UPCOMING_HATCH;
   /** No column by default: upcoming events soonest first, past ones newest first. */

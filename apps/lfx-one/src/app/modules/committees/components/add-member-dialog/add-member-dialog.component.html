@@ -196,9 +196,9 @@
         For this many people, review them in Import members: we fill in the names we can find, and you type the rest. Notification emails are off there unless
         you tick the box.
       </p>
-      @if (importReportBlocks()) {
+      @if (importBlockedNote(); as blockedNote) {
         <p class="text-sm text-amber-700" role="alert" data-testid="add-member-import-report-blocks">
-          This group has an import report. Dismiss it on the Members tab first.
+          {{ blockedNote }}
         </p>
       }
     } @else if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
