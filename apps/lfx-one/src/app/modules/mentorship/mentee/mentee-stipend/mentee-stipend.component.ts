@@ -1,0 +1,85 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { NgClass } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, Signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { RouteLoadingComponent } from '@components/loading/route-loading.component';
+import { environment } from '@environments/environment';
+import {
+  MENTORSHIP_EXPENSIFY_URL,
+  MENTORSHIP_MENTEE_APPLICATION_STATUS_CLASSES,
+  MENTORSHIP_MENTEE_APPLICATION_STATUS_LABELS,
+  MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL,
+  MENTORSHIP_MENTEE_STIPEND_CONTACT,
+  MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL,
+  MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL,
+  MENTORSHIP_MENTEE_STIPEND_INTRO,
+  MENTORSHIP_STIPEND_AMOUNTS_PATH,
+  MENTORSHIP_STIPEND_GET_PAID_PATH,
+} from '@lfx-one/shared/constants';
+import { MentorshipMenteeApplication } from '@lfx-one/shared/interfaces';
+import { buildMentorshipDocsUrl, findMentorshipMenteeStipendApplication, mentorshipMenteeDisplayStatus } from '@lfx-one/shared/utils';
+import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
+import { catchError, map, of, switchMap, tap } from 'rxjs';
+
+/**
+ * The Stipend tab (linuxfoundation/lfx-mentorship#521): how an accepted or graduated mentee of a paid program claims the
+ * stipend. The text is the same for every paid program, with no amounts, dates or payment status.
+ *
+ * `menteeStipendGuard` lets only such a mentee in. The tab reads the same cached applications, and sends the mentee to Overview
+ * when they no longer have such an application, or the read fails there, where its error shows.
+ */
+@Component({
+  selector: 'lfx-mentorship-mentee-stipend',
+  imports: [NgClass, RouteLoadingComponent],
+  templateUrl: './mentee-stipend.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MenteeStipendComponent {
+  private readonly menteeService = inject(MentorshipMenteeService);
+  private readonly router = inject(Router);
+
+  protected readonly intro = MENTORSHIP_MENTEE_STIPEND_INTRO;
+  protected readonly contact = MENTORSHIP_MENTEE_STIPEND_CONTACT;
+  protected readonly expensifyLabel = MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL;
+  protected readonly expensifyUrl = MENTORSHIP_EXPENSIFY_URL;
+  protected readonly getPaidLabel = MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL;
+  protected readonly getPaidUrl = buildMentorshipDocsUrl(environment.urls.mentorship, MENTORSHIP_STIPEND_GET_PAID_PATH);
+  protected readonly amountsLabel = MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL;
+  protected readonly amountsUrl = buildMentorshipDocsUrl(environment.urls.mentorship, MENTORSHIP_STIPEND_AMOUNTS_PATH);
+
+  /** The application the tab is about; `undefined` while it loads. */
+  protected readonly application: Signal<MentorshipMenteeApplication | null | undefined> = this.initApplication();
+
+  protected readonly status = computed(() => {
+    const application = this.application();
+    return application ? mentorshipMenteeDisplayStatus(application) : null;
+  });
+  protected readonly statusLabel = computed(() => {
+    const status = this.status();
+    return status ? MENTORSHIP_MENTEE_APPLICATION_STATUS_LABELS[status] : '';
+  });
+  protected readonly statusClass = computed(() => {
+    const status = this.status();
+    return status ? MENTORSHIP_MENTEE_APPLICATION_STATUS_CLASSES[status] : '';
+  });
+
+  private initApplication(): Signal<MentorshipMenteeApplication | null | undefined> {
+    return toSignal(
+      toObservable(this.menteeService.menteeApplicationsRevision).pipe(
+        switchMap(() =>
+          this.menteeService.getMenteeApplications().pipe(
+            map((response) => findMentorshipMenteeStipendApplication(response.data)),
+            catchError(() => of(null))
+          )
+        ),
+        tap((application) => {
+          if (!application) void this.router.navigate(['/mentorship/mentee/overview'], { replaceUrl: true });
+        })
+      ),
+      { initialValue: undefined }
+    );
+  }
+}

@@ -213,6 +213,29 @@ export const MENTORSHIP_MENTEE_TABS = [
   { value: 'profile' as const, label: 'Mentee Profile' },
 ] as const;
 
+/**
+ * The Stipend tab (linuxfoundation/lfx-mentorship#521), last in the row and shown only to a mentee with an accepted or graduated
+ * application on a program that pays a stipend. Graduated counts because the second installment is claimed after graduation.
+ */
+export const MENTORSHIP_MENTEE_STIPEND_TAB = { value: 'stipend' as const, label: 'Stipend' } as const;
+export const MENTORSHIP_MENTEE_STIPEND_URL = '/mentorship/mentee/stipend';
+
+// ---------------------------------------------------------------------------
+// Stipend tab — the same text for every paid program: no amounts, dates or payment status
+// ---------------------------------------------------------------------------
+
+export const MENTORSHIP_MENTEE_STIPEND_INTRO =
+  'Your program pays a stipend. After your offer letter, Expensify emails you an invitation to set up your account. You claim each installment yourself by submitting an expense report in Expensify, after a satisfactory evaluation. Your Program Admin approves the report and the Linux Foundation pays you.';
+export const MENTORSHIP_MENTEE_STIPEND_CONTACT =
+  'For questions about the stipend of your program, or if the invitation has not arrived, contact your Program Admin.';
+export const MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL = 'Open Expensify';
+export const MENTORSHIP_EXPENSIFY_URL = 'https://www.expensify.com';
+export const MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL = 'Get Paid';
+export const MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL = 'Stipend Amounts by Country';
+/** Paths of the stipend guides on the mentorship site, joined to its base with `buildMentorshipDocsUrl`. */
+export const MENTORSHIP_STIPEND_GET_PAID_PATH = '/docs/stipends/get-paid';
+export const MENTORSHIP_STIPEND_AMOUNTS_PATH = '/docs/stipends/stipend-amounts';
+
 // ---------------------------------------------------------------------------
 // Shell labels
 // ---------------------------------------------------------------------------

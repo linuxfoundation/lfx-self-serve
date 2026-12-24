@@ -6,9 +6,14 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, i
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { environment } from '@environments/environment';
-import { MENTORSHIP_MENTEE_FIND_PROGRAM_LABEL, MENTORSHIP_MENTEE_SHELL_TITLE, MENTORSHIP_MENTEE_TABS } from '@lfx-one/shared/constants';
-import { MentorshipMenteeOverview, MentorshipMenteePageTab } from '@lfx-one/shared/interfaces';
-import { buildMentorshipMenteeOverview, buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
+import {
+  MENTORSHIP_MENTEE_FIND_PROGRAM_LABEL,
+  MENTORSHIP_MENTEE_SHELL_TITLE,
+  MENTORSHIP_MENTEE_STIPEND_TAB,
+  MENTORSHIP_MENTEE_TABS,
+} from '@lfx-one/shared/constants';
+import { MentorshipMenteeApplication, MentorshipMenteeOverview, MentorshipMenteePageTab } from '@lfx-one/shared/interfaces';
+import { buildMentorshipMenteeOverview, buildMentorshipProgramsUrl, findMentorshipMenteeStipendApplication } from '@lfx-one/shared/utils';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { catchError, filter, map, of, switchMap } from 'rxjs';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
@@ -16,12 +21,13 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 /**
  * Shell for the mentee experience — owns the page H1 ("My Mentorship"), the
  * "Find a Program" button, and the underline tab bar (Overview, My Tasks, Mentee
- * Profile — always all three; My Tasks renders its own empty state).
+ * Profile — always all three; My Tasks renders its own empty state — then Stipend,
+ * only for an accepted or graduated mentee of a paid program).
  *
  * The shell reads the same cached applications as its tabs to decide whether to show
- * "Find a Program" and the "N open" badge on My Tasks. A failed read hides both; the
- * routed tab shows the error and its Retry refreshes the shell through
- * `menteeApplicationsRevision`.
+ * "Find a Program", the "N open" badge on My Tasks and the Stipend tab. A failed read
+ * hides all three; the routed tab shows the error and its Retry refreshes the shell
+ * through `menteeApplicationsRevision`.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-page',
@@ -39,10 +45,21 @@ export class MenteePageComponent {
   protected readonly title = MENTORSHIP_MENTEE_SHELL_TITLE;
   protected readonly findProgramLabel = MENTORSHIP_MENTEE_FIND_PROGRAM_LABEL;
   protected readonly findProgramUrl = buildMentorshipProgramsUrl(environment.urls.mentorship);
-  protected readonly tabs = MENTORSHIP_MENTEE_TABS;
+  /** The mentee's applications, or null while loading or after a failed read. */
+  private readonly applications: Signal<MentorshipMenteeApplication[] | null> = this.initApplications();
 
   /** The overview derived from the mentee's applications, or null while loading or after a failed read. */
-  private readonly overview: Signal<MentorshipMenteeOverview | null> = this.initOverview();
+  private readonly overview = computed<MentorshipMenteeOverview | null>(() => {
+    const applications = this.applications();
+    return applications ? buildMentorshipMenteeOverview(applications) : null;
+  });
+
+  protected readonly tabs = computed<readonly { value: MentorshipMenteePageTab; label: string }[]>(() => {
+    const applications = this.applications();
+    return applications && findMentorshipMenteeStipendApplication(applications)
+      ? [...MENTORSHIP_MENTEE_TABS, MENTORSHIP_MENTEE_STIPEND_TAB]
+      : MENTORSHIP_MENTEE_TABS;
+  });
 
   protected readonly showFindProgram = computed(() => this.overview()?.phase === 'applicant');
 
@@ -60,7 +77,7 @@ export class MenteePageComponent {
   }
 
   protected onTabKeydown(event: KeyboardEvent): void {
-    const tabValues = this.tabs.map((tab) => tab.value);
+    const tabValues = this.tabs().map((tab) => tab.value);
     const current = tabValues.indexOf(this.activeTab());
     let next: number | null = null;
     if (event.key === 'ArrowRight') next = (current + 1) % tabValues.length;
@@ -76,12 +93,12 @@ export class MenteePageComponent {
     }
   }
 
-  private initOverview(): Signal<MentorshipMenteeOverview | null> {
+  private initApplications(): Signal<MentorshipMenteeApplication[] | null> {
     return toSignal(
       toObservable(this.menteeService.menteeApplicationsRevision).pipe(
         switchMap(() =>
           this.menteeService.getMenteeApplications().pipe(
-            map((response) => buildMentorshipMenteeOverview(response.data)),
+            map((response): MentorshipMenteeApplication[] | null => response.data),
             // The routed tab surfaces the failure; the shell just hides its extras.
             catchError(() => of(null))
           )
@@ -107,6 +124,7 @@ export class MenteePageComponent {
     const last = segments[segments.length - 1]?.path;
     if (last === 'tasks') return 'tasks';
     if (last === 'profile') return 'profile';
+    if (last === 'stipend') return 'stipend';
     return 'overview';
   }
 }

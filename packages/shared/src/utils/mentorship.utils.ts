@@ -251,11 +251,20 @@ export function toMentorshipHttpUrl(value: string): string {
  * A trailing `/` on `base` is dropped, so the join never doubles it.
  */
 export function buildMentorshipPublicUrl(base: string, page: MentorshipPublicPage, id?: string): string {
-  // A loop rather than a `/\/+$/` replace, which backtracks polynomially on a long run of slashes.
+  const listing = `${trimTrailingSlashes(base)}/${page}`;
+  return id ? `${listing}/${encodeURIComponent(id)}` : listing;
+}
+
+/** A guide on the mentorship site at `base`; `path` starts with `/docs/`, e.g. `MENTORSHIP_STIPEND_GET_PAID_PATH`. */
+export function buildMentorshipDocsUrl(base: string, path: string): string {
+  return `${trimTrailingSlashes(base)}${path}`;
+}
+
+/** `base` without its trailing slashes. A loop rather than a `/\/+$/` replace, which backtracks polynomially on a long run of slashes. */
+function trimTrailingSlashes(base: string): string {
   let end = base.length;
   while (end > 0 && base[end - 1] === '/') end--;
-  const listing = `${base.slice(0, end)}/${page}`;
-  return id ? `${listing}/${encodeURIComponent(id)}` : listing;
+  return base.slice(0, end);
 }
 
 /** The mentorship site's program listing at `base`, or one program's page when `programId` is given. */
@@ -1869,6 +1878,20 @@ export function buildMentorshipMenteeOverview(applications: readonly MentorshipM
 /** A graduated application acts as an accepted one: its card tracks the non-prerequisite tasks. */
 function isMentorshipMenteeAccepted(app: MentorshipMenteeApplication): boolean {
   return app.upstreamStatus === 'accepted' || app.upstreamStatus === 'graduated';
+}
+
+/**
+ * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
+ * stipend, or `null` when there is none and the tab stays hidden. A mentee is accepted onto one program only, but a few graduated
+ * from two before that rule, so the newest one is shown.
+ */
+export function findMentorshipMenteeStipendApplication(applications: readonly MentorshipMenteeApplication[]): MentorshipMenteeApplication | null {
+  return applications
+    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app))
+    .reduce<MentorshipMenteeApplication | null>(
+      (newest, app) => (!newest || isoInstantMs(app.createdOn) > isoInstantMs(newest.createdOn) ? app : newest),
+      null
+    );
 }
 
 /** Milliseconds for an ISO instant; an unparseable value sorts as the oldest. */

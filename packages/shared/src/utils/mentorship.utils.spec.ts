@@ -79,6 +79,7 @@ import {
   hasMentorshipTaskFileExtension,
   mentorshipTaskFileViewType,
   sanitizeMentorshipTaskFileName,
+  buildMentorshipDocsUrl,
   buildMentorshipMenteeDemographicsUpdate,
   buildMentorshipMenteeProfileUpdate,
   buildMentorshipMenteeOverview,
@@ -88,6 +89,7 @@ import {
   buildMentorshipMenteeTaskView,
   buildMentorshipProgramsUrl,
   buildMentorshipPublicUrl,
+  findMentorshipMenteeStipendApplication,
   getMentorshipAdminBasePath,
   getMentorshipLensQueryParams,
   countSubmittedMentorshipMenteeTasks,
@@ -1057,6 +1059,13 @@ describe('buildMentorshipPublicUrl', () => {
 
   it('links the listing without an id', () => {
     expect(buildMentorshipPublicUrl('https://mentorship.example.org//', 'mentors')).toBe('https://mentorship.example.org/mentors');
+  });
+});
+
+describe('buildMentorshipDocsUrl', () => {
+  it('joins a guide path to the mentorship site, with or without trailing slashes on the base', () => {
+    expect(buildMentorshipDocsUrl('https://mentorship.example.org', '/docs/stipends/get-paid')).toBe('https://mentorship.example.org/docs/stipends/get-paid');
+    expect(buildMentorshipDocsUrl('https://mentorship.example.org//', '/docs/stipends/get-paid')).toBe('https://mentorship.example.org/docs/stipends/get-paid');
   });
 });
 
@@ -2736,6 +2745,31 @@ describe('toMentorshipUtcEndOfDayInstant', () => {
 
   it('leaves a full timestamp unchanged', () => {
     expect(toMentorshipUtcEndOfDayInstant('2026-07-15T10:30:00Z')).toBe('2026-07-15T10:30:00Z');
+  });
+});
+
+describe('findMentorshipMenteeStipendApplication', () => {
+  it('finds an accepted or a graduated application on a paid program', () => {
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ id: 'a', upstreamStatus: 'accepted', programIsPaid: true })])?.id).toBe('a');
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ id: 'g', upstreamStatus: 'graduated', programIsPaid: true })])?.id).toBe('g');
+  });
+
+  it('finds none on an unpaid program, or for any other status', () => {
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus: 'accepted', programIsPaid: false })])).toBeNull();
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus: 'graduated' })])).toBeNull();
+    for (const upstreamStatus of ['pending', 'declined', 'withdrawn', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus, programIsPaid: true })])).toBeNull();
+    }
+    expect(findMentorshipMenteeStipendApplication([])).toBeNull();
+  });
+
+  it('takes the newest paid one when the mentee graduated from two', () => {
+    const found = findMentorshipMenteeStipendApplication([
+      menteeApplication({ id: 'older', upstreamStatus: 'graduated', programIsPaid: true, createdOn: '2024-01-01T00:00:00Z' }),
+      menteeApplication({ id: 'unpaid', upstreamStatus: 'graduated', programIsPaid: false, createdOn: '2026-01-01T00:00:00Z' }),
+      menteeApplication({ id: 'newer', upstreamStatus: 'graduated', programIsPaid: true, createdOn: '2025-01-01T00:00:00Z' }),
+    ]);
+    expect(found?.id).toBe('newer');
   });
 });
 

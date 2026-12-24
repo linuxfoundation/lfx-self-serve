@@ -6,6 +6,7 @@ import { Routes } from '@angular/router';
 import type { EnrollProgramComponent } from './admin/enroll-program/enroll-program.component';
 import { menteeApplyGuard } from '@shared/guards/mentee-apply.guard';
 import { menteeRegisterGuard } from '@shared/guards/mentee-profile.guard';
+import { menteeStipendGuard } from '@shared/guards/mentee-stipend.guard';
 import { mentorRegisterGuard } from '@shared/guards/mentor-profile.guard';
 
 /**
@@ -148,6 +149,13 @@ export const MENTORSHIP_ROUTES: Routes = [
         path: 'profile',
         title: 'Mentee Profile',
         loadComponent: () => import('./mentee/mentee-profile/mentee-profile.component').then((m) => m.MenteeProfileComponent),
+      },
+      {
+        // Only for an accepted or graduated mentee of a paid program; anyone else lands on Overview.
+        path: 'stipend',
+        title: 'Stipend',
+        canActivate: [menteeStipendGuard],
+        loadComponent: () => import('./mentee/mentee-stipend/mentee-stipend.component').then((m) => m.MenteeStipendComponent),
       },
       { path: '**', redirectTo: 'overview' },
     ],
