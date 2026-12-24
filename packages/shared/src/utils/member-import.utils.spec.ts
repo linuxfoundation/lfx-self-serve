@@ -923,6 +923,9 @@ describe('parseMemberEmailList', () => {
     ['a quoted address before a bracketed one', `"${email}" <grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
     ['the same on two lines', `"${email}"\n<grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
     ['an address quoted as its own display name', `"${email}" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a malformed quoted address before a bracketed one', `"ada@example" <${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['the same malformed one on two lines', `"ada@example"\n<${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['a display name with a spaced at sign', `"Ada @ Acme" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
     ['a word that is no address', `nobody, ${email}`, { valid: [email], invalid: ['nobody'], duplicates: [] }],
     ['a non-ASCII address', 'jörg@example.com', { valid: [], invalid: ['jörg@example.com'], duplicates: [] }],
   ])('reads %s', (_label, raw, expected) => {
