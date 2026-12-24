@@ -12,7 +12,7 @@
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <h2 class="text-base font-semibold text-gray-900">{{ title }}</h2>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <span class="font-medium" data-testid="mentee-stipend-program">
+          <span class="font-medium [&_a:hover]:text-blue-800 [&_a]:text-blue-700" data-testid="mentee-stipend-program">
             <lfx-mentorship-program-link [programId]="app.programId" [programName]="app.programName" testId="mentee-stipend-program-link" />
           </span>
           <span class="text-gray-400" aria-hidden="true">·</span>
@@ -26,7 +26,7 @@
         target="_blank"
         rel="noopener noreferrer"
         data-testid="mentee-stipend-expensify"
-        class="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 sm:self-center">
+        class="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-blue-800 sm:self-center">
         {{ expensifyLabel }}
         <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
       </a>
