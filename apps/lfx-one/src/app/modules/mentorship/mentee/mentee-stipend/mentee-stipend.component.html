@@ -4,51 +4,86 @@
 @if (application() === undefined) {
   <lfx-route-loading />
 } @else if (application(); as app) {
-  <section class="flex flex-col gap-5 rounded-xl border border-gray-200 bg-white p-6" data-testid="mentee-stipend">
-    <div class="flex flex-col gap-1">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-lg font-semibold text-gray-900" data-testid="mentee-stipend-program">{{ app.programName }}</h2>
-        <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" [ngClass]="statusClass()" data-testid="mentee-stipend-status">{{ statusLabel() }}</span>
+  <div class="flex flex-col gap-6" data-testid="mentee-stipend">
+    <section class="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-6 sm:flex-row sm:items-center" data-testid="mentee-stipend-summary">
+      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-primary-200 text-primary-600" aria-hidden="true">
+        <i class="fa-light fa-dollar-sign text-lg"></i>
+      </span>
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 class="text-base font-semibold text-gray-900">{{ title }}</h2>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span class="font-medium" data-testid="mentee-stipend-program">
+            <lfx-mentorship-program-link [programId]="app.programId" [programName]="app.programName" testId="mentee-stipend-program-link" />
+          </span>
+          <span class="text-gray-400" aria-hidden="true">·</span>
+          <span class="text-gray-500" data-testid="mentee-stipend-term">{{ app.term.name }}</span>
+          <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" [ngClass]="statusClass()" data-testid="mentee-stipend-status">{{ statusLabel() }}</span>
+        </div>
+        <p class="text-sm text-gray-700" data-testid="mentee-stipend-intro">{{ intro }}</p>
       </div>
-      <p class="text-sm text-gray-500" data-testid="mentee-stipend-term">{{ app.term.name }}</p>
-    </div>
-
-    <div class="flex flex-col gap-3 text-sm text-gray-700">
-      <p>{{ intro }}</p>
-      <p>
-        <a
-          [href]="getPaidUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="font-medium text-primary-600 underline hover:text-primary-700"
-          data-testid="mentee-stipend-get-paid">
-          {{ getPaidLabel }}</a
-        >
-        has the steps, and
-        <a
-          [href]="amountsUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="font-medium text-primary-600 underline hover:text-primary-700"
-          data-testid="mentee-stipend-amounts">
-          {{ amountsLabel }}</a
-        >
-        has the guideline amounts.
-      </p>
-    </div>
-
-    <div>
       <a
         [href]="expensifyUrl"
         target="_blank"
         rel="noopener noreferrer"
         data-testid="mentee-stipend-expensify"
-        class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-primary-700">
+        class="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-primary-700 sm:self-center">
         {{ expensifyLabel }}
         <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
       </a>
-    </div>
+    </section>
 
-    <p class="text-sm text-gray-500" data-testid="mentee-stipend-contact">{{ contact }}</p>
-  </section>
+    <section class="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-6" data-testid="mentee-stipend-steps">
+      <h2 class="text-base font-semibold text-gray-900">{{ stepsTitle }}</h2>
+      <ol class="grid gap-4 sm:grid-cols-3">
+        @for (step of steps; track step.title; let i = $index) {
+          <li class="flex gap-3" data-testid="mentee-stipend-step">
+            <span
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-600"
+              aria-hidden="true"
+              >{{ i + 1 }}</span
+            >
+            <div class="flex flex-col gap-1 text-sm">
+              <p class="font-medium text-gray-900">{{ step.title }}</p>
+              <p class="text-gray-500">
+                {{ step.description }}
+                @if (step.linksGetPaid) {
+                  <a
+                    [href]="getPaidUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-medium text-primary-600 hover:text-primary-700 hover:underline"
+                    data-testid="mentee-stipend-step-get-paid"
+                    >{{ getPaidLabel }}</a
+                  >
+                  has the steps.
+                }
+              </p>
+            </div>
+          </li>
+        }
+      </ol>
+    </section>
+
+    <section class="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-6" data-testid="mentee-stipend-guides">
+      <h2 class="text-base font-semibold text-gray-900">{{ guidesTitle }}</h2>
+      <div class="grid gap-4 sm:grid-cols-2">
+        @for (guide of guides; track guide.testId) {
+          <a
+            [href]="guide.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="group flex items-start justify-between gap-3 rounded-lg border border-gray-200 p-4 transition-colors hover:border-primary-200 hover:bg-primary-50/40"
+            [attr.data-testid]="guide.testId">
+            <span class="flex flex-col gap-1">
+              <span class="text-sm font-semibold text-primary-600">{{ guide.label }}</span>
+              <span class="text-xs text-gray-500">{{ guide.description }}</span>
+            </span>
+            <i class="fa-light fa-arrow-up-right text-sm text-gray-400 group-hover:text-primary-600" aria-hidden="true"></i>
+          </a>
+        }
+      </div>
+    </section>
+
+    <p class="text-sm text-gray-700" data-testid="mentee-stipend-contact">{{ contact }}</p>
+  </div>
 }

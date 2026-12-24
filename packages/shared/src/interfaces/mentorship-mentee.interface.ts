@@ -108,6 +108,14 @@ export interface MentorshipMenteeDemographicRow {
 /** Underline tabs on the mentee shell at `/mentorship/mentee/*`. */
 export type MentorshipMenteePageTab = 'overview' | 'tasks' | 'profile' | 'stipend';
 
+/** One step of "How to claim your stipend" on the Stipend tab. */
+export interface MentorshipMenteeStipendStep {
+  title: string;
+  description: string;
+  /** When true, the description ends with "Get Paid has the steps.", linking the guide. */
+  linksGetPaid?: boolean;
+}
+
 /**
  * Unified mentee task status — used by both applicant and accepted phases.
  *
