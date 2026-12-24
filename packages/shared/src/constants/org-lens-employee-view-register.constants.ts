@@ -108,7 +108,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     verdict: 'company-level',
     enforcement: 'by-construction',
     status: 'enforced',
-    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat and a committee seat there; the all employee view shows it in place of the badges and names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
+    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat, a committee seat and a TAC or TOC seat there; it names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
   },
   {
     id: 'overview.governance-panel.seat-holders',
@@ -686,6 +686,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'GET', path: '/:p/lens/edit-check', page: 'navigation', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/employees', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events', page: 'events', treatment: 'counts' },
+  { method: 'GET', path: '/:p/lens/events/company-codes', page: 'events', treatment: 'blocked' },
+  { method: 'GET', path: '/:p/lens/events/company-codes/:p/code', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/:p/attendees', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/:p/speakers', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/foundations', page: 'events', treatment: 'counts' },
@@ -783,6 +785,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_INTERFACE_FILES: Readonly<Record<string, Org
   'org-lens-cache.interface.ts': 'internal',
   'org-lens-empty-state.interface.ts': 'internal',
   'org-lens-employee-view-register.interface.ts': 'internal',
+  'org-lens-employer-affiliation-probe.interface.ts': 'internal', // #4314: client-side probe plumbing; carries no person's data
+  'org-lens-employer-affiliation.internal.interface.ts': 'internal',
   'org-lens-project-detail.interface.ts': 'payload',
   'org-lens-projects.interface.ts': 'payload',
   'org-lens-roi.interface.ts': 'payload',

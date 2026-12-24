@@ -53,22 +53,36 @@ export function isUpstreamIclaSignatureSearch(url) {
   return ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
 }
 
+const CCLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i;
+export const CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/signatures\/project\/[^/]+\/?$/;
+
+export function isUpstreamCclaSignatureSearch(url) {
+  return CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
+}
+
 // Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
 // personal data, so those requests keep their outbound span.
 const PEOPLE_SEARCH_TAG = /^(email|username):/i;
+// The registrant name lookup for a pasted member list matches addresses with `filters_or` (#7154).
+const PEOPLE_EMAIL_FILTER = /^(email|case_insensitive_email):/i;
 
 export function isUpstreamPeopleSearch(url) {
   const type = url.searchParams.get('type');
   return (
     /\/query\/resources\/?$/.test(url.pathname) &&
     (type === 'committee_member' || type === 'v1_meeting_registrant') &&
-    (url.searchParams.has('name') || url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)))
+    (url.searchParams.has('name') ||
+      url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)) ||
+      url.searchParams.getAll('filters_or').some((filter) => PEOPLE_EMAIL_FILTER.test(filter)))
   );
 }
 
 // The register page's `?code=` pre-fills a discount code (#6555). Mirrors REGISTER_PAGE_PATH_PATTERN in
 // packages/shared/src/utils/credential-redaction.utils.ts.
 const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
+
+// The sign-in callback's `state` carries the page to return to, discount code included (#7722). Mirrors SIGN_IN_CALLBACK_PATH_PATTERN there.
+const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
 
 // `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. Mirrors routedPath in
 // packages/shared/src/utils/credential-redaction.utils.ts.
@@ -107,7 +121,9 @@ function redactCredentialUrlAt(rawUrl, depth) {
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
-        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code')
+        (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
+        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;
         return [key, 'redacted'];
@@ -348,7 +364,8 @@ if (!otlpEndpoint) {
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
               isUpstreamPeopleSearch(url) ||
-              isUpstreamIclaSignatureSearch(url)
+              isUpstreamIclaSignatureSearch(url) ||
+              isUpstreamCclaSignatureSearch(url)
             );
           } catch {
             return false;

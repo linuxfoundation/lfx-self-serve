@@ -12,7 +12,7 @@ import { ImportMembersDialogComponent } from '@app/modules/committees/components
 import { Committee, MemberImportDialogData, MemberImportRun } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeMemberImportDialogService } from './committee-member-import-dialog.service';
@@ -40,7 +40,11 @@ describe('CommitteeMemberImportDialogService', () => {
     revoke: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>;
   };
-  let committeeService: { getCommitteeDetail: ReturnType<typeof vi.fn> };
+  let committeeService: {
+    getCommitteeDetail: ReturnType<typeof vi.fn>;
+    getCommitteeMembers: ReturnType<typeof vi.fn>;
+    getCommitteeInvites: ReturnType<typeof vi.fn>;
+  };
   let dialogService: { open: ReturnType<typeof vi.fn> };
   let service: CommitteeMemberImportDialogService;
 
@@ -93,6 +97,8 @@ describe('CommitteeMemberImportDialogService', () => {
         details.push(response);
         return response;
       }),
+      getCommitteeMembers: vi.fn(() => of([])),
+      getCommitteeInvites: vi.fn(() => of([])),
     };
     dialogService = {
       open: vi.fn(() => {
@@ -135,6 +141,48 @@ describe('CommitteeMemberImportDialogService', () => {
       expect(committeeService.getCommitteeDetail).toHaveBeenCalledExactlyOnceWith(GROUP.uid, { strictWriter: true });
       answer(0);
       expect(openedData().attach).toBe(true);
+    });
+  });
+
+  describe('preparePastedList', () => {
+    const PASTE = { text: 'ada@example.com' };
+
+    it('reads complete member and invitation snapshots, and opens the paste tab from them', () => {
+      const prepared = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
+
+      for (const read of [committeeService.getCommitteeMembers, committeeService.getCommitteeInvites]) {
+        expect(read).toHaveBeenCalledExactlyOnceWith(GROUP.uid, expect.anything());
+        expect(read.mock.calls[0][1].get('require_complete')).toBe('true');
+      }
+      expect(dialogService.open).not.toHaveBeenCalled();
+      expect(service.openNew(prepared.mock.calls[0][0])).toBe(true);
+      expect(openedData()).toEqual({ committee: GROUP, existingMembers: [], existingInvites: [], inputMode: 'paste', paste: PASTE, attach: false });
+      expect(dialogService.open.mock.calls[0][1].header).toBe('Import members');
+    });
+
+    it('hands nothing over when the group already has a retained run', () => {
+      retain();
+      const prepared = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe(prepared);
+
+      expect(prepared).toHaveBeenCalledWith(null);
+      expect(dialogService.open).not.toHaveBeenCalled();
+    });
+
+    it('says nothing opened when the dialog service registers no dialog', () => {
+      dialogService.open.mockReturnValueOnce(null as never);
+
+      expect(service.openNew({ committee: GROUP, existingMembers: [], existingInvites: [] })).toBe(false);
+    });
+
+    it('errors, opening nothing, when a snapshot fails', () => {
+      committeeService.getCommitteeInvites.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      const failed = vi.fn();
+      service.preparePastedList(GROUP, PASTE).subscribe({ error: failed });
+
+      expect(failed).toHaveBeenCalled();
+      expect(dialogService.open).not.toHaveBeenCalled();
     });
   });
 

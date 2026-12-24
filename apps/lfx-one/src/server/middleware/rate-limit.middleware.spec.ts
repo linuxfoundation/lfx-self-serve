@@ -8,6 +8,7 @@ import {
   aiRateLimiter,
   apiRateLimiter,
   committeeMemberAccountLookupRateLimiter,
+  committeeMemberNameLookupRateLimiter,
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
@@ -31,6 +32,7 @@ import {
 import { COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/committees.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
 import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
+import { MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/member-import.constants';
 import {
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
@@ -640,5 +642,19 @@ describe('meeting message and bulk resend limiters (#6840)', () => {
     const rejected = await request({ sub, params: { uid: 'm-1' }, body: {} }, meetingInviteResendRateLimiter);
     expect([rejected.allowed, rejected.statusCode]).toEqual([false, 429]);
     expect((await request({ sub, params: { uid: 'm-2' }, body: {} }, meetingInviteResendRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('committeeMemberNameLookupRateLimiter (#7154)', () => {
+  it('allows the per-window budget per user, then rejects with 429', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, committeeMemberNameLookupRateLimiter)).allowed, `lookup ${attempt}`).toBe(true);
+    }
+
+    const rejected = await request({ sub }, committeeMemberNameLookupRateLimiter);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
   });
 });

@@ -40,6 +40,7 @@ import {
   ApproveCommitteeJoinApplicationRequest,
   RejectCommitteeJoinApplicationRequest,
   CreateCommitteeMemberRequest,
+  DirectoryLookupOptions,
   GroupsIOMailingList,
   ManagedPendingApplication,
   MyCommittee,
@@ -1026,17 +1027,21 @@ export class CommitteeService {
    * @returns the row, or `null` on an explicit directory miss
    * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
    */
-  public async lookupMemberAccountByEmail(req: Request, email: string): Promise<UserSearchResult | null> {
+  public async lookupMemberAccountByEmail(req: Request, email: string, options: DirectoryLookupOptions = {}): Promise<UserSearchResult | null> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+    }
 
     let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
     try {
-      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail);
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail, options);
     } catch (error) {
       if (error instanceof ResourceNotFoundError) {
-        logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        if (!options.quiet) {
+          logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        }
         return null;
       }
       throw error;
@@ -1047,7 +1052,9 @@ export class CommitteeService {
     const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
     const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
 
-    logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+    }
 
     return {
       uid: userInfo.username,
@@ -2391,7 +2398,8 @@ export class CommitteeService {
       formData.append('folder_uid', uploadData.folder_uid);
     }
 
-    // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+    // X-Sync is sent, but the committee service publishes the index update without waiting for the indexer, so a list
+    // read straight after can still miss the new file.
     const result = await this.microserviceProxy.proxyRequest<CommitteeDocumentUpstreamResponse>(
       req,
       'LFX_V2_SERVICE',
@@ -2535,9 +2543,10 @@ export class CommitteeService {
   /**
    * Renames and/or moves a committee folder, link or uploaded file. The upstream update replaces every editable field, so
    * the record is read first, with its ETag, and what is not changing is carried over; the ETag makes the write fail with a
-   * conflict if the record changed in between. `X-Sync` makes the write wait for the indexer, which is what uploaded files
-   * are listed from, so a refresh straight after shows the change. A name another record holds, or a folder that is not
-   * the committee's, is refused upstream and passed on as it is.
+   * conflict if the record changed in between. `X-Sync` is sent, but the committee service publishes the index update
+   * without waiting for the indexer that uploaded files are listed from, so a list read straight after can still show the
+   * old name or folder. A name another record holds, or a folder that is not the committee's, is refused upstream and
+   * passed on as it is.
    * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
   public async updateCommitteeDocument(

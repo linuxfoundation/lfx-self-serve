@@ -59,7 +59,7 @@ export class ETagService {
 
   /**
    * Performs a safe update operation using If-Match header
-   * @param extraHeaders sent along with If-Match, for example `X-Sync` to wait for the indexer. An `If-Match` among them, in any
+   * @param extraHeaders sent along with If-Match, for example `X-Sync`. An `If-Match` among them, in any
    * spelling, is dropped: header names are case-insensitive, and a second one would be combined with the ETag the write is
    * guarded by instead of replacing it.
    */

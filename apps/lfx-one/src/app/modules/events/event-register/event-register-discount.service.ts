@@ -162,7 +162,9 @@ export class EventRegisterDiscountService {
       return { kind: 'none' };
     }
     if ('problem' in outcome) {
-      return { kind: 'message', text: outcome.problem, fallbackUrl: cventUrl(outcome.fallbackUrl ?? undefined) };
+      // A 400 is the service refusing the code; any other problem means it was never looked at.
+      const unjudged = outcome.problem !== EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE;
+      return { kind: 'message', text: outcome.problem, fallbackUrl: cventUrl(outcome.fallbackUrl ?? undefined), code: unjudged ? this.appliedCode() : '' };
     }
     const { result } = outcome;
     if (this.codeFor(ticket)) {
@@ -172,10 +174,10 @@ export class EventRegisterDiscountService {
       return { kind: 'free_ticket', text: EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE };
     }
     if (result.reason === 'price_unknown') {
-      return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE, fallbackUrl: cventUrl(result.fallback_url) };
+      return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE, fallbackUrl: cventUrl(result.fallback_url), code: this.appliedCode() };
     }
     if (!result.valid) {
-      return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE, fallbackUrl: null };
+      return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE, fallbackUrl: null, code: '' };
     }
     return { kind: 'pay_on_cvent', due: format(result.price_after), url: cventUrl(result.fallback_url), code: result.fallback_code ?? this.appliedCode() };
   }

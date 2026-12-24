@@ -138,6 +138,46 @@ describe('OrgAffiliationService.getRoleGrantAffiliation', () => {
     expect(organizations.getOrgLensAccountContextByCdevOrgId).not.toHaveBeenCalled();
   });
 
+  // A role listed above the day job must not hide the membership behind it.
+  it('checks every current employer, so a member listed second still counts', async () => {
+    const { svc, organizations } = service({ experiences: [...experience('org-first'), ...experience('org-second')] });
+    organizations.getOrgLensAccountContextByCdevOrgId.mockImplementation((id: string) => Promise.resolve({ isMember: id === 'org-second' }));
+
+    await expect(svc.getRoleGrantAffiliation(req(), grants())).resolves.toEqual({
+      affiliation: { hasEmployer: true, employerIsMember: true, lookup: 'ok' },
+    });
+  });
+
+  it('reports a member found by one employer even when the read for another fails', async () => {
+    const { svc, organizations } = service({ experiences: [...experience('org-first'), ...experience('org-second')] });
+    organizations.getOrgLensAccountContextByCdevOrgId.mockImplementation((id: string) =>
+      id === 'org-first' ? Promise.reject(new Error('snowflake down')) : Promise.resolve({ isMember: true })
+    );
+
+    await expect(svc.getRoleGrantAffiliation(req(), grants())).resolves.toEqual({
+      affiliation: { hasEmployer: true, employerIsMember: true, lookup: 'ok' },
+    });
+  });
+
+  it('answers member without waiting for a sibling read that never settles', async () => {
+    const { svc, organizations } = service({ experiences: [...experience('org-first'), ...experience('org-second')] });
+    organizations.getOrgLensAccountContextByCdevOrgId.mockImplementation((id: string) =>
+      id === 'org-first' ? new Promise(() => undefined) : Promise.resolve({ isMember: true })
+    );
+
+    await expect(svc.getRoleGrantAffiliation(req(), grants())).resolves.toEqual({
+      affiliation: { hasEmployer: true, employerIsMember: true, lookup: 'ok' },
+    });
+  });
+
+  it('does not report a non-member while another current employer is unchecked', async () => {
+    const { svc } = service({ experiences: [...experience(CDEV_ORG), ...experience(undefined)], account: { isMember: false } });
+
+    await expect(svc.getRoleGrantAffiliation(req(), grants())).resolves.toEqual({
+      affiliation: { hasEmployer: true, employerIsMember: false, lookup: 'failed' },
+    });
+  });
+
   // `GET /api/orgs/me/role-grants` is a read: resolving through the member-creating reader would
   // write to CDP for exactly the no-grant callers this runs for (PR #4318 review).
   it('reads work history without creating a CDP member', async () => {

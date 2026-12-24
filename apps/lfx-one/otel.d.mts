@@ -8,3 +8,5 @@ export declare function redactCredentialUrl(rawUrl: string): string;
 export declare function isUpstreamPeopleSearch(url: URL): boolean;
 export declare const ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN: RegExp;
 export declare function isUpstreamIclaSignatureSearch(url: URL): boolean;
+export declare const CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN: RegExp;
+export declare function isUpstreamCclaSignatureSearch(url: URL): boolean;

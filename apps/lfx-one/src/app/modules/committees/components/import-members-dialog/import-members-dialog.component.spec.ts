@@ -10,22 +10,29 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { MEMBER_IMPORT_BULK_CHUNK_SIZE } from '@lfx-one/shared/constants';
+import {
+  MEMBER_IMPORT_BULK_CHUNK_SIZE,
+  MEMBER_IMPORT_PASTE_MAX_CHARS,
+  MEMBER_IMPORT_PASTE_MAX_EMAILS,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
+} from '@lfx-one/shared/constants';
 import {
   Committee,
   CommitteeInvite,
   CommitteeMember,
   CommitteeMemberBulkCreateResult,
   CommitteeMemberBulkCreateRowResult,
+  CommitteeMemberNameLookupResponse,
   CreateCommitteeMemberRequest,
   MemberImportDialogData,
+  MemberImportPastePrefill,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { Observable, Subject } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImportMembersDialogComponent } from './import-members-dialog.component';
@@ -52,6 +59,7 @@ describe('ImportMembersDialogComponent', () => {
     bulkCreateCommitteeMembers: ReturnType<typeof vi.fn>;
     revokeCommitteeInvite: ReturnType<typeof vi.fn>;
     createCommitteeInvite: ReturnType<typeof vi.fn>;
+    lookupMemberNames: ReturnType<typeof vi.fn>;
   };
   let revokeResponses: Subject<void>[];
   let dialogRef: { close: ReturnType<typeof vi.fn> };
@@ -61,7 +69,9 @@ describe('ImportMembersDialogComponent', () => {
     committee: Committee = OPEN_GROUP,
     existingMembers: Partial<CommitteeMember>[] = [],
     existingInvites: Partial<CommitteeInvite>[] = [],
-    collectOnly = false
+    collectOnly = false,
+    inputMode: 'csv' | 'paste' = 'csv',
+    prefill?: MemberImportPastePrefill
   ) {
     pending = [];
     revokeResponses = [];
@@ -80,6 +90,7 @@ describe('ImportMembersDialogComponent', () => {
         return response;
       }),
       createCommitteeInvite: vi.fn(),
+      lookupMemberNames: vi.fn(() => new Subject<CommitteeMemberNameLookupResponse>()),
     };
     dialogRef = { close: vi.fn() };
     user = signal<{ sub: string } | null>({ sub: 'synthetic-manager' });
@@ -88,6 +99,8 @@ describe('ImportMembersDialogComponent', () => {
       existingMembers: existingMembers as CommitteeMember[],
       existingInvites: existingInvites as CommitteeInvite[],
       collectOnly,
+      inputMode,
+      ...(prefill && { paste: prefill }),
     };
 
     await TestBed.configureTestingModule({
@@ -1836,6 +1849,247 @@ describe('ImportMembersDialogComponent', () => {
       expect(query('import-members-cleanup-warning')).not.toBeNull();
       expect(component.canRetry()).toBe(false);
       expect(committeeService.createCommitteeInvite).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('pasted emails (#7154)', () => {
+    let lookups: Subject<CommitteeMemberNameLookupResponse>[];
+
+    async function setupPaste(committee: Committee = OPEN_GROUP, existingMembers: Partial<CommitteeMember>[] = []): Promise<void> {
+      lookups = [];
+      await setup(committee, existingMembers, [], false, 'paste');
+      committeeService.lookupMemberNames.mockImplementation(() => {
+        const response = new Subject<CommitteeMemberNameLookupResponse>();
+        lookups.push(response);
+        return response;
+      });
+    }
+
+    async function paste(text: string): Promise<void> {
+      component.pasteForm.controls.emails.setValue(text);
+      component.previewPaste();
+      await render();
+    }
+
+    async function answer(call: number, results: CommitteeMemberNameLookupResponse['results'] = []): Promise<void> {
+      lookups[call].next({ results });
+      lookups[call].complete();
+      await render();
+    }
+
+    async function type(testId: string, value: string): Promise<void> {
+      const input = query(testId)?.querySelector('input') as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await render();
+    }
+
+    it('shows the notification choice, off, before anything is previewed or imported', async () => {
+      await setupPaste();
+      await render();
+
+      expect(query('import-members-send-notification')).not.toBeNull();
+      expect(component.form.controls.send_notification.value).toBe(false);
+      expect(query('import-members-paste')?.textContent).toContain('only if you tick the box below');
+      expect(fixture.nativeElement.textContent).not.toContain('No invitations are created');
+      expect(query('import-members-file-input')).toBeNull();
+    });
+
+    it('fills looked-up names, holds Import until the lookup ends, and asks only for the rest inline', async () => {
+      await setupPaste();
+      await paste('ada@example.com, grace@example.com; Alan Sample <alan@example.com>');
+
+      expect(committeeService.lookupMemberNames).toHaveBeenCalledExactlyOnceWith('committee-1', ['ada@example.com', 'grace@example.com']);
+      expect(component.canImport()).toBe(false);
+
+      await answer(0, [{ email: 'ada@example.com', first_name: 'Ada', last_name: 'Sample', source: 'account' }]);
+
+      expect(component.rows().map((row) => row.status)).toEqual(['ready', 'invalid', 'ready']);
+      expect(query('import-members-name-source-1')?.textContent).toContain('LF account');
+      expect(query('import-members-name-source-3')?.textContent).toContain('Typed');
+      expect(query('import-members-first-name-1')).toBeNull();
+      expect(query('import-members-first-name-2')).not.toBeNull();
+      expect(component.canImport()).toBe(true);
+    });
+
+    it('makes a row Ready once both names are typed, keeping its inputs', async () => {
+      await setupPaste();
+      await paste('grace@example.com');
+      await answer(0);
+      const first = query('import-members-first-name-1');
+
+      await type('import-members-first-name-1', 'Grace');
+      expect(component.rows()[0].status).toBe('invalid');
+      await type('import-members-last-name-1', 'Sample');
+
+      expect(component.rows()[0].status).toBe('ready');
+      expect(query('import-members-first-name-1')).toBe(first);
+      expect(query('import-members-name-source-1')?.textContent).toContain('Typed');
+    });
+
+    it('leaves the text as typed while the row takes the trimmed name', async () => {
+      await setupPaste();
+      await paste('grace@example.com');
+      await answer(0);
+
+      await type('import-members-first-name-1', 'Mary ');
+
+      expect(query('import-members-first-name-1')?.querySelector('input')?.value).toBe('Mary ');
+      expect(component.rows()[0].cells.first_name).toBe('Mary');
+    });
+
+    it('never sends a row without both names', async () => {
+      await setupPaste();
+      await paste('ada@example.com\ngrace@example.com');
+      await answer(0, [{ email: 'ada@example.com', first_name: 'Ada', last_name: 'Sample', source: 'existing_record' }]);
+      await type('import-members-first-name-2', 'Grace');
+      await type('import-members-last-name-2', '   ');
+
+      component.startImport();
+
+      expect(pending[0].members).toEqual([{ email: 'ada@example.com', first_name: 'Ada', last_name: 'Sample' }]);
+      expect(pending[0].options).toEqual({ skipNotification: true });
+    });
+
+    it('looks names up in chunks and skips people already in the group', async () => {
+      await setupPaste(OPEN_GROUP, [{ email: 'person0@example.com' }]);
+      await paste(emails(MEMBER_NAME_LOOKUP_MAX_EMAILS + 2));
+
+      expect(committeeService.lookupMemberNames).toHaveBeenCalledTimes(1);
+      expect(committeeService.lookupMemberNames.mock.calls[0][1]).toHaveLength(MEMBER_NAME_LOOKUP_MAX_EMAILS);
+      expect(committeeService.lookupMemberNames.mock.calls[0][1]).not.toContain('person0@example.com');
+      await answer(0);
+      expect(committeeService.lookupMemberNames.mock.calls[1][1]).toHaveLength(1);
+      await answer(1);
+      expect(component.lookingUp()).toBe(false);
+    });
+
+    it('falls back to inline entry when the lookup fails, logging only the status', async () => {
+      await setupPaste();
+      await paste('ada@example.com');
+
+      lookups[0].error(new HttpErrorResponse({ status: 429 }));
+      await render();
+
+      expect(component.lookingUp()).toBe(false);
+      expect(query('import-members-first-name-1')).not.toBeNull();
+      expect(query('import-members-file-notices')?.textContent).toContain("Couldn't look up names for 1 addresses");
+      expect(console.error).toHaveBeenCalledExactlyOnceWith('Member name lookup failed', { status: 429 });
+    });
+
+    it('looks up the pasted spelling, masks the dialog from Session Replay and refuses oversized text', async () => {
+      await setupPaste();
+      await paste('Ada@Example.com');
+
+      expect(committeeService.lookupMemberNames).toHaveBeenCalledExactlyOnceWith('committee-1', ['Ada@Example.com']);
+      expect(query('import-members-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
+      await answer(0);
+
+      await paste(' '.repeat(MEMBER_IMPORT_PASTE_MAX_CHARS + 1));
+
+      expect(component.fileErrors()[0]).toContain('too long');
+    });
+
+    it('accepts up to the paste cap and refuses more', async () => {
+      await setupPaste();
+      await paste(emails(MEMBER_IMPORT_PASTE_MAX_EMAILS + 1));
+
+      expect(component.fileErrors()[0]).toContain('more than');
+      expect(component.rows()).toEqual([]);
+      expect(committeeService.lookupMemberNames).not.toHaveBeenCalled();
+    });
+
+    it('sends a group that needs a company to the CSV import instead', async () => {
+      await setupPaste(VOTING_GROUP);
+      await render();
+
+      expect(query('import-members-paste-unavailable')).not.toBeNull();
+      expect(query('import-members-paste-input')).toBeNull();
+    });
+  });
+
+  describe('tabs (#7154)', () => {
+    const tab = (value: 'csv' | 'paste'): HTMLButtonElement => query(`ui-tab-${value}`) as HTMLButtonElement;
+
+    async function choose(value: 'csv' | 'paste'): Promise<void> {
+      tab(value).click();
+      await render();
+    }
+
+    it('offers Upload CSV and Paste emails, opening on Upload CSV', async () => {
+      await setup();
+      await render();
+
+      expect([tab('csv').textContent?.trim(), tab('paste').textContent?.trim()]).toEqual(['Upload CSV', 'Paste emails']);
+      expect(tab('csv').getAttribute('aria-selected')).toBe('true');
+      expect(fixture.nativeElement.querySelector('lfx-file-upload')).not.toBeNull();
+      expect(query('import-members-paste')).toBeNull();
+
+      await choose('paste');
+      expect(fixture.nativeElement.querySelector('[data-test="import-members-paste-input"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-file-upload')).toBeNull();
+    });
+
+    it("keeps each tab's preview when switching", async () => {
+      await setup();
+      committeeService.lookupMemberNames.mockReturnValue(of({ results: [] }));
+      await uploadMembers('csv.person@example.com');
+      await render();
+
+      await choose('paste');
+      expect(component.rows()).toEqual([]);
+      component.pasteForm.controls.emails.setValue('Pat Sample <pasted.person@example.com>');
+      component.previewPaste();
+      await render();
+
+      await choose('csv');
+      expect(component.rows().map((row) => row.email)).toEqual(['csv.person@example.com']);
+      expect(component.fileName()).toBe('members.csv');
+      await choose('paste');
+      expect(component.rows().map((row) => row.email)).toEqual(['pasted.person@example.com']);
+      expect(component.fileName()).toBeNull();
+    });
+
+    it('locks the other tab while names are looked up', async () => {
+      await setup(OPEN_GROUP, [], [], false, 'paste');
+      component.pasteForm.controls.emails.setValue('ada@example.com');
+      component.previewPaste();
+      await render();
+
+      expect(tab('csv').getAttribute('aria-disabled')).toBe('true');
+      component.selectTab('csv');
+      expect(component.mode()).toBe('paste');
+    });
+
+    it('previews a list handed over from Add Member at once, with the names reviewed there', async () => {
+      await setup(OPEN_GROUP, [], [], false, 'paste', {
+        text: 'ada@example.com\nGrace Typed <grace@example.com>',
+        names: {
+          'ada@example.com': { first_name: 'Ada', last_name: 'Example' },
+          'grace@example.com': { first_name: 'Other', last_name: 'Name' },
+        },
+        role: 'Chair',
+      });
+      await render();
+
+      expect(tab('paste').getAttribute('aria-selected')).toBe('true');
+      expect(component.rows().map((row) => [row.status, row.payload?.first_name, row.payload?.last_name, row.payload?.role?.name])).toEqual([
+        ['ready', 'Ada', 'Example', 'Chair'],
+        ['ready', 'Other', 'Name', 'Chair'],
+      ]);
+      expect(committeeService.lookupMemberNames).not.toHaveBeenCalled();
+      expect(component.form.controls.send_notification.value).toBe(false);
+    });
+
+    it('keeps the paste labels when a pasted run is reopened', async () => {
+      await setup(OPEN_GROUP, [], [], false, 'paste', { text: 'Ada Example <ada@example.com>' });
+      component.startImport();
+      await render();
+      await reattach();
+      await render();
+
+      expect(component.mode()).toBe('paste');
+      expect(query('import-members-tabs')).toBeNull();
     });
   });
 });

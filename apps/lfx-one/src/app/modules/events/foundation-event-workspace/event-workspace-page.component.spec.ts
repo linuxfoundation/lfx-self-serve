@@ -6,6 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -103,7 +104,8 @@ describe('EventWorkspacePageComponent', () => {
       imports: [EventWorkspacePageComponent],
       providers: [
         provideRouter([]),
-        { provide: EventsService, useValue: { getEventWorkspace } },
+        { provide: EventsService, useValue: { getEventWorkspace, getCompanyCodes: () => throwError(() => new Error('not offered')) } },
+        { provide: DialogService, useValue: {} },
         { provide: ProjectContextService, useValue: { selectedFoundation: signal(foundation) } },
         {
           provide: ActivatedRoute,

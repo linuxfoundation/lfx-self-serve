@@ -4,6 +4,7 @@
 import { lfxColors } from './colors.constants';
 import { buildHealthMetricsYearOptions } from './dashboard-metrics.constants';
 import { HEALTH_METRICS_BASE_PATH } from './health-metrics-engagement.constants';
+import { HEALTH_METRICS_EVENTS_FORECAST_PACES, HEALTH_METRICS_EVENTS_PAST_STATUSES } from './health-metrics-events.constants';
 
 import type { HealthMetricsYearOption } from '../interfaces/dashboard-metric.interface';
 import type { HealthMetricsBlankCopy, HealthMetricsBlankTile, HealthMetricsL2Range } from '../interfaces/health-metrics-l2.interface';
@@ -453,25 +454,52 @@ export const HEALTH_METRICS_OVERVIEW_CHART_TIP_ROOM_PX = 292;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_WIDTH_PX = 280;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_EDGE_PX = 8;
 
-/** The three event statuses: the label the legend shows and a screen reader hears, and the bar fill that shows it. */
+/**
+ * The three event statuses: the label the legend shows and a screen reader hears, in the Events tab's words, and the
+ * bar fill that shows it.
+ */
 export const HEALTH_METRICS_OVERVIEW_EVENT_STATUS = {
-  onTrack: { label: 'On track', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
-  atRisk: { label: 'At risk', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
-  action: { label: 'Action required', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
+  onTrack: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.onTrack.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
+  atRisk: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.atRisk.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
+  action: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.action.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
 } as const;
 
-/** An upcoming event's `comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
+/** An upcoming event with a goal but no forecast yet: the Events tab's grey bar under the same words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST = {
+  label: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.label,
+  fillClass: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.fillClass,
+} as const;
+
+/** The legend's No forecast entry, shown only when a listed event has a goal but no forecast yet. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM = {
+  key: 'none',
+  label: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.label,
+  dotClass: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.fillClass,
+} as const;
+
+/** The talks bar's `proposals_comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_PACE = {
   high: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack,
   medium: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk,
   low: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action,
 } as const;
 
-/** The design's thresholds for a past event's registrations against its goal: at or above the first green, the second amber, else red. */
-export const HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES = { onTrack: 1, atRisk: 0.8 } as const;
+/** A past year's events take the same three tones under the Events tab's outcome labels. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS = {
+  onTrack: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.hit.label },
+  atRisk: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk, label: HEALTH_METRICS_EVENTS_PAST_STATUSES['near-miss'].label },
+  action: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.missed.label },
+} as const;
 
 /** The status legend beside the event list; the registrations bar's fill carries the same three tones. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_STATUS).map(([key, status]) => ({
+  key,
+  label: status.label,
+  dotClass: status.fillClass,
+}));
+
+/** The legend in a past year, under the outcome's words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS).map(([key, status]) => ({
   key,
   label: status.label,
   dotClass: status.fillClass,

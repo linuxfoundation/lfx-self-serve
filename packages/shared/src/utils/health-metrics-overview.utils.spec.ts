@@ -478,7 +478,9 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       city: 'Springfield',
       registrations: 328,
       registrationsGoal: 1000,
-      compScore: 'medium',
+      // The average short of the goal, the high reaching it: At risk.
+      forecastAvg: 900,
+      forecastHigh: 1100,
       proposalsCompScore: null,
       acceptedTalks: 0,
       totalProposals: 185,
@@ -520,14 +522,23 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   const events: HealthMetricsOverviewEvents = {
     upcoming: [
       event({}),
-      event({ eventId: 'e2', registrationsGoal: null, compScore: null, totalProposals: 0, cfpStatus: 'In Review', endDate: null, startDate: '2026-12-15' }),
-      event({ eventId: 'e3', compScore: 'high', totalProposals: 0, cfpStatus: 'No CFPs Received' }),
+      event({
+        eventId: 'e2',
+        registrationsGoal: null,
+        forecastAvg: null,
+        forecastHigh: null,
+        totalProposals: 0,
+        cfpStatus: 'In Review',
+        endDate: null,
+        startDate: '2026-12-15',
+      }),
+      event({ eventId: 'e3', forecastAvg: 1200, forecastHigh: 1400, totalProposals: 0, cfpStatus: 'No CFPs Received' }),
     ],
     past: [
-      event({ eventId: 'p1', compScore: null, registrations: 900, registrationsGoal: 800, acceptedTalks: 64, totalProposals: 310, ranges: ['COMPLETED_YEAR'] }),
-      event({ eventId: 'p2', compScore: null, registrations: 850, ranges: ['COMPLETED_YEAR'] }),
-      event({ eventId: 'p4', compScore: null, registrations: 200, registrationsGoal: null, ranges: ['COMPLETED_YEAR'] }),
-      event({ eventId: 'p3', compScore: null, ranges: ['COMPLETED_YEAR_2'] }),
+      event({ eventId: 'p1', registrations: 900, registrationsGoal: 800, acceptedTalks: 64, totalProposals: 310, ranges: ['COMPLETED_YEAR'] }),
+      event({ eventId: 'p2', registrations: 850, ranges: ['COMPLETED_YEAR'] }),
+      event({ eventId: 'p4', registrations: 200, registrationsGoal: null, ranges: ['COMPLETED_YEAR'] }),
+      event({ eventId: 'p3', ranges: ['COMPLETED_YEAR_2'] }),
     ],
     truncated: false,
   };
@@ -588,15 +599,47 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     });
   });
 
-  it('keeps an upcoming event with a goal but no pace blue', () => {
-    const unscored = { ...events, upcoming: [event({ compScore: null })] };
+  it('reads an upcoming event whose high forecast misses its goal as Action required', () => {
+    const behind = { ...events, upcoming: [event({ forecastAvg: 700, forecastHigh: 950 })] };
 
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unscored, 'YTD').rows[0].registrations).toMatchObject({
-      barClass: 'bg-blue-500',
-      statusLabel: null,
-      // No status, so the stacked list's line stays grey whatever the progress.
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, behind, 'YTD').rows[0].registrations).toMatchObject({
+      barClass: 'bg-red-400',
+      statusLabel: 'Action required',
+      gauge: { tone: 'level', level: 'low' },
+      lineClass: 'border-l-red-400',
+    });
+  });
+
+  it('keeps an upcoming forecast status when the count is unknown, with the progress left unmeasured', () => {
+    const uncounted = {
+      ...events,
+      upcoming: [event({ registrations: null }), event({ eventId: 'e2', registrations: null, forecastAvg: null, forecastHigh: null })],
+    };
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, uncounted, 'YTD');
+
+    expect(view.rows[0].registrations).toMatchObject({
+      widthPct: 0,
+      barClass: 'bg-gray-300',
+      statusLabel: 'At risk',
+      gauge: { tone: 'level', level: 'mid', unmeasured: true },
+      lineClass: 'border-l-amber-400',
+    });
+    expect(view.rows[1].registrations).toMatchObject({ statusLabel: 'No forecast', gauge: { tone: 'muted', unmeasured: true } });
+    expect(view.legend.map((item) => item.label)).toContain('No forecast');
+  });
+
+  it('reads an upcoming event with a goal but no forecast yet as No forecast, grey, and adds it to the legend', () => {
+    const unforecast = { ...events, upcoming: [event({ forecastAvg: null, forecastHigh: null })] };
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, unforecast, 'YTD');
+
+    expect(view.rows[0].registrations).toMatchObject({
+      barClass: 'bg-gray-400',
+      statusLabel: 'No forecast',
+      gauge: { tone: 'muted', level: null },
+      // No verdict, so the stacked list's line stays grey whatever the progress.
       lineClass: 'border-l-gray-200',
     });
+    expect(view.legend.map((item) => item.label)).toEqual(['On track', 'At risk', 'Action required', 'No forecast']);
   });
 
   it('shows accepted speaking proposals against those received, or the call for proposals stage without any', () => {
@@ -654,18 +697,30 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     });
   });
 
-  it('turns a past event under 80% of its goal red', () => {
-    const missed = { ...events, past: [event({ compScore: null, registrations: 799, ranges: ['COMPLETED_YEAR'] })] };
+  it("reads a past event's registrations against its goal at 100% and 85%, in the outcome's words", () => {
+    const status = (registrations: number) =>
+      buildHealthMetricsOverviewEventsView(glance, sponsorship, { ...events, past: [event({ registrations, ranges: ['COMPLETED_YEAR'] })] }, 'COMPLETED_YEAR')
+        .rows[0].registrations;
 
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, missed, 'COMPLETED_YEAR').rows[0].registrations).toMatchObject({
-      barClass: 'bg-red-400',
-      statusLabel: 'Action required',
-      lineClass: 'border-l-red-400',
-    });
+    expect([1000, 999, 850, 849].map((registrations) => [registrations, status(registrations).barClass, status(registrations).statusLabel])).toEqual([
+      [1000, 'bg-emerald-500', 'Goal reached'],
+      [999, 'bg-amber-400', 'Just missed'],
+      [850, 'bg-amber-400', 'Just missed'],
+      [849, 'bg-red-400', 'Goal missed'],
+    ]);
+    expect(status(849).lineClass).toBe('border-l-red-400');
+  });
+
+  it("labels the legend with the upcoming statuses this year and the outcome's words in a past year", () => {
+    const labels = (range: 'YTD' | 'COMPLETED_YEAR') =>
+      buildHealthMetricsOverviewEventsView(glance, sponsorship, events, range).legend.map((item) => item.label);
+
+    expect(labels('YTD')).toEqual(['On track', 'At risk', 'Action required']);
+    expect(labels('COMPLETED_YEAR')).toEqual(['Goal reached', 'Just missed', 'Goal missed']);
   });
 
   it('leaves a past event with no registration count grey and without a status, never missed', () => {
-    const unmeasured = { ...events, past: [event({ compScore: null, registrations: null, ranges: ['COMPLETED_YEAR'] })] };
+    const unmeasured = { ...events, past: [event({ registrations: null, ranges: ['COMPLETED_YEAR'] })] };
 
     expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unmeasured, 'COMPLETED_YEAR').rows[0].registrations).toEqual({
       countLabel: '—',
@@ -1150,7 +1205,8 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     city: null,
     registrations: 328,
     registrationsGoal: 1000,
-    compScore: 'medium',
+    forecastAvg: 900,
+    forecastHigh: 1100,
     proposalsCompScore: null,
     acceptedTalks: null,
     totalProposals: null,
@@ -1338,7 +1394,8 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     city: null,
     registrations: 512,
     registrationsGoal: 500,
-    compScore: null,
+    forecastAvg: null,
+    forecastHigh: null,
     proposalsCompScore: null,
     acceptedTalks: null,
     totalProposals: null,
@@ -1430,7 +1487,8 @@ describe('buildHealthMetricsOverviewEventDialogBadges', () => {
     city: 'Springfield',
     registrations: 328,
     registrationsGoal: 1000,
-    compScore: null,
+    forecastAvg: null,
+    forecastHigh: null,
     proposalsCompScore: null,
     acceptedTalks: null,
     totalProposals: null,

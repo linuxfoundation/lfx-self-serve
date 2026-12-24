@@ -353,6 +353,14 @@ describe('campaign search URL redaction', () => {
     );
   });
 
+  it('redacts the Project Lens CCLA search term, keeping the next key', () => {
+    const url = '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/ccla/signatures?searchTerm=Example%20Corp&nextKey=k1';
+
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/ccla/signatures?searchTerm=redacted&nextKey=k1'
+    );
+  });
+
   it('leaves searchTerm on other Project Lens routes untouched', () => {
     expect(redactLoggedUrl('/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep', 'http://localhost')).toBe(
       '/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep'
@@ -403,13 +411,18 @@ describe('redactLoggedUrl', () => {
 });
 
 describe('redactDiscountCode', () => {
+  it('redacts the sign-in callback state that carries the return page (#7722)', () => {
+    expect(redactDiscountCode('/callback?code=abc&state=SECRET', 'http://localhost')).toBe('/callback?code=abc&state=redacted');
+    expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
+  });
+
   it('redacts the code on the register page only, returnTo included', () => {
     expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
       '/events/test-summit/register?code=redacted&utm_source=x'
     );
     expect(redactDiscountCode('/events/test-summit/register/?CODE=SECRET', 'http://localhost')).not.toContain('SECRET');
     expect(redactLoggedUrl(nested('/events/test-summit/register?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
-    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=s');
+    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=redacted');
     // The router matches these as the register page too.
     expect(redactDiscountCode('/events/test-summit/%72egister?code=SECRET', 'http://localhost')).not.toContain('SECRET');
     expect(redactDiscountCode('/events/test-summit/register;source=email?code=SECRET', 'http://localhost')).not.toContain('SECRET');

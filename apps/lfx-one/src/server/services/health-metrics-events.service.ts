@@ -35,6 +35,7 @@ import { formatHealthMetricsCountryName } from '@lfx-one/shared/utils/health-met
 import { isHealthMetricsL2Range } from '../helpers/health-metrics-l2.helper';
 import { healthMetricsAccountLogoJoinSql, healthMetricsAccountLogoSql } from '../helpers/health-metrics-logo.helper';
 import { buildHealthMetricsSortOrderBy, healthMetricsTierRankSql, healthMetricsTrimSql } from '../helpers/health-metrics-sort.helper';
+import { HEALTH_METRICS_FORECAST_ROW_PER_EVENT, HEALTH_METRICS_REGISTRATION_FORECAST_VIEW } from '../helpers/health-metrics-forecast-sql.helper';
 import { executeSnowflakeViewRead } from '../helpers/snowflake-view-read.helper';
 import { clampInteger, escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
@@ -92,7 +93,6 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
-const REGISTRATION_FORECAST_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATION_FORECAST';
 const PAST_EVENTS_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_PAST_EVENTS';
 const REGISTRATION_HISTORY_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATION_PREDICTIONS';
 const AT_A_GLANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_AT_A_GLANCE';
@@ -236,9 +236,7 @@ interface PastEventRow {
   REGISTRATIONS: number | null;
   GOAL: number | null;
   HAS_GOAL: boolean | null;
-  GOAL_MET: boolean | null;
   REVENUE_USD: number | null;
-  PACE_STATUS: string | null;
   EVENT_CITY: string | null;
   EVENT_LOCATION: string | null;
   [periodColumn: string]: unknown;
@@ -391,19 +389,19 @@ export class HealthMetricsEventsService {
         BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id) AS is_new_event,
         p.event_city,
         p.event_location
-      FROM ${REGISTRATION_FORECAST_VIEW} f
-      LEFT JOIN ${eventPlaces(REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
+      FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
+      LEFT JOIN ${eventPlaces(HEALTH_METRICS_REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
       WHERE f.foundation_slug = ?
         AND f.is_all_projects = TRUE
         AND ${FORECAST_EVENT_NOT_ENDED}
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY f.event_id ORDER BY f.event_registration_type ASC NULLS LAST, f.pred_type ASC, f.days_to_event ASC) = 1
+      ${HEALTH_METRICS_FORECAST_ROW_PER_EVENT}
       ORDER BY f.event_start_date ASC, f.event_name ASC NULLS LAST, f.event_id ASC
       LIMIT ${HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP + 1}
     `;
 
     // The place join's slug comes first, as its subquery precedes the outer WHERE.
     const result = await executeSnowflakeViewRead<ForecastEventRow>(this.snowflakeService, req, sql, [query.foundationSlug, query.foundationSlug], {
-      view: REGISTRATION_FORECAST_VIEW,
+      view: HEALTH_METRICS_REGISTRATION_FORECAST_VIEW,
       operation: 'get_events_registration_forecast',
       clientMessage: 'The registration forecast is unavailable right now.',
     });
@@ -439,7 +437,7 @@ export class HealthMetricsEventsService {
         cumulative_low_predicted_registrations AS forecast_low,
         cumulative_high_predicted_registrations AS forecast_high,
         prior_event_cumulative_registrations AS prior_year
-      FROM ${REGISTRATION_FORECAST_VIEW} f
+      FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
       WHERE foundation_slug = ?
         AND is_all_projects = TRUE
         AND event_id = ?
@@ -448,7 +446,7 @@ export class HealthMetricsEventsService {
     `;
 
     const result = await executeSnowflakeViewRead<ForecastCurveRow>(this.snowflakeService, req, sql, [query.foundationSlug, query.eventId], {
-      view: REGISTRATION_FORECAST_VIEW,
+      view: HEALTH_METRICS_REGISTRATION_FORECAST_VIEW,
       operation: 'get_events_registration_forecast_curve',
       clientMessage: 'The registration forecast curve is unavailable right now.',
     });
@@ -605,9 +603,7 @@ export class HealthMetricsEventsService {
         registrations_count AS registrations,
         event_registrations_goal AS goal,
         has_registrations_goal AS has_goal,
-        is_registrations_goal_met AS goal_met,
         total_event_revenue_usd AS revenue_usd,
-        pace_status,
         p.event_city,
         p.event_location,
         ${periodColumns}
@@ -1356,13 +1352,13 @@ export class HealthMetricsEventsService {
 
     const notEndedSql = `
       SELECT 1 AS has_event
-      FROM ${REGISTRATION_FORECAST_VIEW} f
+      FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
       WHERE foundation_slug = ?
         AND is_all_projects = TRUE
         AND ${FORECAST_EVENT_NOT_ENDED}
       LIMIT 1
     `;
-    if (await this.hasRow(req, REGISTRATION_FORECAST_VIEW, notEndedSql, [query.foundationSlug])) return true;
+    if (await this.hasRow(req, HEALTH_METRICS_REGISTRATION_FORECAST_VIEW, notEndedSql, [query.foundationSlug])) return true;
 
     // Revenue can outlive the events views' rows; hiding the tab would hide the revenue section with it.
     const revenueSql = `
@@ -1438,9 +1434,7 @@ function mapPastEvent(row: PastEventRow): HealthMetricsEventsPastEvent | null {
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
     registrations: toNullableNumber(row.REGISTRATIONS),
     goal: hasGoal ? toNullableNumber(row.GOAL) : null,
-    goalMet: hasGoal && row.GOAL_MET !== null ? row.GOAL_MET === true : null,
     revenueUsd: toNullableNumber(row.REVENUE_USD),
-    paceStatus: hasGoal ? row.PACE_STATUS : null,
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[periodColumn('IS_IN_PERIOD', range)] === true),
     ...mapEventPlace(row.EVENT_CITY, row.EVENT_LOCATION),
   };

@@ -39,6 +39,11 @@ describe('MemberFormComponent required names', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('sends a notification by default', () => {
+    const { component } = setup();
+    expect(component.form().get('send_notification')!.value).toBe(true);
+  });
+
   it('trims names before returning a staged member', () => {
     const { component, close } = setup();
     component.form().patchValue({ first_name: ' First ', last_name: ' Last ' });

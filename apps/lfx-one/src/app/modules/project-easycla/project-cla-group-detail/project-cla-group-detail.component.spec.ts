@@ -234,6 +234,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(query('project-cla-group-detail-panel-signatures')).not.toBeNull();
     expect(query('project-icla-signatures')).not.toBeNull();
     expect(listIclaSignatures).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, { searchTerm: undefined });
+    expect(query('project-cla-group-signatures-type')).toBeNull();
   });
 
   it('falls back to the Projects tab for an unknown tab in the address', async () => {

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@lfx-one/shared/constants', () => ({
   SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
   EVENTS_REGISTER_FALLBACK_PATH: '/events',
+  EVENT_REGISTER_DISCOUNT_CODE_PARAM: 'code',
   REGISTRATION_RESOLVE_TIMEOUT_MS: 2000,
 }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
@@ -32,7 +33,7 @@ const run = async (
     resolver: new RegistrationModeResolver({ getNativeStatus }),
     events: { getEventLinksBySlug },
   });
-  const res = { redirect: vi.fn() } as unknown as Response;
+  const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
   const next = vi.fn() as unknown as NextFunction;
   await handler({ params: { slug }, originalUrl } as unknown as Request, res, next);
   return { res, next, getNativeStatus, getEventLinksBySlug };
@@ -78,6 +79,18 @@ describe('events register deep link', () => {
     const target = new URL((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1] as string);
     expect(target.origin + target.pathname).toBe('https://lu.ma/my-event');
     expect(target.searchParams.get('utm_source')).toBe('x');
+  });
+  it.each(['native', 'off'] as const)('a link with a code (%s): no query goes out in the Referer', async (status) => {
+    const { res } = await run(status, { originalUrl: '/events/my-event/register?CODE=SECRET' });
+    expect(res.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'strict-origin');
+  });
+  it('a link without a code keeps the default referrer policy', async () => {
+    const { res } = await run('native');
+    expect(res.setHeader).not.toHaveBeenCalled();
+  });
+  it('not flagged: the discount code is not carried to Cvent', async () => {
+    const { res } = await run('off', { originalUrl: '/events/my-event/register?code=SECRET&utm_source=x' });
+    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toContain('SECRET');
   });
   it('ignores an invalid slug', async () => {
     const { res, next, getNativeStatus } = await run('off', { originalUrl: '/events/Bad_Slug/register', slug: 'Bad_Slug' });

@@ -18,7 +18,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
-import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-events.utils';
+import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-event-status.utils';
 import { ResourceNotFoundError } from '../errors';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';

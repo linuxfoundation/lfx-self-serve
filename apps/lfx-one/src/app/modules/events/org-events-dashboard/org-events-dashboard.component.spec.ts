@@ -109,12 +109,16 @@ async function render(
       { provide: EventsService, useValue: eventsService },
       MessageService,
       { provide: IntercomService, useValue: { show: vi.fn() } },
-      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+      {
+        provide: OrgRoleGrantsService,
+        useValue: { correlationId: signal(null), loaded: signal(false), loadedAtMs: signal(null), editorSet: signal(new Set<string>()) },
+      },
       {
         provide: OrgLensEmptyStateService,
         useValue: {
           pageState,
           hasPageState: computed(() => pageState() !== null),
+          employerName: signal(null),
           pageReady: signal(true),
           settled: signal(settled),
           retrying: signal(false),
@@ -146,6 +150,15 @@ describe('OrgEventsDashboardComponent', () => {
       range: '730d',
       company: '',
     });
+  });
+
+  it('asks for company codes for one company only, never a roll-up (#7721)', async () => {
+    const single = await render(null);
+    expect(single.el.querySelector('lfx-org-company-codes')).not.toBeNull();
+
+    TestBed.resetTestingModule();
+    const rollUp = await render(null, { rollUp: true });
+    expect(rollUp.el.querySelector('lfx-org-company-codes')).toBeNull();
   });
 
   it('replaces the page with the contractor-no-grant state and neither names the organization nor reads its events', async () => {

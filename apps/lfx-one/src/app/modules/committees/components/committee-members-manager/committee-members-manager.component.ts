@@ -22,10 +22,10 @@ import {
   CommitteeMemberWithState,
   CreateCommitteeInviteRequest,
   CreateCommitteeMemberRequest,
-  MemberPendingChanges,
   MemberImportDialogData,
-  SucceededMemberOperations,
+  MemberPendingChanges,
   StagedCommitteeMemberRequest,
+  SucceededMemberOperations,
 } from '@lfx-one/shared/interfaces';
 import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
@@ -508,7 +508,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
       collectOnly: true,
     };
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

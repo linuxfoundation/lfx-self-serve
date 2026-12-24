@@ -29,7 +29,7 @@ const FORM = {
 };
 
 for (const width of [390, 430, 1280]) {
-  test(`the register form is a card with ticket cards and unclipped labels at ${width}px`, async ({ page }) => {
+  test(`the register form is three framed steps with ticket cards and unclipped labels at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.route(`**/api/events/${SLUG}/register/setup`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'form', form: FORM }) })
@@ -48,11 +48,27 @@ for (const width of [390, 430, 1280]) {
     await page.keyboard.press('ArrowUp');
     await expect(page.getByTestId('event-register-ticket-card-0')).toHaveAttribute('data-selected', 'true');
 
+    // The nav replaces the header's step line above 860px.
+    await expect(page.getByTestId('event-register-nav')).toBeVisible({ visible: width > 860 });
+    await expect(page.getByTestId('event-register-step-count')).toBeVisible({ visible: width <= 860 });
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: `test-results/event-register-layout-ticket-${width}.png`, fullPage: true });
+
+    // Keyboard only: Next moves focus to the next step's first heading.
+    await page.getByTestId('event-register-next').getByRole('button').press('Enter');
+    await expect(page.getByRole('heading', { name: 'Your details' })).toBeFocused();
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: `test-results/event-register-layout-details-${width}.png`, fullPage: true });
+
+    await page.getByTestId('event-register-next').getByRole('button').press('Enter');
+    await expect(page.getByRole('heading', { name: 'Event questions' })).toBeFocused();
+    await expect(page.getByTestId('event-register-submit')).toHaveText('Register');
+
     // A wrapped label keeps a full line height per line, so the lines cannot collide.
     const lineHeight = await page.getByText(OPT_IN).evaluate((label) => parseFloat(getComputedStyle(label).lineHeight));
     expect(lineHeight).toBeGreaterThanOrEqual(17);
-
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `test-results/event-register-layout-${width}.png`, fullPage: true });
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: `test-results/event-register-layout-questions-${width}.png`, fullPage: true });
   });
 }

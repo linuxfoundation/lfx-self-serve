@@ -6,7 +6,12 @@ import { Router } from 'express';
 import { CommitteeActivityController } from '../controllers/committee-activity.controller';
 import { CommitteeController } from '../controllers/committee.controller';
 import { CommitteeEngagementController } from '../controllers/committee-engagement.controller';
-import { committeeInviteAccountReconcileRateLimiter, committeeMemberAccountLookupRateLimiter } from '../middleware/rate-limit.middleware';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import {
+  committeeInviteAccountReconcileRateLimiter,
+  committeeMemberAccountLookupRateLimiter,
+  committeeMemberNameLookupRateLimiter,
+} from '../middleware/rate-limit.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
@@ -32,7 +37,12 @@ router.delete('/:id', (req, res, next) => committeeController.deleteCommittee(re
 router.get('/:id/members', (req, res, next) => committeeController.getCommitteeMembers(req, res, next));
 router.get('/:id/members/:memberId', (req, res, next) => committeeController.getCommitteeMemberById(req, res, next));
 router.post('/:id/members', (req, res, next) => committeeController.createCommitteeMember(req, res, next));
-router.post('/:id/members/bulk', (req, res, next) => committeeController.bulkCreateCommitteeMembers(req, res, next));
+router.post('/:id/members/bulk', blockDuringImpersonation, (req, res, next) => committeeController.bulkCreateCommitteeMembers(req, res, next));
+// Names for a pasted email list (#7154): refused while impersonating, throttled per user, writer-gated in the
+// controller; the addresses travel in the POST body so they stay out of URLs and access logs.
+router.post('/:id/members/name-lookup', blockDuringImpersonation, committeeMemberNameLookupRateLimiter, (req, res, next) =>
+  committeeController.lookupCommitteeMemberNames(req, res, next)
+);
 // Exact-email LF account lookup for the Add Member dialog (#7229): writer-gated in the controller,
 // throttled per user here; the email travels in the POST body so it stays out of URLs and access logs.
 router.post('/:id/members/account-lookup', committeeMemberAccountLookupRateLimiter, (req, res, next) =>

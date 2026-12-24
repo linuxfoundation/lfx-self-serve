@@ -3,7 +3,8 @@
 
 // Which existing invitations block a new one in the Add Member dialog. Synthetic data only.
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -15,14 +16,17 @@ import {
   CommitteeMember,
   DecoratedCommitteeSearchResult,
   MeetingRegistrant,
+  MemberImportDialogData,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -48,6 +52,8 @@ describe('AddMemberDialogComponent existing invitations', () => {
         { provide: CommitteeService, useValue: {} },
         { provide: MeetingService, useValue: {} },
         { provide: SearchService, useValue: {} },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
         {
           provide: DynamicDialogConfig,
@@ -88,7 +94,13 @@ describe('AddMemberDialogComponent existing invitations', () => {
 describe('AddMemberDialogComponent member names', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false) {
+  async function setup(mode: AddMemberDialogMode = 'direct-add', collectOnly = false, group: Partial<Committee> = {}, runStatus?: 'importing' | 'settled') {
+    const snapshots = {} as MemberImportDialogData;
+    const importDialog = {
+      preparePastedList: vi.fn((): Observable<MemberImportDialogData | null> => of(snapshots)),
+      openWhenClosed: vi.fn<(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void) => void>(),
+    };
+    const destroyed = new Subject<void>();
     const committeeService = {
       createCommitteeMember: vi.fn(() => of({} as CommitteeMember)),
       createCommitteeInvite: vi.fn(() => of({} as CommitteeInvite)),
@@ -102,18 +114,23 @@ describe('AddMemberDialogComponent member names', () => {
       imports: [AddMemberDialogComponent],
       providers: [
         provideNoopAnimations(),
+        // The company search a company-required group renders reads over HTTP.
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: MessageService, useValue: { add: message } },
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: meetingService },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
-        { provide: DynamicDialogRef, useValue: { close } },
+        { provide: CommitteeMemberImportDialogService, useValue: importDialog },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => (runStatus ? { status: runStatus } : undefined) } },
+        { provide: DynamicDialogRef, useValue: { close, onDestroy: destroyed } },
         {
           provide: DynamicDialogConfig,
           useValue: {
             data: {
               mode,
               collectOnly,
-              committee: { uid: 'committee-1', name: 'Example Group' },
+              committee: { uid: 'committee-1', name: 'Example Group', ...group },
               existingMembers: [{ email: 'existing@example.com' }],
               existingInvites: [{ uid: 'invite-1', invitee_email: 'first.last@example.com', status: 'pending', expires_at: '2999-01-01T00:00:00Z' }],
             },
@@ -123,8 +140,106 @@ describe('AddMemberDialogComponent member names', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(AddMemberDialogComponent);
     fixture.detectChanges();
-    return { fixture, component: fixture.componentInstance, committeeService, meetingService, close, message };
+    return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message, destroyed, snapshots };
   }
+
+  it('sends notification emails by default', async () => {
+    const { component } = await setup();
+
+    expect(component.form.get('send_notification')!.value).toBe(true);
+  });
+
+  const people = (count: number): string => Array.from({ length: count }, (_, i) => `person${i}@example.com`).join('\n');
+
+  it('adds 5 addresses one request each, with notification emails on', async () => {
+    const { component, fixture, committeeService, importDialog } = await setup();
+    component.form.controls.emails.setValue(people(5));
+    component.memberNamesForm.controls.forEach((row) => row.patchValue({ first_name: 'First', last_name: 'Last' }));
+    fixture.detectChanges();
+
+    expect(component.handsOffToImport()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-handoff"]')).toBeNull();
+    component.onSubmit();
+
+    expect(committeeService.createCommitteeMember).toHaveBeenCalledTimes(5);
+    expect(committeeService.createCommitteeMember).toHaveBeenCalledWith('committee-1', expect.anything(), { skipNotification: false });
+    expect(importDialog.preparePastedList).not.toHaveBeenCalled();
+  });
+
+  it('hands 6 addresses to the import preview without asking for names or writing anything', async () => {
+    const { component, fixture, committeeService, importDialog, close, destroyed, snapshots } = await setup();
+    component.form.controls.emails.setValue(people(6));
+    component.memberNamesForm.at(0).patchValue({ first_name: ' Ada ', last_name: 'Example' });
+    component.form.controls.role.setValue('Chair');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-handoff"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-names"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-send-notification"]')).toBeNull();
+    expect(component.submitLabel()).toBe('Review 6 addresses');
+    expect(component.canSubmit()).toBe(true);
+    component.onSubmit();
+
+    expect(importDialog.preparePastedList).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uid: 'committee-1' }), {
+      text: people(6),
+      names: { 'person0@example.com': { first_name: 'Ada', last_name: 'Example' } },
+      role: 'Chair',
+    });
+    expect(committeeService.createCommitteeMember).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledWith(false);
+    // The preview waits for this dialog to be destroyed.
+    expect(importDialog.openWhenClosed).toHaveBeenCalledExactlyOnceWith(snapshots, destroyed, expect.any(Function));
+  });
+
+  it('says the list was not carried over when the preview does not open', async () => {
+    const { component, importDialog, message } = await setup();
+    importDialog.openWhenClosed.mockImplementation((_data, _closed$, onRefused) => onRefused());
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(message).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unable to Open Import' }));
+  });
+
+  it.each([
+    ['the snapshots fail to load', (): Observable<MemberImportDialogData | null> => throwError(() => new HttpErrorResponse({ status: 503 }))],
+    ['an import view is already open', (): Observable<MemberImportDialogData | null> => of(null)],
+  ])('stays open with the list when %s', async (_label, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { component, importDialog, close, message } = await setup();
+    importDialog.preparePastedList.mockImplementation(answer);
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(close).not.toHaveBeenCalled();
+    expect(component.submitting()).toBe(false);
+    expect(component.form.controls.emails.value).toBe(people(6));
+    expect(message).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unable to Open Import' }));
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['settled' as const, 'This group has an import report. Dismiss it on the Members tab first.'],
+    ['importing' as const, 'An import is running for this group; wait for it to finish.'],
+  ])('blocks the hand-off while the group has a %s import run', async (status, note) => {
+    const { component, fixture, importDialog } = await setup('direct-add', false, {}, status);
+    component.form.controls.emails.setValue(people(6));
+    fixture.detectChanges();
+
+    expect(component.canSubmit()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-import-report-blocks"]').textContent.trim()).toBe(note);
+    component.onSubmit();
+    expect(importDialog.preparePastedList).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an invitation', 'invite' as const, false, {}],
+    ['a group that requires a company', 'direct-add' as const, false, { business_email_required: true }],
+  ])('never hands off %s', async (_label, mode, collectOnly, group) => {
+    const { component } = await setup(mode, collectOnly, group);
+    component.form.controls.emails.setValue(people(6));
+
+    expect(component.handsOffToImport()).toBe(false);
+  });
 
   it.each([
     ['', ''],
@@ -155,8 +270,8 @@ describe('AddMemberDialogComponent member names', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-submit"] button').disabled).toBe(false);
     component.onSubmit();
     expect(committeeService.createCommitteeMember.mock.calls).toEqual([
-      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: true }],
-      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: true }],
+      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: false }],
+      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: false }],
     ]);
     expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
     // The only pending invite matched a submitted member, so there is no other invite to check (#7277).
@@ -306,6 +421,8 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: {} },
         { provide: SearchService, useValue: searchService },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
         {
           provide: DynamicDialogConfig,
@@ -633,6 +750,8 @@ describe('AddMemberDialogComponent account invite reconcile (#7277)', () => {
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: { getMeetingRegistrants: vi.fn(() => of([])) } },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: DynamicDialogRef, useValue: { close } },
         {
           provide: DynamicDialogConfig,

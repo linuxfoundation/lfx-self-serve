@@ -1,0 +1,128 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { EventsService } from '@services/events.service';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { of, Subject, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CompanyCodeDialogComponent } from './company-code-dialog.component';
+
+const COMPANY = { uid: '0014100000Te2QKAAZ', accountId: '0014100000Te2QKAAZ', name: 'Example Corp', logoUrl: null };
+const CODE = 'LFX-EXAMPLECODE123';
+
+describe('CompanyCodeDialogComponent', () => {
+  const events = { createCompanyCode: vi.fn(), searchCompanies: vi.fn(() => of([COMPANY])) };
+  const ref = { close: vi.fn() };
+  const writeText = vi.fn();
+  let fixture: ComponentFixture<CompanyCodeDialogComponent>;
+  let element: HTMLElement;
+  // The form and the handlers are protected: the spec drives them as the template does.
+  let component: any;
+
+  const fill = (overrides: Record<string, unknown> = {}) =>
+    component.form.patchValue({ company: COMPANY, method: 'percent', value: 100, capacity: 5, expiresOn: new Date(2027, 2, 31), ...overrides });
+  const submit = async () => {
+    element.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+  };
+  const sentKey = (call: number): string => events.createCompanyCode.mock.calls[call][3];
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    TestBed.configureTestingModule({
+      imports: [CompanyCodeDialogComponent],
+      providers: [
+        { provide: EventsService, useValue: events },
+        { provide: DynamicDialogRef, useValue: ref },
+        { provide: DynamicDialogConfig, useValue: { data: { foundationSlug: 'acme', eventId: 'evt-1' } } },
+      ],
+    });
+    fixture = TestBed.createComponent(CompanyCodeDialogComponent);
+    component = fixture.componentInstance;
+    element = fixture.nativeElement;
+    await fixture.whenStable();
+  });
+
+  it.each([
+    ['typed text instead of a picked company', { company: 'Example' }],
+    ['a percentage above 100', { value: 101 }],
+    ['zero uses', { capacity: 0 }],
+    ['no expiry date', { expiresOn: null }],
+  ])('does not send %s', async (_name, overrides) => {
+    fill(overrides);
+    await submit();
+    expect(events.createCompanyCode).not.toHaveBeenCalled();
+  });
+
+  it('marks each missing field invalid and ties it to its announced error', async () => {
+    fill({ company: null, expiresOn: null });
+    await submit();
+    await fixture.whenStable();
+    for (const field of ['company', 'expires']) {
+      const input = element.querySelector(`#company-code-${field}`)!;
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe(`company-code-${field}-error`);
+      expect(element.querySelector(`#company-code-${field}-error`)?.getAttribute('role')).toBe('alert');
+    }
+  });
+
+  it('says the search failed instead of showing no match', async () => {
+    events.searchCompanies.mockReturnValueOnce(of(null) as never);
+    component.search({ query: 'Exa' });
+    await fixture.whenStable();
+    expect(element.querySelector('[data-testid="company-code-search-failed"]')).not.toBeNull();
+  });
+
+  it('sends once while a request is in flight, with the date as picked', async () => {
+    events.createCompanyCode.mockReturnValue(new Subject());
+    fill();
+    await submit();
+    await submit();
+    expect(events.createCompanyCode).toHaveBeenCalledTimes(1);
+    expect(events.createCompanyCode).toHaveBeenCalledWith(
+      'acme',
+      'evt-1',
+      { companyUid: COMPANY.uid, companyName: 'Example Corp', method: 'percent', value: 100, capacity: 5, expiresOn: '2027-03-31' },
+      expect.stringMatching(/^[A-Za-z0-9-]{16,64}$/)
+    );
+  });
+
+  it('keeps the key for a retry and takes a new one when the request changes', async () => {
+    events.createCompanyCode.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    fill();
+    await submit();
+    await submit();
+    fill({ capacity: 6 });
+    await submit();
+    expect(sentKey(1)).toBe(sentKey(0));
+    expect(sentKey(2)).not.toBe(sentKey(0));
+    expect(element.querySelector('[data-testid="company-code-error"]')?.textContent).toContain("We couldn't reach the registration system.");
+  });
+
+  it('says the person may not issue codes on a 403', async () => {
+    events.createCompanyCode.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    fill();
+    await submit();
+    expect(element.querySelector('[data-testid="company-code-error"]')?.textContent).toContain("You don't have permission to issue codes for this event.");
+  });
+
+  it('shows the code once, masked from replay, and copies it', async () => {
+    events.createCompanyCode.mockReturnValue(of({ companyName: 'Example Corp', code: CODE }));
+    fill();
+    await submit();
+    const value = element.querySelector('[data-testid="company-code-value"]')!;
+    expect(value.textContent?.trim()).toBe(CODE);
+    expect(value.getAttribute('data-dd-privacy')).toBe('hidden');
+    expect(element.querySelector('[data-testid="company-code-once-note"]')?.textContent).toContain("only the company's admins");
+    expect(element.querySelector('form')).toBeNull();
+
+    element.querySelector<HTMLButtonElement>('[data-testid="company-code-copy"] button')!.click();
+    await fixture.whenStable();
+    expect(writeText).toHaveBeenCalledWith(CODE);
+    expect(element.querySelector('[data-testid="company-code-copy"]')?.textContent).toContain('Copied');
+  });
+});

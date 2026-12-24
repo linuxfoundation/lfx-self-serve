@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { FormControl, FormGroup } from '@angular/forms';
+
 import type { MEMBER_IMPORT_COLUMNS } from '../constants/member-import.constants';
 import type { Committee, CommitteeInvite } from './committee.interface';
 import type { TagSeverity } from './components.interface';
@@ -57,10 +59,92 @@ export interface MemberImportValidationIssue {
   message: string;
 }
 
+/** How the import dialog takes its rows: an uploaded CSV or a pasted email list. */
+export type MemberImportInputMode = 'csv' | 'paste';
+
+/**
+ * What Add Member already knows about a list it hands to the import preview (#7154). A name replaces one written in `text`,
+ * but not one the manager then edits in the preview; the role fills only a blank cell.
+ * No company: a group that shows the company field is never handed off.
+ */
+export interface MemberImportPastePrefill {
+  /** The email box as typed, so `Name <email>` entries keep their names. */
+  text: string;
+  /** Names reviewed in Add Member, keyed by the address as listed there; read through `normalizePastedEmail`. */
+  names?: Record<string, { first_name: string; last_name: string }>;
+  /** Applies to the addresses in `text` only, not to ones pasted into the preview later. */
+  role?: string;
+}
+
+/** One tab's preview, kept while the other tab is shown. */
+export interface MemberImportTabDraft {
+  previewPhase: 'select' | 'preview';
+  previewRows: MemberImportRow[];
+  nameForms: ReadonlyMap<number, FormGroup<MemberImportNameControls>>;
+  fileName: string | null;
+  fileErrors: string[];
+  fileNotices: string[];
+  statusFilter: MemberImportStatusFilter;
+  tableFirst: number;
+}
+
+/** Where a pasted row's name came from. `typed` covers `Name <email>` in the paste and names typed in the preview. */
+export type MemberImportNameSource = 'typed' | 'account' | 'existing_record';
+
+/** The two name columns a pasted row can be given inline. */
+export type MemberImportNameColumn = 'first_name' | 'last_name';
+
+/** Controls of one pasted row's inline name inputs. */
+export type MemberImportNameControls = Record<MemberImportNameColumn, FormControl<string>>;
+
 /** One data record from the CSV, with its logical source row number (the first CSV record is row 1). */
 export interface MemberImportRecord {
   rowNumber: number;
   cells: MemberImportCells;
+  /** Set on pasted rows that have a name; CSV rows never carry it. */
+  nameSource?: MemberImportNameSource;
+  /** A pasted address as typed, when it differs from the lowercased one; the name lookup needs that spelling. */
+  pastedEmail?: string;
+}
+
+/** A pasted email list read into distinct addresses, with the names given as `Name <email>`. */
+export interface MemberImportPasteResult {
+  records: MemberImportRecord[];
+  /** Entries that are not a valid email address, as pasted. */
+  invalid: string[];
+  /** Addresses that appeared more than once (lowercase, each listed once). */
+  duplicates: string[];
+}
+
+/** The fields the name lookup reads from a group member or meeting registrant record. */
+export interface MemberNameRecord {
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+  updated_at?: string;
+  modified_at?: string;
+}
+
+/** Body of `POST /api/committees/:id/members/name-lookup`. */
+export interface CommitteeMemberNameLookupRequest {
+  emails: string[];
+}
+
+/** A complete name, both parts non-blank. */
+export interface MemberNamePair {
+  first_name: string;
+  last_name: string;
+}
+
+/** A name found for one address. Only these fields leave the server. */
+export interface CommitteeMemberNameLookupResult extends MemberNamePair {
+  email: string;
+  source: Exclude<MemberImportNameSource, 'typed'>;
+}
+
+/** Response of the name lookup: one entry per address a full name was found for. */
+export interface CommitteeMemberNameLookupResponse {
+  results: CommitteeMemberNameLookupResult[];
 }
 
 /**
@@ -93,6 +177,7 @@ export interface MemberImportRow {
   /** Trimmed + lowercased email, used for duplicate detection. */
   normalizedEmail: string;
   cells: MemberImportCells;
+  nameSource?: MemberImportNameSource;
   status: MemberImportRowStatus;
   issues: MemberImportValidationIssue[];
   /** Native create-member body; null for invalid rows. */
@@ -127,6 +212,12 @@ export interface MemberImportRowView {
   organization: string;
   /** Role and voting status, e.g. "Chair · Voting Rep". */
   governance: string;
+  /** Label of the pasted row's name source; empty for CSV rows. */
+  nameSourceLabel: string;
+  /** True when the preview offers first and last name inputs for this pasted row. */
+  nameEditable: boolean;
+  /** The row's inline name inputs; null when it has none. */
+  nameForm: FormGroup<MemberImportNameControls> | null;
   statusLabel: string;
   statusSeverity: TagSeverity;
   /** Every non-empty supplied cell, for the row detail area. */
@@ -140,6 +231,10 @@ export interface MemberImportDialogData {
   existingInvites: CommitteeInvite[];
   /** Collect validated member requests for the create or edit wizard; close returns StagedCommitteeMemberRequest[] with notification/cleanup metadata, without writing. */
   collectOnly?: boolean;
+  /** The tab the dialog opens on: `csv` (the default) or `paste`. */
+  inputMode?: MemberImportInputMode;
+  /** A list handed over from Add Member: the paste tab is filled with it and previewed at once. */
+  paste?: MemberImportPastePrefill;
   /**
    * Reattach to the group's retained run (#5731) without a file, snapshots or a write. The dialog closes
    * instead of offering a new preview once that run is no longer retained.

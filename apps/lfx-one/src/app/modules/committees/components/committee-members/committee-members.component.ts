@@ -475,7 +475,7 @@ export class CommitteeMembersComponent implements OnInit {
   }
 
   /**
-   * Opens the CSV member import (GH-3849). Writers only — the authenticated member route still
+   * Opens the member import (GH-3849). Writers only — the authenticated member route still
    * enforces access on every row. While this group has a retained run, reopens its progress or report
    * instead of starting another (#5731). Otherwise loads complete snapshots and opens a new preview,
    * which pins this committee; the roster refreshes when an attempt settles, not when the dialog closes.

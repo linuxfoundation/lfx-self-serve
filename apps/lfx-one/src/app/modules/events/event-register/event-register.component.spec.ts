@@ -3,6 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component, signal } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { Location } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -11,6 +12,9 @@ import { BehaviorSubject } from 'rxjs';
 import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UserService } from '../../../shared/services/user.service';
+import { captureRegisterLinkCode } from '../../../shared/utils/register-link-code.util';
+import { EventRegisterDiscountService } from './event-register-discount.service';
 import { EventRegisterComponent } from './event-register.component';
 
 const SETUP = '/api/events/summit/register/setup';
@@ -69,7 +73,14 @@ interface Page {
   keepRegistration: () => void;
   cancelRegistration: () => Promise<void>;
   registerAgain: () => void;
+  step: () => number;
+  next: () => void;
+  goToStep: (index: number) => void;
 }
+
+/** The real class with no view, for tests that only read state (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-event-register', template: '', providers: [EventRegisterDiscountService] })
+class StateOnlyRegisterComponent extends EventRegisterComponent {}
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) {
@@ -87,12 +98,13 @@ describe('EventRegisterComponent', () => {
 
   let fixture: ComponentFixture<EventRegisterComponent>;
 
-  function create(query: Record<string, string> = {}): Page {
+  function create(query: Record<string, string> = {}, type: typeof EventRegisterComponent = EventRegisterComponent): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -113,7 +125,7 @@ describe('EventRegisterComponent', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(EventRegisterComponent);
+    fixture = TestBed.createComponent(type);
     return fixture.componentInstance as unknown as Page;
   }
 
@@ -933,10 +945,20 @@ describe('EventRegisterComponent', () => {
       return page;
     }
 
+    /** The code box is on the first step; the hand-off link and the Register button are on the last. */
+    const goTo = (index: number): void => {
+      (fixture.componentInstance as unknown as Page).goToStep(index);
+      fixture.detectChanges();
+    };
+    const lastStep = (): void => goTo(2);
+    const href = (testId: string): string | null => element(testId)?.querySelector('a')?.getAttribute('href') ?? null;
+
     async function typeCode(code: string): Promise<void> {
       element('event-register-discount-open')?.click();
       fixture.detectChanges();
-      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#event-register-discount-code') as HTMLInputElement;
+      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+        '[data-testid="event-register-discount-input"] input'
+      ) as HTMLInputElement;
       input.value = code;
       input.dispatchEvent(new Event('input'));
       element('event-register-discount-apply')?.click();
@@ -951,14 +973,17 @@ describe('EventRegisterComponent', () => {
     it('shows no box without the flag, and never checks a code from the link', async () => {
       await openPaid({ code: 'lfxtest100' }, [paid('a')], false);
       expect(element('event-register-discount')).toBeNull();
+      lastStep();
       expect(element('event-register-paid-continue')).not.toBeNull();
       http.expectNone(CHECK);
     });
 
     it('opens the input from "Have a code?", and a $0 code turns the paid ticket into the form with the price struck through', async () => {
       const page = await openPaid();
-      expect((fixture.nativeElement as HTMLElement).querySelector('#event-register-discount-code')).toBeNull();
+      expect(element('event-register-discount-input')).toBeNull();
+      lastStep();
       expect(element('event-register-submit')).toBeNull();
+      goTo(0);
 
       await typeCode(' lfxtest100 ');
       const request = http.expectOne(CHECK);
@@ -992,10 +1017,11 @@ describe('EventRegisterComponent', () => {
       const page = await openPaid({ code: 'half' });
       await answer(owes);
 
-      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Finish on Cvent');
+      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Copy the code, then continue on Cvent from the last step.');
       expect(text('event-register-discount-code')).toBe('HALF');
-      expect(element('event-register-discount-continue')?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-discount-copy')).not.toBeNull();
+      lastStep();
+      expect(href('event-register-discount-continue')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-paid')).toBeNull();
       await page.submit();
       http.expectNone(SUBMIT);
@@ -1025,6 +1051,7 @@ describe('EventRegisterComponent', () => {
       await openPaid({ code: 'nope' });
       await answer({ valid: false, reason: 'unknown_code', route: 'cvent', price_before: usd(1000), price_after: usd(1000) });
       expect(text('event-register-discount-message')).toBe("That code isn't valid for this ticket.");
+      lastStep();
       expect(element('event-register-paid-continue')).not.toBeNull();
     });
 
@@ -1042,10 +1069,19 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-discount-fallback')?.getAttribute('href')).toContain('https://cvent.example/register');
     });
 
+    it('says why on the last step when a check fails after the person has left the first', async () => {
+      await openPaid({ code: 'x' });
+      lastStep();
+      await answer({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+      expect(text('event-register-summary-discount-message')).toBe('Registration is unavailable right now');
+      expect(element('event-register-summary-discount-fallback')?.getAttribute('href')).toContain('https://cvent.example/register');
+    });
+
     it('hides the box when the check answers 404', async () => {
       await openPaid({ code: 'x' });
       await answer({}, { status: 404, statusText: 'Not Found' });
       expect(element('event-register-discount')).toBeNull();
+      lastStep();
       expect(element('event-register-paid-continue')).not.toBeNull();
     });
 
@@ -1079,6 +1115,7 @@ describe('EventRegisterComponent', () => {
       await answer(freed);
       http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
       await settle();
+      lastStep();
       expect(element('event-register-submit')).not.toBeNull();
       http.expectNone(CHECK);
     });
@@ -1138,6 +1175,7 @@ describe('EventRegisterComponent', () => {
       await settle();
       http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
       await settle();
+      lastStep();
       expect(element('event-register-submit')).not.toBeNull();
     });
 
@@ -1154,6 +1192,7 @@ describe('EventRegisterComponent', () => {
       await settle();
       http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
       await settle();
+      lastStep();
       expect(element('event-register-submit')).not.toBeNull();
     });
 
@@ -1170,6 +1209,7 @@ describe('EventRegisterComponent', () => {
       // The ticket now selected gets its reload, from its cached answer.
       http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
       await settle();
+      lastStep();
       expect(element('event-register-submit')).not.toBeNull();
     });
 
@@ -1211,6 +1251,7 @@ describe('EventRegisterComponent', () => {
       await answer({}, { status: 404, statusText: 'Not Found' });
       page.ticketGroup.controls['ticket'].setValue('rt:a');
       await settle();
+      lastStep();
       expect(element('event-register-paid-continue')).not.toBeNull();
     });
 
@@ -1235,6 +1276,82 @@ describe('EventRegisterComponent', () => {
       expect(page.view()).toBe('form');
       expect(element('event-register-discount-cvent')).not.toBeNull();
       expect(page.errorMessage()).toBeNull();
+    });
+
+    it.each(['inactive', 'not_applicable', 'auto_applied'])('says a %s code is not valid, names no company and offers no copy', async (reason) => {
+      await openPaid({ code: 'acme' });
+      await answer({ valid: false, reason, route: 'cvent', price_before: usd(1000), price_after: usd(1000) });
+      expect(text('event-register-discount-message')).toBe("That code isn't valid for this ticket.");
+      expect(element('event-register-discount-copy')).toBeNull();
+      lastStep();
+      expect(element('event-register-discount-copy')).toBeNull();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+    });
+
+    it('offers Copy on the last step, beside Continue on Cvent', async () => {
+      await openPaid({ code: 'half' });
+      await answer(owes);
+      lastStep();
+      expect(text('event-register-summary-code')).toContain('HALF');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it.each([
+      ['the check could not run', { body: { code: 'upstream_unavailable' }, status: 503 }],
+      ['the price is unknown', { body: { valid: false, reason: 'price_unknown', route: 'cvent', fallback_url: 'https://cvent.example/x' }, status: 200 }],
+    ])('keeps the code with Copy beside the event site link when %s', async (_label, { body, status }) => {
+      await openPaid({ code: 'acme' });
+      await answer(body, status === 200 ? undefined : { status, statusText: 'Service Unavailable' });
+      expect(text('event-register-discount-code')).toBe('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+      lastStep();
+      expect(element('event-register-summary-discount-fallback')).not.toBeNull();
+      expect(text('event-register-discount-code')).toBe('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it('keeps the code with Copy beside Continue on Cvent when the check is rate limited', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '12' } });
+      expect(text('event-register-discount-code')).toBe('ACME');
+      lastStep();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+      expect(text('event-register-discount-code')).toBe('ACME');
+    });
+
+    it('offers no copy of a code the service refuses outright', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      expect(element('event-register-discount-copy')).toBeNull();
+      lastStep();
+      expect(element('event-register-discount-copy')).toBeNull();
+    });
+
+    it('keeps the code with Copy when a submit sends the person to the event site', async () => {
+      const page = await openPaid({ code: 'acme' });
+      await answer(free);
+      const submit = page.submit();
+      await settle();
+      http
+        .expectOne(SUBMIT)
+        .flush(
+          { code: 'registration_rejected', next_action: 'use_fallback', fallback_url: 'https://cvent.example/site' },
+          { status: 409, statusText: 'Conflict' }
+        );
+      await submit;
+      expect(page.view()).toBe('error');
+      expect(text('event-register-site-code')).toContain('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it('applies the code taken from the link before the app started', async () => {
+      const replaceState = vi.fn();
+      const win = { location: { href: 'https://lfx.example.com/events/summit/register?code=half' }, history: { state: null, replaceState } };
+      captureRegisterLinkCode(win as unknown as Window);
+      await openPaid();
+      const request = http.expectOne(CHECK);
+      expect(request.request.body.discountCode).toBe('HALF');
+      request.flush(owes);
     });
 
     it('says the code is being applied after 15 s and never shows success before the service confirms', async () => {
@@ -1263,7 +1380,7 @@ describe('EventRegisterComponent', () => {
     });
   });
 
-  describe('card layout (#7702)', () => {
+  describe('cards and steps (#7702, #7745)', () => {
     const free = {
       registration_type_id: 'rt',
       admission_item_id: 'free',
@@ -1279,17 +1396,32 @@ describe('EventRegisterComponent', () => {
       registration: 'cvent' as const,
       registration_url: 'https://cvent.example/register',
     };
+    const CHECK = '/api/events/summit/register/discount-check';
+    const usd = (cents: number) => ({ amount_minor: cents, currency: 'USD' });
 
     const host = (): HTMLElement => fixture.nativeElement as HTMLElement;
     const all = (testId: string): HTMLElement[] => Array.from(host().querySelectorAll(`[data-testid="${testId}"]`));
     const one = (testId: string): HTMLElement | null => all(testId)[0] ?? null;
+    const headings = (): (string | undefined)[] => Array.from(host().querySelectorAll('h2')).map((h) => h.textContent?.trim());
+    const click = (testId: string): void => {
+      one(testId)?.querySelector<HTMLElement>('button')?.click();
+      fixture.detectChanges();
+    };
+    const nav = (id: string): HTMLButtonElement => one(`event-register-nav-${id}`) as HTMLButtonElement;
+    const field = (key: string): HTMLInputElement => one(`event-register-contact-${key}`)?.querySelector('input') as HTMLInputElement;
 
-    async function openWith(form: EventServiceRegistrationForm, discountCodes = false): Promise<Page> {
-      const page = create();
+    async function openWith(form: EventServiceRegistrationForm, discountCodes = false, query: Record<string, string> = {}): Promise<Page> {
+      const page = create(query);
       http.expectOne(SETUP).flush({ kind: 'form', form, discountCodes });
       await settle();
       fixture.detectChanges();
       return page;
+    }
+
+    async function answerCheck(result: object): Promise<void> {
+      http.expectOne(CHECK).flush(result);
+      await settle();
+      fixture.detectChanges();
     }
 
     it('shows one card per ticket with its name and price, and picks the ticket whose label is clicked', async () => {
@@ -1304,14 +1436,12 @@ describe('EventRegisterComponent', () => {
 
       expect(page.ticketGroup.controls['ticket'].value).toBe('rt:paid');
       expect(one('event-register-ticket-card-1')?.getAttribute('data-selected')).toBe('true');
-      expect(one('event-register-paid')).not.toBeNull();
     });
 
     it('puts the code box inside the selected paid card, and under the cards while a free ticket is selected', async () => {
       const page = await openWith(baseForm({ tickets: [free, paid] }), true);
       expect(all('event-register-discount')).toHaveLength(1);
       expect(one('event-register-ticket-card-1')?.querySelector('[data-testid="event-register-discount"]')).toBeNull();
-      expect(one('event-register-ticket-card-0')?.querySelector('[data-testid="event-register-discount"]')).toBeNull();
 
       page.ticketGroup.controls['ticket'].setValue('rt:paid');
       fixture.detectChanges();
@@ -1320,66 +1450,583 @@ describe('EventRegisterComponent', () => {
       expect(one('event-register-ticket-card-1')?.querySelector('[data-testid="event-register-discount"]')).not.toBeNull();
     });
 
-    it('shows the four sections under their headings, and leaves out Questions and Consents when there is nothing in them', async () => {
-      await openWith(baseForm({ questions: [text('q1'), consent('c1', 'Code of Conduct', true)] }));
-      const headings = Array.from(host().querySelectorAll('h3')).map((h) => h.textContent?.trim());
-      expect(headings).toEqual(['Ticket', 'Your details', 'Questions', 'Consents']);
-      expect(one('event-register-consents')?.compareDocumentPosition(one('event-register-questions') as Node)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    it('shows each step under its card headings, and leaves out Questions and Consents when there is nothing in them', async () => {
+      const page = await openWith(baseForm({ questions: [text('q1'), consent('c1', 'Code of Conduct', true)] }));
+      expect(headings()).toEqual(['Ticket']);
+      click('event-register-next');
+      expect(headings()).toEqual(['Your details', 'Address and contact']);
+      click('event-register-next');
+      expect(headings()).toEqual(['Event questions', 'Consents', 'Summary']);
+      expect(page.step()).toBe(2);
 
       TestBed.resetTestingModule();
-      await openWith(baseForm());
-      expect(one('event-register-questions')).toBeNull();
-      expect(one('event-register-consents')).toBeNull();
+      const bare = await openWith(baseForm());
+      bare.goToStep(2);
+      fixture.detectChanges();
+      expect(headings()).toEqual(['Summary']);
     });
 
     it('asks every checkbox and radio row to line up with the first line of its label', async () => {
-      await openWith(
-        baseForm({ tickets: [free, paid], questions: [choice('q1', ['A', 'B']), consent('q2', 'Opt in'), consent('c1', 'Code of Conduct', true)] })
-      );
+      const page = await openWith(baseForm({ questions: [choice('q1', ['A', 'B']), consent('q2', 'Opt in'), consent('c1', 'Code of Conduct', true)] }));
+      page.goToStep(2);
+      fixture.detectChanges();
       const rows = Array.from(host().querySelectorAll('lfx-checkbox > div, lfx-radio-button > div'));
 
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(4);
       expect(rows.every((row) => row.classList.contains('items-start'))).toBe(true);
     });
 
-    it('groups the address fields apart from the personal ones, with both address lines full width', async () => {
+    it('splits the contact fields into Your details and Address and contact, with both address lines full width', async () => {
       await openWith(baseForm());
-      const group = (id: string): HTMLElement => one(`event-register-contact-group-${id}`) as HTMLElement;
-      const wide = (key: string): boolean => !!host().querySelector(`#contact-${key}`)?.closest('.md\\:col-span-2');
+      click('event-register-next');
+      const card = (testId: string): HTMLElement => one(testId) as HTMLElement;
+      const wide = (key: string): boolean => !!one(`event-register-contact-${key}`)?.closest('.col-span-2');
 
-      expect(group('personal').querySelector('#contact-first_name')).not.toBeNull();
-      expect(group('personal').querySelector('#contact-address1')).toBeNull();
-      expect(group('address').querySelector('#contact-address1')).not.toBeNull();
-      expect(group('address').querySelector('#contact-city')).not.toBeNull();
-      expect(group('address').previousElementSibling?.textContent?.trim()).toBe('Address');
-      expect([wide('address1'), wide('address2'), wide('city'), wide('first_name')]).toEqual([true, true, false, false]);
+      expect(card('event-register-contact').querySelector('[data-testid="event-register-contact-company"]')).not.toBeNull();
+      expect(card('event-register-contact').querySelector('[data-testid="event-register-contact-address1"]')).toBeNull();
+      expect(card('event-register-address').querySelector('[data-testid="event-register-contact-country_code"]')).not.toBeNull();
+      expect([wide('address1'), wide('address2'), wide('city'), wide('postal_code')]).toEqual([true, true, false, false]);
     });
 
-    it('is wide while the form shows and narrow in the other states', async () => {
-      const page = create();
-      const section = (): DOMTokenList => (one('event-register') as HTMLElement).classList;
+    it('says once, on the Your details card, that the fields came from the profile', async () => {
+      await openWith(baseForm({ contact: { first_name: 'Ada', company: 'Acme' } }));
+      click('event-register-next');
+
+      expect(one('event-register-contact-subtitle')?.textContent?.trim()).toBe('From your LFX profile.');
+      expect(host().textContent?.match(/From your LFX profile/g)).toHaveLength(1);
+
+      TestBed.resetTestingModule();
+      await openWith(baseForm({ contact: {} }));
+      (fixture.componentInstance as unknown as Page).goToStep(1);
       fixture.detectChanges();
-      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([true, false]);
+      expect(one('event-register-contact-subtitle')).toBeNull();
+    });
+
+    it('is framed with the step nav while the form shows, and a narrow column in the other states', async () => {
+      const page = create();
+      fixture.detectChanges();
+      expect(one('event-register')?.classList.contains('max-w-xl')).toBe(true);
+      expect(one('event-register-nav')).toBeNull();
 
       http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
       await settle();
       fixture.detectChanges();
       expect(page.view()).toBe('form');
-      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([false, true]);
+      expect(one('event-register-nav')).not.toBeNull();
+      expect(one('event-register-exit')?.querySelector('a')).not.toBeNull();
     });
 
-    it('says a prefilled field came from the profile until the person changes it, and never on an empty one', async () => {
-      const page = await openWith(baseForm({ contact: { first_name: 'Ada', company: 'Acme' } }));
-      expect(one('event-register-profile-hint-first_name')?.textContent?.trim()).toBe('From your LFX profile');
-      expect(one('event-register-profile-hint-company')).not.toBeNull();
-      expect(one('event-register-profile-hint-job_title')).toBeNull();
-      expect(host().querySelector('#contact-company')?.getAttribute('aria-describedby')).toBe('contact-profile-company');
+    it('marks the current step, checks the finished ones and disables the later ones', async () => {
+      await openWith(baseForm());
+      expect(nav('ticket').getAttribute('aria-current')).toBe('step');
+      expect([nav('details').disabled, nav('questions').disabled]).toEqual([true, true]);
+      expect(one('event-register-step-count')?.textContent?.trim()).toBe('Step 1 of 3 · Ticket');
+      expect(one('event-register-back')).toBeNull();
 
-      page.contactGroup.controls['company'].setValue('Other');
+      click('event-register-next');
+      expect(nav('details').getAttribute('aria-current')).toBe('step');
+      expect(nav('ticket').getAttribute('aria-current')).toBeNull();
+      expect(nav('ticket').disabled).toBe(false);
+      expect(nav('ticket').querySelector('.fa-check')).not.toBeNull();
+      expect(nav('questions').disabled).toBe(true);
+
+      nav('ticket').click();
+      fixture.detectChanges();
+      expect(nav('ticket').getAttribute('aria-current')).toBe('step');
+      expect(nav('details').disabled).toBe(true);
+    });
+
+    it('stays on a step with a missing required field and shows its error', async () => {
+      const page = await openWith(baseForm({ contact: { last_name: 'Doe' } }));
+      click('event-register-next');
+      click('event-register-next');
+
+      expect(page.step()).toBe(1);
+      expect(page.contactGroup.controls['first_name'].touched).toBe(true);
+      expect(one('event-register-contact-first_name')?.textContent).toContain('First name is required.');
+      expect(field('first_name').getAttribute('aria-invalid')).toBe('true');
+      http.expectNone(SUBMIT);
+    });
+
+    it('does not ask for the questions or the consent box until the last step', async () => {
+      const page = await openWith(baseForm({ questions: [text('q1', true), consent('c1', 'Code of Conduct', true)] }));
+      click('event-register-next');
+      click('event-register-next');
+      expect(page.step()).toBe(2);
+      expect(page.fieldErrors().size).toBe(0);
+
+      click('event-register-submit');
+      await settle();
+      expect([...page.fieldErrors()].sort()).toEqual(['consent', 'q1']);
+      http.expectNone(SUBMIT);
+    });
+
+    async function openState(form: EventServiceRegistrationForm): Promise<Page> {
+      const page = create({}, StateOnlyRegisterComponent);
+      http.expectOne(SETUP).flush({ kind: 'form', form });
+      await settle();
+      return page;
+    }
+
+    it('goes back to the earliest step with a problem when submit finds one', async () => {
+      const page = await openState(baseForm());
+      page.goToStep(2);
+      page.contactGroup.controls['first_name'].setValue('');
+      await page.submit();
+      expect(page.step()).toBe(1);
+      http.expectNone(SUBMIT);
+    });
+
+    it('keeps what was entered when going back', async () => {
+      await openWith(baseForm());
+      click('event-register-next');
+      field('job_title').value = 'Engineer';
+      field('job_title').dispatchEvent(new Event('input'));
+      click('event-register-next');
+      click('event-register-back');
+      expect(field('job_title').value).toBe('Engineer');
+      click('event-register-back');
+      click('event-register-next');
+      expect(field('job_title').value).toBe('Engineer');
+    });
+
+    it('sends a company typed by hand, as a string', async () => {
+      const page = await openWith(baseForm());
+      click('event-register-next');
+      const input = field('company');
+      expect(input.value).toBe('Example');
+      input.value = 'Typed Co';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      click('event-register-next');
+      click('event-register-submit');
+      await settle();
+
+      const request = http.expectOne(SUBMIT);
+      expect(request.request.body.contact.company).toBe('Typed Co');
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await settle();
+      expect(page.view()).toBe('confirmed');
+    });
+
+    it('offers Register on the last step for a free ticket, with or without a code', async () => {
+      const page = await openWith(baseForm({ tickets: [free, paid] }), true, { code: 'half' });
+      page.goToStep(2);
       fixture.detectChanges();
 
-      expect(one('event-register-profile-hint-company')).toBeNull();
-      expect(host().querySelector('#contact-company')?.getAttribute('aria-describedby')).toBeNull();
+      expect(one('event-register-submit')?.textContent?.trim()).toBe('Register');
+      expect(one('event-register-summary-total')?.textContent?.trim()).toBe('Free');
+      expect(one('event-register-summary-code')).toBeNull();
+      expect(one('event-register-paid-continue')).toBeNull();
+      expect(one('event-register-discount-continue')).toBeNull();
+    });
+
+    it('offers Register when the code covers the whole price', async () => {
+      const page = await openWith(baseForm({ tickets: [paid] }), true, { code: 'all' });
+      await answerCheck({ valid: true, route: 'native', price_before: usd(1000), price_after: usd(0) });
+      page.goToStep(2);
+      fixture.detectChanges();
+
+      expect(one('event-register-submit')).not.toBeNull();
+      expect(one('event-register-summary-total')?.textContent?.trim()).toBe('Free');
+      expect(one('event-register-summary-code')?.textContent?.trim()).toBe('ALL');
+    });
+
+    it('offers Continue on Cvent with the amount left when the code leaves money to pay', async () => {
+      const page = await openWith(baseForm({ tickets: [paid] }), true, { code: 'half' });
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-checking')?.querySelector('button')?.disabled).toBe(true);
+
+      await answerCheck({
+        valid: true,
+        route: 'cvent',
+        price_before: usd(1000),
+        price_after: usd(500),
+        fallback_url: 'https://cvent.example/code',
+        fallback_code: 'HALF',
+      });
+
+      expect(one('event-register-submit')).toBeNull();
+      expect(one('event-register-summary-total')?.textContent?.trim()).toBe('$5.00');
+      expect(one('event-register-summary-code')?.textContent).toContain('HALF');
+      const link = one('event-register-discount-continue')?.querySelector('a');
+      expect(link?.textContent?.trim()).toBe('Continue on Cvent');
+      expect(link?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
+    });
+
+    it('drops the field message on going back, and keeps it when submit moved the person', async () => {
+      const page = await openState(baseForm({ contact: { last_name: 'Doe' } }));
+      page.goToStep(1);
+      page.next();
+      expect(page.errorMessage()).toBe('Please complete or shorten the highlighted fields.');
+      page.goToStep(0);
+      expect(page.errorMessage()).toBeNull();
+
+      page.goToStep(2);
+      await page.submit();
+      expect(page.step()).toBe(1);
+      expect(page.errorMessage()).toBe('Please complete or shorten the highlighted fields.');
+    });
+
+    it('keeps saying why Register is locked after going back and forth', async () => {
+      const page = await openState(baseForm());
+      page.goToStep(2);
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'rejected', next_action: 'retry_later' });
+      await submit;
+      const message = page.errorMessage();
+      expect(page.locked()).toBe(true);
+
+      page.goToStep(1);
+      page.next();
+      expect(page.step()).toBe(2);
+      expect(page.errorMessage()).toBe(message);
+    });
+
+    it('hides a picker list, which opens outside the page, from Session Replay', async () => {
+      await openWith(baseForm());
+      click('event-register-next');
+      for (const [key, name] of [
+        ['company', 'Company'],
+        ['country_code', 'Country'],
+      ]) {
+        field(key).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const panel = document.getElementById(field(key).getAttribute('aria-controls') as string)?.closest('.ui-combobox-panel');
+        expect(panel?.getAttribute('data-dd-privacy')).toBe('hidden');
+        expect(panel?.getAttribute('data-dd-action-name')).toBe(name);
+        field(key).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        fixture.detectChanges();
+      }
+    });
+
+    it('lets an optional country be taken back', async () => {
+      const page = await openWith(baseForm({ contact: { first_name: 'Ada', last_name: 'Example', country_code: 'FR' } }));
+      click('event-register-next');
+      field('country_code').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      fixture.detectChanges();
+      Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((option) => option.textContent?.trim() === 'None')
+        ?.click();
+      fixture.detectChanges();
+      expect(page.contactGroup.controls['country_code'].value).toBe('');
+    });
+
+    it('starts at the first step again for another event', async () => {
+      const page = await openState(baseForm());
+      page.goToStep(2);
+      slug$.next(params('other'));
+      http.expectOne('/api/events/other/register/setup').flush({ kind: 'form', form: baseForm() });
+      await settle();
+      expect(page.step()).toBe(0);
+    });
+  });
+
+  describe('register someone else (#7006)', () => {
+    const ON_BEHALF = '/api/events/summit/register/on-behalf';
+    const EMAIL = 'attendee@acme-motors.example';
+
+    interface OtherPage extends Page {
+      mode: () => string;
+      attendeeGroup: FormGroup;
+      modeGroup: FormGroup;
+      registerSomeoneElse: () => void;
+      registerAnother: () => void;
+    }
+
+    const withQuestions = baseForm({ questions: [text('diet'), consent('coc', 'Code of Conduct', true)] });
+    const one = (testId: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
+
+    async function openOther(registerOthers = true, form = baseForm(), type: typeof EventRegisterComponent = StateOnlyRegisterComponent): Promise<OtherPage> {
+      const page = create({}, type) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form, registerOthers });
+      await settle();
+      return page;
+    }
+
+    function someoneElse(page: OtherPage): void {
+      page.modeGroup.controls['mode'].setValue('other');
+      page.attendeeGroup.patchValue({ email: ` ${EMAIL} `, first_name: 'Sam', last_name: 'Rivera' });
+    }
+
+    async function submitOther(page: OtherPage) {
+      someoneElse(page);
+      const pending = page.submit();
+      await settle();
+      return { pending, request: http.expectOne(ON_BEHALF) };
+    }
+
+    it('shows the choice on step two, and nothing prefilled for someone else', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(one('event-register-mode')).not.toBeNull();
+      expect(one('event-register-attendee-email')).toBeNull();
+
+      one('event-register-mode-other')?.querySelector('input')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(page.mode()).toBe('other');
+      expect(one('event-register-attendee-email')).not.toBeNull();
+      const values = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('[data-testid="event-register-content"] input'))
+        .filter((input) => input.type !== 'radio')
+        .map((input) => input.value);
+      expect(values.length).toBeGreaterThan(5);
+      expect(values.every((value) => value === '')).toBe(true);
+      expect(one('event-register-contact')?.textContent).not.toContain('From your LFX profile');
+    });
+
+    it('hides the choice when the setup does not offer it', async () => {
+      const page = await openOther(false, baseForm(), EventRegisterComponent);
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(one('event-register-contact')).not.toBeNull();
+      expect(one('event-register-mode')).toBeNull();
+    });
+
+    it('keeps the caller’s details apart, and drops answers and consents when who it is for changes', async () => {
+      const page = await openOther(true, withQuestions);
+      page.answersGroup.controls['q0'].setValue('Vegan');
+      page.consentGroup.controls['agree'].setValue(true);
+
+      page.modeGroup.controls['mode'].setValue('other');
+      expect(page.answersGroup.controls['q0'].value).toBeFalsy();
+      expect(page.consentGroup.controls['agree'].value).toBe(false);
+      expect(page.attendeeGroup.getRawValue()).toMatchObject({ first_name: '', company: '', address1: '' });
+
+      page.modeGroup.controls['mode'].setValue('self');
+      expect(page.contactGroup.controls['first_name'].value).toBe('Jane');
+    });
+
+    it('asks for a valid email before sending anything', async () => {
+      const page = await openOther();
+      someoneElse(page);
+      page.attendeeGroup.controls['email'].setValue('not-an-email');
+      await page.submit();
+      expect(page.step()).toBe(1);
+      expect(page.fieldErrors().has('email')).toBe(true);
+    });
+
+    it('sends only the attendee’s details, finishes without a confirmation number and never offers cancel', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      const { pending, request } = await submitOther(page);
+      expect(request.request.body.attendeeEmail).toBe(EMAIL);
+      expect(request.request.body.contact).toEqual({ first_name: 'Sam', last_name: 'Rivera' });
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+      await pending;
+      fixture.detectChanges();
+
+      expect(page.view()).toBe('confirmed');
+      expect(fixture.nativeElement.textContent).toContain("We've emailed Sam their confirmation.");
+      expect(fixture.nativeElement.textContent).not.toContain(EMAIL);
+      http.expectNone((r) => r.url.includes('/register/setup'));
+
+      page.registerAnother();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm({ contact: undefined }), registerOthers: true });
+      await settle();
+      expect(page.view()).toBe('form');
+      expect(page.mode()).toBe('other');
+      expect(page.attendeeGroup.getRawValue()).toMatchObject({ email: '', first_name: '' });
+    });
+
+    it('shows attendee_not_found on the email field', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code: 'attendee_not_found' }, { status: 404, statusText: 'Not Found' });
+      await pending;
+      expect(page.view()).toBe('form');
+      expect(page.step()).toBe(1);
+      expect(page.errorMessage()).toBe("We couldn't find an LFX account for that email.");
+      expect(page.fieldMessages()['email']).toBe("We couldn't find an LFX account for that email.");
+    });
+
+    it.each([
+      [409, 'already_registered', "They're already registered for this event."],
+      [409, 'registration_unavailable', 'upstream message'],
+      [403, 'not_allowed', 'upstream message'],
+    ])('ends on %i %s', async (status, code, message) => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code, error: 'upstream message', fallback_url: 'https://cvent.example/e' }, { status, statusText: 'x' });
+      await pending;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toBe(message);
+      expect(page.fallbackUrl()).toContain('https://cvent.example/e');
+    });
+
+    it('offers no payment hand-off button for a paid ticket', async () => {
+      const paid = {
+        registration_type_id: 'rt',
+        admission_item_id: 'paid',
+        name: 'Corporate',
+        fee: { amount_minor: 1000, currency: 'USD' },
+        registration: 'cvent' as const,
+        registration_url: 'https://cvent.example/register',
+      };
+      const page = await openOther(true, baseForm({ tickets: [paid] }), EventRegisterComponent);
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-submit')).toBeNull();
+      expect(one('event-register-paid-continue')).toBeNull();
+      expect(one('event-register-other-paid')?.textContent).toContain('Registration is unavailable right now');
+    });
+
+    it('offers someone else from "You’re registered", with no choice of Myself', async () => {
+      const page = create({}) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'N1', registerOthers: true });
+      await settle();
+      fixture.detectChanges();
+      expect(one('event-register-someone-else')).not.toBeNull();
+
+      one('event-register-someone-else')?.click();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm({ contact: undefined }), registerOthers: true });
+      await settle();
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(page.mode()).toBe('other');
+      expect(one('event-register-mode')).toBeNull();
+      expect(one('event-register-attendee-email')).not.toBeNull();
+    });
+
+    const paidTicket = {
+      registration_type_id: 'rt',
+      admission_item_id: 'paid',
+      name: 'Corporate',
+      fee: { amount_minor: 1000, currency: 'USD' },
+      registration: 'cvent' as const,
+      registration_url: 'https://cvent.example/register',
+    };
+
+    it('polls a pending registration until confirmed, keeping no confirmation number', async () => {
+      const page = await openOther();
+      vi.useFakeTimers();
+      someoneElse(page);
+      const pending = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(ON_BEHALF).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+      await vi.advanceTimersByTimeAsync(2000);
+      http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+      await pending;
+      expect(page.view()).toBe('confirmed');
+      expect(page.confirmationNumber()).toBeNull();
+    });
+
+    it('says the email will follow when polling runs out', async () => {
+      const page = await openOther();
+      vi.useFakeTimers();
+      someoneElse(page);
+      const pending = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(ON_BEHALF).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+      for (let elapsed = 0; elapsed <= 310_000; elapsed += 2000) {
+        await vi.advanceTimersByTimeAsync(2000);
+        for (const poll of http.match('/api/events/summit/register/status/r1')) {
+          poll.flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+        }
+      }
+      await pending;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toContain("They'll get a confirmation email");
+    });
+
+    it('speaks of them on a use_fallback outcome', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status: 'rejected', next_action: 'use_fallback', error_code: 'already_registered' });
+      await pending;
+      expect(page.errorMessage()).toBe("They're already registered for this event.");
+    });
+
+    it('suggests Myself on invalid_request only while that choice is offered', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      await pending;
+      expect(page.view()).toBe('form');
+      expect(page.errorMessage()).toBe('Please check their details and try again. To register yourself, choose Myself.');
+
+      page.registerSomeoneElse();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm(), registerOthers: true });
+      await settle();
+      const again = await submitOther(page);
+      again.request.flush({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      await again.pending;
+      expect(page.errorMessage()).toBe('Please check their details and try again.');
+    });
+
+    it('does not call a paid ticket unavailable while its code is being checked', async () => {
+      const page = create({ code: 'all' }) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm({ tickets: [paidTicket] }), registerOthers: true, discountCodes: true });
+      await settle();
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-other-paid')).toBeNull();
+      expect(one('event-register-other-checking')).not.toBeNull();
+      http.expectOne('/api/events/summit/register/discount-check').flush({
+        valid: true,
+        route: 'native',
+        price_before: { amount_minor: 1000, currency: 'USD' },
+        price_after: { amount_minor: 0, currency: 'USD' },
+      });
+      await settle();
+      fixture.detectChanges();
+      expect(one('event-register-submit')).not.toBeNull();
+    });
+
+    it('offers someone else on the confirmation of a registration of their own that cannot be cancelled', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      const pending = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await pending;
+      fixture.detectChanges();
+      expect(page.view()).toBe('confirmed');
+      expect(one('event-register-someone-else')).not.toBeNull();
+    });
+
+    it.each([
+      ['rejected', 'submit_again', 'The registration could not be completed. Please check their details and try again.'],
+      ['rejected', 'none', 'The registration could not be completed.'],
+      ['cancelled', 'none', 'This registration was cancelled. You can register them again.'],
+    ])('words a %s / %s outcome about them', async (status, nextAction, message) => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status, next_action: nextAction });
+      await pending;
+      expect(page.errorMessage()).toBe(message);
+    });
+
+    it('keeps the event site link when a code is refused with no link of its own', async () => {
+      const page = create({ code: 'bad' }) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm({ tickets: [paidTicket] }), registerOthers: true, discountCodes: true });
+      await settle();
+      http.expectOne('/api/events/summit/register/discount-check').flush({
+        valid: false,
+        reason: 'unknown_code',
+        route: 'cvent',
+        price_before: { amount_minor: 1000, currency: 'USD' },
+        price_after: { amount_minor: 1000, currency: 'USD' },
+      });
+      await settle();
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-other-paid-link')?.getAttribute('href')).toContain('https://cvent.example/register');
+    });
+
+    it('does not blame their details for an outage', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status: 'rejected', next_action: 'submit_again', error_code: 'upstream_unavailable' });
+      await pending;
+      expect(page.errorMessage()).toBe('Registration is temporarily unavailable. Please try again.');
     });
   });
 });

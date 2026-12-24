@@ -10,6 +10,8 @@ import type {
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
+  ProjectCclaFirstPage,
+  ProjectClaSignatureTypeOption,
   ProjectIclaFirstPage,
   ProjectGithubOrganizationsState,
   ProjectGerritInstancesState,
@@ -1541,6 +1543,88 @@ export const PROJECT_ICLA_SIGNATURES_COPY = {
   invalidate: 'Invalidate',
   downloadPdf: 'Download PDF',
   invalidatedToast: 'Signature invalidated. The contributor was emailed.',
+} as const;
+
+export const PROJECT_CCLA_SIGNATURES_PAGE_SIZE = 25;
+
+export const PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH = 100;
+
+export const PROJECT_CCLA_NEXT_KEY_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export const PROJECT_CCLA_NEXT_KEY_MAX_LENGTH = 2048;
+
+export const PROJECT_CCLA_CONTRIBUTORS_MAX = 1000;
+
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES = 100;
+
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER = ['Name', 'LF Username', 'GitHub Username', 'GitLab Username', 'Email', 'Date Signed'] as const;
+
+export const PROJECT_CCLA_LOADING_PAGE: ProjectCclaFirstPage = { status: 'loading', signatures: [], nextKey: null };
+
+export const PROJECT_CLA_SIGNATURE_TYPE_COPY = {
+  label: 'Signed CLA type',
+  icla: 'Signed ICLAs',
+  ccla: 'Signed CCLAs',
+} as const;
+
+export const PROJECT_CLA_SIGNATURE_TYPE_OPTIONS: ProjectClaSignatureTypeOption[] = [
+  { label: PROJECT_CLA_SIGNATURE_TYPE_COPY.icla, value: 'icla' },
+  { label: PROJECT_CLA_SIGNATURE_TYPE_COPY.ccla, value: 'ccla' },
+];
+
+export const PROJECT_CCLA_SIGNATURES_COPY = {
+  heading: 'Corporate CLAs',
+  hint: 'Companies that signed the Corporate CLA for this CLA Group.',
+  readOnlyNotice: 'Each company changes its CLA Managers and approval list in the Company Lens.',
+  searchLabel: 'Search signed corporate CLAs',
+  searchPlaceholder: 'Search by company name',
+  downloadPdfs: 'Download Signed PDFs',
+  downloadPdfsHint: 'A newly signed CLA takes at least 15 minutes to appear in the download.',
+  exportCsv: 'Export Signed as CSV',
+  downloadFailed: 'The download could not be prepared. Please try again.',
+  downloadTitle: 'Download',
+  loading: 'Loading signed corporate CLAs',
+  loadFailed: 'Signed corporate CLAs could not be loaded.',
+  noViewAccess: "You don't have access to view signatures for this project.",
+  retry: 'Try again',
+  empty: 'No signed company CLAs',
+  emptyDetail: 'No company has signed the Corporate CLA for this CLA Group yet.',
+  noMatches: 'No matching signed company CLAs',
+  noMatchesDetail: 'Try a different company name.',
+  loadMore: 'Load more',
+  loadMoreFailed: 'More signed corporate CLAs could not be loaded.',
+  companyColumn: 'Company',
+  managersColumn: 'CLA Managers',
+  criteriaColumn: 'Approval Criteria',
+  contributorsColumn: 'Approved Contributors',
+  dateSignedColumn: 'Date Signed',
+  signedClaColumn: 'Signed CLA',
+  viewManagers: 'View all',
+  viewCriteria: 'View criteria',
+  viewContributors: 'View list',
+  minimize: 'Minimize',
+  managersOf: 'CLA Managers of',
+  criteriaOf: 'Approval criteria of',
+  contributorsOf: 'Approved contributors of',
+  managersHeading: 'CLA Managers',
+  noManagers: 'This company has no CLA Manager.',
+  nameColumn: 'Name',
+  lfSsoColumn: 'LF SSO',
+  emailColumn: 'Email',
+  emailManager: 'Email',
+  criteriaHeading: 'Approval list',
+  noCriteria: 'This company has no approval criteria.',
+  typeColumn: 'Type',
+  valueColumn: 'Value',
+  contributorsHeading: 'Approved contributors',
+  contributorsLoading: 'Loading approved contributors',
+  contributorsFailed: 'Approved contributors could not be loaded.',
+  noContributors: 'No approved contributors.',
+  contributorsTruncated: 'This company has more contributors than one read returns, so some approved contributors may be missing here.',
+  contributorsTruncatedExport: 'Export the CSV to see every approved contributor.',
+  contributorsCsv: 'Export as CSV',
+  idColumn: 'ID',
+  downloadPdf: 'Download signed CCLA',
 } as const;
 
 export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {

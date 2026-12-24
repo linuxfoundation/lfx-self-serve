@@ -1,16 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationStart, Router } from '@angular/router';
 import { ImportMembersDialogComponent } from '@app/modules/committees/components/import-members-dialog/import-members-dialog.component';
-import { MemberImportAccessCheck, MemberImportAccessState, MemberImportDialogData } from '@lfx-one/shared/interfaces';
+import { Committee, MemberImportAccessCheck, MemberImportAccessState, MemberImportDialogData, MemberImportPastePrefill } from '@lfx-one/shared/interfaces';
 import { canManageCommitteeMembers } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, defer, EMPTY, filter, finalize, ignoreElements, map, merge, Observable, of, share, Subscription, take, tap } from 'rxjs';
+import { catchError, defer, EMPTY, filter, finalize, forkJoin, ignoreElements, map, merge, Observable, of, share, Subscription, take, tap } from 'rxjs';
 
 import { CommitteeMemberImportService } from './committee-member-import.service';
 import { CommitteeService } from './committee.service';
@@ -59,15 +59,56 @@ export class CommitteeMemberImportDialogService {
       .subscribe(() => this.detachAll());
   }
 
-  /** Opens a new preview, or the group's retained run instead of starting a second import. */
-  public openNew(data: MemberImportDialogData): void {
+  /**
+   * Opens a new preview, or the group's retained run instead of starting a second import. Returns true only when a new
+   * preview was registered.
+   */
+  public openNew(data: MemberImportDialogData): boolean {
     const committeeUid = data.committee.uid;
     if (this.importService.getRun(committeeUid)) {
       this.openRun(committeeUid);
-      return;
+      return false;
     }
-    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return;
+    if (this.dialogs.has(committeeUid) || this.pendingOpens.has(committeeUid)) return false;
     this.open({ ...data, attach: false });
+    return this.dialogs.has(committeeUid);
+  }
+
+  /**
+   * Reads what the paste tab needs for a list Add Member hands over (#7154): complete member and invitation snapshots; a
+   * failed read errors. Emits null when the group already has a run, or an import view is open, either of which would
+   * drop the list. The caller passes the data to openWhenClosed: a closing modal releases the body's scroll lock when
+   * its leave animation ends.
+   */
+  public preparePastedList(committee: Committee, paste: MemberImportPastePrefill): Observable<MemberImportDialogData | null> {
+    const committeeUid = committee.uid;
+    const params = new HttpParams().set('require_complete', 'true');
+    return forkJoin({
+      members: this.committeeService.getCommitteeMembers(committeeUid, params),
+      invites: this.committeeService.getCommitteeInvites(committeeUid, params),
+    }).pipe(
+      take(1),
+      map(({ members, invites }) => {
+        if (this.importService.getRun(committeeUid) || this.dialogs.size > 0 || this.pendingOpens.has(committeeUid)) return null;
+        return { committee, existingMembers: members, existingInvites: invites, inputMode: 'paste' as const, paste };
+      })
+    );
+  }
+
+  /**
+   * Opens a prepared preview once `closed$` emits. Held as a pending open, so leaving the page or a new subject cancels
+   * it like any other. `onRefused` runs if no preview opens.
+   */
+  public openWhenClosed(data: MemberImportDialogData, closed$: Observable<unknown>, onRefused: () => void): void {
+    const committeeUid = data.committee.uid;
+    const pending = new Subscription();
+    this.pendingOpens.set(committeeUid, pending);
+    pending.add(
+      closed$.pipe(take(1)).subscribe(() => {
+        this.pendingOpens.delete(committeeUid);
+        if (!this.openNew(data)) onRefused();
+      })
+    );
   }
 
   /** Reattaches to the retained run after a fresh access check, without a file, snapshot or write. */
@@ -181,7 +222,7 @@ export class CommitteeMemberImportDialogService {
   private open(data: MemberImportDialogData): void {
     const committeeUid = data.committee.uid;
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members from CSV',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

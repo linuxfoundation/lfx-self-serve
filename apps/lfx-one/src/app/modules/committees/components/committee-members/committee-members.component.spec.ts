@@ -210,7 +210,11 @@ describe('CommitteeMembersComponent add-people actions', () => {
     it('opens a new preview through the shared opener with the complete group snapshot', () => {
       query('import-members-csv-btn')?.querySelector('button')?.click();
 
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: WRITER_GROUP,
+        existingMembers: MEMBERS,
+        existingInvites: INVITES,
+      });
       expect(importDialog.openRun).not.toHaveBeenCalled();
       expect(dialogService.open).not.toHaveBeenCalled();
     });
@@ -237,7 +241,11 @@ describe('CommitteeMembersComponent add-people actions', () => {
 
       expect(button.disabled).toBe(false);
       button.click();
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: component.committee(), existingMembers: members, existingInvites: invites });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: component.committee(),
+        existingMembers: members,
+        existingInvites: invites,
+      });
     });
 
     describe('retained import', () => {

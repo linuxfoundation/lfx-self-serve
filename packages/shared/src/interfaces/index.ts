@@ -223,6 +223,7 @@ export * from './health-metrics-engagement.interface';
 
 // Foundation lens event workspace (#6720) interfaces
 export * from './event-workspace.interface';
+export * from './event-company-codes.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
@@ -436,6 +437,9 @@ export * from './profile-visibility.interface';
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
 export * from './org-audit-log.interface';
 export * from './org-lens-roi.interface';
+export * from './org-lens-employer-affiliation-probe.interface';
+export * from './org-lens-employer-affiliation.internal.interface';
+export * from './lookup-deadline.interface';
 export * from './org-lens-roi.internal.interface';
 // Brand Kit generation contract interfaces
 export * from './boilerplates.interface';

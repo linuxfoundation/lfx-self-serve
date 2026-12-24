@@ -306,7 +306,7 @@
 
 <!-- The status legend's items, shown in the footer, or under the list title on a phone. -->
 <ng-template #legendItems>
-  @for (item of legend; track item.key) {
+  @for (item of view()?.legend ?? []; track item.key) {
     <span class="inline-flex items-center gap-[6px] text-[12px] text-gray-500"
       ><span class="h-[8px] w-[8px] rounded-full" [class]="item.dotClass" aria-hidden="true"></span>{{ item.label }}</span
     >

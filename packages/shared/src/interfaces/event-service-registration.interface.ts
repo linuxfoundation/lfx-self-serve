@@ -112,13 +112,30 @@ export interface EventServiceRegistrationStatus {
   confirmation_number?: string;
 }
 
+/** `POST /events/{event_uid}/registrations/on-behalf` body. The contact is the attendee's, as the caller entered it. Never logged. */
+export interface EventServiceRegisterOnBehalfRequest extends EventServiceRegisterRequest {
+  attendee_email: string;
+  contact: EventServiceContactDetails;
+}
+
+/** Who the register page's form is for. */
+export type EventRegisterMode = 'self' | 'other';
+
 /** What the register page is showing: the whole page switches on it. */
 export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'cancelled' | 'unavailable' | 'error';
 
 /** What the BFF tells the register page about an event: one of these, never a Cvent shape. */
 export type EventRegisterPageState =
-  | { kind: 'form'; form: EventServiceRegistrationForm; discountCodes?: boolean }
-  | { kind: 'registered'; ticketName?: string; eventName: string; confirmationNumber: string; registrationUid?: string; canCancel?: boolean }
+  | { kind: 'form'; form: EventServiceRegistrationForm; discountCodes?: boolean; registerOthers?: boolean }
+  | {
+      kind: 'registered';
+      ticketName?: string;
+      eventName: string;
+      confirmationNumber: string;
+      registrationUid?: string;
+      canCancel?: boolean;
+      registerOthers?: boolean;
+    }
   | { kind: 'unavailable'; fallbackUrl?: string };
 
 /** The page's submit body (BFF -> event service adds the idempotency key from the header). */
@@ -150,7 +167,8 @@ export type EventRegisterDiscountView =
   | { kind: 'free_ticket'; text: string }
   | { kind: 'free_with_code'; before: string }
   | { kind: 'pay_on_cvent'; due: string; url: string | null; code: string }
-  | { kind: 'message'; text: string; fallbackUrl: string | null };
+  // `code` is the applied code while the service has not judged it, so it can be taken to the event site; empty once judged unusable.
+  | { kind: 'message'; text: string; fallbackUrl: string | null; code: string };
 
 /** One "Your details" field on the register page. */
 export interface EventRegisterContactField {
@@ -159,4 +177,18 @@ export interface EventRegisterContactField {
   required?: boolean;
   /** Maximum length, as the event service enforces it. */
   max: number;
+}
+
+/** One step of the register page's three-step form (#7745). */
+export interface EventRegisterStep {
+  id: 'ticket' | 'details' | 'questions';
+  label: string;
+  /** Font Awesome class string shown before the label in the step nav. */
+  icon: string;
+}
+
+/** The page's body to register someone else: their email and details, and the answers the caller gave for them. */
+export interface EventRegisterOnBehalfRequest extends EventRegisterSubmitRequest {
+  attendeeEmail: string;
+  contact: EventServiceContactDetails;
 }
