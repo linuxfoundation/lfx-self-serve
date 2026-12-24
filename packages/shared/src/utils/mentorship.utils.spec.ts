@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL,
+  MENTORSHIP_ENROLL_IS_PAID_REQUIRED,
   createEmptyCustomMentorshipPrerequisite,
   createEmptyMentorshipEnrollForm,
   MENTORSHIP_ENROLL_DESCRIPTION_MAX,
@@ -288,6 +289,16 @@ describe('getMentorshipEnrollStepErrors', () => {
     expect(getMentorshipEnrollStepErrors('prerequisites', form).termsAccepted).toBe('Please accept terms and conditions in order to proceed.');
   });
 
+  it('requires a Yes or No stipend answer on the setup step, and takes either', () => {
+    const form = createEmptyMentorshipEnrollForm();
+
+    expect(form.isPaid).toBeNull();
+    expect(getMentorshipEnrollStepErrors('setup', form).isPaid).toBe(MENTORSHIP_ENROLL_IS_PAID_REQUIRED);
+    expect(getMentorshipEnrollStepErrors('setup', { ...form, isPaid: true }).isPaid).toBeUndefined();
+    expect(getMentorshipEnrollStepErrors('setup', { ...form, isPaid: false }).isPaid).toBeUndefined();
+    expect(getMentorshipEnrollStepErrors('details', form).isPaid).toBeUndefined();
+  });
+
   it('treats a PrimeNG non-binary checkbox value as accepted terms', () => {
     const form = createEmptyMentorshipEnrollForm();
     form.prerequisites = form.prerequisites.map((item) => (item.id === 'prereq-cover' ? { ...item, required: true } : item));
@@ -516,6 +527,7 @@ describe('toMentorshipEnrollCreateRequest', () => {
       ],
       prerequisites: [{ id: 'p1', name: ' Resume ', description: ' Upload it. ', required: true, requireFile: true, dueDate: '2027-02-15' }],
       termsAccepted: true,
+      isPaid: true,
       ...overrides,
     };
   }
@@ -578,6 +590,12 @@ describe('toMentorshipEnrollCreateRequest', () => {
   it('sends the accept mentor requests setting as the form holds it', () => {
     expect(toMentorshipEnrollCreateRequest(validForm(), project).acceptMentorRequests).toBe(false);
     expect(toMentorshipEnrollCreateRequest(validForm({ acceptMentorRequests: true }), project).acceptMentorRequests).toBe(true);
+  });
+
+  it('sends the stipend answer as the form holds it, and leaves it out while unanswered', () => {
+    expect(toMentorshipEnrollCreateRequest(validForm(), project).isPaid).toBe(true);
+    expect(toMentorshipEnrollCreateRequest(validForm({ isPaid: false }), project).isPaid).toBe(false);
+    expect(toMentorshipEnrollCreateRequest(validForm({ isPaid: null }), project)).not.toHaveProperty('isPaid');
   });
 
   it('ends each term on the last day of its end month and sends no id', () => {
@@ -678,6 +696,10 @@ describe('formFromMentorshipEnrollImport', () => {
 
   it('starts the new program with mentor requests off, whatever the imported program has', () => {
     expect(formFromMentorshipEnrollImport('mp_1', imported).acceptMentorRequests).toBe(false);
+  });
+
+  it('leaves the stipend answer for the new program unanswered, whatever the imported program has', () => {
+    expect(formFromMentorshipEnrollImport('mp_1', imported).isPaid).toBeNull();
   });
 
   it('selects the standard prerequisites the program used and adds the rest as custom ones', () => {
@@ -850,6 +872,11 @@ describe('formFromMentorshipEnrollEdit', () => {
     // @ts-expect-error -- models a template missing a required field
     delete withoutSetting.acceptMentorRequests;
     expect(formFromMentorshipEnrollEdit(withoutSetting, []).acceptMentorRequests).toBe(false);
+  });
+
+  it("keeps the program's stipend answer", () => {
+    expect(formFromMentorshipEnrollEdit(data, []).isPaid).toBe(true);
+    expect(formFromMentorshipEnrollEdit({ ...data, isPaid: false }, []).isPaid).toBe(false);
   });
 
   it('leaves the logo empty for a program without one', () => {

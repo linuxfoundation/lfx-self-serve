@@ -11,6 +11,7 @@ import {
   createEmptyMentorshipEnrollForm,
   MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL,
   MENTORSHIP_ENROLL_DESCRIPTION_MAX,
+  MENTORSHIP_ENROLL_IS_PAID_REQUIRED,
   MENTORSHIP_ENROLL_LOGO_EMPTY,
   MENTORSHIP_ENROLL_LOGO_EXTENSIONS,
   MENTORSHIP_ENROLL_LOGO_MAX_BYTES,
@@ -435,6 +436,8 @@ function toMentorshipEnrollProgramFields(
     repositoryUrl: toMentorshipHttpUrl(form.repositoryUrl),
     skills: uniqueMentorshipList(form.skills),
     acceptMentorRequests: form.acceptMentorRequests,
+    // Unanswered, it is left out and the create is refused; the setup step does not let the admin get that far.
+    ...(form.isPaid !== null ? { isPaid: form.isPaid } : {}),
     prerequisites: form.prerequisites.map((item) => {
       const description = toMentorshipPrerequisiteDescription(item);
       const challengeUrl = item.challengeUrl?.trim();
@@ -493,8 +496,8 @@ export function isSameMentorshipTerm(before: MentorshipProgramTerm | undefined, 
 
 /**
  * The wizard form for an imported program. The template's details and prerequisites are copied; the terms are not, so the
- * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`, and
- * `acceptMentorRequests` as off, as for any new program.
+ * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`,
+ * `acceptMentorRequests` as off, and `isPaid` unanswered, as for any new program.
  */
 export function formFromMentorshipEnrollImport(importProgramId: string, data: MentorshipEnrollImport): MentorshipEnrollForm {
   return {
@@ -515,8 +518,8 @@ export function formFromMentorshipEnrollImport(importProgramId: string, data: Me
 
 /**
  * The wizard form for editing a program: its details and prerequisites as import copies them, its open terms, its current
- * logo as the preview, and its "Accept mentor requests" setting. The terms were accepted when the program was created, so
- * `termsAccepted` is `true`.
+ * logo as the preview, its "Accept mentor requests" setting and its "This program pays a stipend" answer. The terms were
+ * accepted when the program was created, so `termsAccepted` is `true`.
  */
 export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms: MentorshipProgramTerm[]): MentorshipEnrollForm {
   return {
@@ -526,6 +529,7 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
     logoPreviewUrl: data.logoUrl,
     termsAccepted: true,
     acceptMentorRequests: data.acceptMentorRequests === true,
+    isPaid: data.isPaid === true,
   };
 }
 
@@ -844,6 +848,7 @@ export function getMentorshipEnrollStepErrors(
     const errors: MentorshipEnrollFieldErrors = {};
     if (!form.skills.length) errors.skills = 'Add at least one skill.';
     else if (isMentorshipSkillListOverLimit(form.skills)) errors.skills = MENTORSHIP_SKILLS_LIMIT_MESSAGE;
+    if (typeof form.isPaid !== 'boolean') errors.isPaid = MENTORSHIP_ENROLL_IS_PAID_REQUIRED;
     // A program being edited that had only closed terms may stay that way; upstream keeps a program's last open term otherwise.
     if (!form.terms.length && (!edit || edit.terms.length > 0)) {
       errors.terms = 'Add at least one program term.';

@@ -71,6 +71,8 @@ export interface MentorshipEnrollForm {
   termsAccepted: boolean;
   /** The "Accept mentor requests" setting; off for a new program. */
   acceptMentorRequests: boolean;
+  /** The answer to "This program pays a stipend". `null` until the admin answers: nothing is pre-selected for a new program. */
+  isPaid: boolean | null;
 }
 
 /**
@@ -95,6 +97,7 @@ export interface MentorshipEnrollFieldErrors {
   prerequisites?: string;
   challengeUrl?: string;
   termsAccepted?: string;
+  isPaid?: string;
 }
 
 /** Linux Foundation project option for the enroll project picker. */
@@ -576,7 +579,10 @@ export interface MentorshipEnrollCreateRequest {
   termsAccepted: true;
   /** The "Accept mentor requests" setting. Left out, a new program starts with it off and an update leaves it as it is. */
   acceptMentorRequests?: boolean;
-  /** The answer to "This program pays a stipend". Left out of an update, the saved answer stays. */
+  /**
+   * The answer to "This program pays a stipend". Upstream requires it on create, so the BFF refuses a create without it; left out
+   * of an update, the saved answer stays.
+   */
   isPaid?: boolean;
 }
 
@@ -745,6 +751,6 @@ export interface MentorshipEnrollImport {
   logoUrl: string;
   /** The program's "Accept mentor requests" setting. Import leaves it out, so a new program starts with it off; the edit wizard shows it. */
   acceptMentorRequests: boolean;
-  /** The program's "This program pays a stipend" answer, for the edit wizard. */
+  /** The program's "This program pays a stipend" answer. Import leaves it out, so a new program starts unanswered; the edit wizard shows it. */
   isPaid: boolean;
 }

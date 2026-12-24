@@ -61,10 +61,9 @@ describe('parseMentorshipEnrollCreateRequest', () => {
     });
   });
 
-  it('keeps an isPaid of true or false, leaves it out when absent, and refuses anything else', () => {
+  it('requires an isPaid answer of true or false, so no program is created unanswered', () => {
     expect(parseMentorshipEnrollCreateRequest(validBody({ isPaid: false }), OPERATION).isPaid).toBe(false);
-    expect(parseMentorshipEnrollCreateRequest(validBody({ isPaid: undefined }), OPERATION)).not.toHaveProperty('isPaid');
-    for (const isPaid of [null, 'yes']) {
+    for (const isPaid of [undefined, null, 'yes']) {
       expect(() => parseMentorshipEnrollCreateRequest(validBody({ isPaid }), OPERATION)).toThrow(ServiceValidationError);
     }
   });

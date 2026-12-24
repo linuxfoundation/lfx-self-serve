@@ -167,7 +167,7 @@ const parseProgramFields = (raw: Record<string, unknown>, operation: string): Me
 
 /**
  * Validates the body of `POST /api/mentorship/admin/programs`: the shared program fields, 1 to `MENTORSHIP_MAX_OPEN_TERMS` terms,
- * and accepted terms. A field inside a list is named by its index (`terms[1].startDate`).
+ * accepted terms, and an `isPaid` answer. A field inside a list is named by its index (`terms[1].startDate`).
  */
 export const parseMentorshipEnrollCreateRequest = (body: unknown, operation: string): MentorshipEnrollCreateRequest => {
   const raw = asRecord(body);
@@ -180,6 +180,11 @@ export const parseMentorshipEnrollCreateRequest = (body: unknown, operation: str
 
   if (raw['termsAccepted'] !== true) {
     throw ServiceValidationError.forField('termsAccepted', 'The terms must be accepted.', { operation });
+  }
+
+  // Upstream requires the answer on create, so a program is never stored as unpaid because nobody was asked.
+  if (fields.isPaid === undefined) {
+    throw ServiceValidationError.forField('isPaid', 'isPaid must be true or false.', { operation });
   }
 
   return {

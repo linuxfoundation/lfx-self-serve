@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, enroll, program, logo, terms, prerequisites, review]
 last_generated: 2026-10-26
-last_updated: 2026-12-16
+last_updated: 2026-12-24
 intercom_collection: Mentorship
 ---
 
@@ -22,7 +22,7 @@ Enrollment is a three-step form that submits a program for Linux Foundation revi
 
 Describe the program and the project it belongs to. This is what candidates read on your program page. Fields marked with a red asterisk (\*) are required.
 
-**Import from existing program** sits at the top of the step. Pick a program you administer to copy its details, technologies, skills and prerequisites into the form. The logo and the terms are not copied. The program name is copied too, so change it — you cannot continue while the name is already taken. Pick **None** to clear the form and start over.
+**Import from existing program** sits at the top of the step. Pick a program you administer to copy its details, technologies, skills and prerequisites into the form. The logo, the terms and the answer to **This program pays a stipend** are not copied. The program name is copied too, so change it — you cannot continue while the name is already taken. Pick **None** to clear the form and start over.
 
 | Field                                    | Required | Notes                                                                                    |
 | ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
@@ -55,6 +55,7 @@ Define the skills mentees need and the term schedule.
 | **Program Terms**                                 | Name (up to 50 characters), months and application dates                                                                                                                                        |
 | **Open terms**                                    | At most **4** open terms at once                                                                                                                                                                |
 | **Accept mentor requests**                        | A switch, off by default; its info icon explains it. When on, mentors can ask to join while the program has a term that has not ended. You can change it later on the program's **Mentors** tab |
+| **This program pays a stipend**                   | Required. Choose **Yes** if the program's mentees are paid a stipend, or **No**. Nothing is selected for you. You can change the answer later with **Edit Program**                             |
 
 ## Step 3 — Prerequisites
 
@@ -82,6 +83,7 @@ You see **Program submitted for review.** The program sits at **Pending Review**
 | What you see                                                     | What it means                                                                             |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | "Something on the form is not complete or invalid."              | Correct the highlighted fields before continuing.                                         |
+| "Choose whether this program pays a stipend."                    | Answer **Yes** or **No** under **This program pays a stipend** on Program Setup.          |
 | "This program name is taken."                                    | Another program uses that name. Choose a different one.                                   |
 | "Invalid CII Project ID"                                         | Check the number, or clear the field. The CII Project ID is optional.                     |
 | "Couldn't load that program. You can still enroll from scratch." | The import failed; the form is left as it was.                                            |

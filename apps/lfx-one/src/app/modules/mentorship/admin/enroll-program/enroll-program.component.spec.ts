@@ -131,6 +131,7 @@ describe('EnrollProgramComponent', () => {
       ],
       prerequisites,
       termsAccepted: true,
+      isPaid: true,
     });
     component['selectedProject'].set(PROJECT);
     component['logoFile'].set(LOGO);
@@ -208,7 +209,7 @@ describe('EnrollProgramComponent', () => {
       clickSubmit();
 
       expect(createProgram).toHaveBeenCalledTimes(1);
-      expect(createProgram.mock.calls[0][0]).toMatchObject({ name: 'GridFlow Mentorship Program', industry: 'GO', termsAccepted: true });
+      expect(createProgram.mock.calls[0][0]).toMatchObject({ name: 'GridFlow Mentorship Program', industry: 'GO', termsAccepted: true, isPaid: true });
       expect(uploadProgramLogo).toHaveBeenCalledWith(PROGRAM.id, LOGO);
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: MENTORSHIP_ENROLL_SUBMIT_SUCCESS }));
       expect(router.navigate).toHaveBeenCalledWith(['/mentorship/admin']);
@@ -684,6 +685,7 @@ describe('EnrollProgramComponent — edit mode', () => {
     expect(component['closedTerms']().map((term) => term.id)).toEqual(['t-old']);
     expect(component['selectedProject']()).toEqual(TEMPLATE.project);
     expect(component['form'].controls.logoPreviewUrl.value).toBe(TEMPLATE.logoUrl);
+    expect(component['form'].controls.isPaid.value).toBe(true);
 
     component['step'].set('prerequisites');
     fixture.detectChanges();
@@ -697,6 +699,7 @@ describe('EnrollProgramComponent — edit mode', () => {
     clickUpdate();
 
     expect(calls).toEqual([`updateProgram ${PROGRAM_ID}`]);
+    expect(service['updateProgram'].mock.calls[0][1].isPaid).toBe(true);
     expect(service['updateProgram'].mock.calls[0][1].terms).toEqual([
       {
         id: 't-a',
