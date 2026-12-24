@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, register, profile, skills]
 last_generated: 2026-10-26
-last_updated: 2026-11-23
+last_updated: 2026-12-24
 intercom_collection: Mentorship
 ---
 
@@ -37,7 +37,7 @@ Registering creates your mentee profile. Program mentors read it when they revie
 
 ## After completing
 
-You land on **My Mentorship**, your mentee area, which has three tabs: **Overview**, **My Tasks** and **Mentee Profile**. If you started from a program's **Apply** link, you go straight to that program's application instead.
+You land on **My Mentorship**, your mentee area, which has three tabs: **Overview**, **My Tasks** and **Mentee Profile**. A fourth, **Stipend**, appears once you are accepted on a program that pays a stipend (see [Claim Your Stipend](../mentee-stipend/)). If you started from a program's **Apply** link, you go straight to that program's application instead.
 
 If you already have a mentee profile, returning to the Mentee area does not show the form again — it takes you straight to your overview, or to the apply page when you arrived from a program link.
 

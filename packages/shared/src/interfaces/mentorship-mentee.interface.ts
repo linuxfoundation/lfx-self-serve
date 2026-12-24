@@ -106,7 +106,7 @@ export interface MentorshipMenteeDemographicRow {
 // ---------------------------------------------------------------------------
 
 /** Underline tabs on the mentee shell at `/mentorship/mentee/*`. */
-export type MentorshipMenteePageTab = 'overview' | 'tasks' | 'profile';
+export type MentorshipMenteePageTab = 'overview' | 'tasks' | 'profile' | 'stipend';
 
 /**
  * Unified mentee task status — used by both applicant and accepted phases.
