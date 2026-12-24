@@ -26,6 +26,7 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import type { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
+import { ProjectClaActivityLogComponent } from '../components/project-cla-activity-log/project-cla-activity-log.component';
 import { ProjectClaGroupSignaturesComponent } from '../components/project-cla-group-signatures/project-cla-group-signatures.component';
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
 import { ProjectRepositoriesComponent } from '../components/project-repositories/project-repositories.component';
@@ -37,6 +38,7 @@ import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../pr
     BreadcrumbComponent,
     EmptyStateComponent,
     TagComponent,
+    ProjectClaActivityLogComponent,
     ProjectClaGroupSignaturesComponent,
     ProjectClaGroupTemplateComponent,
     ProjectRepositoriesComponent,
@@ -55,7 +57,6 @@ export class ProjectClaGroupDetailComponent {
   protected readonly copy = PROJECT_CLA_DETAIL_COPY;
   protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
   protected readonly typeCopy = PROJECT_CLA_GROUP_CARD_COPY;
-  protected readonly tabs = PROJECT_CLA_DETAIL_TABS;
   protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
 
@@ -71,9 +72,13 @@ export class ProjectClaGroupDetailComponent {
 
   protected readonly state: Signal<ProjectClaGroupDetailPageState> = this.initState();
 
-  protected readonly activeTab = linkedSignal((): ProjectClaDetailTab => this.initActiveTab());
-
   protected readonly ready = computed((): ProjectClaGroupDetailReadyState | null => this.initReady());
+
+  protected readonly tabs = computed((): readonly (typeof PROJECT_CLA_DETAIL_TABS)[number][] =>
+    this.ready()?.canViewActivity ? PROJECT_CLA_DETAIL_TABS : PROJECT_CLA_DETAIL_TABS.filter((tab) => tab.id !== 'activity')
+  );
+
+  protected readonly activeTab = linkedSignal((): ProjectClaDetailTab => this.initActiveTab());
 
   protected readonly detail = computed((): string => this.initDetail());
 
@@ -90,7 +95,7 @@ export class ProjectClaGroupDetailComponent {
   }
 
   protected onTabKeydown(event: KeyboardEvent): void {
-    const ids = this.tabs.map((tab) => tab.id);
+    const ids = this.tabs().map((tab) => tab.id);
     const current = ids.indexOf(this.activeTab());
     let next: number | null = null;
     if (event.key === 'ArrowRight') next = (current + 1) % ids.length;
@@ -151,7 +156,7 @@ export class ProjectClaGroupDetailComponent {
 
   private initActiveTab(): ProjectClaDetailTab {
     const requested = this.queryParams().get(PROJECT_CLA_DETAIL_TAB_PARAM);
-    return this.tabs.find((tab) => tab.id === requested)?.id ?? 'projects';
+    return this.tabs().find((tab) => tab.id === requested)?.id ?? 'projects';
   }
 
   private initBreadcrumbItems(): MenuItem[] {
@@ -173,9 +178,16 @@ export class ProjectClaGroupDetailComponent {
         (access): Observable<ProjectClaGroupDetailPageState> =>
           access.permissions.claGroupView !== true
             ? of({ kind: 'no-access' })
-            : this.projectEasycla
-                .getClaGroup(project.uid, claGroupId)
-                .pipe(map((group): ProjectClaGroupDetailPageState => ({ kind: 'ready', group, isLfStaff: access.isLfStaff })))
+            : this.projectEasycla.getClaGroup(project.uid, claGroupId).pipe(
+                map(
+                  (group): ProjectClaGroupDetailPageState => ({
+                    kind: 'ready',
+                    group,
+                    isLfStaff: access.isLfStaff,
+                    canViewActivity: access.permissions.foundationEventsView === true,
+                  })
+                )
+              )
       ),
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;

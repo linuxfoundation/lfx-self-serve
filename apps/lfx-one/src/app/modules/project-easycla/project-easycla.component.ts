@@ -3,13 +3,19 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { Params } from '@angular/router';
-import { PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_EASYCLA_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_DETAIL_TAB_PARAM,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_CLA_PAGE_COPY,
+  PROJECT_CLA_PAGE_TABS,
+  PROJECT_EASYCLA_LOADING_STATE as LOADING,
+} from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaGroup, ProjectEasyclaPageState, ProjectEasyclaPageTab } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -17,22 +23,26 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 
+import { ProjectClaActivityLogComponent } from './components/project-cla-activity-log/project-cla-activity-log.component';
 import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
 import { projectClaFailureState, projectNotActiveDetail } from './project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-easycla',
-  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaGroupCardComponent, RouterLink],
+  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaActivityLogComponent, ProjectClaGroupCardComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-easycla.component.html',
 })
 export class ProjectEasyclaComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly attempt = signal(0);
 
   protected readonly copy = PROJECT_CLA_PAGE_COPY;
+  protected readonly tabs = PROJECT_CLA_PAGE_TABS;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
   /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */
   protected readonly project = computed((): Project | null => {
@@ -58,7 +68,48 @@ export class ProjectEasyclaComponent {
 
   protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
 
+  protected readonly canViewActivity = computed((): boolean => {
+    const state = this.state();
+    return state.kind === 'ready' && state.canViewActivity;
+  });
+
+  protected readonly isLfStaff = computed((): boolean => {
+    const state = this.state();
+    return state.kind === 'ready' && state.isLfStaff;
+  });
+
+  private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+
+  protected readonly activeTab = linkedSignal((): ProjectEasyclaPageTab => this.initActiveTab());
+
   protected readonly projectQueryParams = computed((): Params => this.initProjectQueryParams());
+
+  protected selectTab(tab: ProjectEasyclaPageTab): void {
+    this.activeTab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [PROJECT_CLA_DETAIL_TAB_PARAM]: tab, project: this.project()?.slug || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  protected onTabKeydown(event: KeyboardEvent): void {
+    const ids = this.tabs.map((tab) => tab.id);
+    const current = ids.indexOf(this.activeTab());
+    let next: number | null = null;
+    if (event.key === 'ArrowRight') next = (current + 1) % ids.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + ids.length) % ids.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = ids.length - 1;
+    if (next === null) return;
+
+    event.preventDefault();
+    this.selectTab(ids[next]);
+    if (this.isBrowser) {
+      document.getElementById(`project-easycla-tab-${ids[next]}`)?.focus();
+    }
+  }
 
   protected retry(): void {
     const projectUid = this.project()?.uid;
@@ -77,6 +128,11 @@ export class ProjectEasyclaComponent {
       ),
       { initialValue: LOADING }
     );
+  }
+
+  private initActiveTab(): ProjectEasyclaPageTab {
+    const requested = this.queryParams().get(PROJECT_CLA_DETAIL_TAB_PARAM);
+    return this.canViewActivity() && requested === 'activity' ? 'activity' : 'cla-groups';
   }
 
   private initProjectQueryParams(): Params {
@@ -100,16 +156,19 @@ export class ProjectEasyclaComponent {
         (access): Observable<ProjectEasyclaPageState> =>
           access.permissions.claGroupView !== true
             ? of({ kind: 'no-access' })
-            : this.projectEasycla
-                .listClaGroups(project.uid)
-                .pipe(
-                  map(
-                    (list): ProjectEasyclaPageState =>
-                      list.claGroups.length === 0
-                        ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` }
-                        : { kind: 'ready', claGroups: list.claGroups }
-                  )
+            : this.projectEasycla.listClaGroups(project.uid).pipe(
+                map(
+                  (list): ProjectEasyclaPageState =>
+                    list.claGroups.length === 0
+                      ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` }
+                      : {
+                          kind: 'ready',
+                          claGroups: list.claGroups,
+                          canViewActivity: access.permissions.foundationEventsView === true,
+                          isLfStaff: access.isLfStaff,
+                        }
                 )
+              )
       ),
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;

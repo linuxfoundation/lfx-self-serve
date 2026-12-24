@@ -7,6 +7,7 @@ import type {
   OrgClaGroup,
   OrgClaManagerRefusal,
   OrgClaStatusDisplay,
+  ProjectClaActivityFirstPage,
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
@@ -1162,6 +1163,7 @@ export const PROJECT_CLA_PAGE_COPY = {
   emptySubtitleSuffix:
     "doesn't require a CLA yet. Create a CLA Group to choose the CLA types and template, pick the projects it covers, and connect repositories.",
   claGroupsLabel: 'CLA Groups',
+  tabsLabel: 'EasyCLA sections',
 } as const;
 
 export const PROJECT_CLA_GROUP_CARD_COPY = {
@@ -1191,6 +1193,12 @@ export const PROJECT_CLA_DETAIL_TABS = [
   { id: 'template', label: 'Template' },
   { id: 'repositories', label: 'Repositories' },
   { id: 'signatures', label: 'Signatures' },
+  { id: 'activity', label: 'Activity Log' },
+] as const;
+
+export const PROJECT_CLA_PAGE_TABS = [
+  { id: 'cla-groups', label: 'CLA Groups' },
+  { id: 'activity', label: 'Activity Log' },
 ] as const;
 
 export const PROJECT_CLA_DETAIL_COPY = {
@@ -1651,4 +1659,29 @@ export const PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN = 'CLA Group';
 
 export const PROJECT_CLA_ACTIVITY_ERRORS = {
   staffOnly: 'The activity log export is available to LF staff only.',
+} as const;
+
+export const PROJECT_CLA_ACTIVITY_LOADING_PAGE: ProjectClaActivityFirstPage = { status: 'loading', scope: 'cla-group', entries: [], nextKey: null };
+
+export const PROJECT_CLA_ACTIVITY_COPY = {
+  heading: 'Activity Log',
+  searchLabel: 'Search activity',
+  searchPlaceholder: ORG_CLA_ACTIVITY_LOG_SEARCH_PLACEHOLDER,
+  exportCsv: 'Export Activity Log to CSV',
+  whenColumn: 'Date-Time',
+  activityColumn: 'Activity',
+  actorColumn: 'Performed By',
+  companyColumn: 'Company Name',
+  projectColumn: 'Project',
+  claGroupColumn: 'CLA Group',
+  loading: 'Loading activity',
+  noViewAccess: "You don't have access to the EasyCLA activity log for this project.",
+  loadFailed: "The activity log couldn't be loaded.",
+  retry: 'Try again',
+  empty: ORG_CLA_ACTIVITY_LOG_EMPTY_COPY.title,
+  emptyDetail: 'EasyCLA changes will appear here as they happen.',
+  noMatches: ORG_CLA_ACTIVITY_LOG_FILTER_EMPTY_COPY.title,
+  noMatchesDetail: 'Search looks through the full EasyCLA record of each change. Try a different term.',
+  loadMore: ORG_CLA_ACTIVITY_LOG_LOAD_MORE_COPY.label,
+  loadMoreFailed: "More activity couldn't be loaded. Try again.",
 } as const;

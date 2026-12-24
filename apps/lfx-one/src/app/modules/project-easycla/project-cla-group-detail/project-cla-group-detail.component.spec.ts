@@ -69,6 +69,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
   let getClaGroup: ReturnType<typeof vi.fn>;
   let refreshAccess: ReturnType<typeof vi.fn>;
   let listIclaSignatures: ReturnType<typeof vi.fn>;
+  let listActivity: ReturnType<typeof vi.fn>;
   let harness: RouterTestingHarness;
 
   const query = (id: string): HTMLElement | null => harness.routeNativeElement?.querySelector(`[data-testid="${id}"]`) ?? null;
@@ -92,6 +93,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     getClaGroup = vi.fn(() => of(detail()));
     refreshAccess = vi.fn();
     listIclaSignatures = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [], nextKey: null }));
+    listActivity = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, scope: 'cla-group', entries: [], nextKey: null }));
 
     await TestBed.configureTestingModule({
       providers: [
@@ -107,6 +109,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
             getClaGroup,
             refreshAccess,
             listIclaSignatures,
+            listActivity,
+            activityCsvUrl: () => '/activity-csv',
             iclaCsvUrl: () => '/csv',
             githubWriteRevision: () => 0,
             iclaInvalidationsInFlight: () => new Set<string>(),
@@ -343,5 +347,41 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(query('project-cla-group-detail-tabs')).toBeNull();
     expect(getAccess).not.toHaveBeenCalled();
     expect(getClaGroup).not.toHaveBeenCalled();
+  });
+
+  describe('Activity Log tab (#6715)', () => {
+    const withEvents = (): ProjectClaAccess => {
+      const allowed = access(true);
+      return { ...allowed, permissions: { ...allowed.permissions, foundationEventsView: true } };
+    };
+
+    it("opens the CLA Group's activity log from the address when ACS allows viewing EasyCLA events", async () => {
+      getAccess.mockReturnValue(of(withEvents()));
+
+      await render(`${DETAIL_URL}?tab=activity`);
+
+      expect(query('project-cla-group-detail-tab-activity')?.getAttribute('aria-selected')).toBe('true');
+      expect(query('project-cla-group-detail-panel-activity')).not.toBeNull();
+      expect(listActivity).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, { searchTerm: undefined });
+    });
+
+    it('reaches the Activity Log as the last tab with End', async () => {
+      getAccess.mockReturnValue(of(withEvents()));
+      await render();
+
+      query('project-cla-group-detail-tab-projects')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+
+      expect(query('project-cla-group-detail-tab-activity')?.getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('has no Activity Log tab without the events permission, and falls back to Projects from its address', async () => {
+      await render(`${DETAIL_URL}?tab=activity`);
+
+      expect(query('project-cla-group-detail-tab-activity')).toBeNull();
+      expect(query('project-cla-group-detail-tab-projects')?.getAttribute('aria-selected')).toBe('true');
+      expect(listActivity).not.toHaveBeenCalled();
+    });
   });
 });
