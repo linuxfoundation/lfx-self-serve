@@ -61,7 +61,7 @@ import {
   isEmailShape,
   isInviteExpired,
   normalizeToUrl,
-  parseEmailList,
+  parseMemberEmailList,
   rankUserSearchResults,
 } from '@lfx-one/shared/utils';
 import { maxCodePointsValidator, trimmedRequired } from '@lfx-one/shared/validators';
@@ -235,7 +235,7 @@ export class AddMemberDialogComponent {
     initialValue: this.form.get('organization_url')!.status,
   });
 
-  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseEmailList(this.rawEmails()));
+  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseMemberEmailList(this.rawEmails()));
   public readonly categorized: Signal<CategorizedCommitteeEmails> = computed(() => {
     const result: CategorizedCommitteeEmails = { toInvite: [], alreadyMembers: [], alreadyInvited: [] };
     const skipPendingInvites = this.isDirectAdd();

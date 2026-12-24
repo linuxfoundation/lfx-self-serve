@@ -143,6 +143,20 @@ describe('AddMemberDialogComponent member names', () => {
     return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message, destroyed, snapshots };
   }
 
+  it('counts named, quoted and bracketed addresses as the import preview does', async () => {
+    const { component, fixture } = await setup();
+    component.form.controls.emails.setValue(
+      'Ada Test <ada.test@example.com>, b1.test@example.com, "b2.test@example.com", (b3.test@example.com), <existing@example.com>'
+    );
+    fixture.detectChanges();
+
+    expect(component.parsed().invalid).toEqual([]);
+    expect(component.categorized().toInvite).toEqual(['ada.test@example.com', 'b1.test@example.com', 'b2.test@example.com', 'b3.test@example.com']);
+    expect(component.categorized().alreadyMembers).toEqual(['existing@example.com']);
+    expect(component.memberNamesForm.getRawValue().map((row) => row.email)).toEqual(component.categorized().toInvite);
+    expect(fixture.nativeElement.textContent).not.toContain('not valid');
+  });
+
   it('sends notification emails by default', async () => {
     const { component } = await setup();
 

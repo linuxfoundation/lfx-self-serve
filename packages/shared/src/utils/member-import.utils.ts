@@ -21,6 +21,7 @@ import {
 } from '../constants/member-import.constants';
 import { LINKEDIN_PROFILE_PATTERN } from '../constants/validation.constants';
 import type { CommitteeMemberBulkCreateRowResult, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type { EmailListParseResult } from '../interfaces/committee.interface';
 import type {
   CommitteeMemberNameLookupResult,
   MemberImportCells,
@@ -389,6 +390,15 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
       nameSource: record.nameSource ?? found.source,
     };
   });
+}
+
+/**
+ * A typed address list read as the paste preview reads it, for Add Member's counts: `Name <email>`, quoted and bracketed
+ * entries are one address each, and display names are not reported as bad ones.
+ */
+export function parseMemberEmailList(raw: string | null | undefined): EmailListParseResult {
+  const { records, invalid, duplicates } = parsePastedMembers(raw);
+  return { valid: records.flatMap(({ cells }) => (cells.email ? [cells.email] : [])), invalid, duplicates };
 }
 
 /**
