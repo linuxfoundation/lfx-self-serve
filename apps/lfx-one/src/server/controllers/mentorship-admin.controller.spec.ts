@@ -1218,6 +1218,7 @@ describe('MentorshipAdminController', () => {
       terms: [{ name: 'Fall 2026', startDate: '2026-09-01', endDate: '2026-12-31', applicationStartDate: '2026-07-01', applicationEndDate: '2026-08-15' }],
       prerequisites: [],
       termsAccepted: true,
+      isPaid: false,
     };
     const createReq = (body: unknown): Request => ({ ...buildReq(), body }) as Request;
     const logoReq = (body: unknown, contentType = 'image/png', params: Record<string, unknown> = { programId: PROGRAM_ID }): Request =>

@@ -576,6 +576,8 @@ export interface MentorshipEnrollCreateRequest {
   termsAccepted: true;
   /** The "Accept mentor requests" setting. Left out, a new program starts with it off and an update leaves it as it is. */
   acceptMentorRequests?: boolean;
+  /** The answer to "This program pays a stipend". Left out of an update, the saved answer stays. */
+  isPaid?: boolean;
 }
 
 /**
@@ -643,6 +645,8 @@ export interface MentorshipUpstreamProgramUpdate {
   terms?: MentorshipUpstreamOpenTerm[];
   /** Sent only when set, so a partial update leaves the "Accept mentor requests" setting as it is. */
   accept_mentor_requests?: boolean;
+  /** Sent only when set, so a partial update leaves the "This program pays a stipend" answer as it is. */
+  is_paid?: boolean;
 }
 
 /**
@@ -717,6 +721,7 @@ export interface MentorshipUpstreamEnrollTemplate {
     project_logo_url?: string | null;
     logo_url?: string | null;
     accept_mentor_requests?: boolean;
+    is_paid?: boolean;
   };
   skills?: string[] | null;
   /** The program's stored task templates, passed through as they are, so their keys are camelCase unlike `program`'s. */
@@ -740,4 +745,6 @@ export interface MentorshipEnrollImport {
   logoUrl: string;
   /** The program's "Accept mentor requests" setting. Import leaves it out, so a new program starts with it off; the edit wizard shows it. */
   acceptMentorRequests: boolean;
+  /** The program's "This program pays a stipend" answer, for the edit wizard. */
+  isPaid: boolean;
 }

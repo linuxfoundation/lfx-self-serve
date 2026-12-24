@@ -156,6 +156,12 @@ const parseProgramFields = (raw: Record<string, unknown>, operation: string): Me
   }
   if (acceptMentorRequests !== undefined) request.acceptMentorRequests = acceptMentorRequests;
 
+  const isPaid = raw['isPaid'];
+  if (isPaid !== undefined && typeof isPaid !== 'boolean') {
+    throw ServiceValidationError.forField('isPaid', 'isPaid must be true or false.', { operation });
+  }
+  if (isPaid !== undefined) request.isPaid = isPaid;
+
   return request;
 };
 
@@ -258,6 +264,7 @@ export const toMentorshipUpstreamProgramUpdate = (request: MentorshipEnrollUpdat
     ? { terms: request.terms.map((term) => ({ ...(term.id ? { id: term.id } : {}), name: term.name, ...toMentorshipUpstreamTermDates(term) })) }
     : {}),
   ...(request.acceptMentorRequests !== undefined ? { accept_mentor_requests: request.acceptMentorRequests } : {}),
+  ...(request.isPaid !== undefined ? { is_paid: request.isPaid } : {}),
 });
 
 /** The id, slug and status the wizard keeps from an upstream create or update. A program with no slug falls back to its id. */
@@ -298,6 +305,7 @@ export const toMentorshipEnrollImport = (template: MentorshipUpstreamEnrollTempl
     ciiProjectId: program.cii_project_id ?? '',
     logoUrl: parseTrimmedString(program.logo_url) ?? '',
     acceptMentorRequests: program.accept_mentor_requests === true,
+    isPaid: program.is_paid === true,
     technologies: splitMentorshipTechnologies(program.industry),
     skills: [...(template.skills ?? [])],
     prerequisites: (template.prerequisites ?? []).map((item, index) => ({

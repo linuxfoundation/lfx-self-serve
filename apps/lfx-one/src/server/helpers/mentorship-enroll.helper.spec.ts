@@ -40,6 +40,7 @@ const validBody = (overrides: Record<string, unknown> = {}): Record<string, unkn
   terms: [term()],
   prerequisites: [{ name: 'Resume', description: 'Upload it.', required: true, requireFile: true, dueDate: null }],
   termsAccepted: true,
+  isPaid: true,
   ...overrides,
 });
 
@@ -56,7 +57,16 @@ describe('parseMentorshipEnrollCreateRequest', () => {
       terms: [term()],
       prerequisites: [{ name: 'Resume', description: 'Upload it.', required: true, requireFile: true, dueDate: null, custom: false }],
       termsAccepted: true,
+      isPaid: true,
     });
+  });
+
+  it('keeps an isPaid of true or false, leaves it out when absent, and refuses anything else', () => {
+    expect(parseMentorshipEnrollCreateRequest(validBody({ isPaid: false }), OPERATION).isPaid).toBe(false);
+    expect(parseMentorshipEnrollCreateRequest(validBody({ isPaid: undefined }), OPERATION)).not.toHaveProperty('isPaid');
+    for (const isPaid of [null, 'yes']) {
+      expect(() => parseMentorshipEnrollCreateRequest(validBody({ isPaid }), OPERATION)).toThrow(ServiceValidationError);
+    }
   });
 
   it('keeps the optional fields that hold text and leaves out blank ones', () => {
@@ -229,6 +239,7 @@ describe('parseMentorshipEnrollUpdateRequest', () => {
       prerequisites: [{ name: 'Resume', description: 'Upload it.', required: true, requireFile: true, dueDate: null, custom: false }],
       industry: 'Go, Rust',
       terms: [term()],
+      isPaid: true,
     });
   });
 
@@ -236,6 +247,13 @@ describe('parseMentorshipEnrollUpdateRequest', () => {
     expect(parseMentorshipEnrollUpdateRequest(validBody({ acceptMentorRequests: true }), UPDATE).acceptMentorRequests).toBe(true);
     expect(parseMentorshipEnrollUpdateRequest(validBody({ acceptMentorRequests: false }), UPDATE).acceptMentorRequests).toBe(false);
     expect(parseMentorshipEnrollUpdateRequest(validBody(), UPDATE)).not.toHaveProperty('acceptMentorRequests');
+  });
+
+  it('keeps isPaid when it is true or false, and leaves it out when absent', () => {
+    expect(parseMentorshipEnrollUpdateRequest(validBody({ isPaid: true }), UPDATE).isPaid).toBe(true);
+    expect(parseMentorshipEnrollUpdateRequest(validBody({ isPaid: false }), UPDATE).isPaid).toBe(false);
+    expect(parseMentorshipEnrollUpdateRequest(validBody({ isPaid: undefined }), UPDATE)).not.toHaveProperty('isPaid');
+    expect(() => parseMentorshipEnrollUpdateRequest(validBody({ isPaid: 'no' }), UPDATE)).toThrow(ServiceValidationError);
   });
 
   it('refuses an acceptMentorRequests that is not true or false', () => {
@@ -300,6 +318,7 @@ describe('toMentorshipUpstreamProgramUpdate', () => {
       project_slug: 'example-project',
       project_name: 'Example Project',
       project_logo_url: '',
+      is_paid: true,
     });
   });
 
@@ -312,6 +331,15 @@ describe('toMentorshipUpstreamProgramUpdate', () => {
     expect(update(true).accept_mentor_requests).toBe(true);
     expect(update(false).accept_mentor_requests).toBe(false);
     expect(update()).not.toHaveProperty('accept_mentor_requests');
+  });
+
+  it('sends is_paid only when the request sets it', () => {
+    const update = (isPaid?: boolean) =>
+      toMentorshipUpstreamProgramUpdate(parseMentorshipEnrollUpdateRequest(validBody({ terms: undefined, isPaid }), 'update'));
+
+    expect(update(true).is_paid).toBe(true);
+    expect(update(false).is_paid).toBe(false);
+    expect(update()).not.toHaveProperty('is_paid');
   });
 
   it('sends a term end date as given, so a stored mid-month end is not moved', () => {
@@ -405,7 +433,13 @@ describe('toMentorshipEnrollImport', () => {
       prerequisites: [],
       logoUrl: '',
       acceptMentorRequests: false,
+      isPaid: false,
     });
+  });
+
+  it("keeps the program's stipend answer for the edit wizard", () => {
+    expect(toMentorshipEnrollImport(template({ is_paid: true })).isPaid).toBe(true);
+    expect(toMentorshipEnrollImport(template({ is_paid: false })).isPaid).toBe(false);
   });
 
   it("keeps the program's accept mentor requests setting for the edit wizard", () => {
