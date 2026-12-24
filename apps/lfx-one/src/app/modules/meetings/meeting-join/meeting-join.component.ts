@@ -93,6 +93,7 @@ import {
   getAttachmentScope,
   getMeetingSelfRemovalMessage,
   getUserTimezone,
+  getMeetingScheduledZoneLabel,
   getTimezoneAbbreviation,
   collectMeetingOrganizers,
   getMeetingOrganizerDisplayName,
@@ -1736,16 +1737,16 @@ export class MeetingJoinComponent implements OnInit {
     });
   }
 
-  // Visible line naming the zone the meeting was scheduled in, shown only when it differs from the viewer's
-  // zone (title tooltips are unreachable on touch and by keyboard).
+  // Visible line naming the zone the meeting was scheduled in and the time there, shown only when it differs from the
+  // viewer's zone (title tooltips are unreachable on touch and by keyboard).
   private initializeMobileScheduledTimezoneLabel(): Signal<string> {
     return computed(() => {
       const startTime = this.currentOccurrence()?.start_time || this.meeting()?.start_time;
-      const scheduledZone = this.meeting()?.timezone;
-      if (!startTime || !scheduledZone || scheduledZone === this.userTimezone()) {
+      const viewerZone = this.userTimezone();
+      if (!startTime || !viewerZone) {
         return '';
       }
-      return `Scheduled in ${scheduledZone} (${getTimezoneAbbreviation(startTime, scheduledZone)})`;
+      return getMeetingScheduledZoneLabel(this.meeting()?.timezone, startTime, viewerZone) ?? '';
     });
   }
 
