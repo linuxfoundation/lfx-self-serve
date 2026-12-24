@@ -73,6 +73,10 @@ export const MENTORSHIP_ENROLL_SETUP_SKILLS_HELPER =
   'What skills or interest areas are you looking for in prospective mentees? Remember to include non-technical areas that your program could benefit from.';
 export const MENTORSHIP_ENROLL_SETUP_MENTOR_INFO = 'Mentor invitation has been moved to the Mentors tab and will be available after your program is approved.';
 export const MENTORSHIP_MENTOR_DOCS_URL = '/docs/mentorship/manage-mentors';
+/** The required Yes / No question on Program Setup (linuxfoundation/lfx-mentorship#519). */
+export const MENTORSHIP_ENROLL_IS_PAID_LABEL = 'This program pays a stipend';
+export const MENTORSHIP_ENROLL_IS_PAID_HELPER = 'Accepted mentees are shown how to claim their stipend, and the public page shows that the program pays one.';
+export const MENTORSHIP_ENROLL_IS_PAID_REQUIRED = 'Choose whether this program pays a stipend.';
 export const MENTORSHIP_ENROLL_SETUP_TERMS_HELPER =
   'The mentorship program is available for specific periods throughout the year - you may also define a custom term.';
 export const MENTORSHIP_ENROLL_PREREQ_INTRO =
@@ -442,6 +446,7 @@ export function createEmptyMentorshipEnrollForm(): MentorshipEnrollForm {
     prerequisites: clonePrerequisites(),
     termsAccepted: false,
     acceptMentorRequests: false,
+    isPaid: null,
   };
 }
 
