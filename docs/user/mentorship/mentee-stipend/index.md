@@ -15,6 +15,8 @@ The **Stipend** tab of **My Mentorship** explains how to claim the stipend of yo
 
 Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee → Stipend**. If you do not see the tab, your program does not pay a stipend, or you are not yet accepted. Ask your Program Admin if you think that is wrong.
 
+Expensify emails you an invitation to set up your account after your offer letter.
+
 ## What the tab shows
 
 - **Your program pays a stipend**: your program, linked to its public page, your term and the status of your application. You claim the stipend yourself in Expensify, the tool the Linux Foundation uses to pay stipends. **Open Expensify** opens it in a new tab.
@@ -25,8 +27,6 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
 - **Guides**: **Get Paid**, the step-by-step guide to the expense report, and **Stipend Amounts by Country**, the guideline amounts by country of residence. Both open on the LFX Mentorship site in a new tab.
 
 The tab does not show an amount, a date or a payment status.
-
-Expensify emails you an invitation to set up your account after your offer letter.
 
 ## Steps
 
