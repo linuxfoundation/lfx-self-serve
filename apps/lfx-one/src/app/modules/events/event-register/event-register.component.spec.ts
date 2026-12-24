@@ -1034,14 +1034,23 @@ describe('EventRegisterComponent', () => {
       await settle();
 
       const hrefOf = (testId: string) => new URL(href(testId) ?? '');
-      lastStep();
+      // Next through Your details and Questions, as a person does.
+      const next = async (): Promise<void> => {
+        element('event-register-next')?.querySelector('button')?.click();
+        await settle();
+      };
+      await next();
+      await next();
       const plain = hrefOf('event-register-paid-continue');
       expect(plain.pathname).toBe('/ticket-b');
 
+      // Back to the ticket step for the code, then forward again.
       goTo(0);
+      await settle();
       await typeCode('half');
       await answer({ ...owes, fallback_url: chosen.registration_url });
-      lastStep();
+      await next();
+      await next();
       const withCode = hrefOf('event-register-discount-continue');
       expect(withCode.pathname).toBe('/ticket-b');
       for (const url of [plain, withCode]) {
