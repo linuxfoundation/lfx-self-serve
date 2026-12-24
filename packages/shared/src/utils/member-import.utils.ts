@@ -355,6 +355,9 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
 
   for (const segment of segmentNamedEmailText(raw)) {
     if ('email' in segment) {
+      // A quoted address that is not the bracketed one is an entry of its own, not that address's display name.
+      const named = normalizePastedEmail(segment.name);
+      if (isEmailShape(named) && named !== normalizePastedEmail(segment.email)) add(unwrapAddress(segment.name), '');
       add(unwrapAddress(segment.email), segment.name);
       continue;
     }

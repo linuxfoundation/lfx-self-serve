@@ -920,6 +920,9 @@ describe('parseMemberEmailList', () => {
     ['a quoted address', `"${email}"`, { valid: [email], invalid: [], duplicates: [] }],
     ['a bracketed address', `(${email.toUpperCase()})`, { valid: [email], invalid: [], duplicates: [] }],
     ['a repeated address', `${email}, <${email}>`, { valid: [email], invalid: [], duplicates: [email] }],
+    ['a quoted address before a bracketed one', `"${email}" <grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['the same on two lines', `"${email}"\n<grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['an address quoted as its own display name', `"${email}" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
     ['a word that is no address', `nobody, ${email}`, { valid: [email], invalid: ['nobody'], duplicates: [] }],
     ['a non-ASCII address', 'jörg@example.com', { valid: [], invalid: ['jörg@example.com'], duplicates: [] }],
   ])('reads %s', (_label, raw, expected) => {
