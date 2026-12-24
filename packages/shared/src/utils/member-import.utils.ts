@@ -21,6 +21,7 @@ import {
 } from '../constants/member-import.constants';
 import { LINKEDIN_PROFILE_PATTERN } from '../constants/validation.constants';
 import type { CommitteeMemberBulkCreateRowResult, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type { EmailListParseResult } from '../interfaces/committee.interface';
 import type {
   CommitteeMemberNameLookupResult,
   MemberImportCells,
@@ -354,6 +355,10 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
 
   for (const segment of segmentNamedEmailText(raw)) {
     if ('email' in segment) {
+      // A quoted address that is not the bracketed one is an entry of its own, not that address's display name.
+      const named = normalizePastedEmail(segment.name);
+      // Anything address-like goes to `add`, so a malformed one is reported instead of dropped; "Ada @ Acme" is a name.
+      if (named.includes('@') && !/\s/.test(named) && named !== normalizePastedEmail(segment.email)) add(unwrapAddress(segment.name), '');
       add(unwrapAddress(segment.email), segment.name);
       continue;
     }
@@ -389,6 +394,16 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
       nameSource: record.nameSource ?? found.source,
     };
   });
+}
+
+/**
+ * A typed address list read as the paste preview reads it, for Add Member's counts: `Name <email>`, quoted and bracketed
+ * entries are one address each, and display names are not reported as bad ones. Addresses follow the member form's rule, so
+ * non-ASCII ones are not valid, for invitations too.
+ */
+export function parseMemberEmailList(raw: string | null | undefined): EmailListParseResult {
+  const { records, invalid, duplicates } = parsePastedMembers(raw);
+  return { valid: records.flatMap(({ cells }) => (cells.email ? [cells.email] : [])), invalid, duplicates };
 }
 
 /**

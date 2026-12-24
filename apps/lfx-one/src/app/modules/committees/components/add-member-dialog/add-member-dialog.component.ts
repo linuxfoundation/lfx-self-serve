@@ -61,7 +61,7 @@ import {
   isEmailShape,
   isInviteExpired,
   normalizeToUrl,
-  parseEmailList,
+  parseMemberEmailList,
   rankUserSearchResults,
 } from '@lfx-one/shared/utils';
 import { maxCodePointsValidator, trimmedRequired } from '@lfx-one/shared/validators';
@@ -79,6 +79,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import {
   catchError,
   debounceTime,
+  defaultIfEmpty,
   distinctUntilChanged,
   EMPTY,
   expand,
@@ -235,7 +236,7 @@ export class AddMemberDialogComponent {
     initialValue: this.form.get('organization_url')!.status,
   });
 
-  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseEmailList(this.rawEmails()));
+  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseMemberEmailList(this.rawEmails()));
   public readonly categorized: Signal<CategorizedCommitteeEmails> = computed(() => {
     const result: CategorizedCommitteeEmails = { toInvite: [], alreadyMembers: [], alreadyInvited: [] };
     const skipPendingInvites = this.isDirectAdd();
@@ -554,9 +555,14 @@ export class AddMemberDialogComponent {
 
     this.importDialogService
       .preparePastedList({ ...this.committee!, uid: committeeId }, prefill)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(defaultIfEmpty(undefined), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
+          // The page was left during the read: nothing is in the way, so there is nothing to say.
+          if (data === undefined) {
+            this.submitting.set(false);
+            return;
+          }
           if (!data) {
             this.submitting.set(false);
             this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');

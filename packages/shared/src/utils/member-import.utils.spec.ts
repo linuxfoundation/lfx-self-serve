@@ -28,6 +28,7 @@ import {
   getMemberImportTemplateHeaders,
   hasMemberNames,
   isMemberImportRowRetryable,
+  parseMemberEmailList,
   parseMemberImportCsv,
   parsePastedMembers,
   prepareMemberImportRows,
@@ -908,6 +909,30 @@ describe('parsePastedMembers', () => {
     const result = parsePastedMembers(`${address('a')}\nAda Example <${address('a')}>`);
 
     expect(result.records).toEqual([{ rowNumber: 1, cells: { email: address('a'), first_name: 'Ada', last_name: 'Example' }, nameSource: 'typed' }]);
+  });
+});
+
+describe('parseMemberEmailList', () => {
+  const email = 'ada@example.com';
+
+  it.each([
+    ['a named address', `Ada Test <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a quoted address', `"${email}"`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a bracketed address', `(${email.toUpperCase()})`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a repeated address', `${email}, <${email}>`, { valid: [email], invalid: [], duplicates: [email] }],
+    ['a quoted address before a bracketed one', `"${email}" <grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['the same on two lines', `"${email}"\n<grace@example.com>`, { valid: [email, 'grace@example.com'], invalid: [], duplicates: [] }],
+    ['an address quoted as its own display name', `"${email}" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a malformed quoted address before a bracketed one', `"ada@example" <${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['the same malformed one on two lines', `"ada@example"\n<${email}>`, { valid: [email], invalid: ['ada@example'], duplicates: [] }],
+    ['a quoted address with no domain', `"ada@" <${email}>`, { valid: [email], invalid: ['ada@'], duplicates: [] }],
+    ['a quoted address with no local part', `"@example.com" <${email}>`, { valid: [email], invalid: ['@example.com'], duplicates: [] }],
+    ['a quoted address with two at signs', `"ada@@example.com" <${email}>`, { valid: [email], invalid: ['ada@@example.com'], duplicates: [] }],
+    ['a display name with a spaced at sign', `"Ada @ Acme" <${email}>`, { valid: [email], invalid: [], duplicates: [] }],
+    ['a word that is no address', `nobody, ${email}`, { valid: [email], invalid: ['nobody'], duplicates: [] }],
+    ['a non-ASCII address', 'jörg@example.com', { valid: [], invalid: ['jörg@example.com'], duplicates: [] }],
+  ])('reads %s', (_label, raw, expected) => {
+    expect(parseMemberEmailList(raw)).toEqual(expected);
   });
 });
 

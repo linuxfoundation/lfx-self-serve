@@ -26,7 +26,7 @@ import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -143,6 +143,20 @@ describe('AddMemberDialogComponent member names', () => {
     return { fixture, component: fixture.componentInstance, committeeService, meetingService, importDialog, close, message, destroyed, snapshots };
   }
 
+  it('counts named, quoted and bracketed addresses as the import preview does', async () => {
+    const { component, fixture } = await setup();
+    component.form.controls.emails.setValue(
+      'Ada Test <ada.test@example.com>, b1.test@example.com, "b2.test@example.com", (b3.test@example.com), <existing@example.com>'
+    );
+    fixture.detectChanges();
+
+    expect(component.parsed().invalid).toEqual([]);
+    expect(component.categorized().toInvite).toEqual(['ada.test@example.com', 'b1.test@example.com', 'b2.test@example.com', 'b3.test@example.com']);
+    expect(component.categorized().alreadyMembers).toEqual(['existing@example.com']);
+    expect(component.memberNamesForm.getRawValue().map((row) => row.email)).toEqual(component.categorized().toInvite);
+    expect(fixture.nativeElement.textContent).not.toContain('not valid');
+  });
+
   it('sends notification emails by default', async () => {
     const { component } = await setup();
 
@@ -189,6 +203,17 @@ describe('AddMemberDialogComponent member names', () => {
     expect(close).toHaveBeenCalledWith(false);
     // The preview waits for this dialog to be destroyed.
     expect(importDialog.openWhenClosed).toHaveBeenCalledExactlyOnceWith(snapshots, destroyed, expect.any(Function));
+  });
+
+  it('says nothing, and stays usable, when the page was left during the read', async () => {
+    const { component, importDialog, close, message } = await setup();
+    importDialog.preparePastedList.mockReturnValue(EMPTY);
+    component.form.controls.emails.setValue(people(6));
+    component.onSubmit();
+
+    expect(component.submitting()).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
   });
 
   it('says the list was not carried over when the preview does not open', async () => {
