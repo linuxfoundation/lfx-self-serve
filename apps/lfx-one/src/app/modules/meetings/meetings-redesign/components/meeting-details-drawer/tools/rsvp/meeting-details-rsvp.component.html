@@ -2,24 +2,33 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<!-- Always in the card and filled in later: a status region added with its text can stay silent (#7451). -->
+<span class="sr-only" role="status" data-testid="meeting-details-guests-summary-status">{{ announceTotalLoading() ? 'Loading invited total' : '' }}</span>
 <!-- Bleeds over the card's 20px padding. -->
 @if (showDivider()) {
   <div class="-mx-[20px] h-px bg-gray-200" aria-hidden="true"></div>
 }
 @if (!context.guestsRequested() && context.canViewGuests()) {
-  <lfx-ui-button
-    variant="tertiary-accent"
-    size="large"
-    icon="fa-light fa-users"
-    fullWidth
-    (click)="context.tab.set('guests')"
-    data-testid="meeting-details-guests-summary">
-    @if (context.meeting().registrant_count !== undefined) {
-      {{ context.meeting().registrant_count }} invited
-    } @else {
-      View guests
-    }
-  </lfx-ui-button>
+  @if (totalLoading()) {
+    <!-- The button's height keeps the card from shifting; the status region above speaks for it (#7451). -->
+    <div class="flex h-ui-medium items-center justify-center" data-testid="meeting-details-guests-summary-loading">
+      <lfx-ui-skeleton width="40%" height="16px" />
+    </div>
+  } @else {
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="large"
+      icon="fa-light fa-users"
+      fullWidth
+      (click)="context.tab.set('guests')"
+      data-testid="meeting-details-guests-summary">
+      @if (context.meeting().registrant_count !== undefined) {
+        {{ context.meeting().registrant_count }} invited
+      } @else {
+        View guests
+      }
+    </lfx-ui-button>
+  }
 } @else if (!context.guestsRequested()) {
   <!-- Without guest-list access the total is information, not an action, as on the meeting page (#7197). -->
   <!-- The button's height keeps the card from shifting; neutral gray keeps it from reading as a link. -->

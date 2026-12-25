@@ -86,7 +86,7 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 
 ## Review the guest list
 
-In the meeting's details, organizers of an upcoming meeting, and guests who can see its guest list, see a summary of RSVPs, such as "6 of 10 attending · 60%", and the invited people's pictures. When the meeting doesn't collect RSVPs, the summary shows the invited total instead, and keeps showing it after you open **Guests**; select it to open the tab. The **Guests** tab loads the full list the first time you open it. Until then, the summary shows the invited total, or **View guests**; select it to open the tab. The invited total updates within a moment after guests are added or removed. Switching between tabs keeps the list and its filters for the same date.
+In the meeting's details, organizers of an upcoming meeting, and guests who can see its guest list, see a summary of RSVPs, such as "6 of 10 attending · 60%", and the invited people's pictures. When the meeting doesn't collect RSVPs, the summary shows the invited total instead, and keeps showing it after you open **Guests**; select it to open the tab. The **Guests** tab loads the full list the first time you open it. Until then, the summary shows the invited total, or **View guests** if the total can't be loaded; select it to open the tab. The invited total updates within a moment after guests are added or removed. Switching between tabs keeps the list and its filters for the same date.
 
 In the **Guests** tab:
 

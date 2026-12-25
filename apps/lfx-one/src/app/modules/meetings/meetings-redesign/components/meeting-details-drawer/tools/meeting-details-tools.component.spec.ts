@@ -68,6 +68,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let tab: WritableSignal<string>;
   let canViewGuests: WritableSignal<boolean>;
   let guestCount: WritableSignal<number | null>;
+  let guestTotalLoading: WritableSignal<boolean>;
   let confirmed: WritableSignal<MeetingRsvp[]>;
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let removedIds: WritableSignal<Set<string>>;
@@ -120,6 +121,7 @@ describe('MeetingDetailsToolsComponent', () => {
     pastMeetingId = signal<string | null>(null);
     canViewGuests = signal(true);
     guestCount = signal<number | null>(null);
+    guestTotalLoading = signal(false);
     tab = signal('agenda');
     confirmed = signal<MeetingRsvp[]>([]);
     removedIds = signal(new Set<string>());
@@ -178,6 +180,7 @@ describe('MeetingDetailsToolsComponent', () => {
       tab,
       guestsRequested: signal(true),
       guestCount,
+      guestTotalLoading,
       canViewGuests,
       participantsVersion,
       refreshParticipants,
@@ -215,6 +218,7 @@ describe('MeetingDetailsToolsComponent', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     fixture?.destroy();
     TestBed.inject(OverlayContainer).ngOnDestroy();
   });
@@ -271,6 +275,77 @@ describe('MeetingDetailsToolsComponent', () => {
       now.set(new Date(Date.now() + 60 * 60_000));
       await settle();
       expect(find('meeting-details-host-key')).toBeNull();
+    });
+  });
+
+  // #7451: a placeholder while the total loads, never "View guests" first.
+  describe('invited total before Guests opens', () => {
+    beforeEach(() => (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false));
+
+    it('announces a placeholder while the total loads, then shows the total', async () => {
+      guestTotalLoading.set(true);
+      await render({ organizer: true });
+
+      const loading = find('meeting-details-guests-summary-loading');
+      expect(loading?.querySelector('[data-testid="ui-skeleton"]')).not.toBeNull();
+      expect(loading?.querySelector('button')).toBeNull();
+      expect(find('meeting-details-guests-summary')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('View guests');
+
+      meeting.update((current) => ({ ...current, registrant_count: 7 }));
+      guestTotalLoading.set(false);
+      await settle();
+      expect(text('meeting-details-guests-summary')).toBe('7 invited');
+      expect(find('meeting-details-guests-summary-loading')).toBeNull();
+    });
+
+    it('announces the loading total in a status region that is there before its text', async () => {
+      // RxJS timers run on setInterval; `settle` keeps the real setTimeout.
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      guestTotalLoading.set(true);
+      await render({ organizer: true });
+
+      const status = find('meeting-details-guests-summary-status');
+      expect(status?.getAttribute('role')).toBe('status');
+      expect(text('meeting-details-guests-summary-status')).toBe('');
+
+      vi.advanceTimersByTime(100);
+      await settle();
+      expect(text('meeting-details-guests-summary-status')).toBe('Loading invited total');
+      expect(find('meeting-details-guests-summary-status')).toBe(status);
+
+      meeting.update((current) => ({ ...current, registrant_count: 7 }));
+      guestTotalLoading.set(false);
+      await settle();
+      expect(find('meeting-details-guests-summary-status')).toBe(status);
+      expect(text('meeting-details-guests-summary-status')).toBe('');
+    });
+
+    it('announces nothing when the total is known or the viewer cannot see the guest list', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      await render({ organizer: true, registrant_count: 7 });
+      vi.advanceTimersByTime(100);
+      await settle();
+      expect(text('meeting-details-guests-summary-status')).toBe('');
+      fixture.destroy();
+
+      guestTotalLoading.set(true);
+      canViewGuests.set(false);
+      await render({ registrant_count: 7 });
+      vi.advanceTimersByTime(100);
+      await settle();
+      expect(text('meeting-details-guests-summary-status')).toBe('');
+    });
+
+    it('falls back to View guests, which opens the tab, when no total could be loaded', async () => {
+      await render({ organizer: true });
+
+      expect(find('meeting-details-guests-summary-loading')).toBeNull();
+      expect(text('meeting-details-guests-summary')).toBe('View guests');
+      expect(find('meeting-details-guests-summary')?.querySelector('button')?.disabled).toBe(false);
+
+      await click('meeting-details-guests-summary');
+      expect(tab()).toBe('guests');
     });
   });
 
