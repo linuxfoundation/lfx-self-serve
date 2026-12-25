@@ -1926,7 +1926,7 @@ export class VoteService {
       const separator = clause.indexOf(':');
       return separator > 0 && !!clause.slice(0, separator).trim() && !!clause.slice(separator + 1).trim();
     };
-    if (clauses.length === 0 || !clauses.every(isClause)) {
+    if (clauses.length === 0 || clauses.length > VOTE_GROUP_FILTER_MAX || !clauses.every(isClause)) {
       throw ServiceValidationError.forField(key, `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonblank field:value clauses`, { operation, service: 'vote_service' });
     }
   }
