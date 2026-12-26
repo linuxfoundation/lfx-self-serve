@@ -2,26 +2,43 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  CDP_LOOKUP_TIMEOUT_MS,
+  FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_FETCH_CONCURRENCY,
   FORMATION_COMPANIES_MAX_MEETING_PAGES,
   FORMATION_COMPANIES_MEETING_WINDOW,
+  FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES,
+  FORMATION_COMPANY_SOURCES,
   FORMATION_TEAM_REQUIRED_CODE,
 } from '@lfx-one/shared/constants';
 import type {
   FormationCompaniesResponse,
   FormationCompanyAccumulator,
+  FormationCompanyPerson,
   FormationCompanyRow,
+  FormationInferredCompany,
   GroupsIOMailingList,
   PastMeeting,
   ProjectSettings,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countFormationCompanies, isPlaceholderAccountId, isSfidShaped, normalizeAccountSfid, normalizeCompanyName } from '@lfx-one/shared/utils';
+import {
+  countFormationCompanies,
+  emailDomain,
+  isPersonalEmailDomain,
+  isPlaceholderAccountId,
+  isSfidShaped,
+  normalizeAccountSfid,
+  normalizeCompanyName,
+  registrableDomain,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { AuthorizationError } from '../errors';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { isForwardingAliasDomain } from '../helpers/forwarding-alias.helper';
+import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
@@ -35,9 +52,12 @@ import { OrganizationService } from './organization.service';
  * Companies on a formation project (#5477), found automatically in the project's committees, its last past meetings
  * and its mailing lists. Names and counts only: no person, email or contact is returned or logged.
  *
- * Joining rule: a company is keyed by its Salesforce account id when a source carries one, otherwise by its name after
- * trim / whitespace-collapse / case-fold. A name-only item joins a row only on that exact normalized name; nothing
- * fuzzier is attempted, so differently spelled names stay separate rows.
+ * A person with no company on any record is counted under the company their email domain belongs to (#7794), for display
+ * only: nothing is written back.
+ *
+ * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
+ * email-domain match, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
+ * exact normalized name; nothing fuzzier is attempted, so differently spelled names stay separate rows.
  */
 export class FormationCompaniesService {
   private readonly accessCheckService = new AccessCheckService();
@@ -61,19 +81,20 @@ export class FormationCompaniesService {
 
     // The meeting read does not use the markers, so it starts now rather than after the settings read. The no-op catch only marks an early
     // rejection as handled while the settings read is pending; the Promise.all below still receives and throws it.
-    const meetingPromise = this.collectMeetingOrgs(req, projectUid);
+    const meetingPromise = this.collectMeetingPeople(req, projectUid);
     meetingPromise.catch(() => undefined);
     const markers = await this.fetchFormationMarkers(req, projectUid);
-    const [committeeOrgs, listOrgs, meetingResult] = await Promise.all([
-      this.collectCommitteeOrgs(req, projectUid, markers.committeeUid),
-      this.collectMailingListOrgs(req, projectUid, markers.mailingListUid),
+    const [committeePeople, listPeople, meetingResult] = await Promise.all([
+      this.collectCommitteePeople(req, projectUid, markers.committeeUid),
+      this.collectMailingListPeople(req, projectUid, markers.mailingListUid),
       meetingPromise,
     ]);
+    const people = await this.assignCompanies(req, [...committeePeople, ...listPeople, ...meetingResult.attendees]);
 
-    const keyOf = this.buildKeyResolver(committeeOrgs);
+    const keyOf = this.buildKeyResolver(people);
     const rows = new Map<string, FormationCompanyAccumulator>();
     const rowFor = (name: string, accountId: string | null): FormationCompanyAccumulator => {
-      const key = keyOf(name, accountId);
+      const key = keyOf.keyFor(name, accountId);
       let row = rows.get(key);
       if (!row) {
         row = {
@@ -83,29 +104,45 @@ export class FormationCompaniesService {
           subscribers: 0,
           meetingIds: new Set(),
           memberFromSource: false,
+          recorded: false,
         };
         rows.set(key, row);
       }
       return row;
     };
 
-    // Account-backed committee records first, so an account row is named by its own record rather than by a name-only mention.
-    for (const org of [...committeeOrgs.filter((org) => org.accountId), ...committeeOrgs.filter((org) => !org.accountId)]) {
-      rowFor(org.name, org.accountId).sources.add('committee');
-    }
-    for (const org of listOrgs) {
-      const row = rowFor(org.name, null);
-      row.sources.add('mailing_list');
-      row.subscribers += 1;
-    }
-    for (const org of meetingResult.attendees) {
-      const row = rowFor(org.name, null);
-      row.sources.add('meetings');
-      row.meetingIds.add(org.meetingId);
+    // One entry per person per company on the mailing lists: someone on several of the project's lists counts once. The email is used
+    // to tell people apart here and goes no further; a subscriber with no email cannot be told apart, so each counts.
+    const subscribers = new Map<FormationCompanyAccumulator, Set<string>>();
+    // Recorded before inferred, and account-backed records first, so a row is named by its own record rather than by a mention.
+    const rank = (person: FormationCompanyPerson): number => {
+      if (person.inferred) return 2;
+      return person.accountId ? 0 : 1;
+    };
+    for (const person of [...people].sort((a, b) => rank(a) - rank(b))) {
+      // When records already key this name to other accounts, an inferred company joins them by name rather than adding its own.
+      const recordedAccounts = person.inferred ? keyOf.recordedAccounts(person.name) : undefined;
+      const row = rowFor(person.name, recordedAccounts && !recordedAccounts.has(person.accountId ?? '') ? null : person.accountId);
+      row.sources.add(person.source);
+      row.recorded ||= !person.inferred;
+      if (person.source === 'mailing_list') {
+        // Per row, not per spelled name: one company recorded under two names is still one company.
+        const seen = subscribers.get(row) ?? new Set<string>();
+        if (!person.email || !seen.has(person.email)) {
+          row.subscribers += 1;
+        }
+        subscribers.set(row, seen.add(person.email));
+      }
+      if (person.meetingId) {
+        row.meetingIds.add(person.meetingId);
+      }
       // A flag only ever adds Member: a false or absent flag never overrides a Member result from another source.
-      if (org.isMember) {
+      if (person.isMember) {
         row.memberFromSource = true;
       }
+    }
+    for (const row of rows.values()) {
+      if (!row.recorded) row.sources.add('email_domain');
     }
 
     const membership = await this.resolveMembership(
@@ -122,7 +159,7 @@ export class FormationCompaniesService {
         return {
           key,
           name: row.name,
-          found_in: (['committee', 'meetings', 'mailing_list'] as const).filter((source) => row.sources.has(source)),
+          found_in: FORMATION_COMPANY_SOURCES.filter((source) => row.sources.has(source)),
           mailing_list_subscribers: row.subscribers,
           meetings_attended: row.meetingIds.size,
           lf_membership: isMember ? ('member' as const) : ('unknown' as const),
@@ -139,23 +176,165 @@ export class FormationCompaniesService {
    * Maps a record to its row key, independent of the order the sources were read in. An account id keys its own row. A name-only
    * record joins the account row whose records use the same normalized name, but only when exactly one account does: a name used by
    * two different accounts cannot say which company a name-only mention means, so it keeps its own row. Every name an account's
-   * records use counts as that account's name, so a shared alias is seen as ambiguous too.
+   * records use counts as that account's name, so a shared alias is seen as ambiguous too. An account found through an email domain
+   * claims a name only when no record's account already does. It never moves a record that has its own account, but a name-only
+   * record joins it on the same name.
    */
-  private buildKeyResolver(committeeOrgs: { name: string; accountId: string | null }[]): (name: string, accountId: string | null) => string {
-    const accountsByName = new Map<string, Set<string>>();
-    for (const org of committeeOrgs) {
-      if (!org.accountId) continue;
-      const normalized = normalizeCompanyName(org.name);
-      const accounts = accountsByName.get(normalized) ?? new Set<string>();
-      accounts.add(org.accountId);
-      accountsByName.set(normalized, accounts);
-    }
-    return (name, accountId) => {
-      if (accountId) return `account:${accountId}`;
-      const normalized = normalizeCompanyName(name);
-      const accounts = accountsByName.get(normalized);
-      return accounts?.size === 1 ? `account:${Array.from(accounts)[0]}` : `name:${normalized}`;
+  private buildKeyResolver(people: FormationCompanyPerson[]): {
+    keyFor: (name: string, accountId: string | null) => string;
+    recordedAccounts: (name: string) => ReadonlySet<string> | undefined;
+  } {
+    const collect = (inferred: boolean): Map<string, Set<string>> => {
+      const accountsByName = new Map<string, Set<string>>();
+      for (const person of people) {
+        if (!person.accountId || person.inferred !== inferred) continue;
+        const normalized = normalizeCompanyName(person.name);
+        const accounts = accountsByName.get(normalized) ?? new Set<string>();
+        accounts.add(person.accountId);
+        accountsByName.set(normalized, accounts);
+      }
+      return accountsByName;
     };
+    const recorded = collect(false);
+    const accountsByName = new Map([...collect(true), ...recorded]);
+    return {
+      keyFor: (name, accountId) => {
+        if (accountId) return `account:${accountId}`;
+        const normalized = normalizeCompanyName(name);
+        const accounts = accountsByName.get(normalized);
+        return accounts?.size === 1 ? `account:${Array.from(accounts)[0]}` : `name:${normalized}`;
+      },
+      recordedAccounts: (name) => recorded.get(normalizeCompanyName(name)),
+    };
+  }
+
+  /**
+   * Gives every person a company, or drops them. A record's own company always wins. A person with none on one record but one on
+   * another (same email) counts under that one, or not at all when their records disagree. Everyone else is looked up by email
+   * domain; free-mail, relay and unusable addresses stay uncounted.
+   */
+  private async assignCompanies(req: Request, people: FormationCompanyPerson[]): Promise<FormationCompanyPerson[]> {
+    const recordedByEmail = new Map<string, FormationCompanyPerson[]>();
+    for (const person of people) {
+      if (!person.name || !person.email) continue;
+      const records = recordedByEmail.get(person.email);
+      if (records) {
+        records.push(person);
+      } else {
+        recordedByEmail.set(person.email, [person]);
+      }
+    }
+
+    const assigned: FormationCompanyPerson[] = [];
+    const byDomain = new Map<string, FormationCompanyPerson[]>();
+    for (const person of people) {
+      if (person.name) {
+        assigned.push(person);
+        continue;
+      }
+      const records = recordedByEmail.get(person.email);
+      if (records) {
+        const company = this.toOneCompany(records);
+        if (company) assigned.push({ ...person, name: company.name, accountId: company.accountId });
+        continue;
+      }
+      const domain = this.toCompanyDomain(person.email);
+      if (!domain) continue;
+      const waiting = byDomain.get(domain);
+      if (waiting) {
+        waiting.push(person);
+      } else {
+        byDomain.set(domain, [person]);
+      }
+    }
+
+    const companies = await this.lookupDomains(req, Array.from(byDomain.keys()));
+    // In the order the people were read, not the order the lookups finished, so a row is always named the same way.
+    for (const [domain, waiting] of byDomain) {
+      const company = companies.get(domain);
+      if (company) assigned.push(...waiting.map((person) => ({ ...person, ...company, inferred: true })));
+    }
+    return assigned;
+  }
+
+  /**
+   * The one company a person's records name, or null when they disagree: two different accounts, or a name-only record that no
+   * account record of theirs uses. One account spelled two ways is still one company.
+   */
+  private toOneCompany(records: FormationCompanyPerson[]): FormationCompanyPerson | null {
+    const withAccount = records.filter((record) => record.accountId);
+    const accountNames = new Set(withAccount.map((record) => normalizeCompanyName(record.name)));
+    const names = new Set(records.map((record) => normalizeCompanyName(record.name)));
+    if (withAccount.length === 0) {
+      return names.size === 1 ? records[0] : null;
+    }
+    const oneAccount = new Set(withAccount.map((record) => record.accountId)).size === 1;
+    return oneAccount && Array.from(names).every((name) => accountNames.has(name)) ? withAccount[0] : null;
+  }
+
+  /** The registrable domain to look up for an address, or null when the address cannot say who the person works for. */
+  private toCompanyDomain(email: string): string | null {
+    const domain = emailDomain(email);
+    if (!domain || FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS.has(domain) || isPersonalEmailDomain(domain) || isForwardingAliasDomain(domain)) {
+      return null;
+    }
+    return registrableDomain(domain);
+  }
+
+  /**
+   * The company behind each domain, one lookup per distinct domain. Lookups stop starting once the request's budget is spent, and a
+   * failed one leaves its domain out: neither ever fails the list. Only counts are logged.
+   */
+  private async lookupDomains(req: Request, domains: string[]): Promise<Map<string, FormationInferredCompany>> {
+    const result = new Map<string, FormationInferredCompany>();
+    const deadline = Date.now() + FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS;
+    let failed = 0;
+    let skipped = 0;
+    await this.mapWithConcurrency(domains, async (domain) => {
+      if (Date.now() >= deadline) {
+        skipped += 1;
+        return;
+      }
+      try {
+        const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
+        if (organization?.name?.trim()) {
+          result.set(domain, { name: organization.name.trim(), accountId: await this.findAccountId(req, organization.id) });
+        }
+      } catch {
+        // The error can quote the upstream response, so only the count is logged.
+        failed += 1;
+      }
+    });
+    if (failed > 0 || skipped > 0) {
+      logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not run; those people are not counted', {
+        domain_count: domains.length,
+        failed_count: failed,
+        skipped_count: skipped,
+      });
+    }
+    return result;
+  }
+
+  /** The account behind a CDP company, when the warehouse lists one; a miss or a failed read leaves the company name-only. */
+  private async findAccountId(req: Request, cdpOrgId: string): Promise<string | null> {
+    try {
+      // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
+      const context = await withLookupDeadline(
+        this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS),
+        CDP_LOOKUP_TIMEOUT_MS,
+        {
+          subject: 'Account lookup',
+          timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
+          failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
+          operation: 'get_formation_companies',
+          service: 'formation_companies',
+        }
+      );
+      return this.toAccountId(context?.accountId);
+    } catch (error) {
+      logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });
+      return null;
+    }
   }
 
   /**
@@ -195,8 +374,8 @@ export class FormationCompaniesService {
     return marked;
   }
 
-  /** Organizations of every committee member on the project (or only its marked formation committee), one entry per member with an organization. */
-  private async collectCommitteeOrgs(req: Request, projectUid: string, markedUid: string | null): Promise<{ name: string; accountId: string | null }[]> {
+  /** Every committee member on the project (or only its marked formation committee). */
+  private async collectCommitteePeople(req: Request, projectUid: string, markedUid: string | null): Promise<FormationCompanyPerson[]> {
     const allCommittees = await this.committeeService.getCommittees(
       req,
       { tags: `project_uid:${projectUid}` },
@@ -206,13 +385,19 @@ export class FormationCompaniesService {
     const perCommittee = await this.mapWithConcurrency(committees, async (committee) =>
       this.committeeService.getCommitteeMembers(req, committee.uid, { require_complete: 'true' })
     );
-    return perCommittee
-      .flat()
-      .filter((member) => !!member.organization?.name?.trim())
-      .map((member) => ({
-        name: member.organization!.name,
-        accountId: this.toAccountId(member.organization!.id),
-      }));
+    return perCommittee.flat().map((member) => {
+      const name = member.organization?.name?.trim() ?? '';
+      return this.toPerson('committee', name, member.email, name ? this.toAccountId(member.organization?.id) : null);
+    });
+  }
+
+  private toPerson(
+    source: FormationCompanyPerson['source'],
+    name: string | null | undefined,
+    email: string | null | undefined,
+    accountId: string | null = null
+  ): FormationCompanyPerson {
+    return { source, name: name?.trim() ?? '', accountId, email: email?.trim().toLowerCase() ?? '', inferred: false };
   }
 
   /** An account id usable as a company key: SFID-shaped, not the v1 placeholder, in its 18-character form. Anything else is name-only. */
@@ -223,8 +408,8 @@ export class FormationCompaniesService {
     return normalizeAccountSfid(id);
   }
 
-  /** Organization names of every subscriber on the project's mailing lists (or only its marked formation list), one entry per subscriber with an organization. */
-  private async collectMailingListOrgs(req: Request, projectUid: string, markedUid: string | null): Promise<{ name: string }[]> {
+  /** Every confirmed subscriber on the project's mailing lists (or only its marked formation list). */
+  private async collectMailingListPeople(req: Request, projectUid: string, markedUid: string | null): Promise<FormationCompanyPerson[]> {
     const allLists = await fetchAllQueryResources<GroupsIOMailingList>(
       req,
       (pageToken) =>
@@ -237,22 +422,10 @@ export class FormationCompaniesService {
     );
     const lists = this.narrowToMarked(req, allLists, markedUid, 'mailing_list');
     const perList = await this.mapWithConcurrency(lists, async (list) => this.mailingListService.getMembers(req, list.uid));
-    // One entry per person per company: someone on several of the project's lists counts once. The email is used to tell people apart
-    // here and goes no further; a subscriber with no email cannot be told apart, so each counts.
-    const seen = new Set<string>();
-    const subscribers: { name: string }[] = [];
-    for (const member of perList.flat()) {
-      const orgName = member.organization?.trim();
-      if (!orgName || FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES.includes((member.status ?? '').trim().toLowerCase())) continue;
-      const email = member.email?.trim().toLowerCase();
-      const personKey = email ? `${normalizeCompanyName(orgName)}|${email}` : null;
-      if (personKey) {
-        if (seen.has(personKey)) continue;
-        seen.add(personKey);
-      }
-      subscribers.push({ name: orgName });
-    }
-    return subscribers;
+    return perList
+      .flat()
+      .filter((member) => !FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES.includes((member.status ?? '').trim().toLowerCase()))
+      .map((member) => this.toPerson('mailing_list', member.organization, member.email));
   }
 
   /**
@@ -284,11 +457,8 @@ export class FormationCompaniesService {
     return Number.isNaN(parsed) ? 0 : parsed;
   }
 
-  /** Organizations of attendees at the project's most recent past meetings; each entry carries the meeting it came from. */
-  private async collectMeetingOrgs(
-    req: Request,
-    projectUid: string
-  ): Promise<{ windowSize: number; attendees: { name: string; meetingId: string; isMember: boolean }[] }> {
+  /** Attendees at the project's most recent past meetings; each entry carries the meeting it came from. */
+  private async collectMeetingPeople(req: Request, projectUid: string): Promise<{ windowSize: number; attendees: FormationCompanyPerson[] }> {
     const query = { tags: `project_uid:${projectUid}` };
     const meetings = await this.fetchAllPastMeetings(req, query);
 
@@ -298,8 +468,13 @@ export class FormationCompaniesService {
       const meetingId = meeting.meeting_and_occurrence_id ?? meeting.id;
       const participants = await this.meetingService.getPastMeetingParticipants(req, meetingId, true);
       return participants
-        .filter((participant) => participant.is_attended && !!participant.org_name?.trim())
-        .map((participant) => ({ name: participant.org_name as string, meetingId, isMember: participant.org_is_member === true }));
+        .filter((participant) => participant.is_attended)
+        .map((participant) => ({
+          ...this.toPerson('meetings', participant.org_name, participant.email),
+          meetingId,
+          // The flag describes the recorded company, so it says nothing about one inferred from the domain.
+          isMember: !!participant.org_name?.trim() && participant.org_is_member === true,
+        }));
     });
 
     return { windowSize: recent.length, attendees: perMeeting.flat() };

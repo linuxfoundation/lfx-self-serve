@@ -1,12 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mirrors access-check.service.spec.ts: the `@lfx-one/shared/*` alias isn't wired into this app's
 // vitest config, so runtime collaborators (constants used at import time) and heavier services
 // need mocking to isolate searchOrganizationsWithCdp from real network/DB behavior.
-const { proxyRequest, findOrganizationByName, findOrganizationByDomain, searchTypeahead, loggerWarning, snowflakeExecute, withOrgCache } = vi.hoisted(() => ({
+const {
+  proxyRequest,
+  findOrganizationByName,
+  findOrganizationByDomain,
+  searchTypeahead,
+  loggerWarning,
+  snowflakeExecute,
+  withOrgCache,
+  withCdpOrgDomainCache,
+} = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   searchTypeahead: vi.fn(),
   snowflakeExecute: vi.fn(),
@@ -15,6 +24,7 @@ const { proxyRequest, findOrganizationByName, findOrganizationByDomain, searchTy
   findOrganizationByName: vi.fn(),
   findOrganizationByDomain: vi.fn(),
   loggerWarning: vi.fn(),
+  withCdpOrgDomainCache: vi.fn((...args: [string, () => Promise<unknown>, (value: unknown) => boolean]) => args[1]()),
 }));
 
 vi.mock('./microservice-proxy.service', () => ({
@@ -36,7 +46,7 @@ vi.mock('./cdp-company-search.service', () => ({
     public searchTypeahead = searchTypeahead;
   },
 }));
-vi.mock('./valkey.service', () => ({ withOrgCache, withOrgCompactCache: vi.fn(), valkeyService: {} }));
+vi.mock('./valkey.service', () => ({ withOrgCache, withCdpOrgDomainCache, withOrgCompactCache: vi.fn(), valkeyService: {} }));
 // The `@lfx-one/shared` barrel pulls in Angular-dependent modules that need `@angular/compiler`
 // for JIT, unavailable in this plain vitest/Node runtime — mock the subset organization.service.ts
 // actually imports (all type-only except isValidDomain, per the utils barrel exception below).
@@ -272,5 +282,70 @@ describe('OrganizationService.getOrgLensAccountContextByCdevOrgId', () => {
     await expect(new OrganizationService().getOrgLensAccountContextByCdevOrgId('')).resolves.toBeNull();
 
     expect(snowflakeExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationService.findOrganizationByEmailDomain', () => {
+  let service: OrganizationService;
+
+  beforeEach(() => {
+    findOrganizationByDomain.mockReset();
+    withCdpOrgDomainCache.mockClear();
+    service = new OrganizationService();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('reads through the per-domain cache, keeping a miss as a cacheable answer', async () => {
+    findOrganizationByDomain.mockResolvedValueOnce(null);
+
+    await expect(service.findOrganizationByEmailDomain(req, 'unknown.example')).resolves.toBeNull();
+
+    expect(withCdpOrgDomainCache).toHaveBeenCalledWith('unknown.example', expect.any(Function), expect.any(Function));
+    await expect(withCdpOrgDomainCache.mock.results[0].value).resolves.toEqual({ organization: null });
+  });
+
+  it('returns the CDP company on a hit', async () => {
+    findOrganizationByDomain.mockResolvedValueOnce({ id: 'cdp-1', name: 'Acme Corp', logo: '' });
+
+    await expect(service.findOrganizationByEmailDomain(req, 'acme-corp.example')).resolves.toMatchObject({ id: 'cdp-1', name: 'Acme Corp' });
+  });
+
+  it('cancels the CDP request itself at the lookup timeout, not only the wait for it', async () => {
+    findOrganizationByDomain.mockResolvedValueOnce(null);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    await service.findOrganizationByEmailDomain(req, 'acme-corp.example');
+
+    expect(timeout).toHaveBeenCalledWith(3000);
+    expect(findOrganizationByDomain).toHaveBeenCalledWith(req, 'acme-corp.example', timeout.mock.results[0].value);
+    timeout.mockRestore();
+  });
+
+  it('cancels the account statement at the timeout a caller asks for', async () => {
+    snowflakeExecute.mockResolvedValueOnce({ rows: [] });
+
+    await service.getOrgLensAccountContextByCdevOrgId('cdp-1', 3000);
+
+    expect(snowflakeExecute).toHaveBeenCalledWith(expect.any(String), ['cdp-1'], { timeout: 3000, expectTimeout: true });
+  });
+
+  it('rejects a cached value of the wrong shape', async () => {
+    findOrganizationByDomain.mockResolvedValueOnce(null);
+    await service.findOrganizationByEmailDomain(req, 'acme-corp.example');
+    const accept = withCdpOrgDomainCache.mock.calls[0][2];
+
+    expect([null, [], {}, { organization: 'x' }, { organization: { id: 'cdp-1' } }].map((value) => accept(value))).toEqual([false, false, false, false, false]);
+    expect(accept({ organization: null })).toBe(true);
+    expect(accept({ organization: { id: 'cdp-1', name: 'Acme Corp' } })).toBe(true);
+  });
+
+  it('gives up on a lookup that exceeds the CDP timeout', async () => {
+    vi.useFakeTimers();
+    findOrganizationByDomain.mockReturnValueOnce(new Promise(() => undefined));
+
+    const lookup = expect(service.findOrganizationByEmailDomain(req, 'slow.example')).rejects.toThrow(/3000ms/);
+    await vi.advanceTimersByTimeAsync(3000);
+    await lookup;
   });
 });

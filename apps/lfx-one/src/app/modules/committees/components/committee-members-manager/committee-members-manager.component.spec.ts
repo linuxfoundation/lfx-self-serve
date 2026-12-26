@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Clipboard } from '@angular/cdk/clipboard';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -124,6 +125,17 @@ describe('CommitteeMembersManagerComponent', () => {
   }
 
   afterEach(() => TestBed.resetTestingModule());
+
+  it('copies a member email beside Send Message (#7743)', async () => {
+    await setup();
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+    const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+
+    query('copy-member-email-button')!.querySelector('button')!.click();
+
+    expect(copy).toHaveBeenCalledWith('existing@example.com');
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Email copied to clipboard.' }));
+  });
 
   it.each([3, 10, 11, 110])('keeps all %i members searchable in a keyboard-accessible scroll region', async (count) => {
     const members = Array.from({ length: count }, (_, index) => ({

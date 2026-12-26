@@ -843,6 +843,16 @@ export function withEmployerAffiliationCache<T>(matchKeys: readonly string[], fe
   return valkeyService.withCache(buildEmployerAffiliationCacheKey(matchKeys), VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_TTL_SECONDS, fetcher, accept);
 }
 
+/**
+ * Read-through helper for the CDP company-by-email-domain lookup (#7794). The domain is sha256-hashed into the key, and the
+ * answer is a property of the domain, so there is no principal segment.
+ */
+export function withCdpOrgDomainCache<T>(domain: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T> {
+  const digest = createHash('sha256').update(domain).digest('hex').slice(0, 32);
+  const key = `${keyPrefix()}:${VALKEY_CACHE.CDP_ORG_DOMAIN_NAMESPACE}:${digest}`;
+  return valkeyService.withCache(key, VALKEY_CACHE.CDP_ORG_DOMAIN_TTL_SECONDS, fetcher, accept);
+}
+
 /** Read-through helper for a per-org Snowflake-backed cache whose stored form differs from the caller's (GH-1906); a null key (unsafe account id) fetches directly. */
 export function withOrgCompactCache<T, S>(
   accountId: string,

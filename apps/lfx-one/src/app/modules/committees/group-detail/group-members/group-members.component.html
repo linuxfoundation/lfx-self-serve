@@ -330,6 +330,9 @@
                   <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="sendMessage(item.member)" data-testid="group-members-menu-message"
                     >Send Message</lfx-ui-menu-item
                   >
+                  <lfx-ui-menu-item icon="fa-light fa-copy" (triggered)="copyEmail(item.email)" data-testid="group-members-menu-copy-email"
+                    >Copy email</lfx-ui-menu-item
+                  >
                   <lfx-ui-menu-separator />
                 }
                 <lfx-ui-menu-item icon="fa-light fa-pen-to-square" (triggered)="edit(item.member)" data-testid="group-members-menu-edit">Edit</lfx-ui-menu-item>
@@ -356,6 +359,16 @@
               lfxUiTooltip="Send Message"
               data-dd-action-name="Send member message"
               data-testid="group-members-message" />
+            <lfx-ui-button
+              variant="tertiary"
+              size="small"
+              icon="fa-light fa-copy"
+              iconOnly
+              [ariaLabel]="'Copy email of ' + item.name"
+              lfxUiTooltip="Copy email"
+              data-dd-action-name="Copy member email"
+              (click)="copyEmail(item.email)"
+              data-testid="group-members-copy-email" />
           }
         </ng-template>
       </lfx-ui-table>

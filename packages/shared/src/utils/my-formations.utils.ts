@@ -36,7 +36,7 @@ export function compareMyFormationRows(a: MyFormationRow, b: MyFormationRow): nu
 
 /** Adds the display strings the table renders to a row. `now` is injectable so the relative launch label is testable. */
 export function decorateMyFormationRow(row: MyFormationRow, now: Date = new Date()): DecoratedMyFormationRow {
-  const launch = getPipelineLaunch(row.announcement_date, now);
+  const launch = getPipelineLaunch(row.announcement_date, now, row.stage);
   return {
     ...row,
     stageLabel: FORMATION_PIPELINE_STAGE_LABELS[row.stage],

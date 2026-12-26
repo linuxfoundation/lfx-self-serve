@@ -6,8 +6,8 @@ import { Injectable, inject } from '@angular/core';
 import { MessageService } from 'primeng/api';
 
 /**
- * Clipboard sharing utility — copies a URL to the clipboard and shows toast feedback.
- * Centralizes the copy-link+toast pattern used across multiple components.
+ * Clipboard sharing utility — copies a link or an email address to the clipboard and shows toast feedback.
+ * Centralizes the copy+toast pattern used across multiple components.
  */
 @Injectable({ providedIn: 'root' })
 export class ClipboardShareService {
@@ -44,6 +44,17 @@ export class ClipboardShareService {
         detail: 'Failed to copy link. Please try again.',
       });
     }
+    return success;
+  }
+
+  /** Copy a person's email address and show success/error toast feedback (#7743). */
+  public copyEmail(email: string): boolean {
+    const success = this.clipboard.copy(email);
+    this.messageService.add(
+      success
+        ? { severity: 'success', summary: 'Email Copied', detail: 'Email copied to clipboard.' }
+        : { severity: 'error', summary: 'Copy Failed', detail: 'Failed to copy email. Please try again.' }
+    );
     return success;
   }
 }

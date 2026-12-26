@@ -398,6 +398,19 @@
                       [href]="'mailto:' + row.data.email"
                       pTooltip="Send Message">
                     </lfx-button>
+                    @if (row.data.email) {
+                      <lfx-button
+                        icon="fa-light fa-copy"
+                        [text]="true"
+                        [rounded]="true"
+                        size="small"
+                        severity="secondary"
+                        pTooltip="Copy email"
+                        ariaLabel="Copy email"
+                        data-testid="member-copy-email"
+                        (onClick)="copyEmail(row.data.email)">
+                      </lfx-button>
+                    }
                   }
                 } @else if (canManageMembers()) {
                   <lfx-menu #inviteActionMenu [model]="inviteActionMenuItems" [popup]="true" appendTo="body"></lfx-menu>
