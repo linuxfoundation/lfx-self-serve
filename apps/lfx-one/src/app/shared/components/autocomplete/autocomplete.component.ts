@@ -82,6 +82,8 @@ export class AutocompleteComponent {
   // way it wires a text input's.
   public describedBy = input<string | undefined>();
   public invalid = input<boolean>(false);
+  /** Sets `aria-required`; the visible mark belongs to the caller's label. */
+  public required = input<boolean>(false);
 
   public readonly completeMethod = output<AutoCompleteCompleteEvent>();
   public readonly onSelect = output<AutoCompleteSelectEvent>();
@@ -121,6 +123,12 @@ export class AutocompleteComponent {
         this.renderer.setAttribute(inputElement, 'aria-invalid', 'true');
       } else {
         this.renderer.removeAttribute(inputElement, 'aria-invalid');
+      }
+
+      if (this.required()) {
+        this.renderer.setAttribute(inputElement, 'aria-required', 'true');
+      } else {
+        this.renderer.removeAttribute(inputElement, 'aria-required');
       }
     });
 
