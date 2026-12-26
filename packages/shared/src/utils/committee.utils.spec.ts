@@ -126,6 +126,23 @@ describe('resolveCommitteeMemberPermission', () => {
     expect(result).toEqual({ level: 'member', inherited: false });
   });
 
+  it('shows a formation team manager as Manager (inherited) (#7742)', () => {
+    const result = resolveCommitteeMemberPermission(committee(), member({ inherited_manager: true }));
+    expect(result).toEqual({ level: 'manage', inherited: true });
+    expect(getCommitteeMemberPermissionLabel(result.level, result.inherited)).toBe('Manager (inherited)');
+  });
+
+  it('keeps a direct writer as Manager and lifts a direct reviewer to Manager (inherited) on the formation team', () => {
+    expect(resolveCommitteeMemberPermission(committee({ writers: [grantee] }), member({ inherited_manager: true }))).toEqual({
+      level: 'manage',
+      inherited: false,
+    });
+    expect(resolveCommitteeMemberPermission(committee({ auditors: [grantee] }), member({ inherited_manager: true }))).toEqual({
+      level: 'manage',
+      inherited: true,
+    });
+  });
+
   it('matches by Auth0 username even when the member email differs from the grant email', () => {
     const result = resolveCommitteeMemberPermission(
       committee({ inherited_writers: [grantee] }),

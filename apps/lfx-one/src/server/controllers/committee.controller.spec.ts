@@ -7,7 +7,8 @@ const COMMITTEE_ID = 'a0000000-0000-0000-0000-000000000001';
 const INVITE_ID = 'b0000000-0000-0000-0000-000000000002';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc, lookupNamesMock } = vi.hoisted(() => ({
+const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc, lookupNamesMock, markFormationTeamManagersMock } = vi.hoisted(() => ({
+  markFormationTeamManagersMock: vi.fn((_req: unknown, _nats: unknown, _uid: string, members: unknown[]) => Promise.resolve(members)),
   lookupNamesMock: vi.fn(),
   getEffectiveEmailMock: vi.fn(() => 'user@example.com'),
   assertCommitteeWriteMock: vi.fn(),
@@ -65,6 +66,8 @@ vi.mock('@lfx-one/shared/utils', () => ({
   isEmailShape: (value: string) => /^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(value.trim()),
 }));
 
+vi.mock('../helpers/formation-team-roster.helper', () => ({ markFormationTeamManagers: markFormationTeamManagersMock }));
+vi.mock('../services/nats.service', () => ({ NatsService: vi.fn() }));
 vi.mock('../helpers/committee-write-access.helper', () => ({ assertCommitteeWrite: assertCommitteeWriteMock }));
 
 vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail: getEffectiveEmailMock }));
@@ -454,6 +457,18 @@ describe('CommitteeController roster reads — member_visibility', () => {
   }
 
   describe('getCommitteeMembers', () => {
+    it('returns the roster with formation team managers marked (#7742)', async () => {
+      committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: true });
+      const marked = [{ ...ROSTER[0], inherited_manager: true }];
+      markFormationTeamManagersMock.mockResolvedValueOnce(marked);
+      const res = { json: vi.fn() };
+
+      await controller.getCommitteeMembers(buildMemberReq(), res as any, vi.fn());
+
+      expect(markFormationTeamManagersMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), COMMITTEE_ID, ROSTER);
+      expect(res.json).toHaveBeenCalledWith(marked);
+    });
+
     it.each([
       ['hidden', { member_visibility: 'hidden' }],
       ['unset', {}],

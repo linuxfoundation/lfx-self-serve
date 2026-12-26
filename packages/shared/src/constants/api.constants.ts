@@ -91,6 +91,9 @@ export const QUERY_SERVICE_MAX_PAGES = 100;
  */
 export const ACCESS_CHECK_BATCH_SIZE = 100;
 
+/** Reply budget (ms) per request of the best-effort formation team check on a group roster read (#7742). */
+export const FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS = 2000;
+
 /**
  * Ceiling (ms) for the browser's organization-search typeahead request (`GET /api/organizations/search`).
  * @description PrimeNG's autocomplete only clears its own internal loading spinner when the bound

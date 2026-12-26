@@ -42,4 +42,6 @@ export enum NatsSubjects {
   FORWARDS_GET_FORWARD = 'lfx.forwards-service.get_forward',
   // Transactional email (lfx-v2-email-service) — pre-rendered HTML + text, one recipient per request
   EMAIL_SERVICE_SEND = 'lfx.email-service.send_email',
+  // OpenFGA checks for any user (lfx-v2-fga-sync) — one `object#relation@user` per line, replies tab-delimited and unordered.
+  ACCESS_CHECK_REQUEST = 'lfx.access_check.request',
 }
