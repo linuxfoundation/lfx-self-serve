@@ -1,4 +1,21 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.dev)",
+      "Read(.env.development.local)",
+      "Read(.env.test.local)",
+      "Read(.env.production.local)",
+      "Read(.env.bak.*)"
+    ],
+    "ask": ["Bash(gh pr merge *)"]
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -6,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/guard-protected-files.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-protected-files.sh"
           }
         ]
       }

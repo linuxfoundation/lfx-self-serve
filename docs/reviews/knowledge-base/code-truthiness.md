@@ -206,7 +206,7 @@ Patterns where the code lies about itself — docstrings, inline comments, JSDoc
 
 **Pattern:** an Angular `FormControl` is declared with `Validators.required` (or `Validators.minLength`, etc.) while the corresponding API field is optional, OR while a feature flag / parent state disables that branch of the workflow (e.g., voting disabled, optional step gated off). The form either blocks submission for input the backend would accept, or shows required errors on fields that aren't reachable in the current flow.
 
-**Detect:** in forms (`FormBuilder.group({ ... })` / `new FormControl(...)`), grep for `Validators.required` (and other strict validators) on fields whose corresponding interface in `packages/shared/src/interfaces/**` marks them optional (`field?:`) or whose UI branch is gated behind a feature flag / disabled state. Cross-check against the upstream Goa contract (per `.claude/rules/development-rules.md`) for backend optionality.
+**Detect:** in forms (`FormBuilder.group({ ... })` / `new FormControl(...)`), grep for `Validators.required` (and other strict validators) on fields whose corresponding interface in `packages/shared/src/interfaces/**` marks them optional (`field?:`) or whose UI branch is gated behind a feature flag / disabled state. Cross-check against the upstream Goa contract (per `.claude/rules/server-rules.md`) for backend optionality.
 
 **Empirical citation:** H-02 KB coverage audit (2026-05-19) — PRs #296, #319: "Required form fields conflict with optional API request fields or disabled-voting flows."
 

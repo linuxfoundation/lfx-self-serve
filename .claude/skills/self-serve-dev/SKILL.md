@@ -18,19 +18,13 @@ You are helping a contributor build within the LFX One codebase. This skill hand
 
 **Important:** You are integrating features within existing architecture — not making architectural decisions. If the work requires changes to routing, auth, middleware, or infrastructure, flag it for a code owner.
 
-## Pre-edit hygiene
+Scale the steps to the task. A bug fix or small change with a clear request needs Step 1, "Modifying Existing Features" in Step 2, and Steps 7 to 9, plus whatever reading the change calls for; the full sequence is for new features.
 
-Before every meaningful edit:
-
-1. **Re-read the file with `view`** — do not trust prior conversation history. Files change; context drifts.
-2. **Run `yarn check-types` after multi-file changes** to catch type drift early.
-3. **Stop and ask** if the request conflicts with conventions in `AGENTS.md` or `.claude/rules/`.
-
-Default to small, atomic changes. If a request spans more than one module or touches both client and SSR server, surface that and ask whether to split.
+Run `yarn check-types` after multi-file changes. Stop and ask if the request conflicts with `AGENTS.md` or `.claude/rules/`.
 
 ## Step 1: Start from Latest Main & Track Work
 
-Follow the "Starting New Work" rule in `development-rules.md` — checkout `main`, pull latest, and create a feature branch before writing any code.
+Follow "Starting New Work" in `.claude/rules/commit-workflow.md`: branch from the latest `origin/main`, unless you are already on a branch for this task.
 
 ### Tracking Issue (GitHub Issue)
 
@@ -43,7 +37,7 @@ Before writing code, ensure the work is tracked:
 
 ## Step 2: Plan the Feature (Ideation)
 
-Ask the contributor what they're building. Before writing any code, create a plan that answers:
+Work from what the contributor already told you, and ask only about gaps that would change what you build. For a new feature, plan before writing code:
 
 1. **What is the feature?** — Describe the user-facing behavior
 2. **What data does it need?** — Identify the API endpoints, request/response shapes, and data flow
@@ -238,11 +232,11 @@ Key rules: Standalone with direct imports, correct placement per category, 11-se
 
 ### User-facing docs
 
-If the change adds a feature, removes a feature, or alters UI a user sees (labels, buttons, tabs, routes, flow, permissions, a page redesign), update the matching `docs/user/<section>/<article>/index.md` now — in its own `docs(<section>)` commit. Follow `.claude/rules/development-rules.md` § User Documentation Maintenance: find the affected articles, fix every step and label that no longer matches, bump `last_updated`, and never describe a flagged feature as generally available. If nothing a user sees changed, say "No user docs impact" in the summary and the PR.
+If the change adds a feature, removes a feature, or alters UI a user sees (labels, buttons, tabs, routes, flow, permissions, a page redesign), update the matching `docs/user/<section>/<article>/index.md` now — in its own `docs(<section>)` commit. Follow `.claude/rules/user-docs.md`: find the affected articles, fix every step and label that no longer matches, bump `last_updated`, and never describe a flagged feature as generally available. If nothing a user sees changed, say "No user docs impact" in the summary and the PR.
 
 ### Validation
 
-Run the full validation suite:
+Prove the change works with the `/verify` skill (targeted tests, then the running app for anything a user sees), then run once:
 
 ```bash
 yarn format        # Apply formatting

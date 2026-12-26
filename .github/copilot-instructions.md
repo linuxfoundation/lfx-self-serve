@@ -34,8 +34,9 @@ server-side, and forwards most business requests to the V2 microservice mesh
 with the user's bearer token, mirroring upstream request/response shapes rather
 than defining its own contracts (some flows instead use direct NATS
 request/reply or Snowflake analytics). Authentication is selective — a small public surface
-(the `/meetings/` pages, `/public/api`, `/docs`, health, and a few utility
-routes like `/invite/error`, `/auth-error`, `/sitemap.xml`, `/robots.txt`) is
+(the `/meetings/` pages, `/public/api`, vote, group, newsletter,
+project-calendar and event share-kit pages, public profiles under `/u/`,
+`/docs`, health, the Stripe webhook, and a few utility routes like `/invite/error`, `/auth-error`, `/sitemap.xml`, `/robots.txt`) is
 reachable without a session; everything else that reaches the auth middleware
 requires one. The route table in
 `apps/lfx-one/src/server/middleware/auth.middleware.ts` is authoritative for

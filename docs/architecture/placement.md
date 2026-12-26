@@ -34,7 +34,7 @@ Does the feature represent a distinct domain not covered by existing modules?
                          (protected file -> code-owner review).
 ```
 
-Current modules: `badges`, `committees`, `dashboards`, `documents`, `events`, `mailing-lists`, `meetings`, `profile`, `settings`, `surveys`, `trainings`, `transactions`, `votes`.
+Current modules: `ls apps/lfx-one/src/app/modules/`.
 
 ## Where does my type go?
 
@@ -84,7 +84,7 @@ Is this a public endpoint (/public/api/**) with no user session?
           NO  -> Use the user bearer token (DEFAULT).
 ```
 
-Full rule plus the rationale (audit attribution, per-user authorization, secret scope) lives in `.claude/rules/development-rules.md` under "Authentication: User Tokens vs M2M Tokens".
+Full rule plus the rationale (audit attribution, per-user authorization, secret scope) lives in `.claude/rules/server-rules.md` under "Authentication: User Tokens vs M2M Tokens".
 
 ## Do I need an upstream backend change first?
 
