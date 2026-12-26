@@ -25,7 +25,8 @@ import type { EventCompanyCodesOffer, EventWorkspace, EventWorkspaceStatus } fro
 
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
- * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page.
+ * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page. The one
+ * exception: after a 404, an event only the event service knows (#7791) shows its ID and its company codes.
  */
 @Component({
   selector: 'lfx-event-workspace-page',
@@ -117,5 +118,10 @@ export class EventWorkspacePageComponent {
         this.workspace.set(workspace);
         this.status.set('ready');
       });
+  }
+
+  /** A failed re-read, after a code was issued, hides only the panel: the page does not turn into "unavailable". */
+  protected onCodesOffer(offer: EventCompanyCodesOffer): void {
+    this.codesOffer.update((current) => (current === 'unlisted' ? current : offer));
   }
 }

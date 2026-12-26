@@ -99,7 +99,11 @@ describe('EventWorkspacePageComponent', () => {
   let getCompanyCodes: ReturnType<typeof vi.fn>;
   let el: HTMLElement;
 
-  async function render(result: EventWorkspace | Error | HttpErrorResponse, foundation: { slug: string } | null = { slug: 'acme' }, eventId = 'evt-27'): Promise<void> {
+  async function render(
+    result: EventWorkspace | Error | HttpErrorResponse,
+    foundation: { slug: string } | null = { slug: 'acme' },
+    eventId = 'evt-27'
+  ): Promise<void> {
     getEventWorkspace = vi.fn().mockReturnValue(result instanceof Error || result instanceof HttpErrorResponse ? throwError(() => result) : of(result));
 
     await TestBed.configureTestingModule({

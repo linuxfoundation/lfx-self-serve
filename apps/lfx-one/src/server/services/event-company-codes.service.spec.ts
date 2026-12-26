@@ -122,6 +122,12 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest.mock.calls[0]?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'evt 1' });
     });
 
+    it('looks for the ID as an event ID and as a page slug', async () => {
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await service.list(req, query);
+      expect(warehouse.execute).toHaveBeenCalledWith(expect.stringContaining('LIKE ?'), ['evt 1', '%/evt 1']);
+    });
+
     it('does not ask the event service when the warehouse cannot be read', async () => {
       warehouse.execute.mockRejectedValue(new Error('down'));
       await expect(service.list(req, query)).rejects.toThrow('down');

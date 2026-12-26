@@ -118,13 +118,20 @@ export class EventCompanyCodesService {
 
   /**
    * An event the event service is configured for and the warehouse has no row for (#7791). A row means the event is
-   * another foundation's, and stays a 404. The service gives no name, slug or date for an ID, so the ID stands for the
+   * another foundation's, and stays a 404. So does an ID that is some event's page slug: the service can be keyed by a
+   * slug too, which would skip every check the listed path makes. The service gives no name, slug or date for an ID, so the ID stands for the
    * name and the slug. Without a row there is no foundation to check: who may see or issue is the service's answer.
    */
   private async unlistedEvent(req: Request, eventId: string): Promise<EventCompanyCodeEvent> {
-    const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>('SELECT EVENT_ID FROM ANALYTICS.SILVER_DIM.EVENTS WHERE EVENT_ID = ? LIMIT 1', [
-      eventId,
-    ]);
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
+      `
+      SELECT EVENT_ID
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_ID = ? OR RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+      LIMIT 1
+    `,
+      [eventId, `%/${eventId}`]
+    );
     if (rows.length > 0) {
       throw this.notFound(req, eventId, 'not in the foundation');
     }
