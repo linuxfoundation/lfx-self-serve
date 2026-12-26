@@ -107,12 +107,31 @@ describe('OrganizationSearchComponent', () => {
     fixture.componentInstance.switchToManualMode();
     fixture.detectChanges();
     await fixture.whenStable();
+    // The manual company-name field is the mandatory one while the search box is gone.
+    expect(fixture.nativeElement.querySelector('input').getAttribute('aria-required')).toBe('true');
     fixture.componentInstance.switchToSearchMode();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(searchInput().getAttribute('aria-required')).toBe('true');
+  });
+
+  it('marks only the company name in manual mode, or the website when there is no name field', async () => {
+    form.addControl('website', new FormControl(''));
+    fixture.componentRef.setInput('domainControl', 'website');
+    fixture.componentRef.setInput('required', true);
+    fixture.componentInstance.switchToManualMode();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const marks = () =>
+      Array.from(fixture.nativeElement.querySelectorAll('input') as NodeListOf<HTMLInputElement>, (input) => input.getAttribute('aria-required'));
+    expect(marks()).toEqual(['true', null]);
+
+    fixture.componentRef.setInput('nameControl', undefined);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(marks()).toEqual(['true']);
   });
 
   it('still invalidates the stale resolved id once the user types past the selection', async () => {

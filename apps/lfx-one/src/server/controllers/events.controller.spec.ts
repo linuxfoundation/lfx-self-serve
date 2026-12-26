@@ -26,6 +26,7 @@ const {
   generateVisaLetter,
   resolveEventRegistrant,
   listWorkspaceEventIds,
+  foundationRows,
   isFlagEnabled,
   getPersonas,
   getDashboardAccessReason,
@@ -52,6 +53,7 @@ const {
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
   listWorkspaceEventIds: vi.fn(),
+  foundationRows: vi.fn(),
   isFlagEnabled: vi.fn(),
   getPersonas: vi.fn(),
   getDashboardAccessReason: vi.fn(),
@@ -107,6 +109,11 @@ vi.mock('../services/persona-detection.service', () => ({
 vi.mock('../services/event-workspace.service', () => ({
   EventWorkspaceService: class {
     public listWorkspaceEventIds = listWorkspaceEventIds;
+  },
+}));
+vi.mock('../services/event-service-events.service', () => ({
+  EventServiceEventsService: class {
+    public foundationRows = foundationRows;
   },
 }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
@@ -819,5 +826,47 @@ describe('EventsController recommended events affiliation failure', () => {
     expect(next).toHaveBeenCalledWith(failure);
     expect(getRecommendedEvents).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+describe('EventsController.getEvents event-service rows (#7626)', () => {
+  const controller = new EventsController();
+  const query = { foundationSlug: 'acme', projectName: 'Acme', isPast: 'false' };
+
+  async function run(extra: Record<string, unknown> = {}): Promise<{ data: { id: string; hasWorkspace: boolean }[]; total: number }> {
+    const res = buildRes();
+    await controller.getEvents(buildReq({ ...query, ...extra }), res, vi.fn());
+    return (res.json as Mock).mock.calls[0]?.[0];
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvents.mockResolvedValue({ data: [{ id: 'w1' }], total: 1, pageSize: 10, offset: 0 });
+    listWorkspaceEventIds.mockResolvedValue(new Set());
+    getPersonas.mockResolvedValue({});
+    getDashboardAccessReason.mockResolvedValue('staff');
+    isFlagEnabled.mockResolvedValue(true);
+    foundationRows.mockResolvedValue([{ id: 's1', servedOnly: true, hasWorkspace: false }]);
+  });
+
+  it('puts them on the first page with the workspace, and leaves the total alone', async () => {
+    const body = await run();
+    expect(body.data.map((row) => [row.id, row.hasWorkspace])).toEqual([
+      ['s1', true],
+      ['w1', false],
+    ]);
+    expect(body.total).toBe(1);
+  });
+
+  it('does not call the event service with the company codes flag off', async () => {
+    isFlagEnabled.mockImplementation(async (_req: unknown, flag: string) => flag !== 'event-company-codes');
+    const body = await run();
+    expect(foundationRows).not.toHaveBeenCalled();
+    expect(body.data.map((row) => row.id)).toEqual(['w1']);
+  });
+
+  it.each([{ offset: '10' }, { status: 'Active' }, { eventId: 'w1' }])('adds none for %j', async (extra) => {
+    await run(extra);
+    expect(foundationRows).not.toHaveBeenCalled();
   });
 });

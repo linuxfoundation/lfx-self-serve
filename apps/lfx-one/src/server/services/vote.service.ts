@@ -251,11 +251,12 @@ export class VoteService {
    * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
-   * Multi-group lists (#6971) send one `filters_or=committee_name:<name>` clause per group (up to
-   * `VOTE_GROUP_FILTER_MAX`); the query service ORs those clauses and ANDs them with every other
-   * filter, so status and Voting Type stripping still apply. `filters_or` must be one clause or a list
-   * of nonblank `field:value` clauses: an object-shaped value (bracketed keys such as `filters_or[a]=`)
-   * is a 400 rather than an `[object Object]` term upstream.
+   * Multi-group lists (#6971) send one `filters_or=committee_name:<name>` clause per group; the query
+   * service ORs those clauses and ANDs them with every other filter, so status and Voting Type
+   * stripping still apply. `filters_or` must be one clause or a list of nonblank `field:value` clauses:
+   * an object-shaped value (bracketed keys such as `filters_or[a]=`) is a 400 rather than an
+   * `[object Object]` term upstream. The votes page selects at most `VOTE_GROUP_FILTER_MAX` groups, but
+   * this endpoint checks only the clause format, not the number of clauses.
    */
   public async getVotes(req: Request, query: Record<string, unknown> = {}, options: { includeProject?: boolean } = {}): Promise<VoteListResponse> {
     const { includeProject = true } = options;
@@ -1915,7 +1916,9 @@ export class VoteService {
   /**
    * Rejects a pass-through clause list that is neither one clause nor a list of nonblank `field:value`
    * clauses (#6971). Express parses bracketed keys (`filters_or[a]=`) as an object, and the upstream
-   * client would serialize that as `[object Object]`, so it must fail loudly instead.
+   * client would serialize that as `[object Object]`, so it must fail loudly instead. Only the format is
+   * checked: the number of clauses is not limited here, although the votes page selects at most
+   * `VOTE_GROUP_FILTER_MAX` groups.
    */
   private assertFilterClauseList(query: Record<string, unknown>, key: 'filters_or', operation: string): void {
     const value = query[key];

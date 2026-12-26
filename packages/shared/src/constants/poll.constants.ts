@@ -34,14 +34,22 @@ export const VOTE_LABEL = {
 export const VOTES_PAGE_WALK_LIMIT = 10;
 
 /**
- * Most distinct groups one votes list, count or status-counts request may filter by (#6971)
- * @description Express (4.22.2+, `qs` `arrayLimit: 1000`) parses repeated `group` keys as an array, so a
- * 21st group is a 400 from this cap; an object-shaped `group` (bracketed keys such as `group[a]=`) is
- * rejected as malformed rather than scoping wrongly.
+ * Most distinct groups the votes page may select, and one summary or status-counts request may filter by (#6971)
+ * @description Express (4.22.2+, `qs` `arrayLimit: 1000`) parses repeated `group` keys as an array of up to
+ * 1000 values, so the parser sets no useful limit and this cap is what makes a 21st group a 400. It still
+ * applies because each group adds a `filters_or` clause to the upstream query-service URL, and the votes
+ * toolbar stops at the same number. An object-shaped `group` (bracketed keys such as `group[a]=`) is rejected
+ * as malformed rather than scoping wrongly. `GET /api/votes` and `GET /api/votes/count` take `filters_or`
+ * clauses instead of `group` and do not limit how many.
  */
 export const VOTE_GROUP_FILTER_MAX = 20;
 
-/** Most repeated `closed_vote_uid` reconciliation IDs one status-counts request may carry; more is a 400. */
+/**
+ * Most repeated `closed_vote_uid` reconciliation IDs one status-counts request may carry; more is a 400
+ * @description The query parser would accept up to 1000, so this cap is the only limit. It can stay small because
+ * the IDs only confirm that just-closed votes have reached the index and never change the totals. The votes
+ * dashboard shares it and skips the counts request while it tracks more closes than this.
+ */
 export const VOTE_STATUS_COUNT_TRACK_MAX = 20;
 
 /** Status tabs of the redesigned Me lens votes list (#6219), in order; the first is the default. */

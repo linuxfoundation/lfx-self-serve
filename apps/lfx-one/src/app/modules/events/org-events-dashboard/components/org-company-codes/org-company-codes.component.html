@@ -71,6 +71,15 @@
                             [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
                             data-testid="org-company-codes-copy-link"
                             (onClick)="copy(row, 'link')" />
+                          <lfx-button
+                            label="Register with this code"
+                            size="small"
+                            [loading]="busy()?.uid === row.uid && busy()?.kind === 'register'"
+                            [disabled]="!!busy()"
+                            [ariaLabel]="'Register with this code for ' + row.eventName"
+                            [ariaDescribedBy]="failure()?.uid === row.uid ? 'org-company-code-error-' + row.uid : undefined"
+                            data-testid="org-company-codes-register"
+                            (onClick)="register(row)" />
                         }
                       </div>
                     } @else {

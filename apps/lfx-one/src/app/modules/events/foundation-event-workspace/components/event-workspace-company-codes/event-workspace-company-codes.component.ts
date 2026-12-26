@@ -13,7 +13,13 @@ import { catchError, of, startWith, Subject, switchMap, take, tap } from 'rxjs';
 import { CompanyCodeDialogComponent } from '../company-code-dialog/company-code-dialog.component';
 import { EventWorkspacePanelComponent } from '../event-workspace-panel/event-workspace-panel.component';
 
-import type { CompanyCodeDialogData, EventCompanyCodeList, EventCompanyCodeRow, EventCompanyCodesOffer } from '@lfx-one/shared/interfaces';
+import type {
+  CompanyCodeDialogData,
+  EventCompanyCodeList,
+  EventCompanyCodeRow,
+  EventCompanyCodesOffer,
+  EventServiceEventSummary,
+} from '@lfx-one/shared/interfaces';
 
 /**
  * The workspace's "Company codes" panel (#7720). It renders only after the list answers: a 404 (flag or switch off),
@@ -35,6 +41,11 @@ export class EventWorkspaceCompanyCodesComponent {
 
   /** Told after each read of the list, so the page knows whether the event is one only the event service knows (#7791). */
   public readonly offer = output<EventCompanyCodesOffer>();
+  /** The event service's details, when a read carries them: the heading of an unlisted event (#7626). */
+  public readonly details = output<EventServiceEventSummary>();
+
+  /** The default expiry of a new code. */
+  private readonly eventEndDate = signal<string | undefined>(undefined);
 
   /** Null until the list answers, and after any error: the panel is then not shown. */
   private readonly listed = signal<EventCompanyCodeRow[] | null>(null);
@@ -55,6 +66,7 @@ export class EventWorkspaceCompanyCodesComponent {
         tap(() => {
           this.listed.set(null);
           this.issuedHere.set([]);
+          this.eventEndDate.set(undefined);
         }),
         switchMap(({ slug, eventId }) =>
           this.reload$.pipe(
@@ -74,12 +86,16 @@ export class EventWorkspaceCompanyCodesComponent {
       )
       .subscribe((list) => {
         this.listed.set(list?.codes ?? null);
+        if (list?.event) {
+          this.eventEndDate.set(list.event.endDate);
+          this.details.emit(list.event);
+        }
         this.offer.emit(this.offerOf(list));
       });
   }
 
   protected issue(): void {
-    const data: CompanyCodeDialogData = { foundationSlug: this.foundationSlug(), eventId: this.eventId() };
+    const data: CompanyCodeDialogData = { foundationSlug: this.foundationSlug(), eventId: this.eventId(), eventEndDate: this.eventEndDate() };
     const ref = this.dialogService.open(CompanyCodeDialogComponent, {
       header: 'Issue a company code',
       width: '32rem',

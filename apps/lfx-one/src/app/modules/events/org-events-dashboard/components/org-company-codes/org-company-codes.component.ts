@@ -47,7 +47,7 @@ export class OrgCompanyCodesComponent {
 
   protected readonly state = signal<OrgCompanyCodesState>({ status: 'hidden' });
   /** The row and button whose code is being fetched. One at a time. */
-  protected readonly busy = signal<{ uid: string; kind: OrgCompanyCodeCopyKind } | null>(null);
+  protected readonly busy = signal<{ uid: string; kind: OrgCompanyCodeCopyKind | 'register' } | null>(null);
   protected readonly copied = signal<{ uid: string; kind: OrgCompanyCodeCopyKind } | null>(null);
   protected readonly failure = signal<{ uid: string; message: string; manual?: string } | null>(null);
   private readonly retry$ = new Subject<void>();
@@ -90,6 +90,25 @@ export class OrgCompanyCodesComponent {
         takeUntilDestroyed()
       )
       .subscribe((state) => this.state.set(state));
+  }
+
+  /** A full page load, so the app takes `?code=` out of the address before anything records it. The code is in no link on this page. */
+  protected async register(row: OrgCompanyCodeRow): Promise<void> {
+    if (!isPlatformBrowser(this.platformId) || this.busy()) return;
+    const orgUid = this.orgUid();
+    this.clear();
+    const generation = this.generation;
+    this.busy.set({ uid: row.uid, kind: 'register' });
+    try {
+      const { code } = await firstValueFrom(this.eventsService.getOrgCompanyCode(orgUid, row.uid));
+      if (generation !== this.generation) return;
+      this.busy.set(null);
+      this.navigate(this.textFor(row, 'link', code));
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.busy.set(null);
+      this.failure.set({ uid: row.uid, message: this.revealMessage(error) });
+    }
   }
 
   protected selectAll(event: FocusEvent): void {
@@ -141,6 +160,10 @@ export class OrgCompanyCodesComponent {
     } else {
       this.failure.set({ uid: row.uid, message: ORG_COMPANY_CODE_COPY_FAILED_MESSAGE, manual: value });
     }
+  }
+
+  private navigate(url: string): void {
+    window.location.assign(url);
   }
 
   private textFor(row: OrgCompanyCodeRow, kind: OrgCompanyCodeCopyKind, code: string): string {

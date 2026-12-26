@@ -18,7 +18,17 @@
     }
     @case ('unlisted') {
       <header data-testid="event-workspace-header">
-        <h1 class="m-0 break-all text-2xl font-semibold text-gray-900" data-testid="event-workspace-name">{{ eventId() }}</h1>
+        <h1 class="m-0 break-words text-2xl font-semibold text-gray-900" data-testid="event-workspace-name">{{ unlistedEvent()?.name ?? eventId() }}</h1>
+        @if (unlistedDateLabel() || unlistedEvent()?.location) {
+          <p class="m-0 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+            @if (unlistedDateLabel()) {
+              <span data-testid="event-workspace-date">{{ unlistedDateLabel() }}</span>
+            }
+            @if (unlistedEvent()?.location; as place) {
+              <span data-testid="event-workspace-place">{{ place }}</span>
+            }
+          </p>
+        }
       </header>
     }
     @default {
@@ -116,6 +126,7 @@
       [class.hidden]="view() !== 'unlisted'"
       [foundationSlug]="foundationSlug()"
       [eventId]="eventId()"
-      (offer)="onCodesOffer($event)" />
+      (offer)="onCodesOffer($event)"
+      (details)="onCodesDetails($event)" />
   }
 </div>

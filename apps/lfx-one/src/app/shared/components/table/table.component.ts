@@ -47,6 +47,8 @@ export class TableComponent implements AfterContentInit {
 
   // Core data properties
   public readonly value = input<any[]>([]);
+  /** Rows kept above `value` in their own body, outside sorting and the `rows` a paginator renders. */
+  public readonly frozenValue = input<any[] | undefined>(undefined);
   public readonly columns = input<any[]>([]);
   public readonly dataKey = input<string>('');
   /** PrimeNG row identity; a caller whose row objects are rebuilt on edit passes one so row DOM (and input focus) survives. */
