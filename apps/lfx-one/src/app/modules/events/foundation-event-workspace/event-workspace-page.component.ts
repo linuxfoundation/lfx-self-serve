@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
-import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE, EVENT_WORKSPACE_NOT_LISTED_CODE } from '@lfx-one/shared/constants';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -20,11 +21,12 @@ import { EventWorkspacePacingComponent } from './components/event-workspace-paci
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
 import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
 
-import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
+import type { EventCompanyCodesOffer, EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
 
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
- * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page.
+ * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page. The one
+ * exception: for an ID the foundation does not list, an event only the event service knows (#7791) shows its ID and its company codes.
  */
 @Component({
   selector: 'lfx-event-workspace-page',
@@ -51,9 +53,18 @@ export class EventWorkspacePageComponent {
 
   protected readonly status = signal<EventWorkspaceStatus>('loading');
   protected readonly workspace = signal<EventWorkspace | null>(null);
+  /** The foundation does not list the event: it may be one only the event service knows (#7791), so company codes are asked. */
+  protected readonly notListed = signal(false);
+  protected readonly codesOffer = signal<EventCompanyCodesOffer | null>(null);
+  /** `unlisted` shows the event's ID and its company codes, the only things known about such an event. */
+  protected readonly view = computed(() => {
+    if (this.status() !== 'unavailable' || !this.notListed()) return this.status();
+    if (this.codesOffer() === null) return 'loading';
+    return this.codesOffer() === 'unlisted' ? 'unlisted' : 'unavailable';
+  });
   protected readonly companyFloorNote = EVENT_WORKSPACE_COMPANY_FLOOR_NOTE;
 
-  private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
+  protected readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
   protected readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
 
   private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
@@ -86,10 +97,16 @@ export class EventWorkspacePageComponent {
       .pipe(
         filter(({ slug, eventId }) => slug !== '' && eventId !== ''),
         distinctUntilChanged((a, b) => a.slug === b.slug && a.eventId === b.eventId),
-        tap(() => this.status.set('loading')),
+        tap(() => {
+          this.status.set('loading');
+          this.notListed.set(false);
+          this.codesOffer.set(null);
+        }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
-            catchError(() => {
+            catchError((error: HttpErrorResponse) => {
+              // Not any 404: with the workspace flag off the page stays off, whatever company codes would answer.
+              this.notListed.set(error.status === 404 && error.error?.code === EVENT_WORKSPACE_NOT_LISTED_CODE);
               this.status.set('unavailable');
               return of(null);
             })
@@ -102,5 +119,10 @@ export class EventWorkspacePageComponent {
         this.workspace.set(workspace);
         this.status.set('ready');
       });
+  }
+
+  /** A failed re-read, after a code was issued, hides only the panel: the page does not turn into "unavailable". */
+  protected onCodesOffer(offer: EventCompanyCodesOffer): void {
+    this.codesOffer.update((current) => (current === 'unlisted' ? current : offer));
   }
 }

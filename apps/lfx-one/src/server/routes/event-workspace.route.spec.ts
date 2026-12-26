@@ -171,7 +171,7 @@ describe('/api/foundations/:foundationSlug/events/:eventId/company-codes (#7720)
   };
 
   beforeEach(() => {
-    listCompanyCodes.mockResolvedValue([]);
+    listCompanyCodes.mockResolvedValue({ codes: [] });
   });
 
   it.each(['GET', 'POST'] as const)('answers %s with 404 without the flag, before the access guard', async (method) => {

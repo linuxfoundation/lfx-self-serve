@@ -41,7 +41,7 @@ export class EventCompanyCodesController {
     const operation = 'list_event_company_codes';
     const startTime = logger.startOperation(req, operation);
     try {
-      const body: EventCompanyCodeList = { codes: await this.service.list(req, this.query(req, operation)) };
+      const body: EventCompanyCodeList = await this.service.list(req, this.query(req, operation));
       res.json(body);
       logger.success(req, operation, startTime, { count: body.codes.length });
     } catch (error) {

@@ -5,6 +5,7 @@ import { EVENT_COMPANY_CODE_MAX_NAME_LENGTH, EVENT_SERVICE_REGISTRATION_SERVICE,
 import type {
   EventCompanyCodeEvent,
   EventCompanyCodeIssued,
+  EventCompanyCodeList,
   EventCompanyCodeRequest,
   EventCompanyCodeRow,
   EventServiceCompanyCode,
@@ -30,15 +31,16 @@ import { SnowflakeService } from './snowflake.service';
 export class EventCompanyCodesService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
-    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver(),
+    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed' | 'servesEventUid'> = new EventUidResolver(),
     private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue'> = new HealthMetricsEventsService(),
     private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance()
   ) {}
 
-  public async list(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeRow[]> {
+  public async list(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeList> {
     const event = await this.event(req, query);
     const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'GET');
-    return (answer?.codes ?? []).map((code) => this.toRow(code));
+    const codes = (answer?.codes ?? []).map((code) => this.toRow(code));
+    return event.unlisted ? { codes, unlisted: true } : { codes };
   }
 
   public async create(req: Request, query: EventWorkspaceQuery, idempotencyKey: string, input: EventCompanyCodeRequest): Promise<EventCompanyCodeIssued> {
@@ -80,13 +82,14 @@ export class EventCompanyCodesService {
   /**
    * The server's own record of the event: in the path foundation's event list (the check the workspace makes), still
    * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
-   * past event is refused, and so is a slug that another event still ahead also has.
+   * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
+   * for is the exception, see {@link unlistedEvent}.
    */
   private async event(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
     const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
     const event = revenue.events.find((candidate) => candidate.eventId === eventId);
     if (!event) {
-      throw this.notFound(req, eventId, 'not in the foundation');
+      return this.unlistedEvent(req, eventId);
     }
     if (event.isPastEvent) {
       throw this.notFound(req, eventId, 'past event');
@@ -111,6 +114,32 @@ export class EventCompanyCodesService {
       throw this.notFound(req, eventId, 'page slug resolves to another event');
     }
     return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+  }
+
+  /**
+   * An event the event service is configured for and the warehouse has no row for (#7791). A row means the event is
+   * another foundation's, and stays a 404. So does an ID that is some event's page slug: the service can be keyed by a
+   * slug too, which would skip every check the listed path makes. The service gives no name, slug or date for an ID, so the ID stands for the
+   * name and the slug. Without a row there is no foundation to check: who may see or issue is the service's answer.
+   */
+  private async unlistedEvent(req: Request, eventId: string): Promise<EventCompanyCodeEvent> {
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
+      `
+      SELECT EVENT_ID
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_ID = ?
+        OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) = LOWER(?)
+      LIMIT 1
+    `,
+      [eventId, eventId]
+    );
+    if (rows.length > 0) {
+      throw this.notFound(req, eventId, 'not in the foundation');
+    }
+    if (!(await this.resolver.servesEventUid(req, eventId))) {
+      throw this.notFound(req, eventId, 'not in the warehouse or the event service');
+    }
+    return { eventUid: eventId, slug: eventId, name: eventId, unlisted: true };
   }
 
   /** The event service knows one event per slug, so a second edition still ahead could be given this one's codes. */

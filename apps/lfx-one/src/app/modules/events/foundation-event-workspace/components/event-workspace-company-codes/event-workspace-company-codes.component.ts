@@ -3,17 +3,17 @@
 
 import { CurrencyPipe, DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { EventsService } from '@services/events.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, map, of, startWith, Subject, switchMap, take, tap } from 'rxjs';
+import { catchError, of, startWith, Subject, switchMap, take, tap } from 'rxjs';
 
 import { CompanyCodeDialogComponent } from '../company-code-dialog/company-code-dialog.component';
 import { EventWorkspacePanelComponent } from '../event-workspace-panel/event-workspace-panel.component';
 
-import type { CompanyCodeDialogData, EventCompanyCodeRow } from '@lfx-one/shared/interfaces';
+import type { CompanyCodeDialogData, EventCompanyCodeList, EventCompanyCodeRow, EventCompanyCodesOffer } from '@lfx-one/shared/interfaces';
 
 /**
  * The workspace's "Company codes" panel (#7720). It renders only after the list answers: a 404 (flag or switch off),
@@ -33,6 +33,9 @@ export class EventWorkspaceCompanyCodesComponent {
   public readonly foundationSlug = input.required<string>();
   public readonly eventId = input.required<string>();
 
+  /** Told after each read of the list, so the page knows whether the event is one only the event service knows (#7791). */
+  public readonly offer = output<EventCompanyCodesOffer>();
+
   /** Null until the list answers, and after any error: the panel is then not shown. */
   protected readonly codes = signal<EventCompanyCodeRow[] | null>(null);
   private readonly reload$ = new Subject<void>();
@@ -48,7 +51,6 @@ export class EventWorkspaceCompanyCodesComponent {
             startWith(undefined),
             switchMap(() =>
               this.eventsService.getCompanyCodes(slug, eventId).pipe(
-                map((list) => list.codes),
                 catchError((error: HttpErrorResponse) => {
                   // Fail closed (#7720): any answer but 2xx hides the panel. A refusal is expected; an outage is worth a line.
                   if (error.status !== 403 && error.status !== 404) console.error('Company codes could not be read', error.status);
@@ -60,7 +62,10 @@ export class EventWorkspaceCompanyCodesComponent {
         ),
         takeUntilDestroyed()
       )
-      .subscribe((codes) => this.codes.set(codes));
+      .subscribe((list) => {
+        this.codes.set(list?.codes ?? null);
+        this.offer.emit(this.offerOf(list));
+      });
   }
 
   protected issue(): void {
@@ -78,5 +83,10 @@ export class EventWorkspaceCompanyCodesComponent {
     });
     // Read again however it closed: a code may exist even when the answer to its creation was lost.
     ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.reload$.next());
+  }
+
+  private offerOf(list: EventCompanyCodeList | null): EventCompanyCodesOffer {
+    if (!list) return 'none';
+    return list.unlisted ? 'unlisted' : 'listed';
   }
 }

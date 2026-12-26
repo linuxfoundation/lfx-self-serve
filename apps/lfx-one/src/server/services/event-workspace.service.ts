@@ -18,6 +18,8 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
+import { EVENT_WORKSPACE_NOT_LISTED_CODE } from '@lfx-one/shared/constants';
+
 import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-event-status.utils';
 import { ResourceNotFoundError } from '../errors';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
@@ -63,6 +65,7 @@ export class EventWorkspaceService {
     const revenueEvent = revenue.events.find((event) => event.eventId === eventId);
     if (!revenueEvent) {
       throw new ResourceNotFoundError('Event', eventId, {
+        code: EVENT_WORKSPACE_NOT_LISTED_CODE,
         operation: 'get_event_workspace',
         service: 'event_workspace',
         path: `/foundations/${foundationSlug}/events/${eventId}/workspace`,

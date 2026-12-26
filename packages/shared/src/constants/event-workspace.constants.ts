@@ -6,6 +6,9 @@ import type { EventWorkspaceBlockReason } from '../interfaces/event-workspace.in
 /** Warehouse event ids are short opaque strings (some are numeric-looking, e.g. `-5`), never user text. */
 export const EVENT_WORKSPACE_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** The workspace read's 404 code for an ID outside the foundation's event list, which a flag-off 404 does not carry. */
+export const EVENT_WORKSPACE_NOT_LISTED_CODE = 'EVENT_NOT_LISTED';
+
 /** Shown on the page for blocks the data layer cannot fill yet. */
 export const EVENT_WORKSPACE_REASON_COPY: Record<EventWorkspaceBlockReason, string> = {
   'not-available-in-data-layer': 'This number is not available per event in the data layer yet.',
