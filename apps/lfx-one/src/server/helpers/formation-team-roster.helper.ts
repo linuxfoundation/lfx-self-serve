@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ACCESS_CHECK_BATCH_SIZE, FORMATION_TEAM_NAME, FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import {
+  ACCESS_CHECK_BATCH_SIZE,
+  FORMATION_TEAM_NAME,
+  FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS,
+  FORMATION_TEAM_ROSTER_MAX_USERNAME_LENGTH,
+} from '@lfx-one/shared/constants';
 import { NatsSubjects } from '@lfx-one/shared/enums';
 import type { CommitteeMember } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -31,11 +36,15 @@ export async function markFormationTeamManagers(
 
   // The request timeout does not cover connecting, so the budget races both rounds; an unreachable NATS never holds up the roster.
   let timer: NodeJS.Timeout | undefined;
+  const expired = new AbortController();
   const budget = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Formation team check timed out')), FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      expired.abort();
+      reject(new Error('Formation team check timed out'));
+    }, FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS);
   });
   try {
-    const managers = await Promise.race([findManagers(natsService, committeeUid, usernames), budget]);
+    const managers = await Promise.race([findManagers(natsService, committeeUid, usernames, expired.signal), budget]);
     return members.map((member) => (managers.has(toPrincipal(member) ?? '') ? { ...member, inherited_manager: true } : member));
   } catch (error) {
     logger.warning(req, 'mark_formation_team_managers', 'Formation team check failed; roster left unmarked', { committee_uid: committeeUid, err: error });
@@ -46,15 +55,17 @@ export async function markFormationTeamManagers(
 }
 
 /** The users on the formation team who can manage this group. */
-async function findManagers(natsService: NatsService, committeeUid: string, usernames: string[]): Promise<Set<string>> {
+async function findManagers(natsService: NatsService, committeeUid: string, usernames: string[], expired: AbortSignal): Promise<Set<string>> {
   const onTeam = await passingChecks(natsService, usernames, (user) => `team:${FORMATION_TEAM_NAME}#member@user:${user}`);
+  // The caller has already given up, so don't send the second round.
+  if (expired.aborted) return new Set();
   return new Set(await passingChecks(natsService, onTeam, (user) => `committee:${committeeUid}#writer@user:${user}`));
 }
 
 /** The member's OpenFGA user id; `null` for none, or one with whitespace, which would fail the whole batch. */
 function toPrincipal(member: CommitteeMember): string | null {
   const username = member.username ? stripAuthPrefix(member.username) : '';
-  return username && username.length <= 256 && !/\s/.test(username) ? username : null;
+  return username && username.length <= FORMATION_TEAM_ROSTER_MAX_USERNAME_LENGTH && !/\s/.test(username) ? username : null;
 }
 
 /** The users whose check line comes back `true`. Replies are unordered, so lines are matched by their text. */

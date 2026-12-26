@@ -94,6 +94,9 @@ export const ACCESS_CHECK_BATCH_SIZE = 100;
 /** Overall budget (ms), connection included, for the best-effort formation team check on a group roster read (#7742). */
 export const FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS = 2000;
 
+/** Longest roster username sent to the formation team check; anything longer is not a real account name. */
+export const FORMATION_TEAM_ROSTER_MAX_USERNAME_LENGTH = 256;
+
 /**
  * Ceiling (ms) for the browser's organization-search typeahead request (`GET /api/organizations/search`).
  * @description PrimeNG's autocomplete only clears its own internal loading spinner when the bound

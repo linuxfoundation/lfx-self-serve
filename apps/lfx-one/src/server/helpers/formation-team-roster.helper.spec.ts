@@ -77,6 +77,21 @@ describe('markFormationTeamManagers (#7742)', () => {
     vi.useRealTimers();
   });
 
+  it('sends no second round once the budget has passed', async () => {
+    vi.useFakeTimers();
+    let reply: () => void = () => {};
+    request.mockReturnValueOnce(new Promise((resolve) => (reply = () => resolve({ data: encoder.encode(`${onTeam('team-one')}\ttrue`) }))));
+
+    const result = markFormationTeamManagers(req, nats, COMMITTEE_UID, [member('team-one')]);
+    await vi.advanceTimersByTimeAsync(2000);
+    await result;
+    reply();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it.each([
     ['the request fails', () => request.mockRejectedValueOnce(new Error('timeout'))],
     ['the reply is an error', () => request.mockResolvedValueOnce({ data: encoder.encode('failed to extract check requests') })],
