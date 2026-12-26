@@ -55,6 +55,17 @@ describe('decorateMyFormationRow', () => {
     expect(JSON.stringify(decorated)).not.toMatch(/checklist|progress|blocking/i);
   });
 
+  it('marks a passed launch Overdue for an Engaged project only (#7739)', () => {
+    const passed = '2098-12-01';
+
+    expect(decorateMyFormationRow(row({ announcement_date: passed }), now)).toMatchObject({ launchRelativeLabel: 'Overdue', launchOverdue: true });
+    expect(decorateMyFormationRow(row({ stage: 'exploratory', announcement_date: passed }), now)).toMatchObject({
+      launchLabel: 'Dec 1, 2098',
+      launchRelativeLabel: '',
+      launchOverdue: false,
+    });
+  });
+
   it('labels a prospect project "Draft"', () => {
     expect(decorateMyFormationRow(row({ stage: 'prospect' }), now).stageLabel).toBe('Draft');
   });

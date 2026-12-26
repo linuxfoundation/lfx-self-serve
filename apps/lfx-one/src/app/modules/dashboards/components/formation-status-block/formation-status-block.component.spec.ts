@@ -44,6 +44,7 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     date?: string | null;
     dateReadable?: boolean;
     dateError?: boolean;
+    stage?: string;
   }): Promise<void> => {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -53,7 +54,7 @@ describe('FormationStatusBlockComponent (#7083)', () => {
         {
           provide: ProjectContextService,
           useValue: {
-            activeProject: signal({ uid: 'p1', slug: 'p', name: 'Project', stage: 'Formation - Engaged' }),
+            activeProject: signal({ uid: 'p1', slug: 'p', name: 'Project', stage: opts.stage ?? 'Formation - Engaged' }),
             activeProjectAnnouncementDate: signal(opts.date ?? null),
             activeProjectAnnouncementDateLoading: signal(false),
             activeProjectAnnouncementDateReadable: signal(opts.dateReadable ?? false),
@@ -180,6 +181,17 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     await render({ summaryReadable: true });
     expect(q('formation-status-block-lead-loading')).toBeNull();
     expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+  });
+
+  it('marks a passed launch Overdue for an Engaged project only (#7739)', async () => {
+    const launchText = (): string => q('formation-status-block-launch')?.textContent ?? '';
+
+    await render({ date: '2020-01-15T00:00:00Z', dateReadable: true });
+    expect(launchText()).toContain('Overdue');
+
+    await render({ date: '2020-01-15T00:00:00Z', dateReadable: true, stage: 'Formation - Exploratory' });
+    expect(launchText()).toContain('Jan 15, 2020');
+    expect(launchText()).not.toContain('Overdue');
   });
 
   it('never shows the slot or a skeleton to a viewer who cannot read the summary', async () => {
