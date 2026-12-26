@@ -204,12 +204,15 @@
     } @else if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
       <div class="flex flex-col gap-3" data-testid="add-member-names">
         <p class="text-xs text-gray-500">
-          Review each person's first and last name before adding them. Names from search or a meeting are filled in when available.
+          Review each person's first and last name before adding them. Names from search, a meeting or LFX records are filled in when available.
         </p>
         @for (nameForm of memberNamesForm.controls; track nameForm; let index = $index) {
           <!-- data-dd-privacy="mask": the legend email and the prefilled first/last names are member identity; keep them out of Session Replay. -->
           <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-dd-privacy="mask" data-testid="add-member-name-row">
             <legend class="break-all px-1 text-sm font-medium text-gray-700">{{ nameForm.controls.email.value }}</legend>
+            @if (nameSourceLabels()[nameForm.controls.email.value]; as sourceLabel) {
+              <span class="text-xs text-gray-500" data-testid="add-member-name-source">{{ sourceLabel }}</span>
+            }
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="flex flex-col gap-1">
                 <label [for]="'add-member-first-name-' + index" class="text-sm font-medium text-gray-700">First name <span aria-hidden="true">*</span></label>
