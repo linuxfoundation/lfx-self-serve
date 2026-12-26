@@ -14,6 +14,9 @@ export const MEMBER_IMPORT_MAX_RECORDS = 500;
 /** Most addresses Add Member adds one request each; a longer list goes to the Import members preview (#7154). */
 export const ADD_MEMBER_DIRECT_ADD_MAX_EMAILS = 5;
 
+/** How long the Add Member email box must be still before the names of its addresses are looked up (#7799). */
+export const ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS = 500;
+
 /** The two ways the Import members dialog takes its rows. */
 export const MEMBER_IMPORT_INPUT_TABS = [
   { value: 'csv', label: 'Upload CSV' },

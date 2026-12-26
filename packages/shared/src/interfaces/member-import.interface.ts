@@ -97,6 +97,9 @@ export type MemberImportNameColumn = 'first_name' | 'last_name';
 /** Controls of one pasted row's inline name inputs. */
 export type MemberImportNameControls = Record<MemberImportNameColumn, FormControl<string>>;
 
+/** Controls of one person's row in Add Member's names form. */
+export type AddMemberNameControls = Record<'email' | MemberImportNameColumn, FormControl<string>>;
+
 /** One data record from the CSV, with its logical source row number (the first CSV record is row 1). */
 export interface MemberImportRecord {
   rowNumber: number;

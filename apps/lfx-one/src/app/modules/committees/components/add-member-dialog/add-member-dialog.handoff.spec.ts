@@ -14,6 +14,7 @@ import { CommitteeMemberImportService } from '@app/shared/services/committee-mem
 import { CommitteeService } from '@app/shared/services/committee.service';
 import { MeetingService } from '@app/shared/services/meeting.service';
 import { SearchService } from '@app/shared/services/search.service';
+import { UserService } from '@app/shared/services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject } from 'rxjs';
@@ -50,6 +51,7 @@ describe('Add Member hand-off to Import members: body scroll lock (#7154)', () =
         },
         { provide: CommitteeMemberImportService, useValue: { viewerSubject: signal('synthetic-manager'), getRun: () => undefined } },
         { provide: MeetingService, useValue: {} },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
       ],
     });
