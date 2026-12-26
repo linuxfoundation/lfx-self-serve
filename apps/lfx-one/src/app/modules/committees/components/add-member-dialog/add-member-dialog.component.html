@@ -206,6 +206,9 @@
         <p class="text-xs text-gray-500">
           Review each person's first and last name before adding them. Names from search, a meeting or LFX records are filled in when available.
         </p>
+        @if (pendingNameLookups() > 0) {
+          <p class="text-xs text-gray-500" role="status" data-testid="add-member-name-looking-up">Looking up names…</p>
+        }
         @for (nameForm of memberNamesForm.controls; track nameForm; let index = $index) {
           <!-- data-dd-privacy="mask": the legend email and the prefilled first/last names are member identity; keep them out of Session Replay. -->
           <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-dd-privacy="mask" data-testid="add-member-name-row">

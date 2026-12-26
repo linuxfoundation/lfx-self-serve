@@ -896,6 +896,8 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
     options: {
       impersonating?: boolean;
       writer?: boolean;
+      /** Only for tests that read labels or type into the fields. */
+      render?: boolean;
       lookup?: (emails: string[]) => Observable<CommitteeMemberNameLookupResponse>;
     } = {}
   ) {
@@ -928,7 +930,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
       ],
     }).compileComponents();
     vi.useFakeTimers();
-    const fixture = TestBed.createComponent(AddMemberDialogComponent);
+    const fixture = TestBed.createComponent(options.render ? AddMemberDialogComponent : StateOnlyAddMemberDialog);
     fixture.detectChanges();
     const component = fixture.componentInstance;
     const element = fixture.nativeElement as HTMLElement;
@@ -957,7 +959,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   }
 
   it('fills the names of a typed email from LFX records and says where they came from', async () => {
-    const { component, committeeService, enter, names, labels } = await setup();
+    const { component, committeeService, enter, names, labels } = await setup({ render: true });
     enter(ADA);
 
     expect(committeeService.lookupMemberNames).toHaveBeenCalledExactlyOnceWith('committee-1', [ADA]);
@@ -967,7 +969,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('labels a name from the LF account as the preview does, and asks with the address as typed', async () => {
-    const { committeeService, enter, labels } = await setup({ lookup: () => of({ results: [found(ADA, 'account')] }) });
+    const { committeeService, enter, labels } = await setup({ render: true, lookup: () => of({ results: [found(ADA, 'account')] }) });
     enter('Ada.Test@example.com');
 
     expect(committeeService.lookupMemberNames).toHaveBeenCalledWith('committee-1', ['Ada.Test@example.com']);
@@ -975,7 +977,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('leaves the fields empty and required on a miss', async () => {
-    const { component, enter, names, labels } = await setup({ lookup: () => of({ results: [] }) });
+    const { component, enter, names, labels } = await setup({ render: true, lookup: () => of({ results: [] }) });
     enter(ADA);
 
     expect(names()).toEqual(['|']);
@@ -993,7 +995,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
 
   it('keeps a typed name when the lookup returns later', async () => {
     const response = new Subject<CommitteeMemberNameLookupResponse>();
-    const { fixture, enter, type, names, labels } = await setup({ lookup: () => response });
+    const { fixture, enter, type, names, labels } = await setup({ render: true, lookup: () => response });
     enter(ADA);
     type('first', 'Augusta');
     response.next({ results: [found(ADA)] });
@@ -1004,7 +1006,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('does not refill a field the manager cleared', async () => {
-    const { enter, type, names } = await setup();
+    const { enter, type, names } = await setup({ render: true });
     enter(ADA);
     type('first', '');
     enter(`${ADA}\nsecond@example.com`);
@@ -1013,7 +1015,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('fills the name written as `Name <email>` and keeps it over the lookup', async () => {
-    const { committeeService, enter, names, labels } = await setup();
+    const { committeeService, enter, names, labels } = await setup({ render: true });
     enter(`Grace Hopper <${ADA}>`);
 
     expect(names()).toEqual(['Grace|Hopper']);
@@ -1022,12 +1024,54 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('replaces a looked-up name with one written beside the address later, completing a single word from the lookup', async () => {
-    const { enter, names, labels } = await setup();
+    const { enter, names, labels } = await setup({ render: true });
     enter(ADA);
     enter(`Grace <${ADA}>`);
 
     expect(names()).toEqual(['Grace|Lovelace']);
     expect(labels()).toEqual(['Typed']);
+  });
+
+  it('drops a name removed from beside the address and looks the address up', async () => {
+    const { enter, names, labels } = await setup({ render: true });
+    enter(`Grace Hopper <${ADA}>`);
+    enter(ADA);
+
+    expect(names()).toEqual(['Ada|Lovelace']);
+    expect(labels()).toEqual(['Existing record']);
+  });
+
+  it('drops the half of a name removed from beside the address', async () => {
+    const { enter, names } = await setup({ lookup: () => of({ results: [] }) });
+    enter(`Grace Hopper <${ADA}>`);
+    enter(`Grace <${ADA}>`);
+
+    expect(names()).toEqual(['Grace|']);
+  });
+
+  it('asks again for an address whose lookup failed, once the list changes', async () => {
+    let calls = 0;
+    const { committeeService, enter, names } = await setup({
+      lookup: (emails) => (calls++ === 0 ? throwError(() => new HttpErrorResponse({ status: 429 })) : of({ results: emails.map((email) => found(email)) })),
+    });
+    enter(ADA);
+    enter(`${ADA}\nsecond@example.com`);
+
+    expect(committeeService.lookupMemberNames).toHaveBeenLastCalledWith('committee-1', [ADA, 'second@example.com']);
+    expect(names()).toEqual(['Ada|Lovelace', 'Ada|Lovelace']);
+  });
+
+  it('says it is looking up names until the answer arrives', async () => {
+    const response = new Subject<CommitteeMemberNameLookupResponse>();
+    const { fixture, enter } = await setup({ render: true, lookup: () => response });
+    const status = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="add-member-name-looking-up"]');
+    enter(ADA);
+    expect(status()?.textContent).toContain('Looking up names');
+
+    response.next({ results: [] });
+    response.complete();
+    fixture.detectChanges();
+    expect(status()).toBeNull();
   });
 
   it('runs no lookup while impersonating', async () => {
@@ -1065,7 +1109,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
   });
 
   it('leaves 6 or more addresses to the import preview, handing over no looked-up names', async () => {
-    const { component, committeeService, importDialog, enter, type } = await setup();
+    const { component, committeeService, importDialog, enter, type } = await setup({ render: true });
     const emails = Array.from({ length: 6 }, (_, i) => `person${i}@example.com`);
     enter(emails[0]);
     type('first', 'Augusta');

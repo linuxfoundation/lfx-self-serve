@@ -4,7 +4,7 @@ description: Frequently asked questions about groups (committees) in LFX Self Se
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, faq, governance, join, leave]
-last_updated: 2026-12-23
+last_updated: 2026-12-26
 intercom_collection: Committees
 ---
 
@@ -64,7 +64,7 @@ Yes. If you can manage the group's members, use **Import Members** on the group'
 
 If you only have email addresses, select **Import Members** and open the **Paste emails** tab: up to 1,000 at once, with names filled in where LFX can find them and typed in the preview otherwise. See [Paste emails instead of a CSV](../manage-committees/#paste-emails-instead-of-a-csv). Imports and pasted lists send notification emails only if you tick the box.
 
-**Add Member** is quicker for a few people: you can paste email addresses or import a meeting's registrants, then review each person's first and last name. With more than 5 addresses, **Add Member** hands the list to the **Paste emails** preview instead. Available search or meeting names are filled in; complete any missing names before adding people. CSV imports also require both names for every new member, including people with an LF Account. Groups that require a company need one person at a time in **Add Member**. Members who can only send invitations see **Invite Someone** instead and cannot import a CSV; invitations still need only an email address.
+**Add Member** is quicker for a few people: you can paste email addresses or import a meeting's registrants, then review each person's first and last name. With more than 5 addresses, **Add Member** hands the list to the **Paste emails** preview instead. Names are filled in where LFX has them, from search, a meeting or the addresses you type; check them and complete any missing names before adding people. See [Manage Groups](../manage-committees/). CSV imports also require both names for every new member, including people with an LF Account. Groups that require a company need one person at a time in **Add Member**. Members who can only send invitations see **Invite Someone** instead and cannot import a CSV; invitations still need only an email address.
 
 ## Can I keep using LFX while a CSV import runs?
 

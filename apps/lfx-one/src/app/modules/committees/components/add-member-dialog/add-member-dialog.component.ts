@@ -92,6 +92,7 @@ import {
   EMPTY,
   expand,
   filter,
+  finalize,
   forkJoin,
   from,
   map,
@@ -175,6 +176,8 @@ export class AddMemberDialogComponent {
   private readonly foundNames = new Map<string, CommitteeMemberNameLookupResult>();
   /** Name fields whose value came from the lookup. */
   private readonly lookupFilled = new WeakSet<FormControl<string>>();
+  /** Name fields whose value came from `Name <email>` in the box, to clear when it leaves the box. */
+  private readonly boxFilled = new WeakSet<FormControl<string>>();
 
   public readonly committee: Committee | null = this.config.data?.committee ?? null;
   public readonly mode: AddMemberDialogMode = this.config.data?.mode ?? 'direct-add';
@@ -245,6 +248,8 @@ export class AddMemberDialogComponent {
   private readonly orgSubmitAttempted = signal(false);
   /** Where each row's name came from, by address, labelled as the import preview labels it. */
   public readonly nameSourceLabels = signal<Record<string, string>>({});
+  /** Name lookups in flight. */
+  public readonly pendingNameLookups = signal(0);
 
   private readonly rawEmails = toSignal(this.form.get('emails')!.valueChanges.pipe(startWith(this.form.get('emails')!.value)), { initialValue: '' });
   private readonly memberNamesStatus = toSignal(this.memberNamesForm.statusChanges, { initialValue: this.memberNamesForm.status });
@@ -986,8 +991,12 @@ export class AddMemberDialogComponent {
       const fromBox = typed?.[column];
       if (fromBox) {
         this.lookupFilled.delete(control);
+        this.boxFilled.add(control);
         if (control.value !== fromBox) control.setValue(fromBox);
-      } else if (found && !control.value.trim()) {
+        continue;
+      }
+      if (this.boxFilled.delete(control)) control.setValue('');
+      if (found && !control.value.trim()) {
         this.lookupFilled.add(control);
         control.setValue(found[column]);
       }
@@ -1020,13 +1029,17 @@ export class AddMemberDialogComponent {
         debounceTime(ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS),
         map(() => this.takeEmailsToLookUp()),
         filter((emails) => emails.length > 0),
+        tap(() => this.pendingNameLookups.update((count) => count + 1)),
         mergeMap((emails) =>
           this.committeeService.lookupMemberNames(this.committee!.uid, emails).pipe(
             catchError((error: unknown) => {
-              // A miss: the fields stay empty and required. The status only, since the request holds addresses.
+              // The fields stay empty and required, and the next change to the list asks again.
+              emails.forEach((email) => this.askedNameEmails.delete(email.toLowerCase()));
+              // The status only, since the request holds addresses.
               console.error('Member name lookup failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
               return of({ results: [] as CommitteeMemberNameLookupResult[] });
-            })
+            }),
+            finalize(() => this.pendingNameLookups.update((count) => count - 1))
           )
         ),
         takeUntilDestroyed()
