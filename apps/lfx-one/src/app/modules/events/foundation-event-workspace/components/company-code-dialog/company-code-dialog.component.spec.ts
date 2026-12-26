@@ -144,4 +144,13 @@ describe('CompanyCodeDialogComponent', () => {
     expect(writeText).toHaveBeenCalledWith(CODE);
     expect(element.querySelector('[data-testid="company-code-copy"]')?.textContent).toContain('Copied');
   });
+
+  it('marks every mandatory field required before anything is submitted', () => {
+    for (const id of ['company-code-company', 'company-code-value-input', 'company-code-capacity', 'company-code-expires']) {
+      expect(element.querySelector(`#${id}`)!.getAttribute('aria-required')).toBe('true');
+    }
+    const headings = Array.from(element.querySelectorAll('label, span.text-sm')).map((node) => node.textContent?.replace(/\s+/g, ' ').trim());
+    expect(headings).toEqual(expect.arrayContaining(['Company *', 'Discount *', 'Uses *', 'Expiry date *']));
+    expect(component.form.controls.capacity.value).toBe(1);
+  });
 });
