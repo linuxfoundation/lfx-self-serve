@@ -700,6 +700,21 @@ describe('FormationCompaniesService', () => {
       expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 1 })]);
     });
 
+    it('counts a subscriber once when one account spells the company two ways', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech Holdings', id: ACCT_1 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }, { organization: 'Initech Holdings', email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 1 })]);
+    });
+
     it('infers nothing when a name-only record disagrees with the account record', async () => {
       setUpstream({
         committeeMembers: [{ organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' }],

@@ -113,7 +113,7 @@ export class FormationCompaniesService {
 
     // One entry per person per company on the mailing lists: someone on several of the project's lists counts once. The email is used
     // to tell people apart here and goes no further; a subscriber with no email cannot be told apart, so each counts.
-    const subscribers = new Set<string>();
+    const subscribers = new Map<FormationCompanyAccumulator, Set<string>>();
     // Recorded before inferred, and account-backed records first, so a row is named by its own record rather than by a mention.
     const rank = (person: FormationCompanyPerson): number => {
       if (person.inferred) return 2;
@@ -126,11 +126,12 @@ export class FormationCompaniesService {
       row.sources.add(person.source);
       row.recorded ||= !person.inferred;
       if (person.source === 'mailing_list') {
-        const personKey = person.email ? `${normalizeCompanyName(person.name)}|${person.email}` : null;
-        if (!personKey || !subscribers.has(personKey)) {
+        // Per row, not per spelled name: one company recorded under two names is still one company.
+        const seen = subscribers.get(row) ?? new Set<string>();
+        if (!person.email || !seen.has(person.email)) {
           row.subscribers += 1;
         }
-        if (personKey) subscribers.add(personKey);
+        subscribers.set(row, seen.add(person.email));
       }
       if (person.meetingId) {
         row.meetingIds.add(person.meetingId);
