@@ -107,6 +107,8 @@ describe('OrganizationSearchComponent', () => {
     fixture.componentInstance.switchToManualMode();
     fixture.detectChanges();
     await fixture.whenStable();
+    // The manual company-name field is the mandatory one while the search box is gone.
+    expect(fixture.nativeElement.querySelector('input').getAttribute('aria-required')).toBe('true');
     fixture.componentInstance.switchToSearchMode();
     fixture.detectChanges();
     await fixture.whenStable();

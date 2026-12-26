@@ -83,7 +83,13 @@
             }
           }
           <div class="min-w-0 flex-1">
-            <lfx-input-text [form]="form()" [control]="nameControl()!" placeholder="Enter company name" styleClass="w-full" size="small" />
+            <lfx-input-text
+              [form]="form()"
+              [control]="nameControl()!"
+              placeholder="Enter company name"
+              styleClass="w-full"
+              size="small"
+              [required]="required()" />
           </div>
         </div>
       }
@@ -102,6 +108,7 @@
             [control]="domainControl()!"
             [id]="domainControl()! + '-input'"
             placeholder="https://example.com"
+            [required]="required() && !nameControl()"
             styleClass="w-full"
             size="small" />
           @if ((ctrl?.errors?.['required'] || ctrl?.errors?.['trimmedRequired']) && ctrl?.touched) {
