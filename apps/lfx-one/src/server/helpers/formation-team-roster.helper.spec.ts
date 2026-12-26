@@ -64,6 +64,19 @@ describe('markFormationTeamManagers (#7742)', () => {
     expect(request.mock.calls.map(([, data]) => decoder.decode(data).split('\n').length)).toEqual([100, 20]);
   });
 
+  it('returns the roster unchanged once the overall budget passes, however long the connection takes', async () => {
+    vi.useFakeTimers();
+    request.mockReturnValueOnce(new Promise(() => {}));
+    const roster = [member('team-one')];
+
+    const result = markFormationTeamManagers(req, nats, COMMITTEE_UID, roster);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await expect(result).resolves.toEqual(roster);
+    expect(logger.warning).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it.each([
     ['the request fails', () => request.mockRejectedValueOnce(new Error('timeout'))],
     ['the reply is an error', () => request.mockResolvedValueOnce({ data: encoder.encode('failed to extract check requests') })],

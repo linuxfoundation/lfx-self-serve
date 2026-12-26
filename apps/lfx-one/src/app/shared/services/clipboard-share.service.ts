@@ -6,8 +6,8 @@ import { Injectable, inject } from '@angular/core';
 import { MessageService } from 'primeng/api';
 
 /**
- * Clipboard sharing utility — copies a URL to the clipboard and shows toast feedback.
- * Centralizes the copy-link+toast pattern used across multiple components.
+ * Clipboard sharing utility — copies a link or an email address to the clipboard and shows toast feedback.
+ * Centralizes the copy+toast pattern used across multiple components.
  */
 @Injectable({ providedIn: 'root' })
 export class ClipboardShareService {

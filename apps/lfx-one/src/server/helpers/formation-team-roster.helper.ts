@@ -17,7 +17,8 @@ import { stripAuthPrefix } from '../utils/auth-helper';
  * members appear in neither the group's writers nor the project's. The HTTP `/access-check` only answers for the caller,
  * so this asks fga-sync's `lfx.access_check.request`, which answers for any user from the same store the gateway reads.
  *
- * Best effort: on any failure the roster is returned unmarked.
+ * Best effort: on any failure, or past one overall budget, the roster is returned unmarked. Call it only for a caller
+ * who may see the group's grants (manager or reviewer).
  */
 export async function markFormationTeamManagers(
   req: Request,
@@ -28,14 +29,26 @@ export async function markFormationTeamManagers(
   const usernames = [...new Set(members.map(toPrincipal).filter((user): user is string => !!user))];
   if (usernames.length === 0) return members;
 
+  // The request timeout does not cover connecting, so the budget races both rounds; an unreachable NATS never holds up the roster.
+  let timer: NodeJS.Timeout | undefined;
+  const budget = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Formation team check timed out')), FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS);
+  });
   try {
-    const onTeam = await passingChecks(natsService, usernames, (user) => `team:${FORMATION_TEAM_NAME}#member@user:${user}`);
-    const managers = new Set(await passingChecks(natsService, onTeam, (user) => `committee:${committeeUid}#writer@user:${user}`));
+    const managers = await Promise.race([findManagers(natsService, committeeUid, usernames), budget]);
     return members.map((member) => (managers.has(toPrincipal(member) ?? '') ? { ...member, inherited_manager: true } : member));
   } catch (error) {
     logger.warning(req, 'mark_formation_team_managers', 'Formation team check failed; roster left unmarked', { committee_uid: committeeUid, err: error });
     return members;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** The users on the formation team who can manage this group. */
+async function findManagers(natsService: NatsService, committeeUid: string, usernames: string[]): Promise<Set<string>> {
+  const onTeam = await passingChecks(natsService, usernames, (user) => `team:${FORMATION_TEAM_NAME}#member@user:${user}`);
+  return new Set(await passingChecks(natsService, onTeam, (user) => `committee:${committeeUid}#writer@user:${user}`));
 }
 
 /** The member's OpenFGA user id; `null` for none, or one with whitespace, which would fail the whole batch. */

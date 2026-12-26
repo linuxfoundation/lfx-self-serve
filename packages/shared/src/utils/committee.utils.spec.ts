@@ -128,7 +128,8 @@ describe('resolveCommitteeMemberPermission', () => {
 
   it('shows a formation team manager as Manager (inherited) (#7742)', () => {
     const result = resolveCommitteeMemberPermission(committee(), member({ inherited_manager: true }));
-    expect(result).toEqual({ level: 'manage', inherited: true });
+    expect(result).toEqual({ level: 'manage', inherited: true, formationTeam: true });
+    expect(getCommitteeMemberPermissionTooltip(result)).toContain('LF formation team');
     expect(getCommitteeMemberPermissionLabel(result.level, result.inherited)).toBe('Manager (inherited)');
   });
 
@@ -140,7 +141,10 @@ describe('resolveCommitteeMemberPermission', () => {
     expect(resolveCommitteeMemberPermission(committee({ auditors: [grantee] }), member({ inherited_manager: true }))).toEqual({
       level: 'manage',
       inherited: true,
+      formationTeam: true,
     });
+    const alsoOnProject = resolveCommitteeMemberPermission(committee({ inherited_writers: [grantee] }), member({ inherited_manager: true }));
+    expect(alsoOnProject).toEqual({ level: 'manage', inherited: true });
   });
 
   it('matches by Auth0 username even when the member email differs from the grant email', () => {

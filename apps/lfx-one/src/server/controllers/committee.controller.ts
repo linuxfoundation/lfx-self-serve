@@ -391,7 +391,9 @@ export class CommitteeController {
 
       // Get the committee members
       const roster = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
-      const members = await markFormationTeamManagers(req, this.natsService, committeeUid, roster);
+      // Only managers and reviewers can see who holds a grant, so only they learn who is on the formation team.
+      const canSeeGrants = !!committee.writer || committee.auditor === true;
+      const members = canSeeGrants ? await markFormationTeamManagers(req, this.natsService, committeeUid, roster) : roster;
 
       // Log the success
       logger.success(req, 'get_committee_members', startTime, {

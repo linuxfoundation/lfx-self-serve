@@ -457,6 +457,16 @@ describe('CommitteeController roster reads — member_visibility', () => {
   }
 
   describe('getCommitteeMembers', () => {
+    it('never marks formation team managers for a plain member of a visible roster (#7742)', async () => {
+      committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: false, auditor: false, member_visibility: 'basic_profile' });
+      const res = { json: vi.fn() };
+
+      await controller.getCommitteeMembers(buildMemberReq(), res as any, vi.fn());
+
+      expect(markFormationTeamManagersMock).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith(ROSTER);
+    });
+
     it('returns the roster with formation team managers marked (#7742)', async () => {
       committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: true });
       const marked = [{ ...ROSTER[0], inherited_manager: true }];

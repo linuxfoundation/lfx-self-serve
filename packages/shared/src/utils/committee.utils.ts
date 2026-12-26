@@ -38,6 +38,7 @@ import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP,
   COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
@@ -391,7 +392,7 @@ export function resolveCommitteeMemberPermission(committee: Committee | null | u
 
   // The formation team's global grant is in no writer list, so the BFF marks it on the member (#7742).
   if (member.inherited_manager && !committee.writers?.some(matches)) {
-    return { level: 'manage', inherited: true };
+    return { level: 'manage', inherited: true, ...(!committee.inherited_writers?.some(matches) && { formationTeam: true }) };
   }
   if (committee.writers?.some(matches) || committee.inherited_writers?.some(matches)) {
     return { level: 'manage', inherited: !hasDirectRole };
@@ -447,6 +448,7 @@ export function getCommitteeMemberPermissionLabel(permission: CommitteePermissio
  * or a plain member.
  */
 export function getCommitteeMemberPermissionTooltip(info: CommitteeMemberPermissionInfo): string {
+  if (info.formationTeam) return COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP;
   return info.inherited ? COMMITTEE_INHERITED_PERMISSION_TOOLTIP : '';
 }
 

@@ -91,7 +91,7 @@ export const QUERY_SERVICE_MAX_PAGES = 100;
  */
 export const ACCESS_CHECK_BATCH_SIZE = 100;
 
-/** Reply budget (ms) per request of the best-effort formation team check on a group roster read (#7742). */
+/** Overall budget (ms), connection included, for the best-effort formation team check on a group roster read (#7742). */
 export const FORMATION_TEAM_ROSTER_CHECK_TIMEOUT_MS = 2000;
 
 /**
