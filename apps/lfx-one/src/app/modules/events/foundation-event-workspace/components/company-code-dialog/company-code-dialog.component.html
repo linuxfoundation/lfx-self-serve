@@ -31,11 +31,12 @@
 } @else {
   <form class="flex min-w-0 flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()" data-testid="company-code-form">
     <div class="flex flex-col gap-1">
-      <label for="company-code-company" class="text-sm font-medium text-gray-700">Company</label>
+      <label for="company-code-company" class="text-sm font-medium text-gray-700">Company <span class="text-red-500">*</span></label>
       <lfx-autocomplete
         [form]="form"
         control="company"
         inputId="company-code-company"
+        [required]="true"
         styleClass="w-full"
         inputStyleClass="w-full"
         placeholder="Search companies..."
@@ -60,7 +61,7 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <span class="text-sm font-medium text-gray-700">Discount</span>
+      <span class="text-sm font-medium text-gray-700">Discount <span class="text-red-500">*</span></span>
       <lfx-select-button data-testid="company-code-method" [form]="form" control="method" [options]="methodOptions" />
       <label for="company-code-value-input" class="sr-only">Discount value</label>
       <lfx-input-number
@@ -68,6 +69,7 @@
         [form]="form"
         control="value"
         inputId="company-code-value-input"
+        [required]="true"
         [min]="0"
         [invalid]="form.controls.value.touched && form.hasError('discount')"
         [describedBy]="form.controls.value.touched && form.hasError('discount') ? 'company-code-value-error' : null" />
@@ -80,12 +82,13 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <label for="company-code-capacity" class="text-sm font-medium text-gray-700">Uses</label>
+      <label for="company-code-capacity" class="text-sm font-medium text-gray-700">Uses <span class="text-red-500">*</span></label>
       <lfx-input-number
         data-testid="company-code-capacity"
         [form]="form"
         control="capacity"
         inputId="company-code-capacity"
+        [required]="true"
         [min]="1"
         [max]="maxCapacity"
         [invalid]="form.controls.capacity.touched && form.controls.capacity.invalid"
