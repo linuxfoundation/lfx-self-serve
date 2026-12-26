@@ -19,3 +19,4 @@ export * from './weekly-brief.constants';
 export * from './campaign-multi.constants';
 export * from './campaign-newsletter.constants';
 export * from './body-parser.constants';
+export * from './marketing-os-pilot.constants';

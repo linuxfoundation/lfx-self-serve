@@ -156,6 +156,33 @@ export class MicroserviceProxyService {
   }
 
   /**
+   * Send exactly the given method, path and JSON body as the signed-in user, and return the raw fetch `Response`
+   * whatever its status.
+   *
+   * For an upstream whose contract is stricter than the other proxy methods allow: no default `v` query, no error
+   * mapping, no redirects and no retries. Only the caller's bearer token goes upstream, never a browser header or
+   * cookie. A transport failure rejects with fetch's own error, and the caller owns reading (and bounding) the body.
+   */
+  public async proxyExactRequest(
+    req: Request,
+    service: keyof MicroserviceUrls,
+    path: string,
+    method: 'GET' | 'POST',
+    data: unknown,
+    signal: AbortSignal
+  ): Promise<Response> {
+    const endpoint = this.buildEndpoint(this.resolveBaseUrl(service), path);
+    const hasBody = data !== undefined;
+    return fetch(endpoint, {
+      method,
+      headers: { Authorization: `Bearer ${req.bearerToken}`, ...(hasBody ? { 'Content-Type': 'application/json' } : {}) },
+      ...(hasBody ? { body: JSON.stringify(data) } : {}),
+      redirect: 'error',
+      signal,
+    });
+  }
+
+  /**
    * Defense-in-depth against path traversal: every caller here builds `path` by interpolating
    * route params that should already be validated (e.g. as UUIDs), but a single missed call site
    * would otherwise let a crafted param retarget the upstream request — `fetch()` collapses `..`

@@ -17,6 +17,9 @@ import {
   LF_FOUNDATION_ROOT_SLUG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
+  MARKETING_OS_PILOT_LABEL,
+  MARKETING_OS_PILOT_ROUTE,
+  MARKETING_OS_SITE_HEALTH_FLAG,
   MENTORSHIP_ENABLED_FLAG,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_PATH,
@@ -90,6 +93,8 @@ export class SidebarNavService {
   private readonly isAkritesEnabled = this.featureFlagService.getBooleanFlag(AKRITES_ENABLED_FLAG, false);
   /** Dark-launch gate for the Marketing OS marketplace; hides the nav item on project and foundation lenses when off. */
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
+  /** Gate for the Marketing OS Site Health pilot (lfx-mkt-osv2#14); the server evaluates the same flag on every request. */
+  private readonly isMarketingOsPilotEnabled = this.featureFlagService.getBooleanFlag(MARKETING_OS_SITE_HEALTH_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
   private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
@@ -788,6 +793,11 @@ export class SidebarNavService {
       items.push(this.foundationMktgOsAgentsNavItem);
     }
 
+    // The pilot covers The Linux Foundation only, whatever other access the viewer has in this lens.
+    if (this.isMarketingOsPilotEnabled() && this.projectContextService.selectedFoundation()?.slug === LF_FOUNDATION_ROOT_SLUG) {
+      items.push(this.marketingOsPilotNavItem);
+    }
+
     // A root `auditor` FGA grant reaches this lens without any of hasFullFoundationAccess's grants
     // (board role, root-writer, LF-staff, writer-foundation) — same reduced-sidebar situation as
     // marketing-only FGA users above. Surface Formations here too, or an auditor-only formation-team
@@ -990,6 +1000,14 @@ export class SidebarNavService {
     icon: 'fa-light fa-robot',
     routerLink: '/foundation/mktg-os-agents',
     testId: 'sidebar-foundation-mktg-os-agents',
+  };
+
+  // --- Foundation — Marketing OS Site Health pilot (dark-launched; The Linux Foundation only) ---
+  private readonly marketingOsPilotNavItem: SidebarMenuItem = {
+    label: MARKETING_OS_PILOT_LABEL.nav,
+    icon: 'fa-light fa-heart-pulse',
+    routerLink: `/${MARKETING_OS_PILOT_ROUTE}`,
+    testId: 'sidebar-foundation-site-health',
   };
 
   // --- Project Lens — Governance section (always surfaced under the Project lens) ---

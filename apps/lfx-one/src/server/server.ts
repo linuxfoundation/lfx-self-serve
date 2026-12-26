@@ -90,6 +90,7 @@ import userRouter from './routes/user.route';
 import userNewslettersRouter from './routes/user-newsletters.route';
 import votesRouter from './routes/votes.route';
 import akritesRouter from './routes/akrites.route';
+import marketingOsPilotRouter, { marketingOsPilotErrorHandler } from './routes/marketing-os-pilot.route';
 import mktgAgentsRouter from './routes/mktg-agents.route';
 import weeklyBriefRouter from './routes/weekly-brief.route';
 import { reqSerializer, resSerializer, serverLogger } from './server-logger';
@@ -461,9 +462,14 @@ app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler())
 // Stripe payments webhook (#7025): public in auth.middleware, authenticated by its signature, raw body parsed on the route itself.
 app.use('/webhooks/stripe', apiRateLimiter, stripeWebhookRouter);
 
+// Marketing OS Site Health pilot. The router claims only the frame, its assets and its API, and carries its own limiter
+// and body parser because the `/api/` ones above do not cover this prefix. `/marketing-os` itself renders in Angular.
+app.use('/marketing-os', marketingOsPilotRouter);
+
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);
 app.use('/webhooks/*', apiErrorHandler);
+app.use('/marketing-os', marketingOsPilotErrorHandler);
 
 // Profile auth callback registered in Auth0 Profile Client. Sits outside the /api error-handler
 // mount, so its impersonation guard lives in-handler rather than via blockDuringImpersonation

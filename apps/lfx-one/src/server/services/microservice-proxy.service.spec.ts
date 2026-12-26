@@ -89,6 +89,40 @@ describe('MicroserviceProxyService.proxyStreamRequest options', () => {
   });
 });
 
+describe('MicroserviceProxyService.proxyExactRequest', () => {
+  const fetchMock = vi.fn();
+  const signal = new AbortController().signal;
+
+  beforeEach(() => {
+    vi.stubEnv('LFX_V2_SERVICE', 'https://gateway.example');
+    vi.stubGlobal('fetch', fetchMock.mockReset().mockResolvedValue(new Response('refused', { status: 409 })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('sends only the path, the user token and the JSON body, and returns a refusal as it came', async () => {
+    const response = await new MicroserviceProxyService().proxyExactRequest(req, 'LFX_V2_SERVICE', '/path', 'POST', { id: 1 }, signal);
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('https://gateway.example/path', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer req-token', 'Content-Type': 'application/json' },
+      body: '{"id":1}',
+      redirect: 'error',
+      signal,
+    });
+    expect(response.status).toBe(409);
+  });
+
+  it('sends no body or content type on a read', async () => {
+    await new MicroserviceProxyService().proxyExactRequest(req, 'LFX_V2_SERVICE', '/path', 'GET', undefined, signal);
+
+    expect(fetchMock.mock.calls[0][1]).toEqual({ method: 'GET', headers: { Authorization: 'Bearer req-token' }, redirect: 'error', signal });
+  });
+});
+
 describe('MicroserviceProxyService.buildEndpoint path-traversal guard (linuxfoundation/lfx-self-serve-ops#434)', () => {
   let service: MicroserviceProxyService;
 

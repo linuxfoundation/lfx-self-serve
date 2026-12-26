@@ -51,6 +51,7 @@ LFX One is a modern Angular 20 SSR application built with stable zoneless change
 - **[Mentorship Admin BFF](./backend/mentorship-admin.md)** - Admin route map, sub-router, controller and services, shared mappers
 - **[Mentorship Task Writes](./backend/mentorship-tasks.md)** - Task create and edit routes shared by the admin and mentor program details
 - **[LFX Insights API Tokens](./backend/insights-tokens.md)** - PAT service proxy, server-side LaunchDarkly access flag
+- **[Marketing OS Site Health pilot](./backend/marketing-os-pilot.md)** - Same-origin frame, exact-route gateway proxy, server-evaluated pilot flag
 - **[Error Handling](./backend/error-handling-architecture.md)** - Comprehensive error handling patterns
 - **[LinkedIn Post Agent](./backend/mktg-linkedin-post.md)** - Per-user profile lifecycle, source ingestion, one-off documents and privacy boundaries
 
