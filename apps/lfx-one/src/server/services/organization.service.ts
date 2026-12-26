@@ -207,7 +207,11 @@ export class OrganizationService {
   public async findOrganizationByEmailDomain(req: Request, domain: string): Promise<CdpOrganization | null> {
     const cached = await withCdpOrgDomainCache(
       domain,
-      async () => ({ organization: await this.withCdpTimeout(this.cdpService.findOrganizationByDomain(req, domain)) }),
+      // The signal cancels the request at the budget, so a slow one does not run on after its slot is reused; the wrapper still
+      // bounds a stalled token request.
+      async () => ({
+        organization: await this.withCdpTimeout(this.cdpService.findOrganizationByDomain(req, domain, AbortSignal.timeout(CDP_LOOKUP_TIMEOUT_MS))),
+      }),
       OrganizationService.isDomainLookupEntry
     );
     return cached.organization;

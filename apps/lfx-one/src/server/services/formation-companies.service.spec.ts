@@ -669,6 +669,65 @@ describe('FormationCompaniesService', () => {
       ]);
     });
 
+    it('infers nothing for a person recorded under two accounts that share a name', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech', id: ACCT_2 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.mailing_list_subscribers)).toEqual([0, 0]);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('counts a person under their account when its records spell the name differently', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech Holdings', id: ACCT_1 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 1 })]);
+    });
+
+    it('infers nothing when a name-only record disagrees with the account record', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' }],
+        listMembers: [{ organization: 'Hooli', email: 'a@acme-motors.example' }, { email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => [row.name, row.mailing_list_subscribers])).toEqual([
+        ['Hooli', 1],
+        ['Initech', 0],
+      ]);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('names an inferred row the same way whichever lookup finishes first', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'b@acme-labs.example' }] });
+      findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => {
+        if (domain === 'acme-motors.example') await new Promise((resolve) => setTimeout(resolve, 5));
+        return domain === 'acme-motors.example' ? { id: 'cdp-1', name: 'Acme' } : { id: 'cdp-2', name: 'Acme Inc.' };
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Acme']);
+    });
+
     it('does not mark a company that any record names, and counts the inferred people in its row', async () => {
       setUpstream({
         committeeMembers: [{ organization: { name: 'Acme Motors Inc.' }, email: 'a@initech.example' }],

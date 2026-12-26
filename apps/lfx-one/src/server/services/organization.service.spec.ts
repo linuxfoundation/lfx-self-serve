@@ -311,6 +311,17 @@ describe('OrganizationService.findOrganizationByEmailDomain', () => {
     await expect(service.findOrganizationByEmailDomain(req, 'acme-corp.example')).resolves.toMatchObject({ id: 'cdp-1', name: 'Acme Corp' });
   });
 
+  it('cancels the CDP request itself at the lookup timeout, not only the wait for it', async () => {
+    findOrganizationByDomain.mockResolvedValueOnce(null);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    await service.findOrganizationByEmailDomain(req, 'acme-corp.example');
+
+    expect(timeout).toHaveBeenCalledWith(3000);
+    expect(findOrganizationByDomain).toHaveBeenCalledWith(req, 'acme-corp.example', timeout.mock.results[0].value);
+    timeout.mockRestore();
+  });
+
   it('rejects a cached value of the wrong shape', async () => {
     findOrganizationByDomain.mockResolvedValueOnce(null);
     await service.findOrganizationByEmailDomain(req, 'acme-corp.example');

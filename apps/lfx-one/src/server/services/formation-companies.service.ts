@@ -213,14 +213,15 @@ export class FormationCompaniesService {
    * domain; free-mail, relay and unusable addresses stay uncounted.
    */
   private async assignCompanies(req: Request, people: FormationCompanyPerson[]): Promise<FormationCompanyPerson[]> {
-    const recordedByEmail = new Map<string, Map<string, FormationCompanyPerson>>();
+    const recordedByEmail = new Map<string, FormationCompanyPerson[]>();
     for (const person of people) {
       if (!person.name || !person.email) continue;
-      const companies = recordedByEmail.get(person.email) ?? new Map<string, FormationCompanyPerson>();
-      const normalized = normalizeCompanyName(person.name);
-      // Keep the account-backed record when the same company is also recorded by name only.
-      if (!companies.get(normalized)?.accountId) companies.set(normalized, person);
-      recordedByEmail.set(person.email, companies);
+      const records = recordedByEmail.get(person.email);
+      if (records) {
+        records.push(person);
+      } else {
+        recordedByEmail.set(person.email, [person]);
+      }
     }
 
     const assigned: FormationCompanyPerson[] = [];
@@ -230,10 +231,10 @@ export class FormationCompaniesService {
         assigned.push(person);
         continue;
       }
-      const companies = recordedByEmail.get(person.email);
-      if (companies) {
-        const [company] = companies.values();
-        if (companies.size === 1) assigned.push({ ...person, name: company.name, accountId: company.accountId });
+      const records = recordedByEmail.get(person.email);
+      if (records) {
+        const company = this.toOneCompany(records);
+        if (company) assigned.push({ ...person, name: company.name, accountId: company.accountId });
         continue;
       }
       const domain = this.toCompanyDomain(person.email);
@@ -247,12 +248,27 @@ export class FormationCompaniesService {
     }
 
     const companies = await this.lookupDomains(req, Array.from(byDomain.keys()));
-    for (const [domain, company] of companies) {
-      for (const person of byDomain.get(domain) ?? []) {
-        assigned.push({ ...person, ...company, inferred: true });
-      }
+    // In the order the people were read, not the order the lookups finished, so a row is always named the same way.
+    for (const [domain, waiting] of byDomain) {
+      const company = companies.get(domain);
+      if (company) assigned.push(...waiting.map((person) => ({ ...person, ...company, inferred: true })));
     }
     return assigned;
+  }
+
+  /**
+   * The one company a person's records name, or null when they disagree: two different accounts, or a name-only record that no
+   * account record of theirs uses. One account spelled two ways is still one company.
+   */
+  private toOneCompany(records: FormationCompanyPerson[]): FormationCompanyPerson | null {
+    const withAccount = records.filter((record) => record.accountId);
+    const accountNames = new Set(withAccount.map((record) => normalizeCompanyName(record.name)));
+    const names = new Set(records.map((record) => normalizeCompanyName(record.name)));
+    if (withAccount.length === 0) {
+      return names.size === 1 ? records[0] : null;
+    }
+    const oneAccount = new Set(withAccount.map((record) => record.accountId)).size === 1;
+    return oneAccount && Array.from(names).every((name) => accountNames.has(name)) ? withAccount[0] : null;
   }
 
   /** The registrable domain to look up for an address, or null when the address cannot say who the person works for. */
