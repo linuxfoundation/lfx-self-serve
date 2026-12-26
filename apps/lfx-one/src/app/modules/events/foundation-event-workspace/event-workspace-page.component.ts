@@ -21,12 +21,12 @@ import { EventWorkspacePacingComponent } from './components/event-workspace-paci
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
 import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
 
-import type { EventCompanyCodesOffer, EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
+import type { EventCompanyCodesOffer, EventServiceEventSummary, EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
 
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
  * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page. The one
- * exception: for an ID the foundation does not list, an event only the event service knows (#7791) shows its ID and its company codes.
+ * exception: for an ID the foundation does not list, an event only the event service knows (#7791) shows the event service's name, dates and place (#7626) and its company codes.
  */
 @Component({
   selector: 'lfx-event-workspace-page',
@@ -56,12 +56,15 @@ export class EventWorkspacePageComponent {
   /** The foundation does not list the event: it may be one only the event service knows (#7791), so company codes are asked. */
   protected readonly notListed = signal(false);
   protected readonly codesOffer = signal<EventCompanyCodesOffer | null>(null);
-  /** `unlisted` shows the event's ID and its company codes, the only things known about such an event. */
+  /** `unlisted` shows what the event service knows of the event, and its company codes. */
   protected readonly view = computed(() => {
     if (this.status() !== 'unavailable' || !this.notListed()) return this.status();
     if (this.codesOffer() === null) return 'loading';
     return this.codesOffer() === 'unlisted' ? 'unlisted' : 'unavailable';
   });
+  /** The event service's details of an unlisted event (#7626). */
+  protected readonly unlistedEvent = signal<EventServiceEventSummary | null>(null);
+  protected readonly unlistedDateLabel = computed(() => formatCalendarDateRange(this.unlistedEvent()?.startDate, this.unlistedEvent()?.endDate ?? null));
   protected readonly companyFloorNote = EVENT_WORKSPACE_COMPANY_FLOOR_NOTE;
 
   protected readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
@@ -101,6 +104,7 @@ export class EventWorkspacePageComponent {
           this.status.set('loading');
           this.notListed.set(false);
           this.codesOffer.set(null);
+          this.unlistedEvent.set(null);
         }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
@@ -119,6 +123,10 @@ export class EventWorkspacePageComponent {
         this.workspace.set(workspace);
         this.status.set('ready');
       });
+  }
+
+  protected onCodesDetails(event: EventServiceEventSummary): void {
+    this.unlistedEvent.set(event);
   }
 
   /** A failed re-read, after a code was issued, hides only the panel: the page does not turn into "unavailable". */

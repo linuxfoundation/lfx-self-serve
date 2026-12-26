@@ -39,6 +39,7 @@ function render(options: {
   ids: string[];
   isPast?: boolean;
   withWorkspace?: string[];
+  servedOnly?: boolean;
 }): HTMLElement {
   TestBed.configureTestingModule({
     providers: [
@@ -50,7 +51,10 @@ function render(options: {
   });
   const fixture = TestBed.createComponent(EventsTableComponent);
   const response: EventsResponse = {
-    data: options.ids.map((id) => event(id, (options.withWorkspace ?? [CVENT]).includes(id))),
+    data: options.ids.map((id) => ({
+      ...event(id, (options.withWorkspace ?? [CVENT]).includes(id)),
+      ...(options.servedOnly ? { servedOnly: true as const, url: '', status: null } : {}),
+    })),
     total: options.ids.length,
     offset: 0,
     pageSize: 10,
@@ -165,5 +169,23 @@ describe('EventsTableComponent row links', () => {
     // The Cvent row has two ways in (its name and its Workspace button); the other rows have none.
     expect(el.querySelectorAll('[href*="/foundation/events/"]').length).toBe(2);
     expect(el.querySelectorAll(`[data-testid="event-row-${CVENT}"] [href*="/foundation/events/"]`).length).toBe(2);
+  });
+});
+
+describe('EventsTableComponent event-service-only rows (#7626)', () => {
+  it.each([false, true])('offers only the workspace (past: %s)', (isPast) => {
+    const el = render({ ids: [CVENT], servedOnly: true, isPast });
+
+    expect(q(el, `event-workspace-button-${CVENT}`)).not.toBeNull();
+    expect(actionButton(el, CVENT)).toBeNull();
+    expect(nameLink(el, CVENT).getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
+  });
+
+  it('shows the name as text, with no link or button, to someone without the workspace', () => {
+    const el = render({ ids: [CVENT], servedOnly: true, canView: false });
+
+    expect(q(el, `event-name-${CVENT}`)?.tagName).toBe('SPAN');
+    expect(q(el, `event-workspace-button-${CVENT}`)).toBeNull();
+    expect(actionButton(el, CVENT)).toBeNull();
   });
 });

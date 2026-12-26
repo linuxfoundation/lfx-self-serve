@@ -180,6 +180,8 @@ export interface FoundationEvent {
   attendees: number | null;
   /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
   hasWorkspace: boolean;
+  /** Known only to the event service (#7626): no event page, type, status or attendees. */
+  servedOnly?: true;
 }
 
 /**

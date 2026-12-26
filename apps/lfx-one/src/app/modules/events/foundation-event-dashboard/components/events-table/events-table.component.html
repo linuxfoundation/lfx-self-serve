@@ -63,6 +63,8 @@
             [attr.data-testid]="'event-name-' + event.id">
             {{ event.name }}
           </a>
+        } @else if (event.servedOnly) {
+          <span class="text-sm text-gray-900" [attr.data-testid]="'event-name-' + event.id">{{ event.name }}</span>
         } @else {
           <a
             [href]="event.url"
@@ -130,18 +132,23 @@
               size="small"
               styleClass="whitespace-nowrap"
               [attr.data-testid]="'event-workspace-button-' + event.id" />
-            <lfx-button
-              label="Event page"
-              icon="fa-light fa-arrow-up-right-from-square"
-              iconPos="right"
-              severity="primary"
-              [outlined]="true"
-              [href]="event.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              size="small"
-              styleClass="whitespace-nowrap"
-              [attr.data-testid]="'event-action-button-' + event.id" />
+            @if (!event.servedOnly) {
+              <lfx-button
+                label="Event page"
+                icon="fa-light fa-arrow-up-right-from-square"
+                iconPos="right"
+                severity="primary"
+                [outlined]="true"
+                [href]="event.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                size="small"
+                styleClass="whitespace-nowrap"
+                [attr.data-testid]="'event-action-button-' + event.id" />
+            }
+          } @else if (event.servedOnly) {
+            <!-- Nothing but the workspace exists for such an event. -->
+            <span class="text-xs text-gray-400">—</span>
           } @else if (isPastEvents()) {
             <lfx-button
               [label]="event.actionLabel"

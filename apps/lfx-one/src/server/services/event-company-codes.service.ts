@@ -14,9 +14,11 @@ import type {
   EventWorkspaceQuery,
 } from '@lfx-one/shared/interfaces';
 import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
+import { toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
 import type { Request } from 'express';
 
 import { ResourceNotFoundError } from '../errors';
+import { EventServiceEventsService } from './event-service-events.service';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
@@ -33,14 +35,16 @@ export class EventCompanyCodesService {
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
     private readonly resolver: Pick<EventUidResolver, 'resolveDetailed' | 'servesEventUid'> = new EventUidResolver(),
     private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue'> = new HealthMetricsEventsService(),
-    private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance()
+    private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance(),
+    private readonly events: Pick<EventServiceEventsService, 'details' | 'find'> = new EventServiceEventsService()
   ) {}
 
   public async list(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeList> {
     const event = await this.event(req, query);
     const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'GET');
     const codes = (answer?.codes ?? []).map((code) => this.toRow(code));
-    return event.unlisted ? { codes, unlisted: true } : { codes };
+    const summary = event.unlisted ? event.summary : await this.events.details(req, event.eventUid);
+    return { codes, ...(event.unlisted ? { unlisted: true as const } : {}), ...(summary ? { event: summary } : {}) };
   }
 
   public async create(req: Request, query: EventWorkspaceQuery, idempotencyKey: string, input: EventCompanyCodeRequest): Promise<EventCompanyCodeIssued> {
@@ -85,11 +89,12 @@ export class EventCompanyCodesService {
    * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
    * for is the exception, see {@link unlistedEvent}.
    */
-  private async event(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
+  private async event(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
+    const { foundationSlug, eventId } = query;
     const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
     const event = revenue.events.find((candidate) => candidate.eventId === eventId);
     if (!event) {
-      return this.unlistedEvent(req, eventId);
+      return this.unlistedEvent(req, query);
     }
     if (event.isPastEvent) {
       throw this.notFound(req, eventId, 'past event');
@@ -119,10 +124,11 @@ export class EventCompanyCodesService {
   /**
    * An event the event service is configured for and the warehouse has no row for (#7791). A row means the event is
    * another foundation's, and stays a 404. So does an ID that is some event's page slug: the service can be keyed by a
-   * slug too, which would skip every check the listed path makes. The service gives no name, slug or date for an ID, so the ID stands for the
-   * name and the slug. Without a row there is no foundation to check: who may see or issue is the service's answer.
+   * slug too, which would skip every check the listed path makes. A code is stored with the event's first key as its page
+   * slug, so its register link opens, and with the name in its details; the ID stands in for whatever the service does
+   * not give. Without a row there is no foundation to check: who may see or issue is the service's answer.
    */
-  private async unlistedEvent(req: Request, eventId: string): Promise<EventCompanyCodeEvent> {
+  private async unlistedEvent(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
     const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
       `
       SELECT EVENT_ID
@@ -139,7 +145,11 @@ export class EventCompanyCodesService {
     if (!(await this.resolver.servesEventUid(req, eventId))) {
       throw this.notFound(req, eventId, 'not in the warehouse or the event service');
     }
-    return { eventUid: eventId, slug: eventId, name: eventId, unlisted: true };
+    const listed = await this.events.find(req, foundationSlug, eventId);
+    const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId));
+    const slug = listed?.keys?.[0] ?? eventId;
+    const name = (details?.name ?? slug).slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH);
+    return { eventUid: eventId, slug, name, unlisted: true, summary: { ...details, name } };
   }
 
   /** The event service knows one event per slug, so a second edition still ahead could be given this one's codes. */

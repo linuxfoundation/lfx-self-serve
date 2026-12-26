@@ -1,0 +1,138 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  EVENT_SERVICE_EVENTS_OPERATION,
+  EVENT_SERVICE_EVENTS_PATH,
+  EVENT_SERVICE_REGISTRATION_SERVICE,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
+} from '@lfx-one/shared/constants';
+import type {
+  EventServiceEventDetails,
+  EventServiceEventList,
+  EventServiceEventSummary,
+  EventServiceListedEvent,
+  FoundationEvent,
+  ServedEventFilters,
+} from '@lfx-one/shared/interfaces';
+import { formatCalendarDateRange } from '@lfx-one/shared/utils/calendar-date.utils';
+import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
+import { toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
+import type { Request } from 'express';
+
+import { logger } from './logger.service';
+import { MicroserviceProxyService } from './microservice-proxy.service';
+import { ProjectService } from './project.service';
+import { SnowflakeService } from './snowflake.service';
+
+/**
+ * What the event service itself says about events (#7626), with the signed-in person's token. Every read is an extra to a
+ * page built from the warehouse, so none throws: a failure is logged and reads as nothing.
+ */
+export class EventServiceEventsService {
+  public constructor(
+    private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
+    private readonly projects: Pick<ProjectService, 'getProjectIdBySlug'> = new ProjectService(),
+    private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance()
+  ) {}
+
+  /** The event's details from its settings, which any signed-in person may read. */
+  public async details(req: Request, eventUid: string): Promise<EventServiceEventSummary | undefined> {
+    try {
+      const path = `${EVENT_SERVICE_EVENTS_PATH}/${encodeURIComponent(eventUid)}/settings`;
+      const answer = await this.proxy.proxyRequest<{ details?: EventServiceEventDetails }>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
+      return toEventServiceSummary(answer?.details);
+    } catch (error) {
+      this.warn(req, 'The event details could not be read', error);
+      return undefined;
+    }
+  }
+
+  /** The foundation's own record of one event: its first key is the page slug the settings do not carry. */
+  public async find(req: Request, foundationSlug: string, eventUid: string): Promise<EventServiceListedEvent | undefined> {
+    try {
+      return (await this.list(req, foundationSlug)).find((event) => event.event_uid === eventUid);
+    } catch (error) {
+      this.warn(req, "The foundation's event service events could not be read", error);
+      return undefined;
+    }
+  }
+
+  /**
+   * Foundation events list rows for the events the warehouse has no row for. A warehouse row wins, matched by event ID and
+   * then by page slug. A failed read adds no rows.
+   */
+  public async foundationRows(req: Request, foundationSlug: string, filters: ServedEventFilters): Promise<FoundationEvent[]> {
+    try {
+      const events = await this.list(req, foundationSlug);
+      if (events.length === 0) return [];
+      const today = new Date().toISOString().slice(0, 10);
+      const search = filters.searchQuery?.toLowerCase();
+      const rows = (await this.notInWarehouse(events))
+        .map((event) => {
+          const summary = toEventServiceSummary(event.details);
+          const lastDay = summary?.endDate ?? summary?.startDate;
+          return {
+            startDate: summary?.startDate ?? '',
+            row: {
+              id: event.event_uid,
+              name: summary?.name ?? event.keys?.[0] ?? event.event_uid,
+              category: null,
+              url: '',
+              registrationUrl: null,
+              date: summary?.startDate ? formatCalendarDateRange(summary.startDate, summary.endDate ?? null) : '',
+              location: summary?.location ?? '',
+              status: null,
+              // Undated events are listed as upcoming.
+              isPast: !!lastDay && lastDay < today,
+              attendees: null,
+              hasWorkspace: false,
+              servedOnly: true as const,
+            },
+          };
+        })
+        .filter(({ row }) => filters.isPast === undefined || row.isPast === filters.isPast)
+        .filter(({ row }) => !search || row.name.toLowerCase().includes(search));
+      const direction = filters.sortOrder === 'DESC' ? -1 : 1;
+      return rows.sort((a, b) => direction * a.startDate.localeCompare(b.startDate)).map(({ row }) => row);
+    } catch (error) {
+      this.warn(req, 'Event service events could not be added to the list', error);
+      return [];
+    }
+  }
+
+  private async list(req: Request, foundationSlug: string): Promise<EventServiceListedEvent[]> {
+    const project = await this.projects.getProjectIdBySlug(req, foundationSlug);
+    if (!project.exists) return [];
+    const answer = await this.proxy.proxyRequest<EventServiceEventList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, EVENT_SERVICE_EVENTS_PATH, 'GET', {
+      project_uid: project.uid,
+    });
+    return (answer?.events ?? []).filter((event) => EVENT_WORKSPACE_EVENT_ID_PATTERN.test(event.event_uid));
+  }
+
+  private async notInWarehouse(events: EventServiceListedEvent[]): Promise<EventServiceListedEvent[]> {
+    const ids = events.map((event) => event.event_uid);
+    const slugs = events.flatMap((event) => [event.event_uid, ...(event.keys ?? [])]).map((slug) => slug.toLowerCase());
+    const marks = (values: string[]) => values.map(() => '?').join(', ');
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null }>(
+      `
+      SELECT EVENT_ID, EVENT_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_ID IN (${marks(ids)})
+        OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) IN (${marks(slugs)})
+    `,
+      [...ids, ...slugs]
+    );
+    const listedIds = new Set(rows.map((row) => row.EVENT_ID));
+    const listedSlugs = new Set(rows.map((row) => extractEventSlugFromUrl(row.EVENT_URL)?.toLowerCase()).filter(Boolean));
+    return events.filter(
+      (event) => !listedIds.has(event.event_uid) && ![event.event_uid, ...(event.keys ?? [])].some((slug) => listedSlugs.has(slug.toLowerCase()))
+    );
+  }
+
+  /** The status only: an upstream error is not logged whole. */
+  private warn(req: Request, message: string, error: unknown): void {
+    const status = (error as { statusCode?: unknown } | null)?.statusCode;
+    logger.warning(req, EVENT_SERVICE_EVENTS_OPERATION, message, { status: typeof status === 'number' ? status : null });
+  }
+}

@@ -13,6 +13,7 @@ import type { Request } from 'express';
 
 import { ResourceNotFoundError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import { EventServiceEventsService } from './event-service-events.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /**
@@ -22,11 +23,20 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * nothing here logs a body.
  */
 export class OrgCompanyCodesService {
-  public constructor(private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService()) {}
+  public constructor(
+    private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
+    private readonly events: Pick<EventServiceEventsService, 'details'> = new EventServiceEventsService()
+  ) {}
 
   public async list(req: Request, orgUid: string): Promise<OrgCompanyCodeRow[]> {
     const documents = await this.documents(req, orgUid);
-    return documents.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((document) => this.toRow(document));
+    const names = await this.namesFor(req, documents);
+    return documents
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((document) => {
+        const name = names.get(document.event_uid);
+        return name ? { ...this.toRow(document), eventName: name } : this.toRow(document);
+      });
   }
 
   public async reveal(req: Request, orgUid: string, codeUid: string): Promise<OrgCompanyCodeReveal> {
@@ -54,6 +64,13 @@ export class OrgCompanyCodesService {
       { failOnPartial: true }
     );
     return documents.filter((document) => document.company_uid === orgUid);
+  }
+
+  /** A code stored with the event ID as its slug has no name either: the event's details give one, when the service has them. */
+  private async namesFor(req: Request, documents: EventCompanyCodeDocument[]): Promise<Map<string, string>> {
+    const unnamed = [...new Set(documents.filter((document) => document.event_slug === document.event_uid).map((document) => document.event_uid))];
+    const summaries = await Promise.all(unnamed.map(async (uid) => [uid, (await this.events.details(req, uid))?.name] as const));
+    return new Map(summaries.filter((entry): entry is readonly [string, string] => !!entry[1]));
   }
 
   /** Built field by field: only these reach the browser. */
