@@ -135,7 +135,8 @@ export class CompanyCodeDialogComponent {
   }
 
   protected close(): void {
-    this.dialogRef.close();
+    // The new row goes back to the panel; the code itself stays here.
+    this.dialogRef.close(this.issued()?.row);
   }
 
   private request(): EventCompanyCodeRequest {

@@ -40,6 +40,8 @@ export type EventCompanyCodesOffer = 'listed' | 'unlisted' | 'none';
 export interface EventCompanyCodeIssued {
   companyName: string;
   code: string;
+  /** The new code as the list shows it, so the panel has it before a re-read does. Holds no code. */
+  row: EventCompanyCodeRow;
 }
 
 /** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create and on a company admin's reveal. */
