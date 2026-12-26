@@ -3,7 +3,12 @@
 
 import '@angular/compiler';
 
-import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
+import {
+  CDP_LOOKUP_TIMEOUT_MS,
+  FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
+  FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
+  FORMATION_TEAM_REQUIRED_CODE,
+} from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +20,8 @@ const getListMembers = vi.fn();
 const getMeetings = vi.fn();
 const getPastMeetingParticipants = vi.fn();
 const getOrgLensAccountContext = vi.fn();
+const getOrgLensAccountContextByCdevOrgId = vi.fn();
+const findOrganizationByEmailDomain = vi.fn();
 const proxyRequest = vi.fn();
 
 vi.mock('./access-check.service', () => ({
@@ -42,6 +49,8 @@ vi.mock('./meeting.service', () => ({
 vi.mock('./organization.service', () => ({
   OrganizationService: class {
     public getOrgLensAccountContext = (...args: unknown[]) => getOrgLensAccountContext(...args);
+    public getOrgLensAccountContextByCdevOrgId = (...args: unknown[]) => getOrgLensAccountContextByCdevOrgId(...args);
+    public findOrganizationByEmailDomain = (...args: unknown[]) => findOrganizationByEmailDomain(...args);
   },
 }));
 vi.mock('./microservice-proxy.service', () => ({
@@ -71,11 +80,15 @@ function meeting(id: string, start: string) {
 }
 
 function setUpstream(opts: {
-  committeeMembers?: { organization?: { name: string; id?: string } }[];
+  committeeMembers?: { organization?: { name: string; id?: string }; email?: string }[];
   listMembers?: { organization?: string; email?: string; status?: string }[];
   meetings?: ReturnType<typeof meeting>[];
-  participants?: Record<string, { org_name?: string; is_attended: boolean; org_is_member?: boolean }[]>;
+  participants?: Record<string, { org_name?: string; email?: string; is_attended: boolean; org_is_member?: boolean }[]>;
   accounts?: { accountId: string; isMember: boolean; membershipTierDisplayName: string | null }[];
+  /** CDP company per email domain; any other domain is a miss. */
+  domains?: Record<string, { id: string; name: string }>;
+  /** Account id behind a CDP company id; any other id has no account. */
+  cdpAccounts?: Record<string, string>;
 }): void {
   getCommittees.mockResolvedValue(opts.committeeMembers ? [{ uid: 'c1' }] : []);
   getCommitteeMembers.mockResolvedValue(opts.committeeMembers ?? []);
@@ -85,6 +98,8 @@ function setUpstream(opts: {
   getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => opts.participants?.[id] ?? []);
   getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
   proxyRequest.mockResolvedValue({ resources: [] });
+  findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => opts.domains?.[domain] ?? null);
+  getOrgLensAccountContextByCdevOrgId.mockImplementation(async (id: string) => (opts.cdpAccounts?.[id] ? { accountId: opts.cdpAccounts[id] } : null));
 }
 
 describe('FormationCompaniesService', () => {
@@ -522,6 +537,314 @@ describe('FormationCompaniesService', () => {
         expect.stringContaining('Formation markers lookup failed'),
         expect.anything()
       );
+    });
+  });
+
+  describe('company inferred from the email domain (#7794)', () => {
+    const DOMAINS = { 'acme-motors.example': { id: 'cdp-acme', name: 'Acme Motors' }, 'globex.example': { id: 'cdp-globex', name: 'Globex' } };
+
+    it('counts people with no company under their domain, across all three sources, marked From email domain', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }],
+        listMembers: [{ email: 'b@acme-motors.example' }, { email: 'B@acme-motors.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ email: 'c@acme-motors.example', is_attended: true }] },
+        domains: DOMAINS,
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([
+        expect.objectContaining({
+          key: 'name:acme motors',
+          name: 'Acme Motors',
+          found_in: ['committee', 'meetings', 'mailing_list', 'email_domain'],
+          mailing_list_subscribers: 1,
+          meetings_attended: 1,
+        }),
+      ]);
+      expect(counts).toMatchObject({ companies: 1, on_mailing_list: 1, attending_meetings: 1 });
+      expect(findOrganizationByEmailDomain).toHaveBeenCalledTimes(1);
+    });
+
+    it('looks up the registrable domain once, whatever the subdomain', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'b@eng.acme-motors.example' }], domains: DOMAINS });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(findOrganizationByEmailDomain).toHaveBeenCalledTimes(1);
+      expect(findOrganizationByEmailDomain).toHaveBeenCalledWith(req, 'acme-motors.example');
+    });
+
+    it('adds nothing for a domain CDP does not know', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@unknown.example' }], domains: DOMAINS });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+      expect(findOrganizationByEmailDomain).toHaveBeenCalledWith(req, 'unknown.example');
+    });
+
+    it('never looks up a free-mail or relay domain, or a missing or malformed address', async () => {
+      setUpstream({
+        committeeMembers: [
+          { email: 'a@gmail.example' },
+          { email: 'b@outlook.example' },
+          // Built from parts: these are public consumer and alias domains, which fixtures otherwise may not spell as addresses.
+          ...['comcast.net', 'linux.com'].map((domain) => ({ email: ['d', domain].join('@') })),
+          ...Array.from(FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS, (domain) => ({ email: `c@${domain}` })),
+          { email: '' },
+          { email: 'no-domain' },
+          {},
+        ],
+      });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('keeps the list when a lookup fails, and logs counts only', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'b@globex.example' }, { organization: { name: 'Initech' } }],
+        domains: DOMAINS,
+      });
+      findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => {
+        if (domain === 'acme-motors.example') throw new Error('cdp down');
+        return DOMAINS['globex.example'];
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Globex', 'Initech']);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_formation_companies', expect.any(String), {
+        domain_count: 2,
+        failed_count: 1,
+        skipped_count: 0,
+      });
+    });
+
+    it('stops starting lookups once the time budget is spent', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      setUpstream({ committeeMembers: Array.from({ length: 10 }, (_, index) => ({ email: `a@company-${index}.example` })) });
+      findOrganizationByEmailDomain.mockImplementation(async () => {
+        now.mockReturnValue(FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS);
+        return null;
+      });
+
+      await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(findOrganizationByEmailDomain.mock.calls.length).toBeLessThan(10);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_formation_companies', expect.any(String), expect.objectContaining({ domain_count: 10 }));
+    });
+
+    it('counts a person with a company under it, never under their domain', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'Initech' }, email: 'a@acme-motors.example' }],
+        listMembers: [{ email: 'A@acme-motors.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ email: 'a@acme-motors.example', is_attended: true }] },
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Initech', found_in: ['committee', 'meetings', 'mailing_list'], mailing_list_subscribers: 1 })]);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('infers nothing for a person recorded under two different companies', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech' }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Hooli' }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => [row.name, row.mailing_list_subscribers])).toEqual([
+        ['Hooli', 0],
+        ['Initech', 0],
+      ]);
+    });
+
+    it('infers nothing for a person recorded under two accounts that share a name', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech', id: ACCT_2 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.mailing_list_subscribers)).toEqual([0, 0]);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('counts a person under their account when its records spell the name differently', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech Holdings', id: ACCT_1 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 1 })]);
+    });
+
+    it('counts a subscriber once when one account spells the company two ways', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' },
+          { organization: { name: 'Initech Holdings', id: ACCT_1 }, email: 'a@acme-motors.example' },
+        ],
+        listMembers: [{ email: 'a@acme-motors.example' }, { organization: 'Initech Holdings', email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 1 })]);
+    });
+
+    it('infers nothing when a name-only record disagrees with the account record', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'Initech', id: ACCT_1 }, email: 'a@acme-motors.example' }],
+        listMembers: [{ organization: 'Hooli', email: 'a@acme-motors.example' }, { email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => [row.name, row.mailing_list_subscribers])).toEqual([
+        ['Hooli', 1],
+        ['Initech', 0],
+      ]);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('names an inferred row the same way whichever lookup finishes first', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'b@acme-labs.example' }] });
+      findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => {
+        if (domain === 'acme-motors.example') await new Promise((resolve) => setTimeout(resolve, 5));
+        return domain === 'acme-motors.example' ? { id: 'cdp-1', name: 'Acme' } : { id: 'cdp-2', name: 'Acme Inc.' };
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Acme']);
+    });
+
+    it('does not mark a company that any record names, and counts the inferred people in its row', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'Acme Motors Inc.' }, email: 'a@initech.example' }],
+        listMembers: [{ email: 'b@acme-motors.example' }, { email: 'c@globex.example' }],
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => [row.name, row.found_in])).toEqual([
+        ['Acme Motors Inc.', ['committee', 'mailing_list']],
+        ['Globex', ['mailing_list', 'email_domain']],
+      ]);
+    });
+
+    it('keys the row on the account behind the domain match, so membership resolves and same-name records join', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }],
+        listMembers: [{ organization: 'Acme Motors', email: 'b@initech.example' }],
+        domains: DOMAINS,
+        cdpAccounts: { 'cdp-acme': ACCT_1 },
+        accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([
+        expect.objectContaining({ key: `account:${ACCT_1}`, found_in: ['committee', 'mailing_list'], lf_membership: 'member', membership_level: 'Premier' }),
+      ]);
+    });
+
+    it('joins the account row a record already uses for that name instead of opening a second one', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'Acme Motors', id: ACCT_1 } }, { email: 'a@acme-motors.example' }],
+        domains: DOMAINS,
+        cdpAccounts: { 'cdp-acme': ACCT_2 },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.key)).toEqual([`account:${ACCT_1}`]);
+    });
+
+    it('keeps the matched account when it is one of two that records use for the name', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Acme Motors', id: ACCT_1 } },
+          { organization: { name: 'Acme Motors', id: ACCT_2 } },
+          { email: 'a@acme-motors.example' },
+        ],
+        domains: DOMAINS,
+        cdpAccounts: { 'cdp-acme': ACCT_1 },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.key).sort()).toEqual([`account:${ACCT_1}`, `account:${ACCT_2}`]);
+    });
+
+    it('gives the account read a warehouse timeout, so a stalled statement is cancelled', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getOrgLensAccountContextByCdevOrgId).toHaveBeenCalledWith('cdp-acme', CDP_LOOKUP_TIMEOUT_MS);
+    });
+
+    it('stops waiting for a stalled account read and keys the row by name', async () => {
+      vi.useFakeTimers();
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+      getOrgLensAccountContextByCdevOrgId.mockReturnValue(new Promise(() => undefined));
+
+      const pending = service.getCompanies(req, 'p1');
+      await vi.advanceTimersByTimeAsync(CDP_LOOKUP_TIMEOUT_MS);
+      const { rows } = await pending;
+      vi.useRealTimers();
+
+      expect(rows.map((row) => row.key)).toEqual(['name:acme motors']);
+    });
+
+    it('falls back to the name when the account read fails', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(new Error('warehouse down'));
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.key)).toEqual(['name:acme motors']);
+    });
+
+    it('puts no email address in the response or the logs', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'b@globex.example' }],
+        listMembers: [{ email: 'c@acme-motors.example' }],
+        domains: DOMAINS,
+      });
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(new Error('warehouse down'));
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(JSON.stringify(result)).not.toContain('@');
+      const logged = Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((call: unknown[]) => JSON.stringify(call.slice(1))));
+      expect(logged.join()).not.toContain('@');
     });
   });
 });

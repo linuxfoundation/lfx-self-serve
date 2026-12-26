@@ -5,7 +5,6 @@ import {
   ORG_AFFILIATION_LOOKUP_TIMEOUT_MS,
   ORG_LENS_EMPLOYEE_VIEW_CACHE_MAX_ENTRIES,
   ORG_LENS_EMPLOYEE_VIEW_CACHE_TTL_MS,
-  ORG_LENS_EMPLOYEE_VIEW_CONSUMER_MAIL_DOMAINS,
   MEMBER_BENEFIT_ACTIVE_MEMBERSHIP_STATUSES,
   MEMBER_BENEFIT_ACTIVE_STATUS_FILTERS,
   MEMBER_BENEFIT_DOMAIN_INDEX_TTL_MS,
@@ -21,9 +20,10 @@ import type {
   RoleGrantsResponse,
 } from '@lfx-one/shared/interfaces';
 // Deep imports, never the `utils` barrel (see org-affiliation.service.ts).
-import { candidateMemberDomains, emailDomain, isPersonalEmailDomain, normalizeDomain, registrableDomain } from '@lfx-one/shared/utils/email-domain.utils';
+import { candidateMemberDomains, emailDomain, isPersonalEmailDomain, normalizeDomain } from '@lfx-one/shared/utils/email-domain.utils';
 import type { Request } from 'express';
 
+import { isForwardingAliasDomain } from '../helpers/forwarding-alias.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
 import { MicroserviceError } from '../errors/microservice.error';
@@ -87,18 +87,6 @@ export function normalizeCompanyName(name: string | null | undefined): string {
 
 /** The caller's single answer, held per caller: the company they are granted, or why there is none. */
 type EmployeeViewOutcome = { chosen: OrgLensEmployeeViewGrant } | { denial: OrgEmployeeViewDenial };
-
-/**
- * The Linux.com forwarding alias is an address LFX hands to any user (`add_alias`), and consumer ISP mailboxes are personal,
- * so neither proves employment. Covers the production alias domain, whatever this stage configures, and the consumer list.
- */
-function isForwardingAliasDomain(domain: string): boolean {
-  const registrable = registrableDomain(domain);
-  if (registrable && ORG_LENS_EMPLOYEE_VIEW_CONSUMER_MAIL_DOMAINS.has(registrable)) return true;
-  const configured = (process.env['LINUX_FORWARD_DOMAIN'] || '').trim().toLowerCase();
-  const normalized = domain.toLowerCase();
-  return ['linux.com', configured].filter(Boolean).some((alias) => normalized === alias || normalized.endsWith(`.${alias}`));
-}
 
 /**
  * Epic #5845 — decides whether a caller may open the all employee view of a company.

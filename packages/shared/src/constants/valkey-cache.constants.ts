@@ -68,6 +68,12 @@ export const VALKEY_CACHE = {
    */
   ORG_EMPLOYER_AFFILIATION_TTL_SECONDS: 300,
 
+  /** Domain + schema-version segment for the CDP company-by-email-domain cache (#7794): one entry per domain, hits and misses, shared across callers. */
+  CDP_ORG_DOMAIN_NAMESPACE: 'cdp-org-domain:v1',
+
+  /** Freshness window for a CDP company-by-domain answer (1 hour). */
+  CDP_ORG_DOMAIN_TTL_SECONDS: 3600,
+
   /**
    * Domain + schema-version segment for the per-user org People directory cache. Each entry is keyed by
    * one scope — `roster` (the unranged ORG_PEOPLE_ALL roster the reassign pickers read) or
