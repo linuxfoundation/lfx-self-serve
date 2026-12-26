@@ -25,9 +25,12 @@ import {
   ORG_LENS_FOUNDATIONS_INITIAL_STATE,
   ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG,
   ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP,
-  ORG_LF_MAINTAINER_ROLES_LABEL,
-  ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION,
+  ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION,
+  ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION,
+  ORG_OVERVIEW_PROJECT_MAINTAINER_ROLES_DEFINITION,
+  ORG_OVERVIEW_TECHNICAL_INFLUENCE_DEFINITION,
 } from '@lfx-one/shared/constants';
+import { buildInfluenceSignalBars } from '@lfx-one/shared/utils';
 import type {
   OrgLensFoundationRow,
   OrgLensFoundationsAndProjectsResponse,
@@ -106,8 +109,17 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly columnCount: Signal<number> = computed(() => (this.viewMode.isEmployeeView() ? 3 : 4));
 
   protected readonly commitsDefinition = ORG_COMMITS_DEFINITION;
-  protected readonly maintainerRolesLabel = ORG_LF_MAINTAINER_ROLES_LABEL;
-  protected readonly maintainerRolesDefinition = ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION;
+  protected readonly maintainerRolesDefinition = ORG_OVERVIEW_PROJECT_MAINTAINER_ROLES_DEFINITION;
+  protected readonly contributorsDefinition = ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION;
+  protected readonly collaboratorsDefinition = ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION;
+  protected readonly technicalInfluenceDefinition = ORG_OVERVIEW_TECHNICAL_INFLUENCE_DEFINITION;
+  /** The Projects page's signal bars per level, built once so the template makes no calls. */
+  protected readonly influenceBars = {
+    Leading: buildInfluenceSignalBars('leading'),
+    Contributing: buildInfluenceSignalBars('contributing'),
+    Participating: buildInfluenceSignalBars('participating'),
+    Silent: buildInfluenceSignalBars('silent'),
+  };
 
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;

@@ -57,7 +57,18 @@ const ALLOWED = {
     'meetingsThisWeek',
     'projects',
   ],
-  project: ['projectId', 'projectSlug', 'projectName', 'isLfProject', 'influence', 'maintainers', 'contributors', 'collaborators', 'commits'],
+  project: [
+    'projectId',
+    'projectSlug',
+    'projectName',
+    'isLfProject',
+    'technicalInfluence',
+    'influence',
+    'maintainers',
+    'contributors',
+    'collaborators',
+    'commits',
+  ],
 } as const;
 
 /** Every key of every object in `value`, flattened: a person-level key anywhere fails the allow-list. */
@@ -108,6 +119,7 @@ function rawFoundationRow(overrides: Record<string, unknown> = {}) {
     PROJECT_NAME: 'Visible',
     PROJECT_IS_LF_PROJECT: true,
     PROJECT_INFLUENCE_MAX_BUCKET: 'Contributing',
+    PROJECT_TECHNICAL_INFLUENCE: 'Participating',
     PROJECT_CONTRIBUTORS_COUNT: 4,
     PROJECT_COLLABORATORS_COUNT: 2,
     PROJECT_COMMITS_COUNT: 30,
@@ -181,6 +193,9 @@ describe('CdpOverviewService answers the response types of the account Overview'
     await service.getMaintainersMonthly(CDP_ID);
     await service.getEventAttendanceMonthly(CDP_ID, 'Acme');
     await service.getFoundationsAndProjects(req, CDP_ID, 'Acme');
+
+    const [foundationsSql] = execute.mock.calls.find(([sql]) => String(sql).includes('CDP_OVERVIEW_FOUNDATION_PROJECTS_DETAIL'))!;
+    expect(foundationsSql).toMatch(/p\.TECH_INFLUENCE_RAW\s+AS PROJECT_TECHNICAL_INFLUENCE/);
 
     for (const [sql, binds] of execute.mock.calls) {
       expect(sql).toMatch(/\.CDP_(OVERVIEW|PEOPLE)_/);

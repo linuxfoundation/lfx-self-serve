@@ -36,6 +36,7 @@ function projectRow(projectId: string, isLf: boolean): Record<string, unknown> {
     PROJECT_NAME: projectId,
     PROJECT_IS_LF_PROJECT: isLf,
     PROJECT_INFLUENCE_MAX_BUCKET: 'Leading',
+    PROJECT_TECHNICAL_INFLUENCE: 'Participating',
   };
 }
 
@@ -68,6 +69,7 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
     expect(rolesBinds).toEqual(['acc-1', 730]);
     const [mainSql, mainBinds] = execute.mock.calls.find(([sql]) => String(sql).includes('ORG_LENS_FOUNDATIONS_AND_PROJECTS'))!;
     expect(mainSql).not.toContain('ORG_MAINTAINER_ROLES');
+    expect(mainSql).toMatch(/p\.TECH_INFLUENCE_NORMALIZED\s+AS PROJECT_TECHNICAL_INFLUENCE/);
     expect(mainBinds).toEqual(['acc-1']);
   });
 
