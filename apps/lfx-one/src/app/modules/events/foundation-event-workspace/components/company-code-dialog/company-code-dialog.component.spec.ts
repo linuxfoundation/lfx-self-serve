@@ -70,6 +70,25 @@ describe('CompanyCodeDialogComponent', () => {
     }
   });
 
+  it('marks the expiry date required before anything is submitted', () => {
+    const input = element.querySelector('#company-code-expires')!;
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(element.querySelector('label[for="company-code-expires"]')?.textContent).toContain('*');
+    expect(element.querySelector('#company-code-expires-error')).toBeNull();
+  });
+
+  it('hands the new row back when closed after issuing, and nothing when cancelled', async () => {
+    component.close();
+    expect(ref.close).toHaveBeenLastCalledWith(undefined);
+
+    const row = { uid: 'c1', companyName: 'Example Corp' };
+    events.createCompanyCode.mockReturnValue(of({ companyName: 'Example Corp', code: CODE, row }));
+    fill();
+    await submit();
+    component.close();
+    expect(ref.close).toHaveBeenLastCalledWith(row);
+  });
+
   it('says the search failed instead of showing no match', async () => {
     events.searchCompanies.mockReturnValueOnce(of(null) as never);
     component.search({ query: 'Exa' });

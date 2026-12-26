@@ -41,7 +41,7 @@ export class CalendarComponent {
   public readonly onSelect = output<any>();
 
   public constructor() {
-    // p-datepicker takes neither aria attribute for its native input, so both are set on it after render, as in lfx-autocomplete.
+    // p-datepicker takes none of these aria attributes for its native input, so they are set on it after render, as in lfx-autocomplete.
     afterRenderEffect(() => {
       const inputElement = this.host.nativeElement.querySelector('input');
       if (!inputElement) {
@@ -57,6 +57,11 @@ export class CalendarComponent {
         this.renderer.setAttribute(inputElement, 'aria-invalid', 'true');
       } else {
         this.renderer.removeAttribute(inputElement, 'aria-invalid');
+      }
+      if (this.required()) {
+        this.renderer.setAttribute(inputElement, 'aria-required', 'true');
+      } else {
+        this.renderer.removeAttribute(inputElement, 'aria-required');
       }
     });
   }
