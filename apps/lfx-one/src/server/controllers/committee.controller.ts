@@ -391,8 +391,9 @@ export class CommitteeController {
 
       // Get the committee members
       const roster = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
-      // Label formation team members only for callers who may already read the group's grants: the gateway requires
-      // `committee#auditor` (which writers hold) for `GET /committees/:uid/settings`, where writers and auditors live.
+      // Label formation team members only for callers who may read the group's grants (`committee#auditor`, which
+      // writers hold, as for `GET /committees/:uid/settings`). Team membership is not in those settings, so this shows
+      // these callers something new.
       const canSeeGrants = !!committee.writer || committee.auditor === true;
       const members = canSeeGrants ? await markFormationTeamManagers(req, this.natsService, committeeUid, roster) : roster;
 

@@ -4,7 +4,7 @@ description: Frequently asked questions about groups (committees) in LFX Self Se
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, faq, governance, join, leave]
-last_updated: 2026-12-23
+last_updated: 2026-12-26
 intercom_collection: Committees
 ---
 
@@ -56,7 +56,7 @@ Open the group, go to the **Members** tab, and select **Add Member**. **Find peo
 
 ## Does adding someone to a group give them a permission?
 
-No. Adding someone to a group makes them a member; it doesn't make them a manager or reviewer. If the **Permission** column on the **Members** tab shows **Manager (inherited)** or **Reviewer (inherited)**, that person already had the permission through the project or foundation permissions. Hover over or tab to the tag to see this. See [Manage Groups](../manage-committees/#add-or-remove-members).
+No. Adding someone to a group makes them a member; it doesn't make them a manager or reviewer. If the **Permission** column on the **Members** tab shows **Manager (inherited)** or **Reviewer (inherited)**, that person already had the permission through the project or foundation permissions, or, for Manager, through the LF formation team. Hover over or tab to the tag to see this. See [Manage Groups](../manage-committees/#add-or-remove-members).
 
 ## Can I add many members at once?
 
