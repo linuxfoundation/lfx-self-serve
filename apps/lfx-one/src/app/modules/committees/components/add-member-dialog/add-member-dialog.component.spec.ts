@@ -898,6 +898,8 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
       writer?: boolean;
       /** Only for tests that read labels or type into the fields. */
       render?: boolean;
+      group?: Partial<Committee>;
+      existingMembers?: string[];
       lookup?: (emails: string[]) => Observable<CommitteeMemberNameLookupResponse>;
     } = {}
   ) {
@@ -921,8 +923,8 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
           useValue: {
             data: {
               mode: 'direct-add',
-              committee: { uid: 'committee-1', name: 'Example Group', writer: options.writer ?? true },
-              existingMembers: [],
+              committee: { uid: 'committee-1', name: 'Example Group', writer: options.writer ?? true, ...options.group },
+              existingMembers: (options.existingMembers ?? []).map((email) => ({ email })),
               existingInvites: [],
             },
           },
@@ -1061,6 +1063,46 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
     expect(names()).toEqual(['Ada|Lovelace', 'Ada|Lovelace']);
   });
 
+  it('asks again when the list changed while the failing lookup was in flight', async () => {
+    const first = new Subject<CommitteeMemberNameLookupResponse>();
+    let calls = 0;
+    const { committeeService, enter, names } = await setup({
+      lookup: (emails) => (calls++ === 0 ? first : of({ results: emails.map((email) => found(email)) })),
+    });
+    enter(ADA);
+    enter(`${ADA}\nsecond@example.com`);
+    first.error(new HttpErrorResponse({ status: 429 }));
+    vi.advanceTimersByTime(ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS);
+
+    expect(committeeService.lookupMemberNames).toHaveBeenLastCalledWith('committee-1', [ADA]);
+    expect(names()).toEqual(['Ada|Lovelace', 'Ada|Lovelace']);
+  });
+
+  it('does not ask again after a failure while the list is unchanged', async () => {
+    const { committeeService, enter } = await setup({ lookup: () => throwError(() => new HttpErrorResponse({ status: 429 })) });
+    enter(ADA);
+    vi.advanceTimersByTime(ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS * 4);
+
+    expect(committeeService.lookupMemberNames).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a search pick replace a name kept from an earlier lookup', async () => {
+    const { component, enter, names } = await setup();
+    enter(ADA);
+    enter('');
+    component.addEmail({ email: ADA, first_name: 'Augusta', last_name: 'King' } as DecoratedCommitteeSearchResult);
+
+    expect(names()).toEqual(['Augusta|King']);
+  });
+
+  it('looks up the one new address of a long list in a group that requires a company', async () => {
+    const members = Array.from({ length: 5 }, (_, i) => `member${i}@example.com`);
+    const { committeeService, enter } = await setup({ group: { business_email_required: true }, existingMembers: members });
+    enter([...members, ADA].join('\n'));
+
+    expect(committeeService.lookupMemberNames).toHaveBeenCalledExactlyOnceWith('committee-1', [ADA]);
+  });
+
   it('says it is looking up names until the answer arrives', async () => {
     const response = new Subject<CommitteeMemberNameLookupResponse>();
     const { fixture, enter } = await setup({ render: true, lookup: () => response });
@@ -1091,7 +1133,7 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
 
   it('sends one request once typing pauses', async () => {
     const { committeeService, enter } = await setup();
-    enter('ada.test@example.co', 100);
+    enter('ada.tes@example.com', 100);
     enter(ADA, 100);
     enter(`${ADA}\nsecond@example.com`);
 

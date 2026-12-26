@@ -170,6 +170,8 @@ export class AddMemberDialogComponent {
   private readonly pickedUsernamesByEmail = new Map<string, string>();
   /** Fires on every change to the list; the lookup runs once it settles. */
   private readonly nameLookup$ = new Subject<void>();
+  /** Counts list changes, so a failed lookup knows whether one settled while it was in flight. */
+  private listVersion = 0;
   /** Addresses already asked about, so none is looked up twice. */
   private readonly askedNameEmails = new Set<string>();
   /** Lookup hits by lowercased address, to refill a row that leaves the list and comes back. */
@@ -961,6 +963,7 @@ export class AddMemberDialogComponent {
     }
     this.memberNamesForm.updateValueAndValidity();
     this.refreshNameSources();
+    this.listVersion++;
     this.nameLookup$.next();
   }
 
@@ -1030,18 +1033,20 @@ export class AddMemberDialogComponent {
         map(() => this.takeEmailsToLookUp()),
         filter((emails) => emails.length > 0),
         tap(() => this.pendingNameLookups.update((count) => count + 1)),
-        mergeMap((emails) =>
-          this.committeeService.lookupMemberNames(this.committee!.uid, emails).pipe(
+        mergeMap((emails) => {
+          const version = this.listVersion;
+          return this.committeeService.lookupMemberNames(this.committee!.uid, emails).pipe(
             catchError((error: unknown) => {
-              // The fields stay empty and required, and the next change to the list asks again.
+              // The fields stay empty and required. A change to the list asks again, including one made while this was in flight.
               emails.forEach((email) => this.askedNameEmails.delete(email.toLowerCase()));
+              if (version !== this.listVersion) this.nameLookup$.next();
               // The status only, since the request holds addresses.
               console.error('Member name lookup failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
               return of({ results: [] as CommitteeMemberNameLookupResult[] });
             }),
             finalize(() => this.pendingNameLookups.update((count) => count - 1))
-          )
-        ),
+          );
+        }),
         takeUntilDestroyed()
       )
       .subscribe(({ results }) => {
@@ -1055,10 +1060,12 @@ export class AddMemberDialogComponent {
 
   /**
    * The direct-add addresses still missing a name and not asked about yet, spelled as typed (the record search is
-   * case-sensitive). None for a list bound for the import preview, a non-writer, or while impersonating.
+   * case-sensitive). None for a list bound for the import preview or with more new people than direct-add takes, for a
+   * non-writer, or while impersonating.
    */
   private takeEmailsToLookUp(): string[] {
-    if (!this.canLookupAccounts() || this.userService.impersonating() || this.parsed().valid.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS) {
+    const tooMany = this.handsOffToImport() || this.categorized().toInvite.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS;
+    if (!this.canLookupAccounts() || this.userService.impersonating() || tooMany) {
       return [];
     }
     const emails: string[] = [];
@@ -1074,9 +1081,16 @@ export class AddMemberDialogComponent {
   private prefillMemberNames(email: string, firstName?: string | null, lastName?: string | null): void {
     const form = this.nameRow(email.trim().toLowerCase());
     if (!form) return;
-    // Imported or searched names fill gaps only; never overwrite a person's reviewed details.
-    if (!form.controls.first_name.value.trim()) form.controls.first_name.setValue(firstName?.trim() ?? '');
-    if (!form.controls.last_name.value.trim()) form.controls.last_name.setValue(lastName?.trim() ?? '');
+    // Imported or searched names fill gaps and replace looked-up values; never a person's reviewed details.
+    for (const [control, name] of [
+      [form.controls.first_name, firstName?.trim() ?? ''],
+      [form.controls.last_name, lastName?.trim() ?? ''],
+    ] as const) {
+      if (!control.value.trim() || (name && this.isLookupValue(control))) {
+        this.lookupFilled.delete(control);
+        control.setValue(name);
+      }
+    }
   }
 
   /**
