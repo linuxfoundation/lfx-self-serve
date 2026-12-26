@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <lfx-table
-  [value]="eventsWithActions()"
+  [value]="rows().value"
+  [frozenValue]="rows().pinned"
   [loading]="loading()"
   [lazy]="true"
   [paginator]="eventsResponse().total > 0"

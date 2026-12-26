@@ -242,7 +242,7 @@ export class EventsController {
       const addsServedOnly = foundationSlug && projectNames && !eventId && !status && !category && offset === 0;
       const [response, servedOnly] = await Promise.all([
         this.eventsService.getEvents(req, options),
-        addsServedOnly ? this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortOrder }) : Promise.resolve([]),
+        addsServedOnly ? this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortField, sortOrder }) : Promise.resolve([]),
       ]);
       const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
       response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));

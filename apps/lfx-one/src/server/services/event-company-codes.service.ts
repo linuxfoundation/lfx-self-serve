@@ -19,7 +19,7 @@ import type {
   EventWorkspaceQuery,
 } from '@lfx-one/shared/interfaces';
 import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
-import { toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
+import { eventServiceToday, toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
 import type { Request } from 'express';
 
 import { ResourceNotFoundError } from '../errors';
@@ -56,7 +56,8 @@ export class EventCompanyCodesService {
     // Strict: what is read here is stored on the code, and a retry under the same key must send the same body.
     const event = await this.event(req, query, true);
     // The listed path refuses a past event in `event`; an unlisted one is known to be past only from its details.
-    if (event.unlisted && event.summary?.endDate && event.summary.endDate < new Date().toISOString().slice(0, 10)) {
+    const lastDay = event.summary?.endDate ?? event.summary?.startDate;
+    if (event.unlisted && lastDay && lastDay < eventServiceToday(event.summary?.timezone)) {
       throw this.notFound(req, query.eventId, 'past event');
     }
     const body: EventServiceCompanyCodeCreateRequest = {
@@ -158,10 +159,17 @@ export class EventCompanyCodesService {
     }
     const listed = await this.events.find(req, foundationSlug, eventId, strict);
     const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId, strict));
-    const key = listed?.keys?.find((candidate) => SHARE_KIT_SLUG_PATTERN.test(candidate));
-    const slug = key && !(await this.sharesSlug(key, eventId)) ? key : eventId;
+    const slug = (await this.linkableKey(listed?.keys ?? [], eventId)) ?? eventId;
     const name = (details?.name ?? slug).slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH);
     return { eventUid: eventId, slug, name, unlisted: true, summary: { ...details, name } };
+  }
+
+  /** The first key the register page can open that no other event still ahead has as its page slug. */
+  private async linkableKey(keys: string[], eventId: string): Promise<string | undefined> {
+    for (const key of keys.filter((candidate) => SHARE_KIT_SLUG_PATTERN.test(candidate))) {
+      if (!(await this.sharesSlug(key, eventId))) return key;
+    }
+    return undefined;
   }
 
   /** The event service knows one event per slug, so a second edition still ahead could be given this one's codes. */

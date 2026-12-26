@@ -14,11 +14,22 @@ function calendarDay(instant: string | undefined, timeZone: string | undefined):
   }
 }
 
+/** Today where the event is held: what its `YYYY-MM-DD` days are compared with. */
+export function eventServiceToday(timeZone: string | undefined, now: Date = new Date()): string {
+  return calendarDay(now.toISOString(), timeZone) as string;
+}
+
 export function toEventServiceSummary(details: EventServiceEventDetails | undefined): EventServiceEventSummary | undefined {
   if (!details) return undefined;
   const name = details.name?.trim();
   const startDate = calendarDay(details.start_date, details.timezone);
   const endDate = calendarDay(details.end_date, details.timezone);
   const location = [details.venue_name, details.venue_city].filter(Boolean).join(', ');
-  return { ...(name ? { name } : {}), ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}), ...(location ? { location } : {}) };
+  return {
+    ...(name ? { name } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(endDate ? { endDate } : {}),
+    ...(location ? { location } : {}),
+    ...(details.timezone ? { timezone: details.timezone } : {}),
+  };
 }

@@ -165,13 +165,24 @@ describe('EventCompanyCodesService', () => {
         .mockResolvedValueOnce({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-summit/' }] });
       await service.create(req, query, 'key-1234567890abcdef', input);
       expect(proxy.proxyRequest.mock.calls[1]?.[5]).toMatchObject({ event_slug: 'evt 1' });
+
+      // The first key is taken; the next one is tried before the ID.
+      events.find.mockResolvedValue({ event_uid: 'evt 1', keys: ['acme-summit', 'acme-forum'] });
+      warehouse.execute
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-summit/' }] })
+        .mockResolvedValue({ rows: [] });
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[2]?.[5]).toMatchObject({ event_slug: 'acme-forum' });
     });
 
     it('issues nothing when the event cannot be read, or its details say it is over', async () => {
       events.find.mockRejectedValueOnce(new Error('down'));
       await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toThrow('down');
-      events.details.mockResolvedValue({ endDate: '2000-01-01' });
-      await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      for (const over of [{ endDate: '2000-01-01' }, { startDate: '2000-01-01' }]) {
+        events.details.mockResolvedValue(over);
+        await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      }
       expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
 

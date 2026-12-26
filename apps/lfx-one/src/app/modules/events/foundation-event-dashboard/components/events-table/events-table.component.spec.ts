@@ -173,6 +173,26 @@ describe('EventsTableComponent row links', () => {
 });
 
 describe('EventsTableComponent event-service-only rows (#7626)', () => {
+  it('keeps every warehouse row of a full page when such rows are pinned above it', () => {
+    const ids = Array.from({ length: 10 }, (_, index) => `w${index}`);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+        { provide: ProjectContextService, useValue: { selectedFoundation: () => null } },
+        { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => true } },
+      ],
+    });
+    const fixture = TestBed.createComponent(EventsTableComponent);
+    const served = { ...event('served', true), servedOnly: true as const };
+    fixture.componentRef.setInput('eventsResponse', { data: [served, ...ids.map((id) => event(id))], total: 25, offset: 0, pageSize: 10 });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelectorAll('[data-testid^="event-row-"]')).toHaveLength(11);
+    expect(q(el, 'event-row-w9')).not.toBeNull();
+  });
+
   it.each([false, true])('offers only the workspace (past: %s)', (isPast) => {
     const el = render({ ids: [CVENT], servedOnly: true, isPast });
 

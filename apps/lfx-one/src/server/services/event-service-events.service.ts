@@ -17,7 +17,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils/calendar-date.utils';
 import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
-import { toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
+import { eventServiceToday, toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
 import type { Request } from 'express';
 
 import { logger } from './logger.service';
@@ -72,7 +72,6 @@ export class EventServiceEventsService {
     try {
       const events = await this.list(req, foundationSlug);
       if (events.length === 0) return [];
-      const today = new Date().toISOString().slice(0, 10);
       const search = filters.searchQuery?.toLowerCase();
       const rows = (await this.notInWarehouse(events))
         .map((event) => {
@@ -90,7 +89,7 @@ export class EventServiceEventsService {
               location: summary?.location ?? '',
               status: null,
               // Undated events are listed as upcoming.
-              isPast: !!lastDay && lastDay < today,
+              isPast: !!lastDay && lastDay < eventServiceToday(summary?.timezone),
               attendees: null,
               hasWorkspace: false,
               servedOnly: true as const,
@@ -100,7 +99,11 @@ export class EventServiceEventsService {
         .filter(({ row }) => filters.isPast === undefined || row.isPast === filters.isPast)
         .filter(({ row }) => !search || row.name.toLowerCase().includes(search));
       const direction = filters.sortOrder === 'DESC' ? -1 : 1;
-      return rows.sort((a, b) => direction * a.startDate.localeCompare(b.startDate)).map(({ row }) => row);
+      const sortValue = ({ startDate, row }: (typeof rows)[number]) => {
+        if (filters.sortField === 'EVENT_NAME') return row.name;
+        return filters.sortField === 'EVENT_CITY' ? row.location : startDate;
+      };
+      return rows.sort((a, b) => direction * sortValue(a).localeCompare(sortValue(b))).map(({ row }) => row);
     } catch (error) {
       this.warn(req, 'Event service events could not be added to the list', error);
       return [];

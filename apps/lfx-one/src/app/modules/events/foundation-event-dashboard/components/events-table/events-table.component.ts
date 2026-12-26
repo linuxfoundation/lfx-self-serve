@@ -80,6 +80,16 @@ export class EventsTableComponent {
     });
   });
 
+  /**
+   * Event-service-only rows are pinned above the page: the paginator renders only `rows` entries, so among them each would
+   * push a warehouse row out of sight. With no warehouse rows there is no paginator, and they are the table's rows.
+   */
+  protected readonly rows = computed(() => {
+    const all = this.eventsWithActions();
+    const listed = all.filter((event) => !event.servedOnly);
+    return listed.length ? { value: listed, pinned: all.filter((event) => event.servedOnly) } : { value: all, pinned: undefined };
+  });
+
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });
   }

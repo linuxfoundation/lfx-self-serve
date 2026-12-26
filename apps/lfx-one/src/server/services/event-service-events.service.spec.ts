@@ -77,6 +77,25 @@ describe('EventServiceEventsService', () => {
       await expect(service.foundationRows(req, 'acme', { isPast: true, sortOrder: 'ASC' })).resolves.toEqual([]);
     });
 
+    it("keeps an event upcoming through its last day where it is held, past UTC's midnight", async () => {
+      vi.useFakeTimers({ now: new Date('2027-01-02T04:00:00.000Z') });
+      const lastNight = { end_date: '2027-01-02T07:00:00.000Z', timezone: 'America/Los_Angeles' };
+      proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', [], { details: lastNight })] });
+      await expect(service.foundationRows(req, 'acme', { isPast: false, sortOrder: 'ASC' })).resolves.toHaveLength(1);
+      vi.useRealTimers();
+    });
+
+    it('orders the rows by the column the list is sorted on', async () => {
+      proxy.proxyRequest.mockResolvedValue({
+        events: [
+          served('Uid1', [], { details: { name: 'Beta', start_date: '2999-01-01T12:00:00Z' } }),
+          served('Uid2', [], { details: { name: 'Alpha', start_date: '2999-02-01T12:00:00Z' } }),
+        ],
+      });
+      const rows = await service.foundationRows(req, 'acme', { sortField: 'EVENT_NAME', sortOrder: 'ASC' });
+      expect(rows.map((row) => row.name)).toEqual(['Alpha', 'Beta']);
+    });
+
     it('narrows by the search text', async () => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', ['acme-summit']), served('Uid2', ['other'])] });
       const rows = await service.foundationRows(req, 'acme', { searchQuery: 'SUMMIT', sortOrder: 'ASC' });
@@ -108,6 +127,7 @@ describe('EventServiceEventsService', () => {
       startDate: '2999-02-02',
       endDate: '2999-02-03',
       location: 'Acme Hall, Springfield',
+      timezone: 'America/New_York',
     });
     expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/Uid1/settings', 'GET');
     proxy.proxyRequest.mockRejectedValueOnce({ statusCode: 404 });

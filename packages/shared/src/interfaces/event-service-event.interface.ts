@@ -31,11 +31,15 @@ export interface EventServiceEventSummary {
   startDate?: string;
   endDate?: string;
   location?: string;
+  /** The event's time zone, in which its days are read. */
+  timezone?: string;
 }
 
 /** What the foundation events list narrows event-service rows by. */
 export interface ServedEventFilters {
   isPast?: boolean;
   searchQuery?: string;
+  /** A warehouse sort column; the rows are ordered among themselves by the matching field. */
+  sortField?: string;
   sortOrder: 'ASC' | 'DESC';
 }
