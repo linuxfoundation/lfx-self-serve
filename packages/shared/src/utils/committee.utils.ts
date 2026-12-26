@@ -38,7 +38,6 @@ import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
-  COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP,
   COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
@@ -381,8 +380,7 @@ export function matchesCommitteeUser(member: Pick<CommitteeMember, 'username' | 
  * Manager rather than a plain member (LFXV2-2059). Manager outranks Reviewer at every level.
  *
  * `inherited` is true only when the member has no direct committee role but matches an inherited
- * grant — it drives the "(inherited)" label suffix. A formation team member who is not a direct writer is
- * an inherited Manager whatever direct Reviewer role they hold.
+ * grant — it drives the "(inherited)" label suffix.
  */
 export function resolveCommitteeMemberPermission(committee: Committee | null | undefined, member: CommitteeMember): CommitteeMemberPermissionInfo {
   if (!committee) return { level: 'member', inherited: false };
@@ -390,10 +388,6 @@ export function resolveCommitteeMemberPermission(committee: Committee | null | u
   const matches = (candidate: { username?: string; email?: string }): boolean => matchesCommitteeUser(member, candidate);
   const hasDirectRole = !!committee.writers?.some(matches) || !!committee.auditors?.some(matches);
 
-  // The formation team's global grant is in no writer list, so the BFF marks it on the member (#7742).
-  if (member.inherited_manager && !committee.writers?.some(matches)) {
-    return { level: 'manage', inherited: true, ...(!committee.inherited_writers?.some(matches) && { formationTeam: true }) };
-  }
   if (committee.writers?.some(matches) || committee.inherited_writers?.some(matches)) {
     return { level: 'manage', inherited: !hasDirectRole };
   }
@@ -448,7 +442,6 @@ export function getCommitteeMemberPermissionLabel(permission: CommitteePermissio
  * or a plain member.
  */
 export function getCommitteeMemberPermissionTooltip(info: CommitteeMemberPermissionInfo): string {
-  if (info.formationTeam) return COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP;
   return info.inherited ? COMMITTEE_INHERITED_PERMISSION_TOOLTIP : '';
 }
 
