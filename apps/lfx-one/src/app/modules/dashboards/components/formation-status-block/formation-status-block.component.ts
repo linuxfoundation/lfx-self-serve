@@ -91,7 +91,7 @@ export class FormationStatusBlockComponent {
     if (this.summary()) return true;
     return this.projectContextService.activeProjectAnnouncementDateReadable() && !this.projectContextService.activeProjectAnnouncementDateHasError();
   });
-  protected readonly launch = computed(() => getPipelineLaunch(this.announcementDate()));
+  protected readonly launch = computed(() => getPipelineLaunch(this.announcementDate(), new Date(), getPipelineStageKey(this.stage())));
   protected readonly formationLead = computed(() => {
     const summary = this.summary();
     return summary ? summary.formation_lead_name || FORMATION_PIPELINE_COPY.notSet : null;

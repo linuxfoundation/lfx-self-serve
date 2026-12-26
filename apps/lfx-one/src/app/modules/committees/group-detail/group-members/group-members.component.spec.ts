@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Clipboard } from '@angular/cdk/clipboard';
 // Redesigned group Members tab: the v1 roster logic behind the list toolbar and a uikit table. Synthetic data only.
 
 import { Component, signal, Type } from '@angular/core';
@@ -197,6 +198,34 @@ describe('GroupMembersComponent', () => {
     await fixture.whenStable();
     expect(q('group-members-email')).toHaveLength(0);
     expect(q('group-members-message')).toHaveLength(0);
+  });
+
+  describe('copy email (#7743)', () => {
+    const spies = () => ({
+      copy: vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true),
+      toast: vi.spyOn(TestBed.inject(MessageService), 'add'),
+    });
+
+    it('offers Copy email in the manager row menu', async () => {
+      await setup(VOTING_GROUP);
+      const { copy, toast } = spies();
+
+      (q('group-members-row-menu')[0].querySelector('button') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      document.querySelector<HTMLElement>('[data-testid="group-members-menu-copy-email"]')!.click();
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Email copied to clipboard.' }));
+    });
+
+    it('offers Copy email beside Send Message to members', async () => {
+      await setup({ ...VOTING_GROUP, writer: false } as Committee);
+      const { copy } = spies();
+
+      q('group-members-copy-email')[0].querySelector('button')!.click();
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+    });
   });
 
   it('turns filters into chips, resets the period to 30 days and starts over on page one', async () => {

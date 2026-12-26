@@ -215,8 +215,16 @@ function toUtcDay(value: string | null | undefined): Date | null {
   return value ? parseIsoDateAsUtcMidnight(value.slice(0, 10)) : null;
 }
 
-/** Expected-launch cell content: the date, an "In N days/weeks" hint, and whether it falls within the next 30 days. */
-export function getPipelineLaunch(announcementDate: string | null | undefined, now: Date = new Date(), overdueApplies = true): FormationPipelineLaunch {
+/**
+ * Expected-launch cell content: the date, an "In N days/weeks" hint, and whether it falls within the next 30 days. A passed date is
+ * "Overdue" for an Engaged project only (#7739): elsewhere it can be an announcement the project is meant to stay past, so it shows alone.
+ * This is the one rule behind the Pipeline, the dashboard status block and My Formations.
+ */
+export function getPipelineLaunch(
+  announcementDate: string | null | undefined,
+  now: Date = new Date(),
+  stage?: FormationPipelineStage | null
+): FormationPipelineLaunch {
   const day = toUtcDay(announcementDate);
   if (!day) {
     return { dateLabel: FORMATION_PIPELINE_COPY.notSet, relativeLabel: '', soon: false, overdue: false };
@@ -225,8 +233,7 @@ export function getPipelineLaunch(announcementDate: string | null | undefined, n
   const days = Math.round((day.getTime() - today) / MS_PER_DAY);
   const dateLabel = formatIsoDateLabel((announcementDate as string).slice(0, 10));
   if (days < 0) {
-    // A passed date on a project that has not been archived is overdue; an archived one just shows its date.
-    return overdueApplies
+    return stage === 'engaged'
       ? { dateLabel, relativeLabel: FORMATION_PIPELINE_COPY.overdue, soon: false, overdue: true }
       : { dateLabel, relativeLabel: '', soon: false, overdue: false };
   }
@@ -384,7 +391,7 @@ export function toPipelineTableRow(row: FormationPipelineRow, now: Date = new Da
     ...row,
     stageLabel: FORMATION_PIPELINE_STAGE_LABELS[row.stage],
     stageSeverity: FORMATION_PIPELINE_STAGE_SEVERITY[row.stage],
-    launch: getPipelineLaunch(row.announcement_date, now, row.stage !== 'archived'),
+    launch: getPipelineLaunch(row.announcement_date, now, row.stage),
     formationDateLabel: formationDay ? formatIsoDateLabel(formationDay) : '',
     legalEntityLabel: row.legal_entity_name?.trim() ?? '',
     edLine: ed,
