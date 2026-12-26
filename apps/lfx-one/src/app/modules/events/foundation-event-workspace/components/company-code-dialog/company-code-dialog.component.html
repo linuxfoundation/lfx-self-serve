@@ -104,6 +104,7 @@
         control="expiresOn"
         inputId="company-code-expires"
         label="Expiry date"
+        [required]="true"
         appendTo="body"
         [invalid]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid"
         [describedBy]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid ? 'company-code-expires-error' : undefined" />

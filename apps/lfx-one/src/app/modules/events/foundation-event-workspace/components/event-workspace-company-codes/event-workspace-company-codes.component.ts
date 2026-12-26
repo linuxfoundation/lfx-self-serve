@@ -37,7 +37,14 @@ export class EventWorkspaceCompanyCodesComponent {
   public readonly offer = output<EventCompanyCodesOffer>();
 
   /** Null until the list answers, and after any error: the panel is then not shown. */
-  protected readonly codes = signal<EventCompanyCodeRow[] | null>(null);
+  private readonly listed = signal<EventCompanyCodeRow[] | null>(null);
+  /** Codes issued here, shown until the list has them: a read right after issuing can still answer without them. */
+  private readonly issuedHere = signal<EventCompanyCodeRow[]>([]);
+  protected readonly codes = computed(() => {
+    const listed = this.listed();
+    if (!listed) return null;
+    return [...this.issuedHere().filter((issued) => !listed.some((row) => row.uid === issued.uid)), ...listed];
+  });
   private readonly reload$ = new Subject<void>();
 
   public constructor() {
@@ -45,7 +52,10 @@ export class EventWorkspaceCompanyCodesComponent {
 
     toObservable(computed(() => ({ slug: this.foundationSlug(), eventId: this.eventId() })))
       .pipe(
-        tap(() => this.codes.set(null)),
+        tap(() => {
+          this.listed.set(null);
+          this.issuedHere.set([]);
+        }),
         switchMap(({ slug, eventId }) =>
           this.reload$.pipe(
             startWith(undefined),
@@ -63,7 +73,7 @@ export class EventWorkspaceCompanyCodesComponent {
         takeUntilDestroyed()
       )
       .subscribe((list) => {
-        this.codes.set(list?.codes ?? null);
+        this.listed.set(list?.codes ?? null);
         this.offer.emit(this.offerOf(list));
       });
   }
@@ -82,7 +92,10 @@ export class EventWorkspaceCompanyCodesComponent {
       data,
     });
     // Read again however it closed: a code may exist even when the answer to its creation was lost.
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.reload$.next());
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeRow) => {
+      if (issued) this.issuedHere.update((rows) => [issued, ...rows]);
+      this.reload$.next();
+    });
   }
 
   private offerOf(list: EventCompanyCodeList | null): EventCompanyCodesOffer {
