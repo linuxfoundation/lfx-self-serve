@@ -28,6 +28,8 @@ const {
   getKeyContactEmployees,
   getAccessPrincipals,
   getEffectiveUsername,
+  lookupUsernameByEmail,
+  getCompanyEmailsForAccount,
   cache,
 } = vi.hoisted(() => ({
   getAllEmployeesInternal: vi.fn(),
@@ -38,6 +40,8 @@ const {
   getKeyContactEmployees: vi.fn(),
   getAccessPrincipals: vi.fn(),
   getEffectiveUsername: vi.fn(() => 'tester' as string | null),
+  lookupUsernameByEmail: vi.fn(),
+  getCompanyEmailsForAccount: vi.fn(),
   cache: {
     serveHits: false,
     entry: null as string | null,
@@ -56,6 +60,12 @@ vi.mock('./org-lens-people.service', () => ({
     public resolveOrgScope = resolveOrgScope;
     public getFormerUsernames = getFormerUsernames;
     public getTeamMemberPersonKeys = getTeamMemberPersonKeys;
+    public getCompanyEmailsForAccount = getCompanyEmailsForAccount;
+  },
+}));
+vi.mock('./email-verification.service', () => ({
+  EmailVerificationService: class {
+    public lookupUsernameByEmail = lookupUsernameByEmail;
   },
 }));
 vi.mock('./org-lens-board-committee.service', () => ({
@@ -115,6 +125,7 @@ vi.mock('@lfx-one/shared/interfaces', () => ({}));
 // The stored column list is re-exported from its REAL module, so the guard and round-trip tests run
 // against the writer's actual contract rather than a copy that could silently drift from it.
 vi.mock('@lfx-one/shared/constants', async () => ({
+  ...(await vi.importActual<object>('@lfx-one/shared/constants/api.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-lens-cache.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-commit-filters.constants')),
   ...(await vi.importActual<object>('@lfx-one/shared/constants/org-people.constants')),
@@ -266,6 +277,8 @@ beforeEach(() => {
   fetchAllOrgSeats.mockResolvedValue([]);
   getKeyContactEmployees.mockResolvedValue([] as KeyContactEmployee[]);
   getAccessPrincipals.mockResolvedValue([]);
+  lookupUsernameByEmail.mockResolvedValue({ status: 'not_found' });
+  getCompanyEmailsForAccount.mockResolvedValue([]);
 });
 
 describe('resolveMergeKey', () => {
@@ -1757,5 +1770,187 @@ describe('OrgPeopleDirectoryService.readLive — whether the stored roster was r
     const { response } = await read();
 
     expect(response).toEqual(live);
+  });
+});
+
+describe('OrgPeopleDirectoryService.merge — a seat under an address the stored row does not carry', () => {
+  const OTHER = 'devon@second.lfx-partner.example';
+  const listed = (personKey: string, email = OTHER) => ({ PERSON_KEY: personKey, EMAIL: email });
+  const orphanSeat = (over: Record<string, unknown> = {}) => seat({ username: null, email: OTHER, ...over });
+  const found = (username: string) => ({ status: 'found', username });
+
+  beforeEach(() => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow()]));
+    fetchAllOrgSeats.mockResolvedValue([orphanSeat()]);
+  });
+
+  const other = () => storedRow({ personKey: 'p-other', lfid: 'p-other', lfUsername: 'other', email: 'o@x.example', emails: ['o@x.example'] });
+
+  it('folds it into the row the LF account lookup names', async () => {
+    lookupUsernameByEmail.mockResolvedValue(found('DClarke'));
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].seatsCount).toBe(22);
+  });
+
+  it('adds its seat counts when the owner is a live-only row', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([]));
+    fetchAllOrgSeats.mockResolvedValue([seat({ uid: 'seat-0' }), orphanSeat()]);
+    lookupUsernameByEmail.mockResolvedValue(found('dclarke'));
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].seatsCount).toBe(2);
+  });
+
+  it('asks once per distinct address', async () => {
+    fetchAllOrgSeats.mockResolvedValue([orphanSeat(), orphanSeat({ uid: 'seat-2' })]);
+
+    await run();
+
+    expect(lookupUsernameByEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('folds it through the company address list when no LF account holds the address, keeping the stored seat count', async () => {
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80', OTHER.toUpperCase())]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].seatsCount).toBe(22);
+    expect(getCompanyEmailsForAccount).toHaveBeenCalledWith(ACCOUNT);
+  });
+
+  it('leaves it standalone when the list names two people for the address', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow(), other()]));
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80'), listed('p-other')]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(3);
+  });
+
+  it('leaves it standalone when two identity rows already claim the address', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow({ emails: [OTHER] }), { ...other(), emails: [OTHER] }]));
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80')]);
+    lookupUsernameByEmail.mockResolvedValue(found('dclarke'));
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(3);
+    expect(lookupUsernameByEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the lookup fails', { status: 'failed' }],
+    ['the lookup names an account with no row', { status: 'found', username: 'someone-else' }],
+  ])('does not fall through to the address list when %s', async (_case, outcome) => {
+    lookupUsernameByEmail.mockResolvedValue(outcome);
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80')]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(2);
+  });
+
+  const unmatchedSeats = () => Array.from({ length: 25 }, (_, i) => seat({ uid: `seat-${i}`, username: null, email: `p${i}@second.lfx-partner.example` }));
+
+  it('stops looking up once every lookup in a batch fails', async () => {
+    fetchAllOrgSeats.mockResolvedValue(unmatchedSeats());
+    lookupUsernameByEmail.mockResolvedValue({ status: 'failed' });
+
+    const { rows } = await run();
+
+    expect(lookupUsernameByEmail).toHaveBeenCalledTimes(10);
+    expect(rows).toHaveLength(26);
+  });
+
+  it('keeps looking up while any lookup in a batch answers', async () => {
+    fetchAllOrgSeats.mockResolvedValue(unmatchedSeats());
+    lookupUsernameByEmail.mockResolvedValue({ status: 'failed' }).mockResolvedValueOnce({ status: 'not_found' });
+
+    await run();
+
+    expect(lookupUsernameByEmail).toHaveBeenCalledTimes(20);
+  });
+
+  it('stops looking up once the time budget is spent, keeping what was resolved', async () => {
+    fetchAllOrgSeats.mockResolvedValue(unmatchedSeats());
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    lookupUsernameByEmail.mockImplementationOnce(async () => {
+      now += 15001;
+      return found('dclarke');
+    });
+    lookupUsernameByEmail.mockResolvedValue({ status: 'failed' });
+
+    try {
+      const { rows } = await run();
+
+      expect(lookupUsernameByEmail).toHaveBeenCalledTimes(10);
+      expect(rows).toHaveLength(25);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps an existing address match when the list names another person', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow({ emails: [OTHER] }), other()]));
+    getCompanyEmailsForAccount.mockResolvedValue([listed('p-other')]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.lfUsername === 'dclarke')?.sources).toContain('committee');
+  });
+
+  it('never folds or looks up a stored row keyed on its address', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow(), { ...other(), lfUsername: null, email: OTHER, emails: [OTHER] }]));
+    fetchAllOrgSeats.mockResolvedValue([]);
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80')]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(2);
+    expect(lookupUsernameByEmail).not.toHaveBeenCalled();
+  });
+
+  it('never folds or looks up a pending invitation', async () => {
+    fetchAllOrgSeats.mockResolvedValue([]);
+    getAccessPrincipals.mockResolvedValue([accessUser({ email: OTHER, username: '', isPending: true, inviteStatus: 'pending' })]);
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80')]);
+
+    const { rows } = await run();
+
+    expect(rows).toHaveLength(2);
+    expect(lookupUsernameByEmail).not.toHaveBeenCalled();
+  });
+
+  // Incomplete would refuse a whole family roll-up, and all this read can cost is an unmerged duplicate row.
+  it('serves the roster unfolded and uncached, still complete, when the address list cannot be read', async () => {
+    getCompanyEmailsForAccount.mockRejectedValue(new Error('warehouse down'));
+
+    const { response, complete } = await new OrgPeopleDirectoryService().readLive(req, ACCOUNT, '365d', FILTERS);
+
+    expect(response.rows).toHaveLength(2);
+    expect(complete).toBe(true);
+    expect(cache.entry).toBeNull();
+    expect(logger.warning).toHaveBeenCalled();
+  });
+
+  it('keeps listed and seat addresses out of the response, the cache entry and the logs', async () => {
+    const unused = 'devon@unused.lfx-partner.example';
+    getCompanyEmailsForAccount.mockResolvedValue([listed('lfnEMOUiFenugGty80'), listed('lfnEMOUiFenugGty80', unused)]);
+
+    const response = await run();
+
+    const logged = JSON.stringify([logger.warning, logger.debug, logger.info, logger.error].map((fn) => vi.mocked(fn).mock.calls));
+    for (const text of [JSON.stringify(response), cache.entry ?? '', logged]) {
+      expect(text).not.toContain(OTHER);
+      expect(text).not.toContain(unused);
+    }
   });
 });

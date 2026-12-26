@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { ORG_ROLE_AUTHORITY_ORDER } from '../constants';
 import type { OrgItem } from '../interfaces';
-import { filterOrgItemsByName, isActiveStatus, resolveOrgRolePersona, sortOrgItemsByName } from './org-selector.utils';
+import {
+  filterOrgItemsByName,
+  isActiveStatus,
+  isFilterSafeUsername,
+  isPathSafeUsername,
+  resolveOrgRolePersona,
+  sortOrgItemsByName,
+} from './org-selector.utils';
 
 describe('isActiveStatus', () => {
   it.each(['Active', 'active', ' ACTIVE ', 'aCtIvE'])('reads %j as active whatever the casing or padding', (status) => {
@@ -14,6 +21,31 @@ describe('isActiveStatus', () => {
 
   it.each(['Expired', 'Cancelled', 'Active - Renewal', 'Inactive', '', null, undefined])('reads %j as not active', (status) => {
     expect(isActiveStatus(status)).toBe(false);
+  });
+});
+
+// A legacy LF username can hold a single inner space; the drawer by-username routes take one (lfx-self-serve-ops#2484).
+describe('isPathSafeUsername', () => {
+  it.each(['jdoe', 'j.doe+x@corp', 'john doe', 'a b c'])('accepts %j', (value) => {
+    expect(isPathSafeUsername(value)).toBe(true);
+  });
+
+  it.each([' john', 'john ', 'john  doe', 'john\tdoe', 'a:b', 'a,b', 'a*b', 'a(b', '', 'u'.repeat(257)])('rejects %j', (value) => {
+    expect(isPathSafeUsername(value)).toBe(false);
+  });
+
+  it('accepts 256 characters', () => {
+    expect(isPathSafeUsername('u'.repeat(256))).toBe(true);
+  });
+
+  it('agrees with isFilterSafeUsername on every value without a space', () => {
+    for (const value of ['jdoe', 'j.doe+x@corp', 'a:b', 'a,b', 'a*b', 'a(b', '', 'u'.repeat(256), 'u'.repeat(257)]) {
+      expect(isPathSafeUsername(value)).toBe(isFilterSafeUsername(value));
+    }
+  });
+
+  it('leaves isFilterSafeUsername rejecting a space', () => {
+    expect(isFilterSafeUsername('john doe')).toBe(false);
   });
 });
 

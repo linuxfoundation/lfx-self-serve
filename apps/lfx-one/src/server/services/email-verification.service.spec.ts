@@ -191,3 +191,70 @@ describe('EmailVerificationService.listIdentities', () => {
     await expect(service.listIdentitiesSafe(request)).resolves.toEqual([]);
   });
 });
+
+describe('EmailVerificationService.lookupUsernameByEmail', () => {
+  const PRIVATE_REPLY_TEXT = 'provider failure for private@example.test';
+  const rawReply = (text: string): { data: Uint8Array } => ({ data: new TextEncoder().encode(text) });
+  let service: EmailVerificationService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new EmailVerificationService();
+  });
+
+  it.each([
+    ['a raw username', 'jdoe', 'jdoe'],
+    ['a raw username with a space', 'john doe', 'john doe'],
+    ['a JSON-encoded username with a space', '"john doe"', 'john doe'],
+    ['an all-digit username', '12345', '12345'],
+    ['a padded username', ' john doe\n', 'john doe'],
+  ])('returns found for %s', async (_label, text, username) => {
+    natsRequest.mockResolvedValue(rawReply(text));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'found', username });
+
+    expect(natsRequest).toHaveBeenCalledExactlyOnceWith(NatsSubjects.EMAIL_TO_USERNAME, new TextEncoder().encode(EMAIL), {
+      timeout: NATS_CONFIG.REQUEST_TIMEOUT,
+    });
+  });
+
+  it.each(['user not found', 'not found', 'user not found by criteria'])('returns not_found for the miss envelope %j', async (error) => {
+    natsRequest.mockResolvedValue(reply({ success: false, error }));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'not_found' });
+  });
+
+  it.each([
+    ['a provider error', { success: false, error: PRIVATE_REPLY_TEXT }],
+    ['an error that only contains a miss message', { success: false, error: `user not found: ${PRIVATE_REPLY_TEXT}` }],
+    ['an error without the success flag', { error: PRIVATE_REPLY_TEXT }],
+    ['a failure without an error', { success: false }],
+  ])('returns failed for %s and logs none of the reply', async (_label, body) => {
+    natsRequest.mockResolvedValue(reply(body));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'failed' });
+
+    expect(loggerMock.warning).toHaveBeenCalledOnce();
+    expect(loggedPayloads()).not.toContain(PRIVATE_REPLY_TEXT);
+    expect(loggedPayloads()).not.toContain(EMAIL);
+  });
+
+  it.each(['', '  ', '""', '" "'])('returns failed for the empty reply %j', async (text) => {
+    natsRequest.mockResolvedValue(rawReply(text));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'failed' });
+  });
+
+  it.each(['request timeout', '503', 'no responders'])('returns failed when the request fails with %j', async (message) => {
+    natsRequest.mockRejectedValue(new Error(message));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'failed' });
+    expect(loggedPayloads()).not.toContain(EMAIL);
+  });
+
+  it.each(['{}', '{"success":true}', 'null'])('returns failed for the unrecognized reply %j', async (text) => {
+    natsRequest.mockResolvedValue(rawReply(text));
+
+    await expect(service.lookupUsernameByEmail(req, EMAIL)).resolves.toEqual({ status: 'failed' });
+  });
+});

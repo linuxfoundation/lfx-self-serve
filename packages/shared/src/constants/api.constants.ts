@@ -188,6 +188,12 @@ export const NATS_CONFIG = {
   LOOKUP_BATCH_BUDGET_MS: 15000,
 } as const;
 
+/**
+ * Auth-service errors that mean "no such user". Misses and provider errors share one envelope with no error code, so only
+ * these exact messages are a miss.
+ */
+export const AUTH_SERVICE_USER_NOT_FOUND_MESSAGES: ReadonlySet<string> = new Set(['user not found', 'not found', 'user not found by criteria']);
+
 /** Email service replies whose contract guarantees rejection before any SMTP attempt. */
 export const EMAIL_SERVICE_PRE_SEND_REJECTIONS: readonly string[] = [
   'invalid request payload',
