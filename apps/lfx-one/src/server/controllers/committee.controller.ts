@@ -38,6 +38,7 @@ import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } fro
 import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseDocumentUpdateRequest } from '../helpers/document-update.helper';
+import { markFormationTeamManagers } from '../helpers/formation-team-roster.helper';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
 import { getStringQueryParam, validateFoundationUidParameter } from '../helpers/validation.helper';
 import { GroupsEngagementStatsService } from '../services/groups-engagement-stats.service';
@@ -46,6 +47,7 @@ import { getEffectiveEmail } from '../utils/auth-helper';
 import { CommitteeMemberNameLookupService } from '../services/committee-member-name-lookup.service';
 import { CommitteeService } from '../services/committee.service';
 import { MeetingService } from '../services/meeting.service';
+import { NatsService } from '../services/nats.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
 
 const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +57,7 @@ const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
  */
 export class CommitteeController {
   private committeeService: CommitteeService = new CommitteeService();
+  private readonly natsService = new NatsService();
   private meetingService: MeetingService = new MeetingService();
   private committeeMemberNameLookupService: CommitteeMemberNameLookupService = new CommitteeMemberNameLookupService();
   private groupsEngagementStatsService: GroupsEngagementStatsService = new GroupsEngagementStatsService();
@@ -387,7 +390,11 @@ export class CommitteeController {
       }
 
       // Get the committee members
-      const members = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
+      const roster = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
+      // Label formation team members only for callers who may already read the group's grants: the gateway requires
+      // `committee#auditor` (which writers hold) for `GET /committees/:uid/settings`, where writers and auditors live.
+      const canSeeGrants = !!committee.writer || committee.auditor === true;
+      const members = canSeeGrants ? await markFormationTeamManagers(req, this.natsService, committeeUid, roster) : roster;
 
       // Log the success
       logger.success(req, 'get_committee_members', startTime, {
