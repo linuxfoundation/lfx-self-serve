@@ -185,10 +185,15 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 
 `GET /api/votes/status-counts` returns `{ all, active, disabled, ended }` for the votes table's
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
-nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
-must be exactly one known `PollType` value (#6361). `group` may repeat up to
-`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express (4.22.2+) parses repeated keys as an array, so the
-BFF caps the list at 20 and rejects an object-shaped `group` with a 400 rather than scoping wrongly. Other keys,
+nonempty `name` search, one or more `group` committee names, an optional `poll_type` that
+must be exactly one known `PollType` value (#6361), and an optional repeated `closed_vote_uid`. `group` may name up to
+`VOTE_GROUP_FILTER_MAX` (20) distinct groups (#6971). Express (4.22.2+) parses repeated keys as an array of up to 1000
+values, so the parser sets no useful limit and the BFF applies its own: each group adds a `filters_or` clause to the
+upstream query-service URL, and the votes toolbar stops at the same number. An object-shaped `group` is a 400 rather than
+scoping wrongly. `closed_vote_uid` may repeat up to `VOTE_STATUS_COUNT_TRACK_MAX` (20) times. These IDs only confirm that
+just-closed votes have reached the index and never change the totals, and the dashboard skips the counts request while it
+tracks more closes than that. When they are sent, the response also carries `indexed_statuses`, which maps each ID to its
+normalized status, or `null` when the vote is absent from the scoped index rows or its status is unknown. Other keys,
 repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
 unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
 duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
@@ -199,7 +204,9 @@ count must equal its tab's list total. One caller-authorized scan (`failOnPartia
 the rest), applies the shared `matchesVotePollTypeFilter` locally, then
 buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
-filters, and pagination never affect these counts.
+filters, and pagination never affect these counts. A second scan runs only when `name` is set and a
+`closed_vote_uid` is missing from the filtered rows: it drops `name`, keeps the parent, group and Voting Type scope,
+and only fills in the missing `indexed_statuses`. If it fails, the whole request fails.
 
 `GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
 of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
@@ -237,7 +244,9 @@ Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and 
 Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
 `field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry or a
 blank field or value
-is a 400, never an `[object Object]` upstream term.
+is a 400, never an `[object Object]` upstream term. Neither endpoint limits the number of `filters_or` clauses:
+`VOTE_GROUP_FILTER_MAX` is enforced only for `group` on the summary and status-counts endpoints, and the votes page
+stays within it by selecting at most that many groups.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
 `disabled`, `ended`) is evaluated locally with normalized status for both `GET /api/votes` and
