@@ -467,6 +467,14 @@ describe('CommitteeController roster reads — member_visibility', () => {
       expect(res.json).toHaveBeenCalledWith(ROSTER);
     });
 
+    it('marks them for an auditor who is not a writer, who may already read the settings grants (#7742)', async () => {
+      committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: false, auditor: true });
+
+      await controller.getCommitteeMembers(buildMemberReq(), { json: vi.fn() } as any, vi.fn());
+
+      expect(markFormationTeamManagersMock).toHaveBeenCalledOnce();
+    });
+
     it('returns the roster with formation team managers marked (#7742)', async () => {
       committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: true });
       const marked = [{ ...ROSTER[0], inherited_manager: true }];
