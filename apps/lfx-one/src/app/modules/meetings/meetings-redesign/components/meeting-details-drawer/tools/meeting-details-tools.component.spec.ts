@@ -287,6 +287,7 @@ describe('MeetingDetailsToolsComponent', () => {
       await render({ organizer: true });
 
       const loading = find('meeting-details-guests-summary-loading');
+      expect(loading?.getAttribute('aria-busy')).toBe('true');
       expect(loading?.querySelector('[data-testid="ui-skeleton"]')).not.toBeNull();
       expect(loading?.querySelector('button')).toBeNull();
       expect(find('meeting-details-guests-summary')).toBeNull();
