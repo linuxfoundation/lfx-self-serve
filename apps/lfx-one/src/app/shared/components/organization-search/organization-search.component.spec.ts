@@ -117,6 +117,23 @@ describe('OrganizationSearchComponent', () => {
     expect(searchInput().getAttribute('aria-required')).toBe('true');
   });
 
+  it('marks only the company name in manual mode, or the website when there is no name field', async () => {
+    form.addControl('website', new FormControl(''));
+    fixture.componentRef.setInput('domainControl', 'website');
+    fixture.componentRef.setInput('required', true);
+    fixture.componentInstance.switchToManualMode();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const marks = () =>
+      Array.from(fixture.nativeElement.querySelectorAll('input') as NodeListOf<HTMLInputElement>, (input) => input.getAttribute('aria-required'));
+    expect(marks()).toEqual(['true', null]);
+
+    fixture.componentRef.setInput('nameControl', undefined);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(marks()).toEqual(['true']);
+  });
+
   it('still invalidates the stale resolved id once the user types past the selection', async () => {
     searchInput().value = 'acme corp updated';
     searchInput().dispatchEvent(new Event('input'));
