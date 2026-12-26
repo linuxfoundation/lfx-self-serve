@@ -29,7 +29,7 @@ const upstreamCode = {
 };
 
 const proxy = { proxyRequest: vi.fn() };
-const resolver = { resolveDetailed: vi.fn() };
+const resolver = { resolveDetailed: vi.fn(), servesEventUid: vi.fn() };
 const health = { getRevenue: vi.fn() };
 const warehouse = { execute: vi.fn() };
 const service = new EventCompanyCodesService(proxy, resolver, health as never, warehouse as never);
@@ -44,7 +44,9 @@ describe('EventCompanyCodesService', () => {
 
   it('lists without the code or its hint', async () => {
     proxy.proxyRequest.mockResolvedValue({ codes: [upstreamCode] });
-    const rows = await service.list(req, query);
+    const { codes: rows, unlisted } = await service.list(req, query);
+    expect(unlisted).toBeUndefined();
+    expect(resolver.servesEventUid).not.toHaveBeenCalled();
     expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt%201/company-codes', 'GET');
     expect(rows).toEqual([
       { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 50, currency: '', capacity: 2, used: 1, expiresOn: '2027-03-31' },
@@ -77,6 +79,14 @@ describe('EventCompanyCodesService', () => {
 
   it.each([
     ["another foundation's event", () => health.getRevenue.mockResolvedValue({ events: [] })],
+    [
+      'an event in neither the warehouse nor the event service',
+      () => {
+        health.getRevenue.mockResolvedValue({ events: [] });
+        warehouse.execute.mockResolvedValue({ rows: [] });
+        resolver.servesEventUid.mockResolvedValue(false);
+      },
+    ],
     ['a past event', () => health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt 1', eventName: 'x', isPastEvent: true }] })],
     ['an event with no page', () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: null }] })],
     [
@@ -90,5 +100,33 @@ describe('EventCompanyCodesService', () => {
     await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
     await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
     expect(proxy.proxyRequest).not.toHaveBeenCalled();
+  });
+
+  describe('for an event the warehouse has no row for (#7791)', () => {
+    beforeEach(() => {
+      health.getRevenue.mockResolvedValue({ events: [] });
+      warehouse.execute.mockResolvedValue({ rows: [] });
+      resolver.servesEventUid.mockResolvedValue(true);
+    });
+
+    it('lists and says the event is unlisted', async () => {
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [], unlisted: true });
+      expect(resolver.servesEventUid).toHaveBeenCalledWith(req, 'evt 1');
+      expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt%201/company-codes', 'GET');
+    });
+
+    it('creates with the event ID as the slug and the name', async () => {
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[0]?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'evt 1' });
+    });
+
+    it('does not ask the event service when the warehouse cannot be read', async () => {
+      warehouse.execute.mockRejectedValue(new Error('down'));
+      await expect(service.list(req, query)).rejects.toThrow('down');
+      expect(resolver.servesEventUid).not.toHaveBeenCalled();
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
   });
 });

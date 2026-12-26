@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -20,7 +21,7 @@ import { EventWorkspacePacingComponent } from './components/event-workspace-paci
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
 import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
 
-import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
+import type { EventCompanyCodesOffer, EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
 
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
@@ -51,9 +52,18 @@ export class EventWorkspacePageComponent {
 
   protected readonly status = signal<EventWorkspaceStatus>('loading');
   protected readonly workspace = signal<EventWorkspace | null>(null);
+  /** The workspace answered 404: the event may be one only the event service knows (#7791), so company codes are asked. */
+  protected readonly notFound = signal(false);
+  protected readonly codesOffer = signal<EventCompanyCodesOffer | null>(null);
+  /** `unlisted` shows the event's ID and its company codes, the only things known about such an event. */
+  protected readonly view = computed(() => {
+    if (this.status() !== 'unavailable' || !this.notFound()) return this.status();
+    if (this.codesOffer() === null) return 'loading';
+    return this.codesOffer() === 'unlisted' ? 'unlisted' : 'unavailable';
+  });
   protected readonly companyFloorNote = EVENT_WORKSPACE_COMPANY_FLOOR_NOTE;
 
-  private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
+  protected readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
   protected readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
 
   private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
@@ -86,10 +96,15 @@ export class EventWorkspacePageComponent {
       .pipe(
         filter(({ slug, eventId }) => slug !== '' && eventId !== ''),
         distinctUntilChanged((a, b) => a.slug === b.slug && a.eventId === b.eventId),
-        tap(() => this.status.set('loading')),
+        tap(() => {
+          this.status.set('loading');
+          this.notFound.set(false);
+          this.codesOffer.set(null);
+        }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
-            catchError(() => {
+            catchError((error: HttpErrorResponse) => {
+              this.notFound.set(error.status === 404);
               this.status.set('unavailable');
               return of(null);
             })

@@ -108,6 +108,16 @@ export class EventUidResolver {
     return (await this.fromService(req, 'link_code', linkCode)) ?? bySlug;
   }
 
+  /**
+   * Whether the event service serves this very LFX event ID, for an event the warehouse does not list (#7791). The ID is
+   * asked as a configured key, and an alias that resolves to another event does not count. An ID holds capitals, so the
+   * slug pattern is not applied. No warehouse fallback; an outage reads as false.
+   */
+  public async servesEventUid(req: Request, eventUid: string): Promise<boolean> {
+    const answer = await this.fromService(req, 'slug', eventUid);
+    return answer?.kind === 'found' && answer.eventUid === eventUid;
+  }
+
   private notServed(answer: Extract<EventServiceResolveAnswer, { kind: 'not_served' }>): EventUidResolution {
     return {
       kind: 'not_served',

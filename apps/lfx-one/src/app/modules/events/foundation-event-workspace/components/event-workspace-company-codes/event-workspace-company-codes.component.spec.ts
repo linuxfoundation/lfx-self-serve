@@ -18,7 +18,7 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
   const dialog = { open: vi.fn(() => ({ onClose: closed })) };
   let fixture: ComponentFixture<EventWorkspaceCompanyCodesComponent>;
 
-  async function render(): Promise<HTMLElement> {
+  async function render(listen?: (component: EventWorkspaceCompanyCodesComponent) => void): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       imports: [EventWorkspaceCompanyCodesComponent],
       providers: [
@@ -29,6 +29,7 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     fixture = TestBed.createComponent(EventWorkspaceCompanyCodesComponent);
     fixture.componentRef.setInput('foundationSlug', 'acme');
     fixture.componentRef.setInput('eventId', 'evt-1');
+    listen?.(fixture.componentInstance);
     await fixture.whenStable();
     return fixture.nativeElement as HTMLElement;
   }
@@ -43,6 +44,17 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     const element = await render();
     expect(element.textContent?.trim()).toBe('');
     expect(element.querySelector('[data-testid="event-workspace-company-codes"]')).toBeNull();
+  });
+
+  it.each([
+    ['listed', () => of({ codes: [] })],
+    ['unlisted', () => of({ codes: [], unlisted: true })],
+    ['none', () => throwError(() => new HttpErrorResponse({ status: 404 }))],
+  ])('tells the page the event is %s', async (expected, answer) => {
+    events.getCompanyCodes.mockReturnValue(answer());
+    const offers: string[] = [];
+    await render((component) => component.offer.subscribe((offer) => offers.push(offer)));
+    expect(offers).toEqual([expected]);
   });
 
   it('lists company, discount, use and expiry', async () => {

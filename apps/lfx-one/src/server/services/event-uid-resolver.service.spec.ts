@@ -295,4 +295,23 @@ describe('EventUidResolver', () => {
       expect(proxyRequest).not.toHaveBeenCalled();
     });
   });
+
+  describe('servesEventUid (#7791)', () => {
+    const id = 'evtOnlyInService';
+
+    it('is true when the service resolves the ID, capitals and all, to itself, without reading the warehouse', async () => {
+      const { resolver, execute, proxyRequest } = setup([], () => ({ event_uid: id }));
+      expect(await resolver.servesEventUid(req, id)).toBe(true);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/resolve', 'GET', { slug: id });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['resolves it to another event', () => ({ event_uid: 'other' })],
+      ['does not know it', () => notFound()],
+      ['cannot be reached', () => new Error('connect ECONNREFUSED')],
+    ])('is false when the service %s', async (_name, reply) => {
+      expect(await setup([], reply).resolver.servesEventUid(req, id)).toBe(false);
+    });
+  });
 });

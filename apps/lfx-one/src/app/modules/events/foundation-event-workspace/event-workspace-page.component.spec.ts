@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
@@ -95,16 +96,17 @@ function past(): EventWorkspace {
 describe('EventWorkspacePageComponent', () => {
   let fixture: ComponentFixture<EventWorkspacePageComponent>;
   let getEventWorkspace: ReturnType<typeof vi.fn>;
+  let getCompanyCodes: ReturnType<typeof vi.fn>;
   let el: HTMLElement;
 
-  async function render(result: EventWorkspace | Error, foundation: { slug: string } | null = { slug: 'acme' }, eventId = 'evt-27'): Promise<void> {
-    getEventWorkspace = vi.fn().mockReturnValue(result instanceof Error ? throwError(() => result) : of(result));
+  async function render(result: EventWorkspace | Error | HttpErrorResponse, foundation: { slug: string } | null = { slug: 'acme' }, eventId = 'evt-27'): Promise<void> {
+    getEventWorkspace = vi.fn().mockReturnValue(result instanceof Error || result instanceof HttpErrorResponse ? throwError(() => result) : of(result));
 
     await TestBed.configureTestingModule({
       imports: [EventWorkspacePageComponent],
       providers: [
         provideRouter([]),
-        { provide: EventsService, useValue: { getEventWorkspace, getCompanyCodes: () => throwError(() => new Error('not offered')) } },
+        { provide: EventsService, useValue: { getEventWorkspace, getCompanyCodes } },
         { provide: DialogService, useValue: {} },
         { provide: ProjectContextService, useValue: { selectedFoundation: signal(foundation) } },
         {
@@ -127,8 +129,11 @@ describe('EventWorkspacePageComponent', () => {
   const has = (id: string) => el.querySelector(`[data-testid="${id}"]`) !== null;
   const text = (id: string) => el.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
 
+  const notFound = () => new HttpErrorResponse({ status: 404 });
+
   beforeEach(() => {
     TestBed.resetTestingModule();
+    getCompanyCodes = vi.fn().mockReturnValue(throwError(() => notFound()));
   });
 
   it('reads the workspace for the selected foundation and the routed event', async () => {
@@ -216,6 +221,37 @@ describe('EventWorkspacePageComponent', () => {
 
     expect(has('event-workspace-unavailable')).toBe(true);
     expect(has('event-workspace-name')).toBe(false);
+  });
+
+  it('shows the ID and company codes for an event only the event service knows (#7791)', async () => {
+    getCompanyCodes.mockReturnValue(of({ codes: [], unlisted: true }));
+    await render(notFound(), { slug: 'acme' }, 'evtOnlyInService');
+
+    expect(getCompanyCodes).toHaveBeenCalledWith('acme', 'evtOnlyInService');
+    expect(text('event-workspace-name')).toBe('evtOnlyInService');
+    expect(has('event-workspace-company-codes')).toBe(true);
+    expect(has('event-workspace-unavailable')).toBe(false);
+    expect(has('event-workspace-pacing')).toBe(false);
+    expect(el.querySelector('lfx-event-workspace-company-codes')?.classList.contains('hidden')).toBe(false);
+  });
+
+  it.each([
+    ['refuses the list', () => throwError(() => notFound())],
+    ['lists it as a warehouse event', () => of({ codes: [] })],
+  ])('stays unavailable on a 404 when company codes %s', async (_name, answer) => {
+    getCompanyCodes.mockReturnValue(answer());
+    await render(notFound());
+
+    expect(has('event-workspace-unavailable')).toBe(true);
+    expect(has('event-workspace-name')).toBe(false);
+    expect(el.querySelector('lfx-event-workspace-company-codes')?.classList.contains('hidden')).toBe(true);
+  });
+
+  it('does not ask for company codes when the workspace fails for another reason', async () => {
+    await render(new HttpErrorResponse({ status: 403 }));
+
+    expect(getCompanyCodes).not.toHaveBeenCalled();
+    expect(has('event-workspace-unavailable')).toBe(true);
   });
 
   it('does not read anything before a foundation is selected', async () => {

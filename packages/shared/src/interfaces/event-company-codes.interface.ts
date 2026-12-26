@@ -29,7 +29,12 @@ export interface EventCompanyCodeRow {
 
 export interface EventCompanyCodeList {
   codes: EventCompanyCodeRow[];
+  /** Set for an event the warehouse does not list, known only to the event service (#7791). */
+  unlisted?: true;
 }
+
+/** What the workspace's company codes panel learned from the list: `none` is any answer but 2xx. */
+export type EventCompanyCodesOffer = 'listed' | 'unlisted' | 'none';
 
 /** The create answer, which carries the code to the issuer. Never log it, store it or send it to analytics. */
 export interface EventCompanyCodeIssued {
@@ -70,6 +75,8 @@ export interface EventCompanyCodeEvent {
   eventUid: string;
   slug: string;
   name: string;
+  /** The warehouse has no row for the event (#7791). */
+  unlisted?: true;
 }
 
 /** What the workspace passes to the issue dialog. */
