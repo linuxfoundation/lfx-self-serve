@@ -70,7 +70,7 @@ describe('buildFormationCompaniesCsvRows', () => {
   it('emits a header, then names and counts only', () => {
     const rows = buildFormationCompaniesCsvRows(
       [row({ found_in: ['committee', 'meetings'], lf_membership: 'member', membership_level: 'Premier' })],
-      { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list' },
+      { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list', email_domain: 'From email domain' },
       6
     );
     expect(rows[1]).toEqual(['Acme', 'Committee; Meetings', '0', '0', 'Member', 'Premier']);

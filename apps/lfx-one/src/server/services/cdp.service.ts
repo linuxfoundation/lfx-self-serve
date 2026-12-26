@@ -842,7 +842,7 @@ export class CdpService {
   /**
    * Find an organization in CDP by domain
    */
-  public async findOrganizationByDomain(req: Request | undefined, domain: string): Promise<CdpOrganization | null> {
+  public async findOrganizationByDomain(req: Request | undefined, domain: string, signal?: AbortSignal): Promise<CdpOrganization | null> {
     const token = await this.generateToken(req);
     const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.ORGANIZATIONS}?domain=${encodeURIComponent(domain)}`;
     const requestId = randomUUID();
@@ -855,7 +855,8 @@ export class CdpService {
         Authorization: `Bearer ${token}`,
         'X-LFX-Request-ID': requestId,
       },
-      signal: AbortSignal.timeout(10000),
+      // A caller's signal also covers the token wait above: once it has fired, the request is never sent.
+      signal: signal ?? AbortSignal.timeout(10000),
     });
 
     if (!response.ok) {
