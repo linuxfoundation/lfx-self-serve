@@ -1119,6 +1119,10 @@ export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX = 10;
 export const COMMITTEE_INHERITED_PERMISSION_TOOLTIP =
   "Comes from this person's project or foundation permissions. Adding someone to a group doesn't grant a permission.";
 
+/** Tooltip on a "Manager (inherited)" tag that comes only from the formation team's global grant (#7742). */
+export const COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP =
+  "Comes from the LF formation team, which can manage every group. Adding someone to a group doesn't grant a permission.";
+
 /**
  * Add Member search placeholder for a manager (#7346): names searches cover only the groups the user
  * can see, while a full email also runs the exact-email LF account lookup.

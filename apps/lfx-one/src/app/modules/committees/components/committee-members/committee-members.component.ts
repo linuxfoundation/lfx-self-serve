@@ -72,6 +72,7 @@ import {
   toCommitteeEngagementWindow,
 } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
@@ -138,6 +139,7 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
 })
 export class CommitteeMembersComponent implements OnInit {
   // Injected services
+  private readonly clipboardShare = inject(ClipboardShareService);
   private readonly committeeService = inject(CommitteeService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly dialogService = inject(DialogService);
@@ -380,6 +382,10 @@ export class CommitteeMembersComponent implements OnInit {
     if (tab === 'all' || tab === 'pending') {
       this.activeTab.set(tab);
     }
+  }
+
+  public copyEmail(email: string): void {
+    this.clipboardShare.copyEmail(email);
   }
 
   public toggleMemberActionMenu(event: Event, member: CommitteeMember, menuComponent: MenuComponent): void {
@@ -1149,6 +1155,7 @@ export class CommitteeMembersComponent implements OnInit {
         icon: 'fa-light fa-envelope',
         url: member?.email ? `mailto:${member.email}` : undefined,
       },
+      ...(member?.email ? [{ label: 'Copy email', icon: 'fa-light fa-copy', command: () => this.copyEmail(member.email) }] : []),
       {
         separator: true,
       },

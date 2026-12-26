@@ -9,6 +9,7 @@ import {
   FORMATION_PIPELINE_CLASSIFICATION_MAX_VALUE_LENGTH,
   FORMATION_PIPELINE_CLASSIFICATION_MAX_VALUES,
   FORMATION_PIPELINE_SEARCH_MAX_LENGTH,
+  FORMATION_PIPELINE_STAGES,
 } from '../constants/formation-pipeline.constants';
 import {
   buildPipelineCsvRows,
@@ -123,13 +124,29 @@ describe('getPipelineLaunch', () => {
     expect(getPipelineLaunch('2027-01-12T00:00:00Z', NOW)).toMatchObject({ relativeLabel: 'In 9 weeks', soon: false });
   });
 
-  it('marks a past date Overdue, but not for an archived project', () => {
-    expect(getPipelineLaunch('2026-10-01T00:00:00Z', NOW)).toMatchObject({ dateLabel: 'Oct 1, 2026', relativeLabel: 'Overdue', soon: false, overdue: true });
-    expect(getPipelineLaunch('2026-10-01T00:00:00Z', NOW, false)).toMatchObject({ relativeLabel: '', overdue: false });
-  });
+  describe('Overdue applies to Engaged only (#7739)', () => {
+    const past = '2026-10-01T00:00:00Z';
+    const today = '2026-11-10T00:00:00Z';
+    const future = '2026-11-18T00:00:00Z';
 
-  it('does not call today overdue', () => {
-    expect(getPipelineLaunch('2026-11-10T00:00:00Z', NOW)).toMatchObject({ relativeLabel: 'Today', overdue: false });
+    it.each(FORMATION_PIPELINE_STAGES.map((stage) => [stage, stage === 'engaged'] as const))('%s: past date overdue = %s', (stage, overdue) => {
+      expect(getPipelineLaunch(past, NOW, stage)).toEqual({ dateLabel: 'Oct 1, 2026', relativeLabel: overdue ? 'Overdue' : '', soon: false, overdue });
+    });
+
+    it.each([...FORMATION_PIPELINE_STAGES])('%s: today and a future date are never overdue', (stage) => {
+      expect(getPipelineLaunch(today, NOW, stage)).toMatchObject({ relativeLabel: 'Today', soon: true, overdue: false });
+      expect(getPipelineLaunch(future, NOW, stage)).toMatchObject({ relativeLabel: 'In 8 days', soon: true, overdue: false });
+    });
+
+    it('is not overdue when the stage is unknown', () => {
+      expect(getPipelineLaunch(past, NOW, null)).toMatchObject({ relativeLabel: '', overdue: false });
+      expect(getPipelineLaunch(past, NOW)).toMatchObject({ relativeLabel: '', overdue: false });
+    });
+
+    it('applies the same rule to Pipeline table rows', () => {
+      expect(toPipelineTableRow(row({ stage: 'exploratory', announcement_date: past }), NOW).launch.overdue).toBe(false);
+      expect(toPipelineTableRow(row({ stage: 'engaged', announcement_date: past }), NOW).launch.overdue).toBe(true);
+    });
   });
 });
 

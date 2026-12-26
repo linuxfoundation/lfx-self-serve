@@ -19,6 +19,8 @@ export interface CommitteeMember {
   committee_category?: string;
   /** Member's username/handle */
   username?: string;
+  /** Set by the BFF on the roster read: manages the group through the formation team's global grant (#7742) */
+  inherited_manager?: boolean;
   /** Member's email address */
   email: string;
   /** Member's first name */

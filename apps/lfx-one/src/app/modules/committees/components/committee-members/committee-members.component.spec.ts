@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Clipboard } from '@angular/cdk/clipboard';
 // Members tab entry points for adding people, including the CSV import (GH-3849) and its retained
 // progress/report banner (#5731). Synthetic data only.
 
@@ -885,6 +886,37 @@ describe('CommitteeMembersComponent add-people actions', () => {
         expect(tag?.hasAttribute('tabindex')).toBe(false);
         expect(tag?.hasAttribute('role')).toBe(false);
       }
+    });
+  });
+
+  describe('copy email (#7743)', () => {
+    const spies = () => ({
+      copy: vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true),
+      toast: vi.spyOn(TestBed.inject(MessageService), 'add'),
+    });
+
+    it('offers Copy email after Send Message in the manager member menu', async () => {
+      await setup(WRITER_GROUP);
+      const { copy, toast } = spies();
+
+      component.toggleMemberActionMenu(new Event('click'), MEMBERS[0], { toggle: vi.fn() } as never);
+      const items = component.memberActionMenuItems;
+      expect(items.slice(0, 2).map((item) => item.label)).toEqual(['Send Message', 'Copy email']);
+      items[1].command!({});
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Email copied to clipboard.' }));
+    });
+
+    it('offers Copy email beside Send Message to members', async () => {
+      await setup({ ...WRITER_GROUP, writer: false } as Committee);
+      const { copy, toast } = spies();
+      copy.mockReturnValue(false);
+
+      query('member-copy-email')!.querySelector('button')!.click();
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     });
   });
 });

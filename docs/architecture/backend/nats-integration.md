@@ -115,6 +115,10 @@ public async getProjectIdBySlug(slug: string): Promise<ProjectSlugToIdResponse> 
 }
 ```
 
+### Access checks for another user
+
+`NatsSubjects.ACCESS_CHECK_REQUEST` (`lfx.access_check.request`, owned by `lfx-v2-fga-sync`) takes one `object#relation@user` check per line and replies with tab-delimited `{check}\t{true|false}` lines in no set order. The HTTP `/access-check` answers for the caller only, so use this subject only to label data for a caller who may already see grants, never to authorize a request. The one consumer is `helpers/formation-team-roster.helper.ts`, which marks formation team members on a group roster for the group's managers and reviewers, and leaves the roster unmarked on any failure or past one overall time budget.
+
 ## 🔗 Service Integration
 
 ### Project Service Integration

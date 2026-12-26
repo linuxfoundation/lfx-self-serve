@@ -4,7 +4,7 @@ description: How to view a group's tabs, edit a group, manage members and applic
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-12-23
+last_updated: 2026-12-26
 intercom_collection: Committees
 ---
 
@@ -58,11 +58,11 @@ To change only the name, type, parent, join mode, features, or chat channel, you
    When you add people directly, **Send notification email** is selected by default. Clear it to add them without an email.
    If you type or paste **more than 5** addresses into **Email addresses** when adding people directly, the button reads **Review _N_ addresses**. It opens **Import members** on its **Paste emails** tab, with your list already previewed. Names you had already filled in and the role you chose come with it, and those names replace any written beside the addresses in your list. Notification emails are off there unless you tick the box. Nothing is added until you confirm. While an import is running for the group, wait for it to finish; if the group has an import report, dismiss it first. Groups that require a company still add one person at a time.
 
-3. Each row has an actions menu with **Send Message** (opens an email to the member), **Edit** (change role, voting status, or permission), and **Remove** (asks you to confirm).
+3. Each row has an actions menu with **Send Message** (opens your mail app with the member's address), **Copy email** (copies the address, to paste into web mail), **Edit** (change role, voting status, or permission), and **Remove** (asks you to confirm). If you can't manage the group, each row has **Send Message** and **Copy email** buttons instead. The **Add Members** step of **Edit Group** has the same two buttons on each member.
 
 The roster shows **Name**, **Email** (hidden from visitors), **Company**, and, when the group has voting, **Role** and **Voting Status**. When engagement metrics are turned on for your account, **Meetings** and **Engagement** columns appear for people with access to them. The last column is **Permission**.
 
-**Permission** shows **Manager**, **Reviewer** or **Member**. **Manager (inherited)** and **Reviewer (inherited)** mean the person holds that permission through the project or foundation permissions, not through this group. Adding someone to a group doesn't grant them a permission. Hover over or tab to an inherited tag to see this explanation. To change an inherited permission, change it where it's granted, on the project or foundation **Permissions** page.
+**Permission** shows **Manager**, **Reviewer** or **Member**. **Manager (inherited)** and **Reviewer (inherited)** mean the person holds that permission through the project or foundation permissions, not through this group. Adding someone to a group doesn't grant them a permission. Hover over or tab to an inherited tag to see this explanation. To change an inherited permission, change it where it's granted, on the project or foundation **Permissions** page. If you manage or review the group, LF formation team members on the roster also show **Manager (inherited)**: they can manage every group as part of that team, so it isn't listed or changed on a **Permissions** page.
 
 To sort the roster, select a column header: **Name**, **Email**, **Company**, **Role**, **Voting Status**, or **Permission**. Select the same header again to reverse the order. Sorting is case-insensitive, members with no value for that column always appear last, and the sort applies to the whole filtered list, not just the current page. Pending invitations stay grouped after members and are sorted among themselves.
 
