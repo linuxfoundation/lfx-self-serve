@@ -111,7 +111,7 @@
   }
 
   <!-- Outside the switch: it must be asked while the page still shows loading, and stays hidden unless the event is unlisted. -->
-  @if (notFound()) {
+  @if (notListed()) {
     <lfx-event-workspace-company-codes
       [class.hidden]="view() !== 'unlisted'"
       [foundationSlug]="foundationSlug()"

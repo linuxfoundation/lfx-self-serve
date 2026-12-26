@@ -8,7 +8,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
-import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE, EVENT_WORKSPACE_NOT_LISTED_CODE } from '@lfx-one/shared/constants';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -26,7 +26,7 @@ import type { EventCompanyCodesOffer, EventWorkspace, EventWorkspaceStatus } fro
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
  * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page. The one
- * exception: after a 404, an event only the event service knows (#7791) shows its ID and its company codes.
+ * exception: for an ID the foundation does not list, an event only the event service knows (#7791) shows its ID and its company codes.
  */
 @Component({
   selector: 'lfx-event-workspace-page',
@@ -53,12 +53,12 @@ export class EventWorkspacePageComponent {
 
   protected readonly status = signal<EventWorkspaceStatus>('loading');
   protected readonly workspace = signal<EventWorkspace | null>(null);
-  /** The workspace answered 404: the event may be one only the event service knows (#7791), so company codes are asked. */
-  protected readonly notFound = signal(false);
+  /** The foundation does not list the event: it may be one only the event service knows (#7791), so company codes are asked. */
+  protected readonly notListed = signal(false);
   protected readonly codesOffer = signal<EventCompanyCodesOffer | null>(null);
   /** `unlisted` shows the event's ID and its company codes, the only things known about such an event. */
   protected readonly view = computed(() => {
-    if (this.status() !== 'unavailable' || !this.notFound()) return this.status();
+    if (this.status() !== 'unavailable' || !this.notListed()) return this.status();
     if (this.codesOffer() === null) return 'loading';
     return this.codesOffer() === 'unlisted' ? 'unlisted' : 'unavailable';
   });
@@ -99,13 +99,14 @@ export class EventWorkspacePageComponent {
         distinctUntilChanged((a, b) => a.slug === b.slug && a.eventId === b.eventId),
         tap(() => {
           this.status.set('loading');
-          this.notFound.set(false);
+          this.notListed.set(false);
           this.codesOffer.set(null);
         }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
             catchError((error: HttpErrorResponse) => {
-              this.notFound.set(error.status === 404);
+              // Not any 404: with the workspace flag off the page stays off, whatever company codes would answer.
+              this.notListed.set(error.status === 404 && error.error?.code === EVENT_WORKSPACE_NOT_LISTED_CODE);
               this.status.set('unavailable');
               return of(null);
             })

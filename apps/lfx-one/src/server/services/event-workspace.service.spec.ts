@@ -292,7 +292,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
   it('answers not found for an event outside the foundation, without reading its other blocks', async () => {
     getRevenue.mockResolvedValue({ periods: [], events: [revenueEvent({ eventId: 'other' })], eventsMeasured: true });
 
-    await expect(new EventWorkspaceService().getWorkspace(req, query)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(new EventWorkspaceService().getWorkspace(req, query)).rejects.toMatchObject({ statusCode: 404, code: 'EVENT_NOT_LISTED' });
     expect(getEventSponsorship).not.toHaveBeenCalled();
   });
 

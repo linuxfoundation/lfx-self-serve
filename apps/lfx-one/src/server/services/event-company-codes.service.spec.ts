@@ -124,8 +124,13 @@ describe('EventCompanyCodesService', () => {
 
     it('looks for the ID as an event ID and as a page slug', async () => {
       proxy.proxyRequest.mockResolvedValue({ codes: [] });
-      await service.list(req, query);
-      expect(warehouse.execute).toHaveBeenCalledWith(expect.stringContaining('LIKE ?'), ['evt 1', '%/evt 1']);
+      await service.list(req, { ...query, eventId: 'Evt_1' });
+      const [sql, binds] = warehouse.execute.mock.calls[0] as [string, string[]];
+      expect(sql).toContain('WHERE EVENT_ID = ?');
+      // Equality on the last path segment, both sides lowercased: `_` is not a wildcard and capitals still match.
+      expect(sql).toContain("'[^/]+$')) = LOWER(?)");
+      expect(sql).not.toContain('LIKE');
+      expect(binds).toEqual(['Evt_1', 'Evt_1']);
     });
 
     it('does not ask the event service when the warehouse cannot be read', async () => {

@@ -127,10 +127,11 @@ export class EventCompanyCodesService {
       `
       SELECT EVENT_ID
       FROM ANALYTICS.SILVER_DIM.EVENTS
-      WHERE EVENT_ID = ? OR RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+      WHERE EVENT_ID = ?
+        OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) = LOWER(?)
       LIMIT 1
     `,
-      [eventId, `%/${eventId}`]
+      [eventId, eventId]
     );
     if (rows.length > 0) {
       throw this.notFound(req, eventId, 'not in the foundation');

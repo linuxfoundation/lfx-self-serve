@@ -134,6 +134,7 @@ describe('EventWorkspacePageComponent', () => {
   const text = (id: string) => el.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
 
   const notFound = () => new HttpErrorResponse({ status: 404 });
+  const notListed = () => new HttpErrorResponse({ status: 404, error: { code: 'EVENT_NOT_LISTED' } });
 
   beforeEach(() => {
     TestBed.resetTestingModule();
@@ -229,7 +230,7 @@ describe('EventWorkspacePageComponent', () => {
 
   it('shows the ID and company codes for an event only the event service knows (#7791)', async () => {
     getCompanyCodes.mockReturnValue(of({ codes: [], unlisted: true }));
-    await render(notFound(), { slug: 'acme' }, 'evtOnlyInService');
+    await render(notListed(), { slug: 'acme' }, 'evtOnlyInService');
 
     expect(getCompanyCodes).toHaveBeenCalledWith('acme', 'evtOnlyInService');
     expect(text('event-workspace-name')).toBe('evtOnlyInService');
@@ -244,15 +245,19 @@ describe('EventWorkspacePageComponent', () => {
     ['lists it as a warehouse event', () => of({ codes: [] })],
   ])('stays unavailable on a 404 when company codes %s', async (_name, answer) => {
     getCompanyCodes.mockReturnValue(answer());
-    await render(notFound());
+    await render(notListed());
 
     expect(has('event-workspace-unavailable')).toBe(true);
     expect(has('event-workspace-name')).toBe(false);
     expect(el.querySelector('lfx-event-workspace-company-codes')?.classList.contains('hidden')).toBe(true);
   });
 
-  it('does not ask for company codes when the workspace fails for another reason', async () => {
-    await render(new HttpErrorResponse({ status: 403 }));
+  it.each([
+    ['refuses', () => new HttpErrorResponse({ status: 403 })],
+    ['is flagged off', () => new HttpErrorResponse({ status: 404, error: { code: 'NOT_FOUND' } })],
+  ])('does not ask for company codes when the workspace %s', async (_name, failure) => {
+    getCompanyCodes.mockReturnValue(of({ codes: [], unlisted: true }));
+    await render(failure());
 
     expect(getCompanyCodes).not.toHaveBeenCalled();
     expect(has('event-workspace-unavailable')).toBe(true);
