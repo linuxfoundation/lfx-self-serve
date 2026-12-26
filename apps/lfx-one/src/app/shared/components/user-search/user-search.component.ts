@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEveryRender, Component, computed, DestroyRef, ElementRef, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
@@ -34,7 +34,6 @@ import { LfAccountBadgeComponent } from '../lf-account-badge/lf-account-badge.co
 export class UserSearchComponent {
   private readonly searchService = inject(SearchService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   // Required input
   public form = input.required<FormGroup>();
@@ -80,11 +79,7 @@ export class UserSearchComponent {
   // `lfx-input-text` takes, so a form's error message can describe this field too.
   public describedBy = input<string | undefined>();
   public invalid = input<boolean>(false);
-  /**
-   * Marks the search box mandatory for assistive tech (`aria-required`). Opt-in and off by default, so
-   * existing consumers render no attribute. Applied after render because `lfx-autocomplete` has no way
-   * to forward it without adding `aria-required="false"` to every other consumer.
-   */
+  /** Forwarded to the search box as `aria-required`; off by default, so no attribute renders. */
   public required = input<boolean>(false);
   // When true, a pick without a resolvable LF account (`username` blank/whitespace) is rejected
   // before any bound control is touched — `onUserSelect` doesn't fire and `onRejectedSelection`
@@ -208,16 +203,6 @@ export class UserSearchComponent {
   protected suggestions: Signal<(UserSearchOption & { displayName: string; fullName: string; lfAccount: boolean })[]>;
 
   public constructor() {
-    afterEveryRender(() => {
-      if (!this.required()) {
-        return;
-      }
-      const input = this.host.nativeElement.querySelector('input');
-      if (input && input.getAttribute('aria-required') !== 'true') {
-        input.setAttribute('aria-required', 'true');
-      }
-    });
-
     // Initialize suggestions signal that reacts to search query changes
     const searchResults$ = this.searchQuery$.pipe(
       startWith(''),
