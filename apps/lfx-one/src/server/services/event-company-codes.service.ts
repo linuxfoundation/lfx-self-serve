@@ -58,7 +58,7 @@ export class EventCompanyCodesService {
     const created = await this.proxy.proxyRequest<EventServiceCompanyCode>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'POST', undefined, body, {
       'Idempotency-Key': idempotencyKey,
     });
-    return { companyName: created.company_name, code: created.code };
+    return { companyName: created.company_name, code: created.code, row: this.toRow(created) };
   }
 
   /** Built field by field: the service's list carries every code, and none may reach the browser. */

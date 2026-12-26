@@ -56,7 +56,13 @@ describe('EventCompanyCodesService', () => {
 
   it("creates with the server's own event slug and name and the caller's key", async () => {
     proxy.proxyRequest.mockResolvedValue(upstreamCode);
-    await expect(service.create(req, query, 'key-1234567890abcdef', input)).resolves.toEqual({ companyName: 'Example Corp', code: 'LFX-SECRETSECRET1' });
+    const issued = await service.create(req, query, 'key-1234567890abcdef', input);
+    expect(issued).toEqual({
+      companyName: 'Example Corp',
+      code: 'LFX-SECRETSECRET1',
+      row: { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 50, currency: '', capacity: 2, used: 1, expiresOn: '2027-03-31' },
+    });
+    expect(JSON.stringify(issued.row)).not.toContain('SECRET');
     expect(proxy.proxyRequest).toHaveBeenCalledWith(
       req,
       'LFX_V2_EVENT_SERVICE',

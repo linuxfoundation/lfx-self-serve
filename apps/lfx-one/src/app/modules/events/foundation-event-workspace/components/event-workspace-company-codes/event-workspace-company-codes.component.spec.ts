@@ -14,7 +14,7 @@ const ROW = { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 
 
 describe('EventWorkspaceCompanyCodesComponent', () => {
   const events = { getCompanyCodes: vi.fn() };
-  const closed = new Subject<void>();
+  const closed = new Subject<unknown>();
   const dialog = { open: vi.fn(() => ({ onClose: closed })) };
   let fixture: ComponentFixture<EventWorkspaceCompanyCodesComponent>;
 
@@ -79,7 +79,29 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     element.querySelector<HTMLButtonElement>('[data-testid="event-workspace-company-codes-issue"] button')!.click();
     expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: { foundationSlug: 'acme', eventId: 'evt-1' } }));
     expect(element.querySelector('[data-testid="event-workspace-company-codes-none"]')).not.toBeNull();
-    closed.next();
+    closed.next(undefined);
     expect(events.getCompanyCodes).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the issued code at once, even when the re-read does not have it yet, and only once when it does', async () => {
+    events.getCompanyCodes.mockReturnValue(of({ codes: [] }));
+    const element = await render();
+    const rows = () => element.querySelectorAll('[data-testid="event-workspace-company-codes-row"]');
+    const issue = () => element.querySelector<HTMLButtonElement>('[data-testid="event-workspace-company-codes-issue"] button')!.click();
+
+    issue();
+    closed.next({ ...ROW, used: 0 });
+    await fixture.whenStable();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent?.replace(/\s+/g, ' ')).toContain('Example Corp 50% off 0 of 5 used');
+    expect(rows()[0].textContent).toContain('Expires Mar 31, 2027');
+    expect(element.querySelector('[data-testid="event-workspace-company-codes-none"]')).toBeNull();
+
+    events.getCompanyCodes.mockReturnValue(of({ codes: [ROW] }));
+    issue();
+    closed.next(undefined);
+    await fixture.whenStable();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain('2 of 5 used');
   });
 });
