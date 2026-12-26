@@ -36,31 +36,37 @@ export class EventServiceEventsService {
     private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance()
   ) {}
 
-  /** The event's details from its settings, which any signed-in person may read. */
-  public async details(req: Request, eventUid: string): Promise<EventServiceEventSummary | undefined> {
+  /**
+   * The event's details from its settings, which any signed-in person may read. `strict` throws on a failed read, for a
+   * caller that stores the answer and must not mistake an outage for an event without one.
+   */
+  public async details(req: Request, eventUid: string, strict = false): Promise<EventServiceEventSummary | undefined> {
     try {
       const path = `${EVENT_SERVICE_EVENTS_PATH}/${encodeURIComponent(eventUid)}/settings`;
       const answer = await this.proxy.proxyRequest<{ details?: EventServiceEventDetails }>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
       return toEventServiceSummary(answer?.details);
     } catch (error) {
       this.warn(req, 'The event details could not be read', error);
+      if (strict) throw error;
       return undefined;
     }
   }
 
   /** The foundation's own record of one event: its first key is the page slug the settings do not carry. */
-  public async find(req: Request, foundationSlug: string, eventUid: string): Promise<EventServiceListedEvent | undefined> {
+  public async find(req: Request, foundationSlug: string, eventUid: string, strict = false): Promise<EventServiceListedEvent | undefined> {
     try {
-      return (await this.list(req, foundationSlug)).find((event) => event.event_uid === eventUid);
+      return (await this.list(req, foundationSlug, strict)).find((event) => event.event_uid === eventUid);
     } catch (error) {
       this.warn(req, "The foundation's event service events could not be read", error);
+      if (strict) throw error;
       return undefined;
     }
   }
 
   /**
    * Foundation events list rows for the events the warehouse has no row for. A warehouse row wins, matched by event ID and
-   * then by page slug. A failed read adds no rows.
+   * then by page slug; a page slug is reused from one year to the next, so an earlier edition's row does not count. A
+   * failed read adds no rows.
    */
   public async foundationRows(req: Request, foundationSlug: string, filters: ServedEventFilters): Promise<FoundationEvent[]> {
     try {
@@ -101,8 +107,8 @@ export class EventServiceEventsService {
     }
   }
 
-  private async list(req: Request, foundationSlug: string): Promise<EventServiceListedEvent[]> {
-    const project = await this.projects.getProjectIdBySlug(req, foundationSlug);
+  private async list(req: Request, foundationSlug: string, strict = false): Promise<EventServiceListedEvent[]> {
+    const project = await this.projects.getProjectIdBySlug(req, foundationSlug, { unavailableAsMissing: !strict });
     if (!project.exists) return [];
     const answer = await this.proxy.proxyRequest<EventServiceEventList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, EVENT_SERVICE_EVENTS_PATH, 'GET', {
       project_uid: project.uid,
@@ -114,9 +120,9 @@ export class EventServiceEventsService {
     const ids = events.map((event) => event.event_uid);
     const slugs = events.flatMap((event) => [event.event_uid, ...(event.keys ?? [])]).map((slug) => slug.toLowerCase());
     const marks = (values: string[]) => values.map(() => '?').join(', ');
-    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null }>(
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null; LAST_DAY: string | null }>(
       `
-      SELECT EVENT_ID, EVENT_URL
+      SELECT EVENT_ID, EVENT_URL, TO_VARCHAR(COALESCE(EVENT_END_DATE, EVENT_START_DATE), 'YYYY-MM-DD') AS LAST_DAY
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_ID IN (${marks(ids)})
         OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) IN (${marks(slugs)})
@@ -124,10 +130,14 @@ export class EventServiceEventsService {
       [...ids, ...slugs]
     );
     const listedIds = new Set(rows.map((row) => row.EVENT_ID));
-    const listedSlugs = new Set(rows.map((row) => extractEventSlugFromUrl(row.EVENT_URL)?.toLowerCase()).filter(Boolean));
-    return events.filter(
-      (event) => !listedIds.has(event.event_uid) && ![event.event_uid, ...(event.keys ?? [])].some((slug) => listedSlugs.has(slug.toLowerCase()))
-    );
+    const today = new Date().toISOString().slice(0, 10);
+    return events.filter((event) => {
+      if (listedIds.has(event.event_uid)) return false;
+      // A row that ended before this event starts is an earlier edition; without a start date, only a row still ahead counts.
+      const from = toEventServiceSummary(event.details)?.startDate ?? today;
+      const keys = [event.event_uid, ...(event.keys ?? [])].map((key) => key.toLowerCase());
+      return !rows.some((row) => keys.includes(extractEventSlugFromUrl(row.EVENT_URL)?.toLowerCase() ?? '') && (!row.LAST_DAY || row.LAST_DAY >= from));
+    });
   }
 
   /** The status only: an upstream error is not logged whole. */

@@ -130,7 +130,10 @@ export interface OrgCompanyCodeList {
   codes: OrgCompanyCodeRow[];
 }
 
-/** One revealed code. Never log it, store it, put it in the address bar or send it to analytics. */
+/**
+ * One revealed code. Never log it, store it or send it to analytics. It goes in an address only as a register link's
+ * `?code=`, which the register page takes out before the app, RUM or analytics start.
+ */
 export interface OrgCompanyCodeReveal {
   code: string;
 }

@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_COMPANY_CODE_MAX_NAME_LENGTH, EVENT_SERVICE_REGISTRATION_SERVICE, EVENT_COMPANY_CODES_OPERATION } from '@lfx-one/shared/constants';
+import {
+  EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
+  EVENT_SERVICE_REGISTRATION_SERVICE,
+  EVENT_COMPANY_CODES_OPERATION,
+  SHARE_KIT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import type {
   EventCompanyCodeEvent,
   EventCompanyCodeIssued,
@@ -48,7 +53,12 @@ export class EventCompanyCodesService {
   }
 
   public async create(req: Request, query: EventWorkspaceQuery, idempotencyKey: string, input: EventCompanyCodeRequest): Promise<EventCompanyCodeIssued> {
-    const event = await this.event(req, query);
+    // Strict: what is read here is stored on the code, and a retry under the same key must send the same body.
+    const event = await this.event(req, query, true);
+    // The listed path refuses a past event in `event`; an unlisted one is known to be past only from its details.
+    if (event.unlisted && event.summary?.endDate && event.summary.endDate < new Date().toISOString().slice(0, 10)) {
+      throw this.notFound(req, query.eventId, 'past event');
+    }
     const body: EventServiceCompanyCodeCreateRequest = {
       company_uid: input.companyUid,
       company_name: input.companyName,
@@ -89,12 +99,12 @@ export class EventCompanyCodesService {
    * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
    * for is the exception, see {@link unlistedEvent}.
    */
-  private async event(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
+  private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
     const { foundationSlug, eventId } = query;
     const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
     const event = revenue.events.find((candidate) => candidate.eventId === eventId);
     if (!event) {
-      return this.unlistedEvent(req, query);
+      return this.unlistedEvent(req, query, strict);
     }
     if (event.isPastEvent) {
       throw this.notFound(req, eventId, 'past event');
@@ -124,11 +134,12 @@ export class EventCompanyCodesService {
   /**
    * An event the event service is configured for and the warehouse has no row for (#7791). A row means the event is
    * another foundation's, and stays a 404. So does an ID that is some event's page slug: the service can be keyed by a
-   * slug too, which would skip every check the listed path makes. A code is stored with the event's first key as its page
-   * slug, so its register link opens, and with the name in its details; the ID stands in for whatever the service does
-   * not give. Without a row there is no foundation to check: who may see or issue is the service's answer.
+   * slug too, which would skip every check the listed path makes. A code is stored with the event's first key that the
+   * register page can open and no other event still ahead has as its page slug, and with the name in its details; the ID
+   * stands in for whatever the service does not give. Without a row there is no foundation to check: who may see or issue
+   * is the service's answer.
    */
-  private async unlistedEvent(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
+  private async unlistedEvent(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery, strict: boolean): Promise<EventCompanyCodeEvent> {
     const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
       `
       SELECT EVENT_ID
@@ -145,9 +156,10 @@ export class EventCompanyCodesService {
     if (!(await this.resolver.servesEventUid(req, eventId))) {
       throw this.notFound(req, eventId, 'not in the warehouse or the event service');
     }
-    const listed = await this.events.find(req, foundationSlug, eventId);
-    const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId));
-    const slug = listed?.keys?.[0] ?? eventId;
+    const listed = await this.events.find(req, foundationSlug, eventId, strict);
+    const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId, strict));
+    const key = listed?.keys?.find((candidate) => SHARE_KIT_SLUG_PATTERN.test(candidate));
+    const slug = key && !(await this.sharesSlug(key, eventId)) ? key : eventId;
     const name = (details?.name ?? slug).slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH);
     return { eventUid: eventId, slug, name, unlisted: true, summary: { ...details, name } };
   }

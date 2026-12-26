@@ -178,7 +178,10 @@ export interface FoundationEvent {
   isPast: boolean;
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
-  /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
+  /**
+   * True when the row links to the event workspace: the shared Health Metrics service holds a record for the event id and
+   * the caller may see it. A `servedOnly` row has no such record, so only the caller's access is checked.
+   */
   hasWorkspace: boolean;
   /** Known only to the event service (#7626): no event page, type, status or attendees. */
   servedOnly?: true;

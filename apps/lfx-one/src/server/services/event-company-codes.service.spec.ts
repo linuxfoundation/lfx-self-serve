@@ -142,7 +142,7 @@ describe('EventCompanyCodesService', () => {
       events.find.mockResolvedValue({ event_uid: 'evt 1', keys: ['acme-summit', 'other'], details: { name: 'Acme Summit' } });
       proxy.proxyRequest.mockResolvedValue(upstreamCode);
       await service.create(req, query, 'key-1234567890abcdef', input);
-      expect(events.find).toHaveBeenCalledWith(req, 'acme', 'evt 1');
+      expect(events.find).toHaveBeenCalledWith(req, 'acme', 'evt 1', true);
       expect(events.details).not.toHaveBeenCalled();
       expect(proxy.proxyRequest.mock.calls[0]?.[5]).toMatchObject({ event_slug: 'acme-summit', event_name: 'Acme Summit' });
     });
@@ -152,6 +152,27 @@ describe('EventCompanyCodesService', () => {
       proxy.proxyRequest.mockResolvedValue(upstreamCode);
       await service.create(req, query, 'key-1234567890abcdef', input);
       expect(proxy.proxyRequest.mock.calls[0]?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'Acme Summit' });
+    });
+
+    it('passes over a key the register page cannot open, or that another event ahead has as its slug', async () => {
+      events.find.mockResolvedValue({ event_uid: 'evt 1', keys: ['acme.2027', 'acme-summit'] });
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[0]?.[5]).toMatchObject({ event_slug: 'acme-summit' });
+
+      warehouse.execute
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-summit/' }] });
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[1]?.[5]).toMatchObject({ event_slug: 'evt 1' });
+    });
+
+    it('issues nothing when the event cannot be read, or its details say it is over', async () => {
+      events.find.mockRejectedValueOnce(new Error('down'));
+      await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toThrow('down');
+      events.details.mockResolvedValue({ endDate: '2000-01-01' });
+      await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
 
     it('lists with the heading details, named by the slug key when there are none', async () => {

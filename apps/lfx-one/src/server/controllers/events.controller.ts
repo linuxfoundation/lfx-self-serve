@@ -183,7 +183,9 @@ export class EventsController {
 
   /**
    * GET /api/events/all
-   * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped)
+   * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped). Behind `event-company-codes`, a foundation's
+   * first page also gets the events only the event service knows, read with the caller's token; `total` and `pageSize`
+   * count warehouse rows only.
    * Query params: isPast (bool), eventId (string), projectName (string|string[]), searchQuery (string),
    *               pageSize (number), offset (number), sortOrder (ASC|DESC), sortField (string)
    */
@@ -235,14 +237,17 @@ export class EventsController {
         sortOrder,
       };
 
-      const response = await this.eventsService.getEvents(req, options);
+      // Event-service-only events (#7626) join the first page. They have no status or category, so a filter on either leaves
+      // them out. Read beside the warehouse list, so a slow event service does not add to its time.
+      const addsServedOnly = foundationSlug && projectNames && !eventId && !status && !category && offset === 0;
+      const [response, servedOnly] = await Promise.all([
+        this.eventsService.getEvents(req, options),
+        addsServedOnly ? this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortOrder }) : Promise.resolve([]),
+      ]);
       const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
       response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
-      // Event-service-only events (#7626) join the first page. The total, and so the tab counts and stat tiles, stays
-      // warehouse only. They have no status or category, so a filter on either leaves them out.
-      if (foundationSlug && projectNames && !eventId && !status && !category && offset === 0) {
-        response.data = [...(await this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortOrder })), ...response.data];
-      }
+      // The total, and so the tab counts and stat tiles, stays warehouse only.
+      response.data = [...servedOnly, ...response.data];
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,

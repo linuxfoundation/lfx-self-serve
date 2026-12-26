@@ -54,11 +54,19 @@ describe('EventServiceEventsService', () => {
       warehouse.execute.mockResolvedValue({
         rows: [
           { EVENT_ID: 'Uid1', EVENT_URL: null },
-          { EVENT_ID: 'other', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/?utm=x' },
+          { EVENT_ID: 'other', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/?utm=x', LAST_DAY: '2999-12-31' },
         ],
       });
       const rows = await service.foundationRows(req, 'acme', { sortOrder: 'ASC' });
       expect(rows.map((row) => row.id)).toEqual(['Uid3']);
+    });
+
+    it("keeps a new edition whose slug an earlier edition's row has", async () => {
+      proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', ['acme-con'], { details })] });
+      warehouse.execute.mockResolvedValue({
+        rows: [{ EVENT_ID: 'old', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/', LAST_DAY: '2000-01-01' }],
+      });
+      await expect(service.foundationRows(req, 'acme', { sortOrder: 'ASC' })).resolves.toHaveLength(1);
     });
 
     it('names an event without details by its slug key, undated and upcoming', async () => {
@@ -84,6 +92,13 @@ describe('EventServiceEventsService', () => {
       arrange();
       await expect(service.foundationRows(req, 'acme', { sortOrder: 'ASC' })).resolves.toEqual([]);
     });
+  });
+
+  it('throws on a failed read when the caller is strict', async () => {
+    proxy.proxyRequest.mockRejectedValue({ statusCode: 503 });
+    await expect(service.details(req, 'Uid1', true)).rejects.toEqual({ statusCode: 503 });
+    await expect(service.find(req, 'acme', 'Uid1', true)).rejects.toEqual({ statusCode: 503 });
+    expect(projects.getProjectIdBySlug).toHaveBeenCalledWith(req, 'acme', { unavailableAsMissing: false });
   });
 
   it('reads details from the settings, and nothing when the read fails', async () => {

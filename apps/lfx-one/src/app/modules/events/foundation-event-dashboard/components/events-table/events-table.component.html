@@ -125,7 +125,7 @@
           @if (showWorkspaceLink() && event.hasWorkspace) {
             <!-- The way into the workspace is a labelled button, not a cue on the name. -->
             <lfx-button
-              [label]="isPastEvents() ? 'View Recap' : 'Workspace'"
+              [label]="isPastEvents() && !event.servedOnly ? 'View Recap' : 'Workspace'"
               severity="primary"
               [routerLink]="['/foundation/events', event.id]"
               [queryParams]="workspaceQueryParams()"
