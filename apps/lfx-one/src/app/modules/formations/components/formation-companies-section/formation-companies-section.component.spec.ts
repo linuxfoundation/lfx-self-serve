@@ -90,6 +90,20 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(q('formation-companies-team-only-tag')?.textContent).toContain('Formation team only');
   });
 
+  it('labels and filters a company found from an email domain (#7794)', async () => {
+    await render(of(respond([...ROWS, row({ key: 'u', name: 'Umbrella', found_in: ['committee', 'email_domain'] })])));
+
+    expect(q('formation-companies-found-in-u')?.textContent).toContain('Committee · From email domain');
+    expect(fixture.componentInstance['foundInOptions']).toContainEqual({ label: 'From email domain', value: 'email_domain' });
+
+    fixture.componentInstance['filterForm'].patchValue({ foundIn: 'email_domain' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(1);
+    expect(q('formation-companies-row-u')).not.toBeNull();
+  });
+
   it('has no checkbox or editable control in the table', async () => {
     await render(of(respond(ROWS)));
 

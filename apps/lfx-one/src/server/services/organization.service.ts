@@ -55,7 +55,7 @@ import { CdpService } from './cdp.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
-import { withOrgCache } from './valkey.service';
+import { withCdpOrgDomainCache, withOrgCache } from './valkey.service';
 
 /** Raw row shape for ANALYTICS.PLATINUM_LFX_ONE.ORG_LENS_ACCOUNT_CONTEXT — server-only, mirrors Snowflake column names. */
 interface OrgLensAccountContextRow {
@@ -198,6 +198,19 @@ export class OrganizationService {
     }
 
     return [...cdpHits, ...clearbitResult.value];
+  }
+
+  /**
+   * The CDP company whose verified primary domain is `domain`, or null when CDP knows none (#7794). Cached per domain,
+   * misses included. A failed or timed-out lookup rejects and is not cached; the caller decides what that means.
+   */
+  public async findOrganizationByEmailDomain(req: Request, domain: string): Promise<CdpOrganization | null> {
+    const cached = await withCdpOrgDomainCache(
+      domain,
+      async () => ({ organization: await this.withCdpTimeout(this.cdpService.findOrganizationByDomain(req, domain)) }),
+      OrganizationService.isDomainLookupEntry
+    );
+    return cached.organization;
   }
 
   /**
@@ -1114,6 +1127,15 @@ export class OrganizationService {
           typeof (el as OrgLensAccountContextResponse).accountName === 'string'
       )
     );
+  }
+
+  // Rejects a corrupt/legacy entry (degrade to a miss). `{ organization: null }` is a cached "CDP knows no company".
+  private static isDomainLookupEntry(value: unknown): value is { organization: CdpOrganization | null } {
+    if (value === null || typeof value !== 'object' || !('organization' in value)) return false;
+    const organization = (value as { organization: unknown }).organization;
+    if (organization === null) return true;
+    const candidate = organization as Partial<CdpOrganization> | undefined;
+    return typeof candidate?.id === 'string' && typeof candidate.name === 'string';
   }
 
   // Per-account Snowflake read (0 or 1 rows) — the cache fetcher behind getOrgLensAccountContext.

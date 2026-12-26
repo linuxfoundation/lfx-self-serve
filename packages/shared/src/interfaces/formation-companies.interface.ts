@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /** Where a company was found on a formation project (#5477). */
-export type FormationCompanySource = 'committee' | 'meetings' | 'mailing_list';
+export type FormationCompanySource = 'committee' | 'meetings' | 'mailing_list' | 'email_domain';
 
 /** `member` only when a source says so; everything else is `unknown` and renders as a dash, never as "Not a member". */
 export type FormationCompanyMembership = 'member' | 'unknown';
@@ -56,4 +56,27 @@ export interface FormationCompanyAccumulator {
   subscribers: number;
   meetingIds: Set<string>;
   memberFromSource: boolean;
+  /** True once any record names this company itself; false means it was only inferred from email domains. */
+  recorded: boolean;
+}
+
+/** One person as a source lists them, before rows are built. Server-only working state: `email` never leaves the BFF. */
+export interface FormationCompanyPerson {
+  source: Exclude<FormationCompanySource, 'email_domain'>;
+  /** Company on the record, or the one inferred from the email domain; empty when neither gives one. */
+  name: string;
+  accountId: string | null;
+  /** Trimmed and lowercased; empty when the record has none. */
+  email: string;
+  /** True when `name` was inferred from the email domain. */
+  inferred: boolean;
+  /** Set for meeting attendees. */
+  meetingId?: string;
+  isMember?: boolean;
+}
+
+/** A company an email domain resolves to. */
+export interface FormationInferredCompany {
+  name: string;
+  accountId: string | null;
 }

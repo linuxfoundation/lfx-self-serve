@@ -9,12 +9,13 @@ export const FORMATION_COMPANIES_MEETING_WINDOW = 6;
 /** Concurrent past-meeting participant reads per request. */
 export const FORMATION_COMPANIES_FETCH_CONCURRENCY = 3;
 
-export const FORMATION_COMPANY_SOURCES: readonly FormationCompanySource[] = ['committee', 'meetings', 'mailing_list'];
+export const FORMATION_COMPANY_SOURCES: readonly FormationCompanySource[] = ['committee', 'meetings', 'mailing_list', 'email_domain'];
 
 export const FORMATION_COMPANY_SOURCE_LABELS: Record<FormationCompanySource, string> = {
   committee: 'Committee',
   meetings: 'Meetings',
   mailing_list: 'Mailing list',
+  email_domain: 'From email domain',
 };
 
 /** Filter sentinel meaning "no narrowing" on the companies table. */
@@ -28,3 +29,9 @@ export const FORMATION_COMPANIES_MAX_MEETING_PAGES = 200;
 
 /** Mailing-list membership statuses that are not a confirmed subscription (Groups.io `pending`). */
 export const FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES: readonly string[] = ['pending'];
+
+/** Total time one request spends starting domain lookups (#7794); domains not reached stay uncounted. Each lookup also has the CDP timeout. */
+export const FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS = 8000;
+
+/** Relay domains whose registrable domain belongs to the relay's operator, not to the person's employer; never looked up (#7794). */
+export const FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS: ReadonlySet<string> = new Set(['privaterelay.appleid.com', 'users.noreply.github.com']);
