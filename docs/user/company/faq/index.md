@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 intercom_collection: Company
 ---
 
@@ -50,7 +50,7 @@ You can see the companies in one company family together when you have an admin 
 
 ## What does the Company Overview dashboard show?
 
-The Company Overview, the **Dashboard** of the Company lens, summarizes how the selected company takes part in Linux Foundation foundations and projects. Its **Involvement** cards count the company's active contributors, maintainer roles, event attendees (registered or attended, counted by **Employee match**: a company email address on record or an LF account on the company roster) and speakers, and its people's training: people with training activity, certified people and courses taken. Selecting one of the three **Education** cards opens **Training & Certification**. Its **Foundations and Projects** section totals the foundations it is a member of, its projects, governance roles and this week's meetings, then lists each foundation with the company's role, voting status and meeting participation. Selecting a foundation row, other than **Outside LF**, opens **Memberships**, and selecting an LF project opens that project's page. Return on investment (ROI) figures are on a separate **ROI Metrics** page — see the [ROI documentation](../../roi/). See [What is the Company Overview?](../company-overview/#what-is-the-company-overview).
+The Company Overview, the **Dashboard** of the Company lens, summarizes how the selected company takes part in Linux Foundation foundations and projects. Its **Involvement** cards count the company's active contributors, maintainer roles, event attendees (registered or attended, counted only when the registration was made with a company email address) and speakers, and its people's training: people with training activity, certified people and courses taken. Selecting one of the three **Education** cards opens **Training & Certification**. Its **Foundations and Projects** section totals the foundations it is a member of, its projects, governance roles and this week's meetings, then lists each foundation with the company's role, voting status and meeting participation. Selecting a foundation row, other than **Outside LF**, opens **Memberships**, and selecting an LF project opens that project's page. Return on investment (ROI) figures are on a separate **ROI Metrics** page — see the [ROI documentation](../../roi/). See [What is the Company Overview?](../company-overview/#what-is-the-company-overview).
 
 ## What does the Company Overview show for a company family?
 
@@ -111,7 +111,7 @@ When you pick a company family in the company selector, listed as **All**, the f
 
 ## What does the Events page show?
 
-The Events page in the Company lens lists the foundation events where the selected company has registrants, a submitted speaker or a sponsorship, on an **Upcoming** tab and a **Past** tab. Three tiles count **Upcoming Events**, **Past Events** and **Total Events**. By default the page counts everyone who registered or attended (**All**), credits people by **Employee match** (a company email address on record, or an LF account that matches someone on the company roster), and on the **Past** tab covers the last 2 years. **Show** set to **All foundation events** also lists events with no activity from the company. Select an attendee or speaker count to open the people behind it. The page is under **Company Engagement** in the Company lens sidebar. See [Events page](../company-events/#events-page).
+The Events page in the Company lens lists the foundation events where the selected company has registrants, a submitted speaker or a sponsorship, on an **Upcoming** tab and a **Past** tab. Three tiles count **Upcoming Events**, **Past Events** and **Total Events**. By default the page counts everyone who registered or attended (**All**), counts only registrations and speaker records made with a company email address, and on the **Past** tab covers the last 2 years. **Show** set to **All foundation events** also lists events with no activity from the company. Select an attendee or speaker count to open the people behind it. The page is under **Company Engagement** in the Company lens sidebar. See [Events page](../company-events/#events-page).
 
 ## What does the Events page show for a company family?
 

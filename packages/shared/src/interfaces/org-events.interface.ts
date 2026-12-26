@@ -35,7 +35,7 @@ export interface OrgEvent {
   readonly eventRegistrationUrl: string | null;
   /** Resolved registration mode and URL (#6530); `eventRegistrationUrl` is kept for compatibility. */
   readonly registration?: EventRegistration;
-  /** Distinct Employee match people for the served `participation` (Upcoming events always count registrations). */
+  /** Distinct people whose own registration carries a company email, for the served `participation` (Upcoming events always count registrations). */
   readonly orgAttendeeCount: number;
   /**
    * Event-wide registration goal; `null` when the event has none, or when its goal is 0.

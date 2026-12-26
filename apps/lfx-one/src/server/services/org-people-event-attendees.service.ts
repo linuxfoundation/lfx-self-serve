@@ -47,7 +47,7 @@ import { withOrgCache, withOrgCompactCache } from './valkey.service';
 
 /**
  * Event Attendees tab data access — one bundled GET: the person × event rows of ORG_EVENT_PARTICIPATION for the picked range and
- * participation (everyone Employee match credits to the organization, by name and title; ended events only; the
+ * participation (everyone who registered, or spoke, with a company email of the company, by name and title; ended events only; the
  * server applies the window, the browser does not), the summary row dbt computed for the same pick, and the foundation and
  * event dropdown options of that same row set.
  */
@@ -66,12 +66,12 @@ export class OrgPeopleEventAttendeesService {
 
     const { range, participation } = filters;
 
-    // Only the filters that select rows are in the key. `v7`: Employee match only; a `v6` entry may hold the retired Self-reported only
-    // or All row sets, so it must miss.
+    // Only the filters that select rows are in the key. `v8` (lfx-self-serve#5582): only registrations and speaker records made with
+    // a company email; a `v7` entry holds the old Employee match rows (company email OR roster user), so it must miss.
     const [{ detailRows, foundationRows, eventRows }, summary] = await Promise.all([
       withOrgCompactCache(
         accountId,
-        `people-event-attendees:v7:${range}:${participation}`,
+        `people-event-attendees:v8:${range}:${participation}`,
         VALKEY_CACHE.ORG_LENS_NAMED_TTL_SECONDS,
         () => this.fetchEventAttendeesRaw(accountId, range, participation),
         { encode: encodeEventAttendeesRaw, decode: decodeEventAttendeesRaw, accept: isCompactEventAttendeesRaw }
@@ -111,7 +111,7 @@ export class OrgPeopleEventAttendeesService {
     return { accountId, details, summary, foundationOptions, eventOptions };
   }
 
-  /** The dbt summary row for (range, participation), Employee match; zeros when the account has none. Read by the Event Attendees tab and the All Employees Event Attendees tile, so both show the same number. */
+  /** The dbt summary row for (range, participation), company-email rows only; zeros when the account has none (no fallback to another attribution). Read by the Event Attendees tab and the All Employees Event Attendees tile, so both show the same number. */
   public async readSummary(
     accountId: string,
     range: OrgEventsFilters['range'],
@@ -125,16 +125,16 @@ export class OrgPeopleEventAttendeesService {
         AND ATTRIBUTION = ?
         AND PARTICIPATION = ?
     `;
-    // `v3`: Employee match only; a `v2` entry may hold the retired Self-reported only and All rows.
+    // `v4` (lfx-self-serve#5582): company-email rows only; a `v3` entry holds the Employee match counts.
     const rows = await withOrgCache(
       accountId,
-      `people-event-attendees-summary:v3:${range}:${participation}`,
+      `people-event-attendees-summary:v4:${range}:${participation}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () =>
         (
           await this.snowflakeService.execute<OrgEventParticipationSummaryRow>(
             sql,
-            [accountId, range, ORG_EVENTS_COUNTED_ATTRIBUTION, participation],
+            [accountId, range, ORG_EVENTS_COUNTED_ATTRIBUTION[this.source], participation],
             orgPeopleQueryOptions(this.source, ['ORG_EVENT_PARTICIPATION_SUMMARY'])
           )
         ).rows,
@@ -169,7 +169,8 @@ export class OrgPeopleEventAttendeesService {
     const accountSignature = Buffer.from(JSON.stringify([...accountIds].sort()), 'utf8').toString('base64url');
     const rows = await withOrgCache(
       rollUpKey,
-      `people-event-attendees-family:v1:${range}:${participation}:${accountSignature}`,
+      // `v2` (lfx-self-serve#5582): company-email registrations only; a `v1` entry holds the Employee match count.
+      `people-event-attendees-family:v2:${range}:${participation}:${accountSignature}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => (await this.snowflakeService.execute<{ ATTENDEES_COUNT: number | null }>(sql, [...accountIds])).rows,
       isObjectRowArray
@@ -183,15 +184,15 @@ export class OrgPeopleEventAttendeesService {
     participation: OrgEventsFilters['participation']
   ): Promise<EventAttendeesRaw> {
     // One row set, two projections: the rows, and the dropdown options narrowed to what the rows hold. Everyone who
-    // credits the organization by Employee match for the participation, ended events only, inside the range window.
+    // registered or spoke with a company email of the company for the participation, ended events only, inside the range window.
     const where = `
       WHERE p.${orgPeopleKeyColumn(this.source)} = ?
-        AND p.${orgEventsAttendeePredicate(participation)}
+        AND p.${orgEventsAttendeePredicate(participation, this.source)}
         AND p.EVENT_DATE < CURRENT_DATE()
         ${orgEventsRangeWindow('p.EVENT_DATE', range)}
     `;
     const from = `FROM ${orgPeopleTable(this.source, 'ORG_EVENT_PARTICIPATION')} p`;
-    const speaker = `p.${orgEventsSpeakerPredicate()}`;
+    const speaker = `p.${orgEventsSpeakerPredicate(this.source)}`;
     const binds = [accountId];
     const options = orgPeopleQueryOptions(this.source, ['ORG_EVENT_PARTICIPATION']);
 
