@@ -121,9 +121,10 @@ ROI routes return modelled portfolio figures with no person-level rows (#6682). 
 
 ### Meetings
 
-| Id                    | Where shown                                                       | Endpoint                                                    | Field                                             | Example               | Source    | Allowed?       | Enforcement | Status   |
-| --------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------- | --------------------- | --------- | -------------- | ----------- | -------- |
-| `meetings.aggregates` | KPI strip, Where your people spend time, ecosystem influence rows | `GET /api/orgs/:orgUid/lens/meetings/{kpi,spend,influence}` | `employeesActive, spend segments, influence rows` | `employeesActive: 12` | snowflake | No, count only | stripped    | enforced |
+| Id                    | Where shown                                                       | Endpoint                                                    | Field                                                 | Example               | Source    | Allowed?                     | Enforcement     | Status   |
+| --------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------- | --------------------- | --------- | ---------------------------- | --------------- | -------- |
+| `meetings.aggregates` | KPI strip, Where your people spend time, ecosystem influence rows | `GET /api/orgs/:orgUid/lens/meetings/{kpi,spend,influence}` | `employeesActive, spend segments, influence rows`     | `employeesActive: 12` | snowflake | No, count only               | stripped        | enforced |
+| `meetings.this-week`  | Meetings This Week section and its panel                          | `GET /api/orgs/:orgUid/lens/foundations-and-projects`       | `statStrip.meetingsThisWeek, rows[].meetingsThisWeek` | `total: 25`           | snowflake | Not personal (company level) | by-construction | enforced |
 
 ### Navigation
 
@@ -174,7 +175,7 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/events/company-codes/:p/code`                       | events             | blocked           |
 | GET    | `/:p/lens/events/foundations`                                 | events             | counts            |
 | GET    | `/:p/lens/events/summary`                                     | events             | counts            |
-| GET    | `/:p/lens/foundations-and-projects`                           | overview           | redacted          |
+| GET    | `/:p/lens/foundations-and-projects`                           | overview, meetings | redacted          |
 | GET    | `/:p/lens/governance-roles`                                   | overview           | blocked           |
 | GET    | `/:p/lens/groups`                                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/employees`                             | hidden             | blocked           |
