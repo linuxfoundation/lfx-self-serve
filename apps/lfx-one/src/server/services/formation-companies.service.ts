@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_FETCH_CONCURRENCY,
   FORMATION_COMPANIES_MAX_MEETING_PAGES,
@@ -36,6 +37,8 @@ import { Request } from 'express';
 
 import { AuthorizationError } from '../errors';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { isForwardingAliasDomain } from '../helpers/forwarding-alias.helper';
+import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
@@ -52,9 +55,9 @@ import { OrganizationService } from './organization.service';
  * A person with no company on any record is counted under the company their email domain belongs to (#7794), for display
  * only: nothing is written back.
  *
- * Joining rule: a company is keyed by its Salesforce account id when a source carries one, otherwise by its name after
- * trim / whitespace-collapse / case-fold. A name-only item joins a row only on that exact normalized name; nothing
- * fuzzier is attempted, so differently spelled names stay separate rows.
+ * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
+ * email-domain match, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
+ * exact normalized name; nothing fuzzier is attempted, so differently spelled names stay separate rows.
  */
 export class FormationCompaniesService {
   private readonly accessCheckService = new AccessCheckService();
@@ -117,8 +120,9 @@ export class FormationCompaniesService {
       return person.accountId ? 0 : 1;
     };
     for (const person of [...people].sort((a, b) => rank(a) - rank(b))) {
-      // An inferred company whose name a record already uses joins that record's row rather than opening another account's.
-      const row = rowFor(person.name, person.inferred && keyOf.isRecordedAccountName(person.name) ? null : person.accountId);
+      // When records already key this name to other accounts, an inferred company joins them by name rather than adding its own.
+      const recordedAccounts = person.inferred ? keyOf.recordedAccounts(person.name) : undefined;
+      const row = rowFor(person.name, recordedAccounts && !recordedAccounts.has(person.accountId ?? '') ? null : person.accountId);
       row.sources.add(person.source);
       row.recorded ||= !person.inferred;
       if (person.source === 'mailing_list') {
@@ -172,11 +176,12 @@ export class FormationCompaniesService {
    * record joins the account row whose records use the same normalized name, but only when exactly one account does: a name used by
    * two different accounts cannot say which company a name-only mention means, so it keeps its own row. Every name an account's
    * records use counts as that account's name, so a shared alias is seen as ambiguous too. An account found through an email domain
-   * claims a name only when no record's account already does, so inference never changes how recorded companies are keyed.
+   * claims a name only when no record's account already does. It never moves a record that has its own account, but a name-only
+   * record joins it on the same name.
    */
   private buildKeyResolver(people: FormationCompanyPerson[]): {
     keyFor: (name: string, accountId: string | null) => string;
-    isRecordedAccountName: (name: string) => boolean;
+    recordedAccounts: (name: string) => ReadonlySet<string> | undefined;
   } {
     const collect = (inferred: boolean): Map<string, Set<string>> => {
       const accountsByName = new Map<string, Set<string>>();
@@ -198,7 +203,7 @@ export class FormationCompaniesService {
         const accounts = accountsByName.get(normalized);
         return accounts?.size === 1 ? `account:${Array.from(accounts)[0]}` : `name:${normalized}`;
       },
-      isRecordedAccountName: (name) => recorded.has(normalizeCompanyName(name)),
+      recordedAccounts: (name) => recorded.get(normalizeCompanyName(name)),
     };
   }
 
@@ -253,7 +258,7 @@ export class FormationCompaniesService {
   /** The registrable domain to look up for an address, or null when the address cannot say who the person works for. */
   private toCompanyDomain(email: string): string | null {
     const domain = emailDomain(email);
-    if (!domain || FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS.has(domain) || isPersonalEmailDomain(domain)) {
+    if (!domain || FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS.has(domain) || isPersonalEmailDomain(domain) || isForwardingAliasDomain(domain)) {
       return null;
     }
     return registrableDomain(domain);
@@ -296,7 +301,14 @@ export class FormationCompaniesService {
   /** The account behind a CDP company, when the warehouse lists one; a miss or a failed read leaves the company name-only. */
   private async findAccountId(req: Request, cdpOrgId: string): Promise<string | null> {
     try {
-      const context = await this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId);
+      // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
+      const context = await withLookupDeadline(this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId), CDP_LOOKUP_TIMEOUT_MS, {
+        subject: 'Account lookup',
+        timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
+        failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
+        operation: 'get_formation_companies',
+        service: 'formation_companies',
+      });
       return this.toAccountId(context?.accountId);
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });

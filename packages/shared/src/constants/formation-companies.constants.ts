@@ -30,7 +30,7 @@ export const FORMATION_COMPANIES_MAX_MEETING_PAGES = 200;
 /** Mailing-list membership statuses that are not a confirmed subscription (Groups.io `pending`). */
 export const FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES: readonly string[] = ['pending'];
 
-/** Total time one request spends starting domain lookups (#7794); domains not reached stay uncounted. Each lookup also has the CDP timeout. */
+/** Total time one request spends starting domain lookups (#7794); domains not reached stay uncounted. Each CDP and account read also has the CDP timeout. */
 export const FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS = 8000;
 
 /** Relay domains whose registrable domain belongs to the relay's operator, not to the person's employer; never looked up (#7794). */

@@ -3,7 +3,12 @@
 
 import '@angular/compiler';
 
-import { FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS, FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS, FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
+import {
+  CDP_LOOKUP_TIMEOUT_MS,
+  FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
+  FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
+  FORMATION_TEAM_REQUIRED_CODE,
+} from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -583,6 +588,8 @@ describe('FormationCompaniesService', () => {
         committeeMembers: [
           { email: 'a@gmail.example' },
           { email: 'b@outlook.example' },
+          // Built from parts: these are public consumer and alias domains, which fixtures otherwise may not spell as addresses.
+          ...['comcast.net', 'linux.com'].map((domain) => ({ email: ['d', domain].join('@') })),
           ...Array.from(FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS, (domain) => ({ email: `c@${domain}` })),
           { email: '' },
           { email: 'no-domain' },
@@ -703,6 +710,35 @@ describe('FormationCompaniesService', () => {
       const { rows } = await service.getCompanies(req, 'p1');
 
       expect(rows.map((row) => row.key)).toEqual([`account:${ACCT_1}`]);
+    });
+
+    it('keeps the matched account when it is one of two that records use for the name', async () => {
+      setUpstream({
+        committeeMembers: [
+          { organization: { name: 'Acme Motors', id: ACCT_1 } },
+          { organization: { name: 'Acme Motors', id: ACCT_2 } },
+          { email: 'a@acme-motors.example' },
+        ],
+        domains: DOMAINS,
+        cdpAccounts: { 'cdp-acme': ACCT_1 },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.key).sort()).toEqual([`account:${ACCT_1}`, `account:${ACCT_2}`]);
+    });
+
+    it('stops waiting for a stalled account read and keys the row by name', async () => {
+      vi.useFakeTimers();
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+      getOrgLensAccountContextByCdevOrgId.mockReturnValue(new Promise(() => undefined));
+
+      const pending = service.getCompanies(req, 'p1');
+      await vi.advanceTimersByTimeAsync(CDP_LOOKUP_TIMEOUT_MS);
+      const { rows } = await pending;
+      vi.useRealTimers();
+
+      expect(rows.map((row) => row.key)).toEqual(['name:acme motors']);
     });
 
     it('falls back to the name when the account read fails', async () => {

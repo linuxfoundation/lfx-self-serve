@@ -9,7 +9,7 @@ export type FormationCompanyMembership = 'member' | 'unknown';
 
 /** One company on a formation project. Names and counts only: no person, email or contact detail. */
 export interface FormationCompanyRow {
-  /** Stable row key: the account id when a source carries one, otherwise the normalized name. */
+  /** Stable row key: the account id when a source record or an email-domain match gives one, otherwise the normalized name. */
   key: string;
   name: string;
   found_in: FormationCompanySource[];
