@@ -240,6 +240,16 @@ describe('EventWorkspacePageComponent', () => {
     expect(el.querySelector('lfx-event-workspace-company-codes')?.classList.contains('hidden')).toBe(false);
   });
 
+  it("heads an unlisted event with the event service's name, dates and place (#7626)", async () => {
+    const event = { name: 'Acme Summit', startDate: '2027-02-02', endDate: '2027-02-03', location: 'Acme Hall, Springfield' };
+    getCompanyCodes.mockReturnValue(of({ codes: [], unlisted: true, event }));
+    await render(notListed(), { slug: 'acme' }, 'evtOnlyInService');
+
+    expect(text('event-workspace-name')).toBe('Acme Summit');
+    expect(text('event-workspace-date')).toContain('2027');
+    expect(text('event-workspace-place')).toBe('Acme Hall, Springfield');
+  });
+
   it.each([
     ['refuses the list', () => throwError(() => notFound())],
     ['lists it as a warehouse event', () => of({ codes: [] })],

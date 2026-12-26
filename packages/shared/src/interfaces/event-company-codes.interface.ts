@@ -3,6 +3,8 @@
 
 export type EventCompanyCodeMethod = 'percent' | 'amount';
 
+import type { EventServiceEventSummary } from './event-service-event.interface';
+
 /** The body of `POST /api/foundations/:foundationSlug/events/:eventId/company-codes`. */
 export interface EventCompanyCodeRequest {
   companyUid: string;
@@ -31,6 +33,8 @@ export interface EventCompanyCodeList {
   codes: EventCompanyCodeRow[];
   /** Set for an event the warehouse does not list, known only to the event service (#7791). */
   unlisted?: true;
+  /** The event service's details of the event, when it has them. */
+  event?: EventServiceEventSummary;
 }
 
 /** What the workspace's company codes panel learned from the list: `none` is any answer but 2xx. */
@@ -79,12 +83,16 @@ export interface EventCompanyCodeEvent {
   name: string;
   /** The warehouse has no row for the event (#7791). */
   unlisted?: true;
+  /** Read with the record of an unlisted event, for its heading. */
+  summary?: EventServiceEventSummary;
 }
 
 /** What the workspace passes to the issue dialog. */
 export interface CompanyCodeDialogData {
   foundationSlug: string;
   eventId: string;
+  /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead. */
+  eventEndDate?: string;
 }
 
 /** The `company_event_code` index document (lfx-v2-event-service `internal/companycodes/publish.go`). It never holds the code. */
@@ -122,7 +130,10 @@ export interface OrgCompanyCodeList {
   codes: OrgCompanyCodeRow[];
 }
 
-/** One revealed code. Never log it, store it, put it in the address bar or send it to analytics. */
+/**
+ * One revealed code. Never log it, store it or send it to analytics. It goes in an address only as a register link's
+ * `?code=`, which the register page takes out before the app, RUM or analytics start.
+ */
 export interface OrgCompanyCodeReveal {
   code: string;
 }

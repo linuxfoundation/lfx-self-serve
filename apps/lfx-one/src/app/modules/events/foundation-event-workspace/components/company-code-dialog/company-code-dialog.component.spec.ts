@@ -153,4 +153,16 @@ describe('CompanyCodeDialogComponent', () => {
     expect(headings).toEqual(expect.arrayContaining(['Company *', 'Discount *', 'Uses *', 'Expiry date *']));
     expect(component.form.controls.capacity.value).toBe(1);
   });
+
+  it.each([
+    ['2999-02-03', new Date(2999, 1, 3)],
+    ['2000-02-03', null],
+    [undefined, null],
+  ])("starts the expiry from the event's last day %s only while it is ahead", (eventEndDate, expected) => {
+    const config = TestBed.inject(DynamicDialogConfig);
+    config.data = { foundationSlug: 'acme', eventId: 'evt-1', eventEndDate };
+    const opened = TestBed.createComponent(CompanyCodeDialogComponent).componentInstance as any;
+
+    expect(opened.form.controls.expiresOn.value).toEqual(expected);
+  });
 });

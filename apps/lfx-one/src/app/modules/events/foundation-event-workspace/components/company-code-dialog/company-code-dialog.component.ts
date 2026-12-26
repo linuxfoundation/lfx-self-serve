@@ -88,6 +88,15 @@ export class CompanyCodeDialogComponent {
   /** One key per distinct request, kept for retries so a lost answer returns the same code instead of a second one. */
   private attempt: { signature: string; key: string } | null = null;
 
+  public constructor() {
+    // The event's last day, while it is still ahead, is the usual expiry; it stays editable.
+    const end = this.data.eventEndDate;
+    if (end && end > toLocalDateOnlyString(new Date())) {
+      const [year, month, day] = end.split('-').map(Number);
+      this.form.controls.expiresOn.setValue(new Date(year, month - 1, day));
+    }
+  }
+
   protected search(event: AutoCompleteCompleteEvent): void {
     this.search$.next(event.query.trim());
   }

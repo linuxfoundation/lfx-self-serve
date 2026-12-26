@@ -216,4 +216,35 @@ describe('OrgCompanyCodesComponent', () => {
 
     expect(find('org-company-codes-manual')).toBeNull();
   });
+
+  describe('registering with a code (#7626)', () => {
+    it('opens the register page with the code, which is in no link on this page', async () => {
+      const { fixture, root, click } = await render();
+      const navigate = vi.spyOn(fixture.componentInstance as any, 'navigate').mockImplementation(() => undefined);
+      expect(root.innerHTML).not.toContain(SECRET);
+
+      await click('org-company-codes-register');
+
+      expect(navigate).toHaveBeenCalledWith(`${window.location.origin}/events/example-summit-2027/register?code=${SECRET}`);
+      expect(root.innerHTML).not.toContain(SECRET);
+    });
+
+    it('goes nowhere and says so when the code cannot be read', async () => {
+      const { fixture, find, click } = await render({ reveal: refused(403) });
+      const navigate = vi.spyOn(fixture.componentInstance as any, 'navigate').mockImplementation(() => undefined);
+
+      await click('org-company-codes-register');
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(find('org-company-codes-row-error')).not.toBeNull();
+    });
+
+    it('offers no register link for a code stored with an event ID the register page cannot open', async () => {
+      const { find } = await render({ list: of({ codes: [{ ...ROW, eventSlug: 'lfmZSsBde09Nb7LMue' }] }) });
+
+      expect(find('org-company-codes-copy-code')).not.toBeNull();
+      expect(find('org-company-codes-register')).toBeNull();
+      expect(find('org-company-codes-copy-link')).toBeNull();
+    });
+  });
 });
