@@ -322,6 +322,14 @@ describe('OrganizationService.findOrganizationByEmailDomain', () => {
     timeout.mockRestore();
   });
 
+  it('cancels the account statement at the timeout a caller asks for', async () => {
+    snowflakeExecute.mockResolvedValueOnce({ rows: [] });
+
+    await service.getOrgLensAccountContextByCdevOrgId('cdp-1', 3000);
+
+    expect(snowflakeExecute).toHaveBeenCalledWith(expect.any(String), ['cdp-1'], { timeout: 3000, expectTimeout: true });
+  });
+
   it('rejects a cached value of the wrong shape', async () => {
     findOrganizationByDomain.mockResolvedValueOnce(null);
     await service.findOrganizationByEmailDomain(req, 'acme-corp.example');

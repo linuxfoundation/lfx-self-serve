@@ -1068,7 +1068,7 @@ export class OrganizationService {
    * answer either: per the KNOWN GAP above, the caller must read it as unknown, never as
    * "not a member".
    */
-  public async getOrgLensAccountContextByCdevOrgId(cdevOrgId: string): Promise<OrgLensAccountContextResponse | null> {
+  public async getOrgLensAccountContextByCdevOrgId(cdevOrgId: string, timeoutMs?: number): Promise<OrgLensAccountContextResponse | null> {
     if (!cdevOrgId) {
       return null;
     }
@@ -1077,7 +1077,7 @@ export class OrganizationService {
       cdevOrgId,
       'account-context-by-cdev-org',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.fetchOrgLensAccountContextByCdevOrgId(cdevOrgId),
+      () => this.fetchOrgLensAccountContextByCdevOrgId(cdevOrgId, timeoutMs),
       OrganizationService.isAccountContextArray
     );
 
@@ -1178,7 +1178,7 @@ export class OrganizationService {
    * it — whether the employer is a member of anything — instead of whichever sibling account sorted
    * first. `NULLS LAST` keeps an unset flag from outranking a real `TRUE`.
    */
-  private async fetchOrgLensAccountContextByCdevOrgId(cdevOrgId: string): Promise<OrgLensAccountContextResponse[]> {
+  private async fetchOrgLensAccountContextByCdevOrgId(cdevOrgId: string, timeoutMs?: number): Promise<OrgLensAccountContextResponse[]> {
     const query = `
       SELECT
         ACCOUNT_ID,
@@ -1200,7 +1200,12 @@ export class OrganizationService {
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<OrgLensAccountContextRow>(query, [cdevOrgId]);
+    // A caller's `timeoutMs` cancels the statement. It is the caller's deadline, so a miss is kept out of the circuit breaker.
+    const result = await this.snowflakeService.execute<OrgLensAccountContextRow>(
+      query,
+      [cdevOrgId],
+      timeoutMs ? { timeout: timeoutMs, expectTimeout: true } : undefined
+    );
 
     return OrganizationService.toAccountContexts(result.rows);
   }

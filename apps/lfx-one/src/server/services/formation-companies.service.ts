@@ -319,13 +319,17 @@ export class FormationCompaniesService {
   private async findAccountId(req: Request, cdpOrgId: string): Promise<string | null> {
     try {
       // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
-      const context = await withLookupDeadline(this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId), CDP_LOOKUP_TIMEOUT_MS, {
-        subject: 'Account lookup',
-        timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
-        failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
-        operation: 'get_formation_companies',
-        service: 'formation_companies',
-      });
+      const context = await withLookupDeadline(
+        this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS),
+        CDP_LOOKUP_TIMEOUT_MS,
+        {
+          subject: 'Account lookup',
+          timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
+          failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
+          operation: 'get_formation_companies',
+          service: 'formation_companies',
+        }
+      );
       return this.toAccountId(context?.accountId);
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });

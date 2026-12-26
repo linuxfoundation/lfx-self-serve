@@ -802,6 +802,14 @@ describe('FormationCompaniesService', () => {
       expect(rows.map((row) => row.key).sort()).toEqual([`account:${ACCT_1}`, `account:${ACCT_2}`]);
     });
 
+    it('gives the account read a warehouse timeout, so a stalled statement is cancelled', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getOrgLensAccountContextByCdevOrgId).toHaveBeenCalledWith('cdp-acme', CDP_LOOKUP_TIMEOUT_MS);
+    });
+
     it('stops waiting for a stalled account read and keys the row by name', async () => {
       vi.useFakeTimers();
       setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
