@@ -237,6 +237,19 @@
                   tooltipPosition="top"
                   (click)="onSendMessage(member)">
                 </lfx-button>
+                @if (member.email) {
+                  <lfx-button
+                    size="small"
+                    icon="fa-light fa-copy"
+                    [text]="true"
+                    styleClass="text-gray-400 hover:text-gray-600"
+                    pTooltip="Copy email"
+                    tooltipPosition="top"
+                    ariaLabel="Copy email"
+                    data-testid="copy-member-email-button"
+                    (click)="onCopyEmail(member)">
+                  </lfx-button>
+                }
                 <lfx-button
                   size="small"
                   icon="fa-light fa-trash"

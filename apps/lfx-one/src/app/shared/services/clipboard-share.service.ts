@@ -46,4 +46,15 @@ export class ClipboardShareService {
     }
     return success;
   }
+
+  /** Copy a person's email address and show success/error toast feedback (#7743). */
+  public copyEmail(email: string): boolean {
+    const success = this.clipboard.copy(email);
+    this.messageService.add(
+      success
+        ? { severity: 'success', summary: 'Email Copied', detail: 'Email copied to clipboard.' }
+        : { severity: 'error', summary: 'Copy Failed', detail: 'Failed to copy email. Please try again.' }
+    );
+    return success;
+  }
 }

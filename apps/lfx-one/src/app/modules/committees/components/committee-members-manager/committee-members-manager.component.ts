@@ -28,6 +28,7 @@ import {
   SucceededMemberOperations,
 } from '@lfx-one/shared/interfaces';
 import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { CommitteeService } from '@services/committee.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -66,6 +67,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
   private readonly dialogService = inject(DialogService);
   private readonly userService = inject(UserService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly clipboardShare = inject(ClipboardShareService);
 
   // Input signals
   public committeeId = input.required<string | null>();
@@ -467,6 +469,10 @@ export class CommitteeMembersManagerComponent implements OnInit {
     if (member?.email) {
       window.open(`mailto:${member.email}`, '_blank');
     }
+  }
+
+  public onCopyEmail(member: CommitteeMemberWithState): void {
+    this.clipboardShare.copyEmail(member.email);
   }
 
   /**
