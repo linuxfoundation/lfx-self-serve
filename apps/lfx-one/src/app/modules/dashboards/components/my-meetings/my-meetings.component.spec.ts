@@ -266,4 +266,19 @@ describe('MyMeetingsComponent', () => {
       expect(testId('dashboard-last-meeting-column')?.className).not.toMatch(/\border-\d/);
     });
   });
+
+  // #7120: a viewer without the project lens keeps their own lens on a project's Dashboard, which must still list the project's meetings.
+  it('lists the project meetings when project scoped, whatever the lens', async () => {
+    fixture.destroy();
+    activeContext.set({ uid: 'uid-cascade', name: 'Cascade Data Alliance', slug: 'cascade-data-alliance' });
+    getUserMeetings.mockClear();
+    fixture = TestBed.createComponent(MyMeetingsComponent);
+    fixture.componentRef.setInput('projectScoped', true);
+    await fixture.whenStable();
+
+    expect(getUpcomingMeetingsByProject).toHaveBeenCalledWith('uid-cascade');
+    expect(getPastMeetingsByProject).toHaveBeenCalledWith('uid-cascade');
+    expect(getUserMeetings).not.toHaveBeenCalled();
+    expect(testId('dashboard-next-meeting-empty')?.textContent).toContain('No upcoming meetings found.');
+  });
 });

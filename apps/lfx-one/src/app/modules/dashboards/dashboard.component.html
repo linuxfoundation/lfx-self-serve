@@ -1,48 +1,59 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@switch (activeLens()) {
-  @case ('me') {
-    @if (!personaLoaded()) {
-      <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
-        <div class="flex flex-col items-center gap-4">
-          <div class="persona-spinner"></div>
-          <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+@if (viewerProjectView() === 'loading') {
+  <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
+    <div class="flex flex-col items-center gap-4">
+      <div class="persona-spinner"></div>
+      <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+    </div>
+  </div>
+} @else if (viewerProjectView() === 'project') {
+  <lfx-project-dashboard />
+} @else {
+  @switch (activeLens()) {
+    @case ('me') {
+      @if (!personaLoaded()) {
+        <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
+          <div class="flex flex-col items-center gap-4">
+            <div class="persona-spinner"></div>
+            <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+          </div>
         </div>
-      </div>
-    } @else if (isMultiPersonaView()) {
-      <lfx-multi-persona-dashboard />
-    } @else {
-      <lfx-user-dashboard />
+      } @else if (isMultiPersonaView()) {
+        <lfx-multi-persona-dashboard />
+      } @else {
+        <lfx-user-dashboard />
+      }
     }
-  }
-  @case ('project') {
-    @if (!projectLensLoaded()) {
-      <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
-        <div class="flex flex-col items-center gap-4">
-          <div class="persona-spinner"></div>
-          <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+    @case ('project') {
+      @if (!projectLensLoaded()) {
+        <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
+          <div class="flex flex-col items-center gap-4">
+            <div class="persona-spinner"></div>
+            <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+          </div>
         </div>
-      </div>
-    } @else {
-      <lfx-project-dashboard />
+      } @else {
+        <lfx-project-dashboard />
+      }
     }
-  }
-  @case ('foundation') {
-    @if (!foundationLensLoaded()) {
-      <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
-        <div class="flex flex-col items-center gap-4">
-          <div class="persona-spinner"></div>
-          <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+    @case ('foundation') {
+      @if (!foundationLensLoaded()) {
+        <div class="flex min-h-[60vh] items-center justify-center" data-testid="dashboard-loading">
+          <div class="flex flex-col items-center gap-4">
+            <div class="persona-spinner"></div>
+            <p class="persona-loading-text text-sm text-gray-500">{{ loadingText() }}</p>
+          </div>
         </div>
-      </div>
-    } @else if (foundationDashboardType() === 'executive-director') {
-      <lfx-executive-director-dashboard />
-    } @else {
-      <lfx-board-member-dashboard />
+      } @else if (foundationDashboardType() === 'executive-director') {
+        <lfx-executive-director-dashboard />
+      } @else {
+        <lfx-board-member-dashboard />
+      }
     }
-  }
-  @case ('org') {
-    <lfx-org-coming-soon />
+    @case ('org') {
+      <lfx-org-coming-soon />
+    }
   }
 }
