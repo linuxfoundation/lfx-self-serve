@@ -294,7 +294,7 @@ export class FormationCompaniesService {
    * No username or email address is logged.
    */
   private async lookupProfileEmployers(req: Request, usernames: string[]): Promise<Map<string, FormationInferredCompany>> {
-    const result = new Map<string, FormationInferredCompany>();
+    const employers = new Map<string, NonNullable<FormationProfileEmployerEntry['employer']>>();
     const deadline = Date.now() + FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS;
     let failed = 0;
     let skipped = 0;
@@ -303,19 +303,26 @@ export class FormationCompaniesService {
         skipped += 1;
         return;
       }
+      let expired = false;
       try {
         const { employer } = await withCdpProfileEmployerCache(
           username,
-          () => this.readProfileEmployer(req, username),
+          () => {
+            // The cache read takes time too, so the budget is checked again before CDP is called.
+            expired = Date.now() >= deadline;
+            if (expired) throw new Error('Profile lookup budget spent');
+            return this.readProfileEmployer(req, username);
+          },
           FormationCompaniesService.isProfileEmployerEntry
         );
-        if (employer) {
-          const accountId = employer.organizationId ? await this.findAccountId(req, employer.organizationId) : null;
-          result.set(username, { name: employer.name, accountId });
-        }
+        if (employer) employers.set(username, employer);
       } catch {
         // The error can quote the upstream response, so only the count is logged.
-        failed += 1;
+        if (expired) {
+          skipped += 1;
+        } else {
+          failed += 1;
+        }
       }
     });
     if (failed > 0 || skipped > 0) {
@@ -325,7 +332,17 @@ export class FormationCompaniesService {
         skipped_count: skipped,
       });
     }
-    return result;
+
+    // Accounts come after every profile is read, once per company, so a slow warehouse cannot spend the profile budget.
+    const accountIds = new Map<string, string | null>();
+    const orgIds = new Set(Array.from(employers.values(), (employer) => employer.organizationId).filter((id): id is string => !!id));
+    await this.mapWithConcurrency(Array.from(orgIds), async (orgId) => {
+      accountIds.set(orgId, await this.findAccountId(req, orgId));
+    });
+
+    return new Map(
+      Array.from(employers, ([username, employer]) => [username, { name: employer.name, accountId: accountIds.get(employer.organizationId ?? '') ?? null }])
+    );
   }
 
   private static isProfileEmployerEntry(value: unknown): boolean {

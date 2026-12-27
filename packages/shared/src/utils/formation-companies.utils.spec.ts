@@ -108,16 +108,23 @@ describe('account id helpers', () => {
 });
 
 describe('currentProfileEmployer', () => {
-  const job = (organization: string, extra: Partial<WorkExperienceEntry> = {}) => ({ organization, startDate: 'Jan 2024', ...extra }) as WorkExperienceEntry;
+  const job = (organization: string, overrides: Partial<WorkExperienceEntry> = {}): WorkExperienceEntry => ({
+    id: 'we-1',
+    organization,
+    jobTitle: 'Engineer',
+    startDate: 'Jan 2024',
+    source: 'manual',
+    ...overrides,
+  });
 
   it.each<[string, WorkExperienceEntry[], string | null]>([
     ['there is no history', [], null],
     ['every job has ended', [job('Old Co', { endDate: 'Mar 2025' })], null],
     ['the employer is the no-account stand-in', [job('Individual - No Account')], null],
     ['the name is blank', [job('   ')], null],
-    ['only an unconfirmed job is current', [job('Guessed Co', { needsReview: true })], 'Guessed Co'],
+    ['only an unconfirmed job is current', [job('Guessed Co', { needsReview: true })], null],
     [
-      'a confirmed job beats a later unconfirmed one, and the latest confirmed one wins',
+      'a later unconfirmed job is ignored, and the latest confirmed one wins',
       [
         job('Guessed Co', { startDate: 'Jun 2026', needsReview: true }),
         job('Older Co', { startDate: 'Feb 2020' }),

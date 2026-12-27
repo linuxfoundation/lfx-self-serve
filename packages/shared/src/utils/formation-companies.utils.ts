@@ -133,14 +133,13 @@ export function isPlaceholderAccountId(id: string | null | undefined): boolean {
 const NO_ACCOUNT_EMPLOYER = /^individual\s*-\s*no account$/i;
 
 /**
- * The employer a profile says someone works for now (#7800), or null. Only jobs with no end date count: naming a company
- * someone has left would be wrong. With several, a job the person confirmed wins, then the latest started one.
+ * The employer a profile says someone works for now (#7800), or null. Only a job the person confirmed and that has no end
+ * date counts: naming a guessed company, or one they have left, would be wrong. With several, the latest started one wins.
  */
 export function currentProfileEmployer(experiences: readonly WorkExperienceEntry[]): WorkExperienceEntry | null {
   const current = experiences.filter((entry) => {
     const name = entry.organization?.trim();
-    return !entry.endDate && !!name && !NO_ACCOUNT_EMPLOYER.test(name);
+    return !entry.needsReview && !entry.endDate && !!name && !NO_ACCOUNT_EMPLOYER.test(name);
   });
-  const rank = (entry: WorkExperienceEntry): number => (entry.needsReview ? 0 : 1);
-  return current.sort((a, b) => rank(b) - rank(a) || monthYearToOrdinal(b.startDate) - monthYearToOrdinal(a.startDate))[0] ?? null;
+  return current.sort((a, b) => monthYearToOrdinal(b.startDate) - monthYearToOrdinal(a.startDate))[0] ?? null;
 }

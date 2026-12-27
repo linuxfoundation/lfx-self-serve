@@ -26,6 +26,7 @@ const findOrganizationByEmailDomain = vi.fn();
 const proxyRequest = vi.fn();
 const getWorkExperiencesForKnownUser = vi.fn();
 const profileCache = new Map<string, unknown>();
+const onProfileCacheRead = vi.fn();
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -39,6 +40,7 @@ vi.mock('./cdp.service', () => ({
 }));
 vi.mock('./valkey.service', () => ({
   withCdpProfileEmployerCache: async (username: string, fetcher: () => Promise<unknown>) => {
+    onProfileCacheRead();
     if (!profileCache.has(username)) profileCache.set(username, await fetcher());
     return profileCache.get(username);
   },
@@ -989,6 +991,38 @@ describe('FormationCompaniesService', () => {
       now.mockRestore();
 
       expect(getWorkExperiencesForKnownUser.mock.calls.length).toBeLessThan(10);
+    });
+
+    it('reads every profile before any account lookup, and looks each company up once', async () => {
+      const usernames = Array.from({ length: 5 }, (_, index) => `user-${index}`);
+      setUpstream({
+        committeeMembers: usernames.map((username) => ({ username })),
+        profiles: Object.fromEntries(usernames.map((username) => [username, [{ organization: 'Vendor Corp', organizationId: 'cdp-9' }]])),
+      });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getOrgLensAccountContextByCdevOrgId).toHaveBeenCalledTimes(1);
+      expect(getOrgLensAccountContextByCdevOrgId.mock.invocationCallOrder[0]).toBeGreaterThan(
+        Math.max(...getWorkExperiencesForKnownUser.mock.invocationCallOrder)
+      );
+    });
+
+    it('starts no CDP read when the cache read outlasts the budget, and caches nothing', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      onProfileCacheRead.mockImplementationOnce(() => now.mockReturnValue(FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS));
+      setUpstream({ committeeMembers: [{ username: 'user-one' }], profiles: PROFILES });
+
+      await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
+      expect(profileCache.size).toBe(0);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_formation_companies', expect.any(String), {
+        profile_count: 1,
+        failed_count: 0,
+        skipped_count: 1,
+      });
     });
 
     it('puts no username or email address in the response or the logs', async () => {
