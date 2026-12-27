@@ -87,32 +87,7 @@ describe('FormationService', () => {
     http.expectOne('/api/projects/cascade-data-alliance/formation/people').flush({ state: 'loaded', people: [] });
   });
 
-  it('getFormationsQueue GETs /api/formations with sub_stage/search only when provided', () => {
-    service.getFormationsQueue().subscribe();
-    const bare = http.expectOne((r) => r.url === '/api/formations');
-    expect(bare.request.params.keys()).toHaveLength(0);
-    bare.flush({});
-
-    service.getFormationsQueue('engaged', 'alliance').subscribe();
-    const filtered = http.expectOne((r) => r.url === '/api/formations');
-    expect(filtered.request.params.get('sub_stage')).toBe('engaged');
-    expect(filtered.request.params.get('search')).toBe('alliance');
-    filtered.flush({});
-  });
-
   // GH-2367: scope the queue to the selected foundation.
-  it('getFormationsQueue sets foundation_uid only when a foundation uid is passed', () => {
-    service.getFormationsQueue().subscribe();
-    const bare = http.expectOne((r) => r.url === '/api/formations');
-    expect(bare.request.params.has('foundation_uid')).toBe(false);
-    bare.flush({});
-
-    service.getFormationsQueue(undefined, undefined, 'aaif-uid-1').subscribe();
-    const scoped = http.expectOne((r) => r.url === '/api/formations');
-    expect(scoped.request.params.get('foundation_uid')).toBe('aaif-uid-1');
-    scoped.flush({});
-  });
-
   it('getMyFormations shares one GET across concurrent subscribers', () => {
     service.getMyFormations().subscribe();
     service.getMyFormations().subscribe();

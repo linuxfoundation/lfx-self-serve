@@ -10,7 +10,7 @@ import type {
   FormationTemplateSection,
   UpstreamFormationItemRow,
 } from '../interfaces/formation.interface';
-import type { FormationAnnouncementTiming, FormationProgressSegment, FormationReadinessSummary } from '../interfaces/formation-checklist.interface';
+import type { FormationProgressSegment, FormationReadinessSummary } from '../interfaces/formation-checklist.interface';
 import { FORMATION_ITEM_SEGMENT_COLORS, FORMATION_ITEM_STATUS_LABELS, FORMATION_PROGRESS_SEGMENT_RANK } from '../constants/formation.constants';
 import { FORMATION_TEMPLATE } from '../constants/formation-template.constants';
 import { parseIsoDateAsUtcMidnight } from './date-time.utils';
@@ -32,7 +32,7 @@ const EMPTY_COUNTS: Record<FormationItemStatus, number> = {
  * The readiness strip's per-item segment bar and a plain per-status tally (`counts.done`,
  * `counts.skipped`, etc., each a literal `status === X` count — nothing here combines them). Callers
  * that need **checklist completion** — "is there anything left for a human to do here?" — fold
- * `counts.done + counts.skipped` themselves (e.g. `formations-table.component.ts`'s `doneCount`); a
+ * `counts.done + counts.skipped` themselves ; a
  * skipped item has nothing left to act on, even though it doesn't clear a gate. That is a different
  * question from **readiness** — "can this formation go Active?" — which is upstream's alone and only
  * counts `done`. A formation with a skipped gating item can be checklist-complete by that done+skipped
@@ -160,46 +160,14 @@ export function formatFormationRelativeDayCount(date: Date): string {
 }
 
 /**
- * UTC calendar days from today to `date` — negative in the past, `0` today, positive ahead. The
- * shared core of `formatFormationRelativeDayCount` and the queue's `formatFormationAnnouncementCountdown`
- * (see the former's doc comment for why this anchors both sides to UTC midnight), so the two labels
- * can never disagree about which day it is.
+ * UTC calendar days from today to `date` — negative in the past, `0` today, positive ahead. The core of
+ * `formatFormationRelativeDayCount` (see its doc comment for why this anchors both sides to UTC midnight).
  */
 export function getFormationCalendarDayOffset(date: Date): number {
   const dateUtcMidnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   const now = new Date();
   const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   return Math.round((dateUtcMidnight - todayUtcMidnight) / 86_400_000);
-}
-
-/**
- * Where a date-only announcement date sits relative to today, for the Formations queue's
- * Announcement cell (see {@link FormationAnnouncementTiming}). A missing or unparseable date is
- * `unset` — or `needed` when `gatesCleared` is true, since upstream's `is_activating` requires a
- * date once every gating item is done and the cell should say so instead of showing a muted dash.
- */
-export function getFormationAnnouncementTiming(iso: string | null | undefined, gatesCleared = false): FormationAnnouncementTiming {
-  const parsed = iso ? parseIsoDateAsUtcMidnight(iso) : null;
-  if (!parsed) return gatesCleared ? 'needed' : 'unset';
-  const offset = getFormationCalendarDayOffset(parsed);
-  if (offset === 0) return 'today';
-  return offset < 0 ? 'past' : 'upcoming';
-}
-
-/**
- * The queue's countdown line under the announcement date — "182 days ago" / "Today" / "In 42 days"
- * — or `null` when there is no date or it doesn't parse. Sentence-cased and direction-explicit
- * (unlike `formatFormationRelativeDayCount`'s bare "42 days", which reads after a "·" in a label
- * that already names the date) because here it stands alone on its own line.
- */
-export function formatFormationAnnouncementCountdown(iso: string | null | undefined): string | null {
-  const parsed = iso ? parseIsoDateAsUtcMidnight(iso) : null;
-  if (!parsed) return null;
-  const offset = getFormationCalendarDayOffset(parsed);
-  if (offset === 0) return 'Today';
-  const days = Math.abs(offset);
-  const unit = days === 1 ? 'day' : 'days';
-  return offset > 0 ? `In ${days} ${unit}` : `${days} ${unit} ago`;
 }
 
 /** Every `progress` bucket summed — the "M" of the queue's "N of M", and the denominator of `buildFormationProgressSegments`. */

@@ -32,6 +32,16 @@
     </lfx-page-header>
   }
 
+  @if (refreshFailed()) {
+    <div
+      class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-6 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-sm"
+      role="status"
+      data-testid="project-dashboard-refresh-warning">
+      <span class="text-gray-900">Couldn't refresh this project, so it may not show your latest change.</span>
+      <button type="button" class="font-medium text-blue-600 hover:underline shrink-0 self-start" (click)="onRetryRefresh()">Retry</button>
+    </div>
+  }
+
   <div class="flex flex-col xl:flex-row xl:items-start xl:gap-10 gap-10" data-testid="project-dashboard-sections-grid">
     <div class="flex flex-col gap-10 flex-1 min-w-0">
       @if (showFormationBlock()) {

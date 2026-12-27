@@ -5,11 +5,8 @@ import {
   FORMATION_ACTIVITY_ACTION_LABELS,
   FORMATION_ITEM_STATUS_LABELS,
   FORMATION_OWNER_TEAM_LABELS,
-  FORMATION_SUB_STAGE_LABELS,
-  FORMATION_SUB_STAGE_SEVERITY,
   UPSTREAM_SUB_STAGE_TO_FORMATION_SUB_STAGE,
 } from '../constants/formation.constants';
-import type { TagSeverity } from '../interfaces/components.interface';
 import type { FormationActionHrefTargets } from '../interfaces/formation-checklist.interface';
 import type {
   Formation,
@@ -67,7 +64,7 @@ export function deriveFormationEntityType(formation: Pick<Formation, 'is_foundat
  * `rawSubStage` isn't one of the 3 mapped values — including the 5-value `ProjectStage` Formation
  * taxonomy's `Disengaged`/`Confidential` (no queue equivalent) and any non-Formation stage like
  * `Active` — never widen the union or guess; the caller keeps the row and renders `sub_stage_raw`
- * instead (see {@link getFormationQueueStageDisplay}).
+ * instead.
  *
  * `Object.hasOwn` (not `rawSubStage in ...` / a bare index), matching `getFormationSubStageLabel`
  * (`project.utils.ts`) — an upstream string that collides with an inherited `Object.prototype`
@@ -148,28 +145,6 @@ export function isFormationLifecycleLive(lifecycle: FormationLifecycle | null): 
 }
 
 /**
- * `FormationsTableComponent`'s stage-chip resolver (GH-2366). A mapped `subStage` renders the
- * canonical label/severity; `null` (an upstream stage with no queue-taxonomy equivalent) renders
- * `rawSubStage` **verbatim** in a muted chip — deliberately not run through `getFormationSubStageLabel`
- * or any other canonicalizer, so an off-taxonomy row reads visibly foreign rather than blending in
- * with a mapped row's `·`-separated label. Nothing here decides whether that row belongs in the
- * queue at all (#2328). An empty `rawSubStage` (nothing upstream sent) has nothing honest to echo,
- * so it falls back to an em dash.
- *
- * `decorateMyFormation` (`formation-me.utils.ts`, the My Formations page's row builder — GH-1956,
- * #2753) also calls this — `getMyFormationWork`'s formation-aggregate
- * query reads the same `formation` projection `FormationsTableComponent` does, normalized through
- * {@link normalizeFormationSubStage} in `formation.service.ts` before either consumer sees a row, so
- * the same unmapped-stage handling applies to both surfaces rather than each guessing independently.
- */
-export function getFormationQueueStageDisplay(subStage: FormationSubStage | null, rawSubStage: string): { label: string; severity: TagSeverity } {
-  if (subStage) {
-    return { label: FORMATION_SUB_STAGE_LABELS[subStage], severity: FORMATION_SUB_STAGE_SEVERITY[subStage] };
-  }
-  return { label: rawSubStage || '—', severity: 'secondary' };
-}
-
-/**
  * Upstream's `action` is an unconstrained `dsl.String` with no enum on the wire (GH-2372) — an
  * unrecognized value is always possible, and must resolve to `null` here rather than the nearest
  * plausible member (the GH-2366/GH-2328 defect class this repo has hit twice already). Same
@@ -200,8 +175,8 @@ function statusDetailValue(status: string | null): string {
  * rather than a fabricated guess.
  */
 export function getFormationActivityDisplay(entry: FormationActivity): { summary: string; detail: string | null } {
-  // Off-taxonomy action: the raw wire value, verbatim — never coerced into a mapped label (same
-  // rule as getFormationQueueStageDisplay's unmapped-substage branch).
+  // Off-taxonomy action: the raw wire value, verbatim — never coerced into a mapped label (the same
+  // rule an unmapped sub-stage follows).
   if (!entry.action) {
     return { summary: entry.action_raw || '—', detail: null };
   }

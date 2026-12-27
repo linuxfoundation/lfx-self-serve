@@ -102,7 +102,7 @@ export interface Formation {
    * `ProjectStage` has no queue-taxonomy equivalent: the 5-value Formation taxonomy's
    * `Disengaged`/`Confidential`, or a non-Formation stage like `Active`. Never widen
    * {@link FormationSubStage} to cover these — a consumer renders {@link sub_stage_raw} through
-   * `getFormationQueueStageDisplay` instead of guessing. Nothing here decides whether such a
+   * as is instead of guessing. Nothing here decides whether such a
    * project belongs on the checklist page at all (#2328 scope item 2).
    */
   sub_stage: FormationSubStage | null;
@@ -130,8 +130,7 @@ export interface Formation {
    * This is the **readiness** half of the two-number model (GH-2329): "can this formation go
    * Active?" — the other half, "is there anything left for a human to do?", is a caller-side fold of
    * `done` *or* `skipped` over `deriveFormationReadinessSummary`'s per-status tally
-   * (`packages/shared/src/utils/formation-checklist.utils.ts`; see e.g. `formations-table.component.ts`'s
-   * `doneCount`). A formation that has skipped every remaining gating item is checklist-complete by
+   * (`packages/shared/src/utils/formation-checklist.utils.ts`). A formation that has skipped every remaining gating item is checklist-complete by
    * that fold and still not activating — that is the model working as intended, not a divergence to
    * fix by deriving this field client-side.
    */
@@ -159,8 +158,7 @@ export interface Formation {
  * a non-`done` status must not count as complete. `skipped` doesn't count toward readiness either
  * (GH-2329): readiness ("can this formation go Active?") and checklist completion ("is there
  * anything left for a human to do?") are two different questions with two different answers —
- * `done`-only for the former, a caller-side fold of `done` *or* `skipped` for the latter (see e.g.
- * `formations-table.component.ts`'s `doneCount`). See {@link Formation.is_activating} and
+ * `done`-only for the former, a caller-side fold of `done` *or* `skipped` for the latter. See {@link Formation.is_activating} and
  * `deriveFormationReadinessSummary` — the server owns the former; the latter's per-status tally is
  * what callers fold — and never merge the two back into one.
  */
@@ -638,7 +636,7 @@ export interface FormationQueueRow {
    * Per-status item counts published by the indexer (`indexer_publisher.go`'s `projectionData`
    * always emits all six {@link FormationItemStatus} keys). Typed `Partial<...>` rather than a
    * required-keys `Record`, and defaulted defensively where consumed (`formation.service.ts`'s
-   * `??` default, `formations-table.component.ts`'s `?? 0`), as protection against a malformed
+   * `??` default), as protection against a malformed
    * document rather than an open contract question — the confirmed six-key shape doesn't need an
    * unsound cast to express a `{}` fallback.
    */
@@ -871,7 +869,7 @@ export interface MyFormationSummary {
   project_uid: string;
   project_slug: string;
   project_name: string;
-  /** Normalized via `normalizeFormationSubStage` (GH-2366/GH-1956) — see {@link sub_stage_raw} for the verbatim upstream value when this is `null`. A consumer renders through `getFormationQueueStageDisplay`, mirroring {@link FormationQueueRow.sub_stage}, rather than indexing a label map directly off this field. */
+  /** Normalized via `normalizeFormationSubStage` (GH-2366/GH-1956) — see {@link sub_stage_raw} for the verbatim upstream value when this is `null`. Never index a label map directly off this field. */
   sub_stage: FormationSubStage | null;
   /** The `formation` projection's `sub_stage` value verbatim, before normalization — the only honest thing to render for a row whose {@link sub_stage} is `null` (GH-1956, same gap #2370/#2373 already fixed on the queue and checklist paths). */
   sub_stage_raw: string;
@@ -888,8 +886,7 @@ export interface MyFormationSummary {
   /** Skipped is kept out of `assigned_done` — skipping is an escape hatch for a gate the project can't complete, not completion. */
   assigned_skipped: number;
   /**
-   * `done` + `skipped` together (PR #2444 review) — mirrors the queue's own `doneCount` convention
-   * (`formations-table.component.ts`): a checklist is resolved once every item is done or skipped,
+   * `done` + `skipped` together (PR #2444 review) — follows the checklist completion rule: a checklist is resolved once every item is done or skipped,
    * so a fully-skipped formation reads "3 of 3", not "0 of 3". Distinct from `assigned_skipped`
    * above, which deliberately keeps skipped out of `assigned_done` — that pair answers "what does
    * the caller's own work look like", this one answers "is the checklist as a whole resolved".

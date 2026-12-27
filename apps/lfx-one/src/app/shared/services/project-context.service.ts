@@ -11,8 +11,9 @@ import { ProjectStage } from '@lfx-one/shared/enums';
 import { Lens, MeetingWriteAccess, Project, ProjectContext, ProjectSettingsAccess } from '@lfx-one/shared/interfaces';
 import { getFormationSubStageLabel, isBoardScopedPersona, isFormationBlockStage, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
-import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, filter, map, Observable, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 
+import { isTransientHttpError } from '../utils/http-error.utils';
 import { hasMeetingWriteAccess } from '../utils/write-access.util';
 import { CookieRegistryService } from './cookie-registry.service';
 import { FeatureFlagService } from './feature-flag.service';
@@ -101,6 +102,20 @@ export class ProjectContextService {
 
   /** The context kind the current route declares (see {@link routeLensKind}), exposed read-only. */
   public readonly activeRouteLensKind: Signal<'foundation' | 'project' | null> = computed(() => this.routeLensKind());
+
+  /** Slug whose last re-read failed transiently, so {@link activeProject} still holds the record read before it (#7120). */
+  private readonly refreshFailedSlug = signal<string | null>(null);
+  /** The last record read for the active context, with the refresh count it was read at. */
+  private confirmedProject: { slug: string; refresh: number; project: Project } | null = null;
+
+  /** The strict re-read in flight or answered for one slug and refresh, so both readers get the same answer from one request. */
+  private refreshRead: { slug: string; refresh: number; read$: Observable<Project | null> } | null = null;
+
+  /** True while the record on screen is older than the last refresh asked for; {@link retryActiveProjectRefresh} re-reads it. */
+  public readonly activeProjectRefreshFailed: Signal<boolean> = computed(() => {
+    const slug = this.refreshFailedSlug();
+    return slug !== null && slug === this.activeContext()?.slug;
+  });
 
   /**
    * Full `Project` for the current active context — shared by `canWrite` and the Formation
@@ -274,6 +289,11 @@ export class ProjectContextService {
     if (projectUid && this.activeContextUid() === projectUid) {
       this.activeProjectRefresh.update((count) => count + 1);
     }
+  }
+
+  /** Re-runs a refresh that failed transiently, keeping the last confirmed record on screen until it answers. */
+  public retryActiveProjectRefresh(): void {
+    this.activeProjectRefresh.update((count) => count + 1);
   }
 
   // The URL sync runs outside the same-context early return: a stale `?project=` left by a prior
@@ -472,11 +492,49 @@ export class ProjectContextService {
           // canWrite itself already had before this ticket).
           // PROJECT_ACCESS_LOOKUP (#6980): one fetch also answers projectSettingsAccess and
           // canWriteMeetings, and replays the entry projectQueryParamGuard's recovery lookup created.
-          return this.projectService.getProject(ctx.slug, false, PROJECT_ACCESS_LOOKUP);
+          return this.readActiveProject(ctx.slug);
         })
       ),
       { initialValue: null }
     );
+  }
+
+  /**
+   * The active context's record, for {@link activeProject} and the stage fetch. A re-read after {@link refreshActiveProject}
+   * reads strictly so a failure keeps its status: a transient one (network, 408, 429, 5xx) answers with the last confirmed
+   * record and flags it, while anything else (403 and 404 included) is a real answer and resolves to `null` (#7120).
+   */
+  private readActiveProject(slug: string): Observable<Project | null> {
+    const refresh = this.activeProjectRefresh();
+    if (this.refreshRead?.slug === slug && this.refreshRead.refresh === refresh) {
+      return this.refreshRead.read$;
+    }
+    const held = this.confirmedProject?.slug === slug ? this.confirmedProject : null;
+    const remember = (project: Project | null): void => {
+      this.confirmedProject = project ? { slug, refresh, project } : null;
+      this.refreshFailedSlug.set(null);
+    };
+
+    if (!held || refresh === held.refresh) {
+      this.refreshRead = null;
+      return this.projectService.getProject(slug, false, PROJECT_ACCESS_LOOKUP).pipe(tap(remember));
+    }
+
+    const read$ = this.projectService.getProjectStrict(slug, PROJECT_ACCESS_LOOKUP).pipe(
+      tap(remember),
+      catchError((error: unknown) => {
+        console.error('ProjectContextService: failed to refresh the active project', error);
+        if (isTransientHttpError(error)) {
+          this.refreshFailedSlug.set(slug);
+          return of(held.project);
+        }
+        remember(null);
+        return of(null);
+      }),
+      shareReplay(1)
+    );
+    this.refreshRead = { slug, refresh, read$ };
+    return read$;
   }
 
   /**
@@ -549,7 +607,7 @@ export class ProjectContextService {
           if (!ctx?.slug || !authenticated) {
             return of(null);
           }
-          return this.projectService.getProject(ctx.slug, false, PROJECT_ACCESS_LOOKUP).pipe(
+          return this.readActiveProject(ctx.slug).pipe(
             map((project): string | null => project?.stage ?? null),
             // Marks the fetch as in flight the moment the context changes; a cached slug answers
             // synchronously, so consumers never observe the marker for a project already seen.
