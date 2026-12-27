@@ -62,10 +62,7 @@ export class OrgCompanyCodeCardComponent {
   /** Distinct people from the history once read, else the index's count; null when neither is known. */
   protected readonly peopleCount: Signal<number | null> = this.initPeopleCount();
   protected readonly sharedWith: Signal<string> = this.initSharedWith();
-  // Without a register page the emailed link would lead nowhere, so such a code is not offered for sharing.
-  protected readonly offersShare = computed(
-    () => this.canShare() && this.row().active && this.row().hasLink && this.usesLeft() > 0 && this.sharing() !== 'unavailable'
-  );
+  protected readonly offersShare = computed(() => this.canShare() && this.row().active && this.usesLeft() > 0 && this.sharing() !== 'unavailable');
 
   private readonly reloadCode$ = new Subject<void>();
   private readonly reloadShares$ = new Subject<void>();
@@ -80,7 +77,7 @@ export class OrgCompanyCodeCardComponent {
     this.reloadCode$.next();
   }
 
-  /** Share by email for an admin; the history alone for a Viewer, a used-up code or an event with no register page. */
+  /** Share by email for an admin; the history alone for a Viewer or a used-up code. */
   protected openShares(): void {
     const row = this.row();
     const canShare = this.offersShare();

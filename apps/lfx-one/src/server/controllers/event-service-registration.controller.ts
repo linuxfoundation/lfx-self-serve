@@ -26,6 +26,7 @@ import {
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { EventUidResolver } from '../services/event-uid-resolver.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
@@ -38,14 +39,17 @@ import { isImpersonating } from '../utils/auth-helper';
 export class EventServiceRegistrationController {
   private readonly service = new EventServiceRegistrationService();
 
-  public constructor(private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()) {}
+  public constructor(
+    private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
+    private readonly eventIds: Pick<EventUidResolver, 'isServedEventId'> = new EventUidResolver()
+  ) {}
 
   /** GET /api/events/:slug/register/setup */
   public async getSetup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_setup', {});
     this.noStore(res);
     try {
-      const slug = this.slug(req, 'event_register_setup');
+      const slug = await this.slug(req, 'event_register_setup');
       if (!(await this.isOffered(req))) {
         // Same enforcement as the deep link: without the `event-registration` user flag the page is not offered, and it says so instead of failing.
         res.json(this.forViewer(req, { kind: 'unavailable' }));
@@ -68,7 +72,7 @@ export class EventServiceRegistrationController {
     const startTime = logger.startOperation(req, 'event_register_submit', {});
     this.noStore(res);
     try {
-      const slug = this.slug(req, 'event_register_submit');
+      const slug = await this.slug(req, 'event_register_submit');
       await this.requireOffered(req, 'event_register_submit');
       const key = req.header('Idempotency-Key') ?? '';
       if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
@@ -101,7 +105,7 @@ export class EventServiceRegistrationController {
     this.noStore(res);
     let slug = '';
     try {
-      slug = this.slug(req, operation);
+      slug = await this.slug(req, operation);
       if (!(await this.isOffered(req))) {
         throw new AuthorizationError('You cannot register other people here.', { operation, service: 'event_registration', code: 'not_allowed' });
       }
@@ -131,7 +135,7 @@ export class EventServiceRegistrationController {
     const startTime = logger.startOperation(req, 'event_register_discount_check', {});
     this.noStore(res);
     try {
-      const slug = this.slug(req, 'event_register_discount_check');
+      const slug = await this.slug(req, 'event_register_discount_check');
       await this.requireOffered(req, 'event_register_discount_check');
       // A person without the flag gets the same answer as an event with discounts off, and the event service is not asked.
       if (!(await this.areDiscountsOffered(req))) {
@@ -180,7 +184,7 @@ export class EventServiceRegistrationController {
     this.noStore(res);
     let slug = '';
     try {
-      slug = this.slug(req, 'event_register_cancel');
+      slug = await this.slug(req, 'event_register_cancel');
       await this.requireOffered(req, 'event_register_cancel');
       const uid = String(req.params['registrationUid'] ?? '');
       if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
@@ -288,11 +292,16 @@ export class EventServiceRegistrationController {
     res.setHeader('Cache-Control', 'no-store');
   }
 
-  private slug(req: Request, operation: string): string {
+  /** The page slug, or an LFX event ID the service serves, whose case is kept (#7822). */
+  private async slug(req: Request, operation: string): Promise<string> {
     if (!req.oidc?.user?.['sub'] && !req.bearerToken) {
       throw new AuthenticationError('User authentication required', { operation });
     }
-    const slug = String(req.params['slug'] ?? '').toLowerCase();
+    const requested = String(req.params['slug'] ?? '');
+    if (await this.eventIds.isServedEventId(req, requested)) {
+      return requested;
+    }
+    const slug = requested.toLowerCase();
     if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
       throw ServiceValidationError.forField('slug', 'Invalid event slug', { operation });
     }

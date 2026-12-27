@@ -118,17 +118,6 @@ describe('OrgCompanyCodeCardComponent', () => {
     }
   });
 
-  it('says an event without a register page has none, and offers no Share, Copy or Register', async () => {
-    const { find, dialog } = await render({ row: { ...ROW, hasLink: false }, shares: of({ shares: [share('a@example.com')] }) });
-
-    expect(find('org-company-code-no-page')!.textContent).toContain('No register page for this event yet.');
-    for (const testId of ['org-company-code-share', 'org-company-code-copy', 'org-company-code-colleague']) {
-      expect(find(testId)).toBeNull();
-    }
-    find('org-company-code-history')!.click();
-    expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ canShare: false }) }));
-  });
-
   it('offers no sharing while the history route is not released', async () => {
     const { find, text } = await render({ shares: throwError(() => new HttpErrorResponse({ status: 404 })) });
 

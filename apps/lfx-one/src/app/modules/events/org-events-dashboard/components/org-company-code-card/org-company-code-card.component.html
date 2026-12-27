@@ -68,10 +68,6 @@
       }
     </div>
 
-    @if (!row().hasLink) {
-      <p class="m-0 text-sm text-gray-600" data-testid="org-company-code-no-page">No register page for this event yet.</p>
-    }
-
     @if (canShare()) {
       <div class="mt-auto flex flex-wrap gap-3">
         @if (offersShare()) {

@@ -66,6 +66,9 @@ export class EventUidResolver {
 
   /** Same lookup as `resolve`, keeping the event service's `not_served` answer (and its Cvent registration page) for the fallback page. */
   public async resolveDetailed(req: Request | undefined, slug: string): Promise<EventUidResolution> {
+    if (req && (await this.isServedEventId(req, slug))) {
+      return { kind: 'found', value: { eventUid: slug } };
+    }
     if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
       return { kind: 'none' };
     }
@@ -116,6 +119,14 @@ export class EventUidResolver {
   public async servesEventUid(req: Request, eventUid: string): Promise<boolean> {
     const answer = await this.fromService(req, 'slug', eventUid);
     return answer?.kind === 'found' && answer.eventUid === eventUid;
+  }
+
+  /**
+   * Whether `value` is an LFX event ID the event service serves, so it can stand where a page slug does (#7822). Its case
+   * is part of it. A value without a capital is left to the slug path, which asks the service for it anyway.
+   */
+  public async isServedEventId(req: Request, value: string): Promise<boolean> {
+    return /[A-Z]/.test(value) && WALLET_PASS_EVENT_UID_PATTERN.test(value) && (await this.servesEventUid(req, value));
   }
 
   private notServed(answer: Extract<EventServiceResolveAnswer, { kind: 'not_served' }>): EventUidResolution {

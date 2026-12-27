@@ -4,6 +4,8 @@
 import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, EVENTS_REGISTER_FALLBACK_PATH, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
+import { EventPageSlugService } from '../services/event-page-slug.service';
+import { EventUidResolver } from '../services/event-uid-resolver.service';
 import { EventsService } from '../services/events.service';
 import { logger } from '../services/logger.service';
 import { getRegistrationModeResolver, RegistrationModeResolver } from '../services/registration-mode-resolver.service';
@@ -13,19 +15,28 @@ import { getRegistrationModeResolver, RegistrationModeResolver } from '../servic
  * URL, query included. native/mixed fall through to the Angular register route; cvent/other get a 302 to the resolved URL with utm_*, `ref`
  * and click ids kept; none goes to the events page. The `event-registration` user flag alone decides who reaches the register page (#7136): the
  * page asks the event service whether the event is served and says so when it is not.
+ *
+ * `:slug` may also be an LFX event ID the event service serves (#7822): it is redirected to the event's page slug with the query kept, or, when
+ * no slug is found, the register page is served under the ID.
  */
 export function createEventsRegisterHandler(
   deps: {
     resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
     events?: Pick<EventsService, 'getEventLinksBySlug'>;
+    eventIds?: Pick<EventUidResolver, 'isServedEventId'>;
+    pageSlugs?: Pick<EventPageSlugService, 'forEventId'>;
   } = {}
 ) {
   const resolver = deps.resolver ?? getRegistrationModeResolver();
   const events = deps.events ?? new EventsService();
+  const eventIds = deps.eventIds ?? new EventUidResolver();
+  const pageSlugs = deps.pageSlugs ?? new EventPageSlugService();
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const slug = (req.params['slug'] ?? '').toLowerCase();
-    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
+    const requested = req.params['slug'] ?? '';
+    const isEventId = await eventIds.isServedEventId(req, requested);
+    const slug = isEventId ? requested : requested.toLowerCase();
+    if (!isEventId && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
       next();
       return;
     }
@@ -37,6 +48,13 @@ export function createEventsRegisterHandler(
     }
 
     try {
+      const pageSlug = isEventId ? await pageSlugs.forEventId(req, requested) : undefined;
+      if (pageSlug) {
+        const query = req.originalUrl.indexOf('?');
+        res.redirect(302, `/events/${pageSlug}/register${query === -1 ? '' : req.originalUrl.slice(query)}`);
+        return;
+      }
+
       // A person with the `event-registration` flag always opens the register page: it asks the event service about this event and shows the
       // "not available in LFX yet" fallback (with the Cvent link) when the event is not served. Everyone else gets the redirect rules below.
       const status = await resolver.getNativeStatus(req, slug);

@@ -315,3 +315,20 @@ describe('EventUidResolver', () => {
     });
   });
 });
+
+describe('EventUidResolver with an LFX event ID (#7822)', () => {
+  const ID = 'a0AMockEventId0001';
+  const make = (proxyRequest: () => Promise<unknown>) => new EventUidResolver({ execute: vi.fn() } as never, Date.now, { proxyRequest } as never);
+
+  it('resolves a served ID to itself, case kept', async () => {
+    const resolver = make(async () => ({ event_uid: ID }));
+    await expect(resolver.resolveDetailed({} as never, ID)).resolves.toEqual({ kind: 'found', value: { eventUid: ID } });
+    await expect(resolver.isServedEventId({} as never, ID)).resolves.toBe(true);
+  });
+
+  it('does not take an alias of another event, or a value without a capital, for an ID', async () => {
+    const resolver = make(async () => ({ event_uid: 'a0AOtherEventId01' }));
+    await expect(resolver.isServedEventId({} as never, ID)).resolves.toBe(false);
+    await expect(resolver.isServedEventId({} as never, 'example-summit-2027')).resolves.toBe(false);
+  });
+});

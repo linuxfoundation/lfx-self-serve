@@ -87,6 +87,13 @@ describe('OrgCompanyCodesComponent', () => {
     expect(events.getOrgCompanyCodes).toHaveBeenCalledTimes(2);
   });
 
+  it('offers Register a colleague for a code stored with the event ID', async () => {
+    const { find } = await render({ answer: list([{ ...ROW, eventSlug: 'a0AMockEventId0001' }]) });
+
+    expect(find('org-company-code-colleague')).not.toBeNull();
+    expect(find('org-company-code-share')).not.toBeNull();
+  });
+
   it('draws one card per code', async () => {
     const { root } = await render({ answer: list([ROW, { ...ROW, uid: 'c2' }]) });
 
