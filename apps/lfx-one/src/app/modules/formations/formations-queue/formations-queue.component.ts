@@ -1,23 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, Signal, signal } from '@angular/core';
+import { Component, computed, inject, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
-import { FormationService } from '@services/formation.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
-import type {
-  FilterPillOption,
-  FormationQueueTiles,
-  FormationsQueueFilterState,
-  FormationsQueuePageTab,
-  FormationsQueueResponse,
-  ProjectApplicationAccessState,
-} from '@lfx-one/shared/interfaces';
+import type { FilterPillOption, FormationsQueuePageTab, ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import {
-  createEmptyFormationsQueueResponse,
   FORMATION_PIPELINE_COPY,
   FORMATION_PIPELINE_TAB_ID,
   FORMATION_QUEUE_COPY,
@@ -28,35 +19,27 @@ import {
   PROJECT_APPLICATION_TABS,
 } from '@lfx-one/shared/constants';
 import { clearedPipelineUrlParams, withProposalsPendingCount } from '@lfx-one/shared/utils';
-import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, EMPTY, filter, finalize, map, of, switchMap } from 'rxjs';
+import { filter, map } from 'rxjs';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { FormationsPipelineComponent } from '../components/formations-pipeline/formations-pipeline.component';
 
 import { FormationPageTabsComponent } from '../components/formation-page-tabs/formation-page-tabs.component';
-import { FormationsTableComponent } from '../components/formations-table/formations-table.component';
 import { ProjectApplicationsPanelComponent } from '../components/project-applications-panel/project-applications-panel.component';
 
 /**
- * Foundation-lens Formations queue. #3037 adds a "Project proposals" page tab (`?tab=proposals`) — the
+ * Foundation-lens Formations page: the Pipeline, and Project proposals. It is The Linux Foundation's; anyone else is sent to the
+ * foundation overview (#7028, #7120). #3037 adds a "Project proposals" page tab (`?tab=proposals`) — the
  * formation team's review queue for project applications. Applications have no parent, so the queue is
  * never scoped to a project tree; it is offered only on The Linux Foundation (`tlf`) and only to
  * `team:formation` members. Query-service still filters every document by the caller's access.
  */
 @Component({
   selector: 'lfx-formations-queue',
-  imports: [
-    ButtonComponent,
-    FormationsPipelineComponent,
-    FormationPageTabsComponent,
-    FormationsTableComponent,
-    ProjectApplicationsPanelComponent,
-    PageHeaderComponent,
-  ],
+  imports: [ButtonComponent, FormationsPipelineComponent, FormationPageTabsComponent, ProjectApplicationsPanelComponent, PageHeaderComponent],
   templateUrl: './formations-queue.component.html',
   styleUrl: './formations-queue.component.scss',
 })
 export class FormationsQueueComponent {
-  private readonly formationService = inject(FormationService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectApplicationService = inject(ProjectApplicationService);
   private readonly route = inject(ActivatedRoute);
@@ -65,13 +48,6 @@ export class FormationsQueueComponent {
   protected readonly tabs = PROJECT_APPLICATION_TABS;
   protected readonly pipelineTab = FORMATION_PIPELINE_TAB_ID;
   protected readonly proposeLabel = PROJECT_APPLICATION_FROM_FOUNDATION_COPY.proposeButton;
-
-  private readonly refresh$ = new BehaviorSubject<void>(undefined);
-  private readonly filters = signal<FormationsQueueFilterState>({ subStage: undefined, search: '' });
-  // Starts true — this page has nothing meaningful to show before the first fetch resolves; false
-  // would flash "No formations yet" for one frame.
-  protected readonly loading = signal(true);
-  protected readonly loadFailed = signal(false);
 
   /** `null` until the access check answers. One read answers both the formation-team and the LF-staff question. */
   private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
@@ -82,16 +58,21 @@ export class FormationsQueueComponent {
   protected readonly showProposalsTab = computed(() => this.isLfRoot() && this.isFormationTeam() === true);
   /**
    * The Pipeline tab is the formation team's, and LF staff's read-only view of it (#5544). Staff get no Project proposals tab:
-   * `showProposalsTab` is unchanged.
+   * `showProposalsTab` is unchanged. It also shows before a foundation is selected, since the guard has already turned away a
+   * selected foundation other than The Linux Foundation (#7120).
    */
-  protected readonly showPipelineTab = computed(() => this.isLfRoot() && (this.isFormationTeam() === true || this.access()?.isLfStaff === true));
+  protected readonly showPipelineTab = computed(
+    () => (this.isLfRoot() || !this.projectContextService.selectedFoundation()) && (this.isFormationTeam() === true || this.access()?.isLfStaff === true)
+  );
   /**
    * A tab link that shows Pipeline instead: `?tab=proposals` opened by someone who sees Pipeline but not the proposals tab (LF
    * staff), or the retired `?tab=formations` (#7028).
    */
   private readonly ignoredTabLink = computed(
     () =>
-      this.requestedTab() === 'formations' || (this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showPipelineTab() && !this.showProposalsTab())
+      this.requestedTab() === 'formations' ||
+      // Waits for the foundation: the proposals tab is unknown until then, and stripping it early would lose a formation-team link.
+      (this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.isLfRoot() && this.showPipelineTab() && !this.showProposalsTab())
   );
   /**
    * The page tabs, with the pending-proposals count (#5229) on the Project proposals tab once the shared staff read
@@ -103,33 +84,12 @@ export class FormationsQueueComponent {
     )
   );
   /**
-   * The Pipeline tab (#5475) shows to whoever `showPipelineTab` admits and is the default there: no `?tab=` means
-   * Pipeline, `?tab=proposals` picks the proposals tab for the formation team, and any other link (including the retired
-   * `?tab=formations`) falls back to Pipeline. Everyone outside LF root and the formation team has no tabs and sees the
-   * formations list, which is the only view of the queue they can read (the Pipeline is team- and staff-guarded).
+   * Pipeline (#5475) is the default: no `?tab=` means Pipeline, `?tab=proposals` picks the proposals tab for the formation team,
+   * and any other link (including the retired `?tab=formations`) falls back to Pipeline.
    */
-  protected readonly pageTab: Signal<FormationsQueuePageTab> = computed(() => {
-    if (!this.showPipelineTab()) {
-      return PROJECT_APPLICATION_TABS.formations;
-    }
-    return this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showProposalsTab()
-      ? PROJECT_APPLICATION_TABS.proposals
-      : FORMATION_PIPELINE_TAB_ID;
-  });
-
-  /**
-   * Whether the formations read should run: only on the formations tab, and — for a `?tab=proposals` deep
-   * link — only once the access check has answered, so a cold load doesn't fire a read it then discards.
-   */
-  private readonly formationsReadActive: Signal<boolean> = computed(() => {
-    // A link that may land on the proposals or pipeline tab waits for the access answer rather than fire a read it discards.
-    const requested = this.requestedTab();
-    const mayLandElsewhere = requested === PROJECT_APPLICATION_TABS.proposals || this.isLfRoot();
-    if (mayLandElsewhere && this.access() === null) {
-      return false;
-    }
-    return this.pageTab() === PROJECT_APPLICATION_TABS.formations;
-  });
+  protected readonly pageTab: Signal<FormationsQueuePageTab> = computed(() =>
+    this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showProposalsTab() ? PROJECT_APPLICATION_TABS.proposals : FORMATION_PIPELINE_TAB_ID
+  );
 
   /**
    * `?parent=<selected foundation uid>` for the "Propose a project" button (#5187), or `null` before a foundation is
@@ -142,12 +102,7 @@ export class FormationsQueueComponent {
     return uid ? { [PROJECT_APPLICATION_PARENT_QUERY_PARAM]: uid } : null;
   });
 
-  private readonly response: Signal<FormationsQueueResponse> = this.initResponse();
-  protected readonly rows = computed(() => this.response().rows);
-  /** The server's pre-filter counts, passed through to the table so its pill labels can carry them. */
-  protected readonly queueTiles: Signal<FormationQueueTiles> = computed(() => this.response().tiles);
-  // GH-2367: reflects the foundation the queue is actually scoped to, so the copy doesn't claim
-  // "every foundation" once a `parent` filter has narrowed the rows to one.
+  // The Pipeline tab describes the Pipeline; the proposals tab has its own subtitle.
   protected readonly subtitle = computed(() => {
     if (this.pageTab() === FORMATION_PIPELINE_TAB_ID) {
       return FORMATION_PIPELINE_COPY.description;
@@ -184,7 +139,7 @@ export class FormationsQueueComponent {
         });
       });
 
-    // The count needs the staff queue even while the Formations tab is showing. The read is shared with the
+    // The count needs the staff queue even while the Pipeline tab is showing. The read is shared with the
     // proposals panel (joined while in flight), and is made only for callers who can see the tab at all.
     toObservable(this.showProposalsTab)
       .pipe(filter(Boolean), takeUntilDestroyed())
@@ -210,56 +165,5 @@ export class FormationsQueueComponent {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-  }
-
-  protected onFiltersChange(filters: FormationsQueueFilterState): void {
-    this.filters.set(filters);
-  }
-
-  protected onRetry(): void {
-    // The error state's @else branch (formations-queue.component.html) destroys FormationsTableComponent,
-    // which resets its own statusTab/searchForm to defaults — reset filters() to match, or the retried
-    // fetch would run with stale filter values the freshly re-created table no longer displays.
-    // filters.set() always allocates a fresh object, so it alone re-triggers initResponse()'s
-    // combineLatest via the filters branch — an additional refresh$.next() here would double-fire.
-    this.filters.set({ subStage: undefined, search: '' });
-  }
-
-  private initResponse(): Signal<FormationsQueueResponse> {
-    // Unlike foundation-health.component.ts's selectedFoundationSlug$, this deliberately does NOT
-    // filter(slug => !!slug): a null/no-foundation selection is a legitimate, must-still-fetch state
-    // here (root scope = every formation, today's behavior), not an incomplete-context state to wait
-    // out. That does mean a cold load fires one root-scoped fetch before
-    // NavigationService.applyDefaultSelection seeds the default foundation, which switchMap then
-    // discards — accepted, not fixed here, since skipping it would mean filtering out the same null
-    // state this comment just said must still fetch. distinctUntilChanged only dedupes repeated
-    // emissions of the *same* foundation (setFoundation's isSameProjectContext gate can still let a
-    // re-enriched same-foundation object through) so an unrelated filters() change doesn't also
-    // retrigger it as if the foundation had changed.
-    const foundationUid$ = toObservable(this.projectContextService.selectedFoundation).pipe(
-      map((foundation) => foundation?.uid),
-      distinctUntilChanged()
-    );
-    return toSignal(
-      // The formations read is skipped while the Project proposals tab is showing (#3037) — nothing renders it.
-      combineLatest([this.refresh$, toObservable(this.filters), foundationUid$, toObservable(this.formationsReadActive).pipe(distinctUntilChanged())]).pipe(
-        switchMap(([, filters, foundationUid, readActive]) => {
-          if (!readActive) {
-            return EMPTY;
-          }
-          this.loadFailed.set(false);
-          this.loading.set(true);
-          return this.formationService.getFormationsQueue(filters.subStage, filters.search, foundationUid).pipe(
-            catchError((error: unknown) => {
-              console.error('[FormationsQueue] Failed to load Formations queue', error);
-              this.loadFailed.set(true);
-              return of(createEmptyFormationsQueueResponse());
-            }),
-            finalize(() => this.loading.set(false))
-          );
-        })
-      ),
-      { initialValue: createEmptyFormationsQueueResponse() }
-    );
   }
 }

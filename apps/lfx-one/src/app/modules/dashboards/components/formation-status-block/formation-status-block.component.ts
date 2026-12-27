@@ -41,6 +41,11 @@ export class FormationStatusBlockComponent {
   /** Edit formation stage and legal entity stays with the formation team; the admin-tool link follows the card's own auditor check. */
   protected readonly canEditRecord = computed(() => this.isFormationTeam() && this.canEdit());
   protected readonly projectUid = computed(() => this.projectContextService.activeProject()?.uid ?? null);
+  /**
+   * False while a project switch is in flight: `activeProject` still holds the previous project for a moment, so nothing that
+   * can write (or that reads by project) is mounted until it matches the selected context (#7120).
+   */
+  protected readonly isCurrentProject = computed(() => this.projectUid() !== null && this.projectUid() === this.projectContextService.activeContextUid());
   protected readonly stage = computed(() => this.projectContextService.activeProject()?.stage ?? '');
   protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.stage()));
   protected readonly stageSeverity = computed(() => {
