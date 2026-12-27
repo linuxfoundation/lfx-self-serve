@@ -11,8 +11,8 @@ import {
   VOTE_DEADLINE_SOON_DAYS,
   VOTE_DEADLINE_TONE,
   VOTE_DEADLINE_URGENT_HOURS,
+  VOTE_LIST_BALLOT_CHANGEABLE_LABEL,
   VOTE_LIST_BALLOT_DATE_FORMAT,
-  VOTE_LIST_CHECK_BALLOT_EDIT_LABEL,
   VOTE_LIST_DEADLINE_DATE_FORMAT,
   VOTE_LIST_GROUP_LABELS,
   VOTE_LIST_NEW_WINDOW_HOURS,
@@ -55,7 +55,7 @@ import type {
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
 import { getVoteQuorumProgress } from './vote-quorum.utils';
-import { isVoteAwaitingMyBallot, isVoteBallotReviewable, isVoteChangeAllowed, voteActualClosureMs } from './vote.utils';
+import { isVoteAwaitingMyBallot, isVoteBallotChangeable, isVoteBallotReviewable, voteActualClosureMs } from './vote.utils';
 
 /**
  * Deadline group of a vote on the redesigned votes list (#6220), in the viewer's time zone.
@@ -145,14 +145,14 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
  * state, the project and foundation lenses show turnout.
  * @description A draft reads "Not sent yet". In the Me lens an open vote awaiting the viewer's ballot reads "Waiting for your vote",
  * with "X of Y members have voted" when counts are known; one the viewer voted on reads "You voted" with the ballot date in
- * `timeZone` and, when the vote allows changes, where to check editing availability. Otherwise known counts read "X of Y voted",
+ * `timeZone` and, when the ballot is confirmed as changeable at `nowMs` (#7280), "you can change it". Otherwise known counts read "X of Y voted",
  * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
  * That bar carries quorum progress (#6781) only when `nowMs` is given and the viewer can manage this vote (`writer === true`) and
  * it is a Majority vote with a quorum: "N more for quorum" or "Quorum met", amber below quorum within `VOTE_DEADLINE_SOON_DAYS`,
  * green once met, and a marker at the quorum. Every other row has `quorum: null`, so the Me lens never shows quorum data.
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
- * @param ballotReadOnly - Suppress edit guidance for read-only viewers, including Admin Mode impersonation
- * @param nowMs - Evaluation instant in epoch ms for the quorum's closing-soon rule; without it no quorum is shown
+ * @param ballotReadOnly - Suppress "you can change it" for read-only viewers, including Admin Mode impersonation
+ * @param nowMs - Evaluation instant in epoch ms for the quorum's closing-soon rule and the ballot-change deadline; without it neither is shown
  */
 export function getVoteListRowMiddle(
   vote: Vote,
@@ -178,7 +178,7 @@ export function getVoteListRowMiddle(
       ...plain,
       kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED,
       primary: VOTE_LIST_YOU_VOTED_LABEL,
-      secondary: votedSecondaryLine(vote, timeZone, ballotReadOnly),
+      secondary: votedSecondaryLine(vote, timeZone, ballotReadOnly, nowMs),
     };
   }
 
@@ -230,9 +230,9 @@ export function getVoteListRowOutcome(
 /**
  * Primary action button of a redesigned votes-list row (#7201).
  * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
- * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Review.
- * The list does not know the voter's edit eligibility. The drawer checks the ballot response. Other open votes are View; a draft or
- * unknown status has no action.
+ * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Change vote when
+ * `isVoteBallotChangeable` confirms it at the list clock (#7280), and Review when it is locked, unknown or read-only. Both open the
+ * ballot drawer, which rechecks eligibility. Other open votes are View; a draft or unknown status has no action.
  */
 export function getVoteListRowAction(vote: Vote, context: VoteListRowActionContext): VoteListRowActionKind {
   const status = normalizePollStatus(vote.status);
@@ -245,7 +245,9 @@ export function getVoteListRowAction(vote: Vote, context: VoteListRowActionConte
   if (status === PollStatus.ENDED) return VOTE_LIST_ROW_ACTION.RESULTS;
   if (status !== PollStatus.ACTIVE) return VOTE_LIST_ROW_ACTION.NONE;
   if (context.meLens && isVoteAwaitingMyBallot(vote)) return context.ballotReadOnly ? VOTE_LIST_ROW_ACTION.VIEW : VOTE_LIST_ROW_ACTION.VOTE;
-  if (context.meLens && isVoteBallotReviewable(vote)) return VOTE_LIST_ROW_ACTION.REVIEW;
+  if (context.meLens && isVoteBallotReviewable(vote)) {
+    return !context.ballotReadOnly && isVoteBallotChangeable(vote, context.nowMs) ? VOTE_LIST_ROW_ACTION.CHANGE_VOTE : VOTE_LIST_ROW_ACTION.REVIEW;
+  }
   return VOTE_LIST_ROW_ACTION.VIEW;
 }
 
@@ -379,14 +381,13 @@ function formatInZone(ms: number, timeZone: string, format: string): string | nu
   }
 }
 
-/** The recorded ballot date and, when applicable, where to check edit eligibility. */
-function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean): string | null {
+/** The recorded ballot date and, when the ballot is confirmed as changeable at `nowMs`, that the viewer can change it (#7280). */
+function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean, nowMs: number | undefined): string | null {
   const date = formatVoteListBallotDate(vote.response_submitted_at, timeZone);
-  const changeAllowed = !ballotReadOnly && isVoteChangeAllowed(vote);
-  if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHECK_BALLOT_EDIT_LABEL}`;
-  if (date) return date;
-  if (changeAllowed) return VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.slice(1);
-  return null;
+  const changeable = !ballotReadOnly && nowMs !== undefined && isVoteBallotChangeable(vote, nowMs);
+  if (!changeable) return date;
+  if (date) return `${date} · ${VOTE_LIST_BALLOT_CHANGEABLE_LABEL}`;
+  return VOTE_LIST_BALLOT_CHANGEABLE_LABEL.charAt(0).toUpperCase() + VOTE_LIST_BALLOT_CHANGEABLE_LABEL.slice(1);
 }
 
 function compareUids(a: { uid: string }, b: { uid: string }): number {

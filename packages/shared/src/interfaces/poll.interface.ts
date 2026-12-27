@@ -622,6 +622,11 @@ export interface Vote {
    * not RESPONDED or its time is unknown, on a partial response scan, and in Admin Mode. Absent on raw upstream Vote responses.
    */
   response_submitted_at?: string;
+  /**
+   * Server-decorated by getMyVotes (#7280): true only when the viewer's submitted ballot is confirmed as still changeable. Absent when
+   * the ballot is locked or its eligibility is unknown, on a partial response scan, and in Admin Mode. Never taken from upstream.
+   */
+  response_can_change?: boolean;
 }
 
 /** Personal feed retains usable votes even when enumeration or required detail reads are incomplete. */
@@ -735,6 +740,8 @@ export interface VoteListRowActionContext {
   meLens: boolean;
   /** The viewer can't change a ballot here, e.g. Admin Mode impersonation */
   ballotReadOnly: boolean;
+  /** The list clock (epoch ms) the vote's deadline is compared with (#7280) */
+  nowMs: number;
 }
 
 /** State of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_STATE`. */

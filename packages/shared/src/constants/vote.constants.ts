@@ -141,11 +141,12 @@ export const VOTE_LIST_ROW_MIDDLE_KIND = {
 } as const;
 
 /**
- * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Review,
- * View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
+ * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Change vote
+ * (#7280), Review, View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
  */
 export const VOTE_LIST_ROW_ACTION = {
   VOTE: 'vote',
+  CHANGE_VOTE: 'change-vote',
   REVIEW: 'review',
   VIEW: 'view',
   EDIT: 'edit',
@@ -175,8 +176,8 @@ export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
 /** Votes-list row middle column for an open vote the viewer has already voted on (#7101). */
 export const VOTE_LIST_YOU_VOTED_LABEL = 'You voted';
 
-/** Where to check edit eligibility when the vote-wide setting allows changes; capitalised when it stands alone. */
-export const VOTE_LIST_CHECK_BALLOT_EDIT_LABEL = 'review your ballot to check if you can edit it';
+/** Votes-list row text for a submitted ballot confirmed as still changeable (#7280); capitalised when it stands alone. */
+export const VOTE_LIST_BALLOT_CHANGEABLE_LABEL = 'you can change it';
 
 /** Votes-list row middle column for a draft (#7101). */
 export const VOTE_LIST_NOT_SENT_LABEL = 'Not sent yet';

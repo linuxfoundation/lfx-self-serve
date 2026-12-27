@@ -455,7 +455,7 @@ export class VotesDashboardComponent {
   }
 
   /**
-   * The table's Vote/Review button, title and row click all land here. In the Me lens, an active vote opens the cast
+   * The table's Vote/Review/Change vote button, title and row click all land here. In the Me lens, an active vote opens the cast
    * drawer on the list — empty while it still awaits the viewer's ballot (#4330), prefilled with their recorded ballot
    * once they have voted, editable only when the saved ballot permits changes (#4723). It is looked up synchronously in myVotes(), since castDrawerVote() hasn't re-derived
    * yet. Ended votes, and every vote in the Project/Foundation lens, navigate to the vote page, which opens the cast

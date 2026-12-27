@@ -340,14 +340,19 @@ describe('getVoteListRowMiddle (#7101)', () => {
     });
   });
 
+  const changeable = { allow_vote_change: true, response_can_change: true };
+
   it.each([
-    ['date and vote-wide change setting allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · review your ballot to check if you can edit it'],
+    ['date and confirmed eligibility', { ...changeable, response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · you can change it'],
+    ['confirmed eligibility, no date', { ...changeable }, 'You can change it'],
+    ['date, only the vote-wide setting', { allow_vote_change: true, response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30'],
+    ['date, deadline passed', { ...changeable, end_time: iso(NOW), response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30'],
     ['date, changes not allowed', { response_submitted_at: '2026-05-30T15:00:00Z', allow_vote_change: false }, 'May 30'],
-    ['change setting allowed, no date', {}, 'Review your ballot to check if you can edit it'],
     ['neither', { allow_vote_change: false }, null],
     ['unparseable date, changes not allowed', { response_submitted_at: 'not-a-date', allow_vote_change: false }, null],
   ])('shows "You voted" with %s', (_case, overrides: Partial<Vote>, secondary) => {
-    expect(middle(vote({ response_status: VoteResponseStatus.RESPONDED, ...counted, ...overrides }), true)).toEqual({
+    const row = vote({ response_status: VoteResponseStatus.RESPONDED, ...counted, ...overrides });
+    expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', false, NOW)).toEqual({
       ...plain,
       kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED,
       primary: 'You voted',
@@ -358,9 +363,9 @@ describe('getVoteListRowMiddle (#7101)', () => {
   it.each([
     ['a saved date', '2026-05-30T15:00:00Z', 'May 30'],
     ['no date', undefined, null],
-  ])('omits edit guidance for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
-    const row = vote({ response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true, response_submitted_at });
-    expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', true).secondary).toBe(secondary);
+  ])('omits "you can change it" for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
+    const row = vote({ response_status: VoteResponseStatus.RESPONDED, ...changeable, response_submitted_at });
+    expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', true, NOW).secondary).toBe(secondary);
   });
 
   it("dates the viewer's ballot in the viewer's time zone", () => {
@@ -498,21 +503,22 @@ describe('getVoteListDeadlineMs (#7101)', () => {
 });
 
 describe('getVoteListRowAction (#7201)', () => {
-  const voter: VoteListRowActionContext = { manager: false, meLens: true, ballotReadOnly: false };
-  const manager: VoteListRowActionContext = { manager: true, meLens: false, ballotReadOnly: false };
+  const voter: VoteListRowActionContext = { manager: false, meLens: true, ballotReadOnly: false, nowMs: NOW };
+  const manager: VoteListRowActionContext = { manager: true, meLens: false, ballotReadOnly: false, nowMs: NOW };
   const responded = { response_status: VoteResponseStatus.RESPONDED };
+  const confirmed = { ...responded, allow_vote_change: true, response_can_change: true };
 
   it.each<[string, Partial<Vote>, VoteListRowActionContext, VoteListRowActionKind]>([
     ['an open vote awaiting the ballot', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, voter, VOTE_LIST_ROW_ACTION.VOTE],
+    ['a submitted ballot confirmed as changeable', confirmed, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
+    ['a confirmed ballot just before the deadline', { ...confirmed, end_time: iso(NOW + 1) }, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
+    ['a confirmed ballot once the deadline passes', { ...confirmed, end_time: iso(NOW) }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    ['a confirmed ballot outside the Me lens', confirmed, { ...voter, meLens: false }, VOTE_LIST_ROW_ACTION.VIEW],
+    ['a confirmed ballot on a closed vote', { ...confirmed, status: PollStatus.ENDED }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
     ['a submitted ballot with the vote-wide change setting on', { ...responded, allow_vote_change: true }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
     ['a submitted ballot without the vote-wide setting', { ...responded }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
     ['a voted ballot that is final', { ...responded, allow_vote_change: false }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
-    [
-      'a voted ballot seen read-only (impersonation)',
-      { ...responded, allow_vote_change: true },
-      { ...voter, ballotReadOnly: true },
-      VOTE_LIST_ROW_ACTION.REVIEW,
-    ],
+    ['a voted ballot seen read-only (impersonation)', confirmed, { ...voter, ballotReadOnly: true }, VOTE_LIST_ROW_ACTION.REVIEW],
     [
       'an awaiting ballot seen read-only (impersonation)',
       { response_status: VoteResponseStatus.AWAITING_RESPONSE },

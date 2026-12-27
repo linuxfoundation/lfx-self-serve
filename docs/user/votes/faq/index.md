@@ -4,7 +4,7 @@ description: Frequently asked questions about creating, voting on, and managing 
 audience: [all]
 product_area: Votes
 tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
-last_updated: 2026-12-16
+last_updated: 2026-12-23
 intercom_collection: Votes
 ---
 
@@ -20,13 +20,13 @@ The person who creates the vote picks **Eligible Participants** from the vote's 
 
 Automated vote invitations, reminders, personal ballot links and cancellation notices come from **voting@lfx.linuxfoundation.org**. Search your inbox for that address, and check your spam, junk or promotions folder. To make sure future vote emails reach you, add the address to your contacts or your email allowlist. Reminders sent through **Send reminder to mailing list** come from the vote manager's own email account instead.
 
-You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you haven't voted yet and need a personal ballot link, ask the person managing the vote to open the vote's page and select **Send ballots now** while the vote is open. If you've already voted and the vote is still active, use **Me → Votes → Review** instead. Once the vote has ended, go to **Me → Votes → Ended** and select **Results**.
+You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you haven't voted yet and need a personal ballot link, ask the person managing the vote to open the vote's page and select **Send ballots now** while the vote is open. If you've already voted and the vote is still active, use **Me → Votes → Review** (or **Change vote** in the redesigned layout) instead. Once the vote has ended, go to **Me → Votes → Ended** and select **Results**.
 
 ## Can I change my vote after submitting?
 
-It depends on your ballot. Go to **Me → Votes** and select **Review** to open your recorded ballot. If **Update Vote** is available, edit your choices, comment or abstention, then select it to resubmit. You can also use your personalized ballot link if it allows changes. If the creator turned changes off or your ballot can't be edited, you can review it without changing it. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+It depends on your ballot. Go to **Me → Votes** and select **Review** to open your recorded ballot. In the redesigned layout, the button reads **Change vote** when you can still change your ballot. If **Update Vote** is available, edit your choices, comment or abstention, then select it to resubmit. You can also use your personalized ballot link if it allows changes. If the creator turned changes off or your ballot can't be edited, you can review it without changing it. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
-The creator's management page has no ballot-changing controls. Invited voters who also manage the vote must use **Me → Votes → Review** to change their own ballot. Management access does not allow changing anyone else's ballot. In the Me-lens **Review** drawer, and on personalized links for named votes, a comment-only change preserves your recorded ranking; include previously unranked options in a ranked multiple-selection question only by selecting **Add to ranking**. Pseudo-anonymous links do not prefill previous answers: enter your intended choices again. To replace a recorded ranked single-selection abstention, clear **Abstain from this vote**, then select **Rank all options** and reorder.
+The creator's management page has no ballot-changing controls. Invited voters who also manage the vote must use **Me → Votes → Review** (or **Change vote** in the redesigned layout) to change their own ballot. Management access does not allow changing anyone else's ballot. In the Me-lens ballot drawer, and on personalized links for named votes, a comment-only change preserves your recorded ranking; include previously unranked options in a ranked multiple-selection question only by selecting **Add to ranking**. Pseudo-anonymous links do not prefill previous answers: enter your intended choices again. To replace a recorded ranked single-selection abstention, clear **Abstain from this vote**, then select **Rank all options** and reorder.
 
 ## Why did I see "Submitting will end this vote"?
 

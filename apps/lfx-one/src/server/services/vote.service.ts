@@ -79,6 +79,7 @@ import {
   getVoteQuorumProgress,
   isVoteBelowQuorumClosingSoon,
   isVoteClosingSoon,
+  isVoteOpenForBallotChange,
   isVoteSort,
   matchesVotePollTypeFilter,
   normalizePollStatus,
@@ -1344,13 +1345,24 @@ export class VoteService {
     }
 
     // Viewer's latest ballot time per vote (#6220), from the identity-checked rows only. A partial scan may hide a later change,
-    // and Admin Mode never exposes submission times (mirrors getMyVoteResponse), so neither returns one.
-    const exposeSubmittedAt = responsesComplete && !isImpersonating(req);
+    // and Admin Mode never exposes submission times (mirrors getMyVoteResponse), so neither returns one. Change eligibility (#7280)
+    // shares the gate: a partial scan can't confirm it, and Admin Mode can't change a ballot.
+    const exposeBallotDetails = responsesComplete && !isImpersonating(req);
     const responseSubmittedAtByVote = new Map<string, number>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
       const submittedAt = this.latestSubmittedAt(r, id ? responseSubmittedAtByVote.get(id) : undefined);
       if (id && submittedAt !== undefined) responseSubmittedAtByVote.set(id, submittedAt);
+    }
+
+    // Votes whose ballot the list can confirm as changeable (#7280): every current submitted row with its own id is exactly `responded`.
+    // getMyVoteBallot opens the first such row and also accepts one submitted only through its timestamp or `ended` status, so a single
+    // row like that leaves the vote unconfirmed, whichever row the drawer opens.
+    const ballotConfirmedByVote = new Map<string, boolean>();
+    for (const r of eligibleResponses) {
+      const id = getParentVoteId(r);
+      if (!id || !(r.uid || r.vote_id) || !this.isVoteResponseSubmitted(r)) continue;
+      ballotConfirmedByVote.set(id, ballotConfirmedByVote.get(id) !== false && r.vote_status === IndexedVoteResponseStatus.RESPONDED);
     }
 
     // Extract unique vote UIDs
@@ -1367,7 +1379,7 @@ export class VoteService {
       responded_count: respondedCount,
       awaiting_count: responseStatusByVote.size - respondedCount,
       unknown_response_count: voteUids.length - responseStatusByVote.size,
-      submitted_at_count: exposeSubmittedAt ? responseSubmittedAtByVote.size : 0,
+      submitted_at_count: exposeBallotDetails ? responseSubmittedAtByVote.size : 0,
     });
 
     // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view; an unknown response stays absent.
@@ -1380,10 +1392,15 @@ export class VoteService {
             return null;
           }
           const responseStatus = responseStatusByVote.get(uid);
-          const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : vote;
+          const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : { ...vote };
+          // Only this method confirms eligibility; never forward an upstream value.
+          delete decorated.response_can_change;
           const submittedAt = responseSubmittedAtByVote.get(uid);
-          if (exposeSubmittedAt && responseStatus === VoteResponseStatus.RESPONDED && submittedAt !== undefined) {
+          if (exposeBallotDetails && responseStatus === VoteResponseStatus.RESPONDED && submittedAt !== undefined) {
             decorated.response_submitted_at = new Date(submittedAt).toISOString();
+          }
+          if (exposeBallotDetails && ballotConfirmedByVote.get(uid) === true && isVoteOpenForBallotChange(vote, Date.now())) {
+            decorated.response_can_change = true;
           }
           return decorated;
         } catch (error) {
