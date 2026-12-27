@@ -1947,3 +1947,27 @@ describe('HealthMetricsEventsService.getFoundationEvent', () => {
     await expect(read()).resolves.toBeNull();
   });
 });
+
+describe('HealthMetricsEventsService.hasEventRow', () => {
+  const read = () => new HealthMetricsEventsService().hasEventRow(req, 'evt-1');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('looks the ID up in the events table, whatever its project or status', async () => {
+    execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-1' }] });
+
+    await expect(read()).resolves.toBe(true);
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1']);
+    expect(sql).toContain('SILVER_DIM.EVENTS WHERE event_id = ?');
+    expect(sql).not.toMatch(/project_id|event_status/);
+  });
+
+  it('is false when there is no row', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await expect(read()).resolves.toBe(false);
+  });
+});
