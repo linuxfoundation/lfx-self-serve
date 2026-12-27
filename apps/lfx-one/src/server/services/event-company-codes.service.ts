@@ -17,6 +17,7 @@ import type {
   EventServiceCompanyCodeCreateRequest,
   EventServiceCompanyCodeList,
   EventWorkspaceQuery,
+  HealthMetricsEventsRevenueEvent,
 } from '@lfx-one/shared/interfaces';
 import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { eventServiceToday, toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
@@ -101,9 +102,8 @@ export class EventCompanyCodesService {
    * for is the exception, see {@link unlistedEvent}.
    */
   private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
-    const { foundationSlug, eventId } = query;
-    const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
-    const event = revenue.events.find((candidate) => candidate.eventId === eventId) ?? (await this.healthMetrics.getFoundationEvent(req, query));
+    const { eventId } = query;
+    const event = await this.foundationEvent(req, query);
     if (!event) {
       return this.unlistedEvent(req, query, strict);
     }
@@ -130,6 +130,27 @@ export class EventCompanyCodesService {
       throw this.notFound(req, eventId, 'page slug resolves to another event');
     }
     return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+  }
+
+  /**
+   * The path foundation's event: Health Metrics' record, else its row in the events table (#7809). As in the workspace, a
+   * failed Health Metrics read is thrown only when the events table has no row either.
+   */
+  private async foundationEvent(req: Request, query: EventWorkspaceQuery): Promise<HealthMetricsEventsRevenueEvent | null> {
+    let revenueError: unknown;
+
+    try {
+      const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug: query.foundationSlug });
+      const listed = revenue.events.find((candidate) => candidate.eventId === query.eventId);
+      if (listed) return listed;
+    } catch (error) {
+      revenueError = error;
+      logger.warning(req, EVENT_COMPANY_CODES_OPERATION, 'The revenue read failed; trying the events table', { event_id: query.eventId, err: error });
+    }
+
+    const row = await this.healthMetrics.getFoundationEvent(req, query);
+    if (!row && revenueError) throw revenueError;
+    return row;
   }
 
   /**

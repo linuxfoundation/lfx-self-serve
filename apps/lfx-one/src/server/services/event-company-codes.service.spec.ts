@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
+vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), warning: vi.fn() } }));
 vi.mock('./event-service-events.service', () => ({ EventServiceEventsService: class {} }));
 vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
@@ -134,6 +134,19 @@ describe('EventCompanyCodesService', () => {
       proxy.proxyRequest.mockResolvedValue(upstreamCode);
       await service.create(req, query, 'key-1234567890abcdef', input);
       expect(proxy.proxyRequest.mock.calls[1][5]).toMatchObject({ event_slug: 'acme-con', event_name: 'Acme Summit 2027' });
+    });
+
+    it('still answers for it when the revenue read fails', async () => {
+      health.getRevenue.mockRejectedValue(new Error('down'));
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+    });
+
+    it('fails with the revenue error, never as unlisted, when the events table has no row either', async () => {
+      health.getRevenue.mockRejectedValue(new Error('down'));
+      health.getFoundationEvent.mockResolvedValue(null);
+      await expect(service.list(req, query)).rejects.toThrow('down');
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
 
     it('refuses a past one without asking for codes', async () => {

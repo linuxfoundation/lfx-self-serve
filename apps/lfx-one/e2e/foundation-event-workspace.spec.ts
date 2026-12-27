@@ -77,7 +77,7 @@ async function open(page: Page, url: string, { flag = true, codes = 404 }: { fla
     route.fulfill(json({ uid: FOUNDATION.uid, slug: SLUG, name: FOUNDATION.name, public: true, writer: false }))
   );
   // The list marks rows itself, as the server does: none with the flag off.
-  await page.route('**/api/events?**', (route) =>
+  await page.route('**/api/events/all?**', (route) =>
     route.fulfill(json({ data: ROWS.map((event) => ({ ...event, hasWorkspace: flag })), total: ROWS.length, pageSize: 10, offset: 0 }))
   );
   await page.route(`**/api/foundations/${SLUG}/events/${EVENT_ID}/workspace`, (route) => route.fulfill(json(EMPTY_WORKSPACE)));
