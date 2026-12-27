@@ -122,6 +122,8 @@ export const EVENT_REGISTER_STEPS: readonly EventRegisterStep[] = [
 
 /** Register someone else (#7006). The setup query value that asks for the form without the caller's own registration or profile contact. */
 export const EVENT_REGISTER_FOR_OTHER = 'other';
+/** The page query parameter that opens the form for someone else (#7814). */
+export const EVENT_REGISTER_FOR_PARAM = 'for';
 /** The attendee email limit and shape the BFF and page check before the event service is asked, so its refusal never echoes the address. */
 export const EVENT_REGISTER_EMAIL_MAX_LENGTH = 254;
 export const EVENT_REGISTER_EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;

@@ -59,7 +59,7 @@ export const CDP_COMPANY_TYPEAHEAD_MAX_ROWS = 8;
 
 /**
  * Opt-in query flag of `GET /api/organizations/search`: `cdp_partial=true` adds CDP companies matched on part of their
- * name. Only the work-history dialogs send it; every other caller keeps the exact-match-only answer.
+ * name. Only forms that store the CDP id send it; every other caller keeps the exact-match-only answer.
  */
 export const ORG_SEARCH_CDP_PARTIAL_PARAM = 'cdp_partial';
 

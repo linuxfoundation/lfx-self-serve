@@ -64,7 +64,22 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     expect(row).toContain('Example Corp');
     expect(row).toContain('50% off');
     expect(row).toContain('2 of 5 used');
-    expect(row).toContain('Expires Mar 31, 2027');
+    expect(row).toContain('Mar 31, 2027');
+  });
+
+  it('says who issued each code, or a dash when the service does not', async () => {
+    events.getCompanyCodes.mockReturnValue(
+      of({
+        codes: [
+          { ...ROW, issuedBy: 'Jane Doe' },
+          { ...ROW, uid: 'c2' },
+        ],
+      })
+    );
+    const element = await render();
+    const issuers = [...element.querySelectorAll('[data-testid="event-workspace-company-codes-issuer"]')].map((cell) => cell.textContent?.trim());
+    expect(element.textContent).toContain('Issued by');
+    expect(issuers).toEqual(['Jane Doe', '—']);
   });
 
   it('shows a percentage as issued, without rounding it', async () => {
@@ -94,7 +109,7 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     await fixture.whenStable();
     expect(rows()).toHaveLength(1);
     expect(rows()[0].textContent?.replace(/\s+/g, ' ')).toContain('Example Corp 50% off 0 of 5 used');
-    expect(rows()[0].textContent).toContain('Expires Mar 31, 2027');
+    expect(rows()[0].textContent).toContain('Mar 31, 2027');
     expect(element.querySelector('[data-testid="event-workspace-company-codes-none"]')).toBeNull();
 
     events.getCompanyCodes.mockReturnValue(of({ codes: [ROW] }));

@@ -16,7 +16,7 @@ import { EventWorkspacePanelComponent } from '../event-workspace-panel/event-wor
 import type {
   CompanyCodeDialogData,
   EventCompanyCodeList,
-  EventCompanyCodeRow,
+  EventCompanyCodeStaffRow,
   EventCompanyCodesOffer,
   EventServiceEventSummary,
 } from '@lfx-one/shared/interfaces';
@@ -48,9 +48,9 @@ export class EventWorkspaceCompanyCodesComponent {
   private readonly eventEndDate = signal<string | undefined>(undefined);
 
   /** Null until the list answers, and after any error: the panel is then not shown. */
-  private readonly listed = signal<EventCompanyCodeRow[] | null>(null);
+  private readonly listed = signal<EventCompanyCodeStaffRow[] | null>(null);
   /** Codes issued here, shown until the list has them: a read right after issuing can still answer without them. */
-  private readonly issuedHere = signal<EventCompanyCodeRow[]>([]);
+  private readonly issuedHere = signal<EventCompanyCodeStaffRow[]>([]);
   protected readonly codes = computed(() => {
     const listed = this.listed();
     if (!listed) return null;
@@ -108,7 +108,7 @@ export class EventWorkspaceCompanyCodesComponent {
       data,
     });
     // Read again however it closed: a code may exist even when the answer to its creation was lost.
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeRow) => {
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeStaffRow) => {
       if (issued) this.issuedHere.update((rows) => [issued, ...rows]);
       this.reload$.next();
     });

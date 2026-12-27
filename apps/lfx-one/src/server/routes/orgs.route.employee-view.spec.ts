@@ -39,6 +39,10 @@ vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => ({
   isServerFeatureEnabled: () => true,
 }));
 vi.mock('../services/access-check.service', () => ({ AccessCheckService: class {} }));
+// The company code routes answer 404 ahead of every other gate without their flag (#7721); on, so the write is judged by the view.
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => true }) },
+}));
 vi.mock('../services/org-role-grants.service', () => ({ OrgRoleGrantsService: class {} }));
 vi.mock('../services/microservice-proxy.service', () => ({
   MicroserviceProxyService: class {

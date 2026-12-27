@@ -181,8 +181,8 @@ export interface FoundationEvent {
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
   /**
-   * True when the row links to the event workspace: the shared Health Metrics service holds a record for the event id and
-   * the caller may see it. A `servedOnly` row has no such record, so only the caller's access is checked.
+   * True when the row links to the event workspace: the list is narrowed to a foundation whose workspaces the caller may
+   * open. It does not depend on the event having Health Metrics data (#7809).
    */
   hasWorkspace: boolean;
   /** Known only to the event service (#7626): no event page, type, status or attendees. */

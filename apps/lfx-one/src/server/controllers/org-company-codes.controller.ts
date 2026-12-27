@@ -5,58 +5,54 @@ import {
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_COMPANY_CODES_OPERATION,
+  EVENT_REGISTER_EMAIL_MAX_LENGTH,
+  EVENT_REGISTER_EMAIL_PATTERN,
+  ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES,
+  ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH,
+  ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS,
   ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE,
   UUID_REGEX,
 } from '@lfx-one/shared/constants';
-import type { OrgCompanyCodeList } from '@lfx-one/shared/interfaces';
+import type { OrgCompanyCodeList, OrgCompanyCodeShareRequest } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { resolveOrgLensEdit } from '../helpers/org-lens-edit-access.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { requireCompanyCodesOffered } from '../middleware/require-company-codes-offered.middleware';
+import { AccessCheckService } from '../services/access-check.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { OrgCompanyCodesService } from '../services/org-company-codes.service';
+import { isImpersonating } from '../utils/auth-helper';
 
 /**
- * A company's event codes for its admins (#7721): `/api/orgs/:orgUid/lens/events/company-codes`. A code is never
+ * A company's event codes for its admins and Viewers (#7721, #7814): `/api/orgs/:orgUid/lens/events/company-codes`. A code is never
  * logged: success lines carry ids only, and a failed reveal's upstream error is not logged whole.
  */
 export class OrgCompanyCodesController {
   public constructor(
-    private readonly service: Pick<OrgCompanyCodesService, 'list' | 'reveal'> = new OrgCompanyCodesService(),
-    private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()
+    private readonly service: Pick<OrgCompanyCodesService, 'list' | 'reveal' | 'domains' | 'shares' | 'share'> = new OrgCompanyCodesService(),
+    private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
+    private readonly access: Pick<AccessCheckService, 'checkSingleAccessStrict'> = new AccessCheckService()
   ) {}
 
   public requireOffered(req: Request, res: Response, next: NextFunction): Promise<void> {
     return requireCompanyCodesOffered(this.flags, req, res, next);
   }
 
+  /** Company admins only (`b2b_org#writer`): revealing a code and sharing it. */
+  public requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    return this.guard(req, res, next, false);
+  }
+
   /**
-   * Company admins only (`b2b_org#writer`). The lens read gate also admits viewers, key contacts and LF staff, so it is
-   * not enough here. A roll-up or CDP id is refused: codes belong to one company.
+   * Company admins and `b2b_org#auditor` (#7814): the list and the share history. `auditor` is the relation the event
+   * service reads these with; besides Company Admin Viewers it covers key contacts, LF staff and the parent cascade.
+   * `res.locals['canShare']` says whether the caller is an admin.
    */
-  public async requireAdmin(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    const operation = 'require_company_codes_admin';
-    try {
-      const orgUid = req.params['orgUid'];
-      assertOrgUid(orgUid, operation);
-      const decision = await resolveOrgLensEdit(req, orgUid, operation);
-      if (decision.kind === 'unverifiable') {
-        throw new MicroserviceError("Couldn't verify your permissions right now. Please try again.", 503, 'ROLE_GRANTS_UNAVAILABLE', {
-          operation,
-          service: 'LFX_V2_SERVICE',
-          ...(decision.path ? { path: decision.path } : {}),
-        });
-      }
-      if (decision.kind !== 'allowed') {
-        throw new AuthorizationError('Only company admins can see event codes', { operation, service: EVENT_COMPANY_CODES_OPERATION });
-      }
-      next();
-    } catch (error) {
-      next(error);
-    }
+  public requireViewer(req: Request, res: Response, next: NextFunction): Promise<void> {
+    return this.guard(req, res, next, true);
   }
 
   public async list(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -65,7 +61,9 @@ export class OrgCompanyCodesController {
     try {
       const orgUid = req.params['orgUid'];
       assertOrgUid(orgUid, operation);
-      const body: OrgCompanyCodeList = { codes: await this.service.list(req, orgUid) };
+      const [codes, domains] = await Promise.all([this.service.list(req, orgUid), this.service.domains(req, orgUid)]);
+      // A working code is a credential, so an impersonated session sees what a Viewer sees.
+      const body: OrgCompanyCodeList = { codes, domains, canShare: res.locals['canShare'] === true && !isImpersonating(req) };
       res.json(body);
       logger.success(req, operation, startTime, { org_uid: orgUid, count: body.codes.length });
     } catch (error) {
@@ -77,22 +75,118 @@ export class OrgCompanyCodesController {
     const operation = 'reveal_org_company_code';
     const startTime = logger.startOperation(req, operation);
     try {
-      const orgUid = req.params['orgUid'];
-      assertOrgUid(orgUid, operation);
-      const codeUid = String(req.params['codeUid'] ?? '');
-      if (!UUID_REGEX.test(codeUid)) {
-        throw ServiceValidationError.forField('codeUid', 'Invalid codeUid format', { operation });
-      }
+      const { orgUid, codeUid } = this.ids(req, operation);
       res.json(await this.service.reveal(req, orgUid, codeUid));
       // Which code, never the code.
       logger.success(req, operation, startTime, { org_uid: orgUid, code_uid: codeUid });
     } catch (error) {
-      this.failReveal(req, res, next, error, operation);
+      this.fail(req, res, next, error, operation, (status) =>
+        status === 403 || status === 404 ? ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE : EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE
+      );
     }
   }
 
+  /** The share history. It holds email addresses, so only counts are logged. */
+  public async shares(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_org_company_code_shares';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const { orgUid, codeUid } = this.ids(req, operation);
+      const body = await this.service.shares(req, orgUid, codeUid);
+      res.json(body);
+      logger.success(req, operation, startTime, { org_uid: orgUid, code_uid: codeUid, count: body.shares.length });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, (status) => ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  public async share(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'share_org_company_code';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const { orgUid, codeUid } = this.ids(req, operation);
+      const idempotencyKey = req.get('Idempotency-Key') ?? '';
+      if (!UUID_REGEX.test(idempotencyKey)) {
+        throw ServiceValidationError.forField('Idempotency-Key', 'A UUID Idempotency-Key header is required', { operation });
+      }
+      const result = await this.service.share(req, orgUid, codeUid, idempotencyKey, this.shareRequest(req.body, operation));
+      res.json(result);
+      logger.success(req, operation, startTime, { org_uid: orgUid, code_uid: codeUid, sent: result.sent.length, refused: result.refused.length });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, (status) => ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  private async guard(req: Request, res: Response, next: NextFunction, viewers: boolean): Promise<void> {
+    const operation = 'require_company_codes_access';
+    try {
+      const orgUid = req.params['orgUid'];
+      assertOrgUid(orgUid, operation);
+      const decision = await resolveOrgLensEdit(req, orgUid, operation);
+      if (decision.kind === 'allowed') {
+        res.locals['canShare'] = true;
+        next();
+        return;
+      }
+      if (viewers && (await this.isAuditor(req, orgUid, operation))) {
+        next();
+        return;
+      }
+      if (decision.kind === 'unverifiable') {
+        throw this.unverifiable(operation, decision.path);
+      }
+      throw new AuthorizationError('Only company admins can see event codes', { operation, service: EVENT_COMPANY_CODES_OPERATION });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  private async isAuditor(req: Request, orgUid: string, operation: string): Promise<boolean> {
+    try {
+      return await this.access.checkSingleAccessStrict(req, { resource: 'b2b_org', id: orgUid, access: 'auditor' });
+    } catch (error) {
+      logger.warning(req, operation, 'Authorizer check failed; cannot verify Viewer access', { org_uid: orgUid, err: error });
+      throw this.unverifiable(operation, '/access-check');
+    }
+  }
+
+  private unverifiable(operation: string, path?: string): MicroserviceError {
+    return new MicroserviceError("Couldn't verify your permissions right now. Please try again.", 503, 'ROLE_GRANTS_UNAVAILABLE', {
+      operation,
+      service: 'LFX_V2_SERVICE',
+      ...(path ? { path } : {}),
+    });
+  }
+
+  private ids(req: Request, operation: string): { orgUid: string; codeUid: string } {
+    const orgUid = req.params['orgUid'];
+    assertOrgUid(orgUid, operation);
+    const codeUid = String(req.params['codeUid'] ?? '');
+    if (!UUID_REGEX.test(codeUid)) {
+      throw ServiceValidationError.forField('codeUid', 'Invalid codeUid format', { operation });
+    }
+    return { orgUid, codeUid };
+  }
+
+  /** Built field by field. The event service decides which addresses are the company's; no address is echoed in a refusal here. */
+  private shareRequest(body: unknown, operation: string): OrgCompanyCodeShareRequest {
+    const { emails, message } = (body ?? {}) as { emails?: unknown; message?: unknown };
+    if (
+      !Array.isArray(emails) ||
+      emails.length === 0 ||
+      emails.length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS ||
+      !emails.every((email) => typeof email === 'string' && email.length <= EVENT_REGISTER_EMAIL_MAX_LENGTH && EVENT_REGISTER_EMAIL_PATTERN.test(email))
+    ) {
+      throw ServiceValidationError.forField('emails', `Enter 1 to ${ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS} email addresses`, { operation });
+    }
+    if (message !== undefined && (typeof message !== 'string' || message.length > ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH)) {
+      throw ServiceValidationError.forField('message', `The message is up to ${ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH} characters`, { operation });
+    }
+    return { emails: emails as string[], ...(message?.trim() ? { message: message.trim() } : {}) };
+  }
+
   /** The upstream status with our own copy; its error object is not logged or passed on. */
-  private failReveal(req: Request, res: Response, next: NextFunction, error: unknown, operation: string): void {
+  private fail(req: Request, res: Response, next: NextFunction, error: unknown, operation: string, message: (status: number) => string): void {
     if (
       !(error instanceof MicroserviceError) ||
       !EVENT_COMPANY_CODE_ERROR_SOURCES.includes(error.service ?? '') ||
@@ -102,8 +196,7 @@ export class OrgCompanyCodesController {
       next(error);
       return;
     }
-    logger.warning(req, operation, 'A company code could not be revealed', { status: error.statusCode, error_code: error.code });
-    const unavailable = error.statusCode === 403 || error.statusCode === 404;
-    res.status(error.statusCode).json({ error: unavailable ? ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE : EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE });
+    logger.warning(req, operation, 'A company code request failed upstream', { status: error.statusCode, error_code: error.code });
+    res.status(error.statusCode).json({ error: message(error.statusCode) });
   }
 }

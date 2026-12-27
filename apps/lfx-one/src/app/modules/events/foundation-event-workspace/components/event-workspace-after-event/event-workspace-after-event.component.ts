@@ -37,6 +37,10 @@ export class EventWorkspaceAfterEventComponent {
       : `${amount} fewer than the last edition (${after.lastEditionRegistered.toLocaleString('en-US')})`;
   });
 
+  protected readonly sponsorshipNote = computed(() =>
+    this.block().data?.sponsorshipReason === 'source-unavailable' ? EVENT_WORKSPACE_REASON_COPY['source-unavailable'] : 'Not measured.'
+  );
+
   protected readonly checkedInNote = computed(() => {
     const reason = this.block().data?.checkedInReason;
     return reason ? EVENT_WORKSPACE_REASON_COPY[reason] : '';

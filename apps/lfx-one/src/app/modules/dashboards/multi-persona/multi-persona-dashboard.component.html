@@ -7,6 +7,9 @@
 
   <!-- Dashboard Sections -->
   <div class="flex flex-col gap-10" data-testid="multi-persona-dashboard-sections">
+    <!-- Asks someone with no current company to confirm it (#7801); renders nothing for everyone else. -->
+    <lfx-confirm-company-card class="empty:hidden" />
+
     <!-- My Meetings -->
     @defer (on idle) {
       <lfx-my-meetings />

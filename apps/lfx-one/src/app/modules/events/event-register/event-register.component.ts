@@ -40,6 +40,7 @@ import {
   EVENT_REGISTER_EMAIL_MAX_LENGTH,
   EVENT_REGISTER_EMAIL_PATTERN,
   EVENT_REGISTER_FOR_OTHER,
+  EVENT_REGISTER_FOR_PARAM,
   EVENT_REGISTER_INVALID_FIELDS_MESSAGE,
   EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE,
   EVENT_REGISTER_ON_BEHALF_SELF_HINT,
@@ -339,7 +340,11 @@ export class EventRegisterComponent {
         distinctUntilChanged(),
         takeUntilDestroyed(destroyRef)
       )
-      .subscribe((slug) => this.openEvent(slug));
+      .subscribe((slug) => {
+        // "Register a colleague" (#7814) opens the form for someone else.
+        const forOther = this.route.snapshot.queryParamMap.get(EVENT_REGISTER_FOR_PARAM) === EVENT_REGISTER_FOR_OTHER;
+        this.openEvent(slug, forOther ? { mode: 'other', otherOnly: true } : undefined);
+      });
     // A new `?code=` on the event already open. One that comes with another event is read by `openEvent`: the router publishes query
     // parameters before path parameters, and the snapshot already names the new event.
     this.route.queryParamMap

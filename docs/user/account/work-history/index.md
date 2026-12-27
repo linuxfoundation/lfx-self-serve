@@ -4,7 +4,7 @@ description: Manage your work history and see how your project affiliations and 
 audience: [all]
 product_area: Account
 tags: [account, work-history, affiliations, project-involvement, attribution, maintainer]
-last_updated: 2026-12-16
+last_updated: 2026-12-27
 intercom_collection: Account
 ---
 
@@ -32,6 +32,8 @@ The **Work history** card starts with _Your contributions are automatically attr
 If you have no entries yet, the card shows _No work history yet_ — _Add the companies you’ve worked for so your contributions are attributed to the right employer._ — with an **Add work experience** button.
 
 ### Add a work experience
+
+If you have no current job here, the Home dashboard also offers to add one: see [Confirm your name and company](../../dashboards/dashboard-sections/#confirm-your-name-and-company).
 
 1. Select **Add work experience** at the top of the card.
 2. In the **Add work experience** dialog, fill in every field:

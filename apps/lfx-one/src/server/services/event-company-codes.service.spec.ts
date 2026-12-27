@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
+vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), warning: vi.fn() } }));
 vi.mock('./event-service-events.service', () => ({ EventServiceEventsService: class {} }));
 vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
@@ -31,7 +31,7 @@ const upstreamCode = {
 
 const proxy = { proxyRequest: vi.fn() };
 const resolver = { resolveDetailed: vi.fn(), servesEventUid: vi.fn() };
-const health = { getRevenue: vi.fn() };
+const health = { getRevenue: vi.fn(), getFoundationEvent: vi.fn() };
 const warehouse = { execute: vi.fn() };
 const events = { details: vi.fn(), find: vi.fn() };
 const service = new EventCompanyCodesService(proxy, resolver, health as never, warehouse as never, events);
@@ -44,6 +44,7 @@ describe('EventCompanyCodesService', () => {
     resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt 1' } });
     events.details.mockResolvedValue(undefined);
     events.find.mockResolvedValue(undefined);
+    health.getFoundationEvent.mockResolvedValue(null);
   });
 
   it('lists without the code or its hint', async () => {
@@ -56,6 +57,15 @@ describe('EventCompanyCodesService', () => {
       { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 50, currency: '', capacity: 2, used: 1, expiresOn: '2027-03-31' },
     ]);
     expect(JSON.stringify(rows)).not.toContain('SECRET');
+  });
+
+  it.each([
+    [{ username: 'jdoe', name: 'Jane Doe' }, 'Jane Doe'],
+    [{ username: 'jdoe' }, 'jdoe'],
+  ])('says who issued a code to the workspace: %j', async (issuer, issuedBy) => {
+    proxy.proxyRequest.mockResolvedValue({ codes: [{ ...upstreamCode, issued_by: issuer }] });
+    const { codes: rows } = await service.list(req, query);
+    expect(rows[0].issuedBy).toBe(issuedBy);
   });
 
   it('lists a warehouse event with the details the event service has of it', async () => {
@@ -110,12 +120,70 @@ describe('EventCompanyCodesService', () => {
       () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] }),
     ],
     ['a slug the service resolves to another edition', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt-0' } })],
-    ['an event the service does not serve', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' })],
   ])('answers 404 for %s and never asks for codes', async (_name, arrange) => {
     arrange();
     await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
     await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
     expect(proxy.proxyRequest).not.toHaveBeenCalled();
+  });
+
+  describe("for the foundation's event that Health Metrics does not list (#7809)", () => {
+    beforeEach(() => {
+      health.getRevenue.mockResolvedValue({ events: [] });
+      health.getFoundationEvent.mockResolvedValue({ eventId: 'evt 1', eventName: 'Acme Summit 2027', isPastEvent: false });
+    });
+
+    it('lists and issues as for a listed event, never as an unlisted one', async () => {
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+      expect(health.getFoundationEvent).toHaveBeenCalledWith(req, query);
+      expect(resolver.servesEventUid).not.toHaveBeenCalled();
+
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[1][5]).toMatchObject({ event_slug: 'acme-con', event_name: 'Acme Summit 2027' });
+    });
+
+    it('still answers for it when the revenue read fails', async () => {
+      health.getRevenue.mockRejectedValue(new Error('down'));
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+    });
+
+    it('fails with the revenue error, never as unlisted, when the events table has no row either', async () => {
+      health.getRevenue.mockRejectedValue(new Error('down'));
+      health.getFoundationEvent.mockResolvedValue(null);
+      await expect(service.list(req, query)).rejects.toThrow('down');
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('refuses a past one without asking for codes', async () => {
+      health.getFoundationEvent.mockResolvedValue({ eventId: 'evt 1', eventName: 'x', isPastEvent: true });
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['not_served', 'acme-con'],
+      ['none', 'evt 1'],
+    ])('asks for codes by LFX event ID when the slug resolves as %s, storing %s as the slug', async (kind, stored) => {
+      resolver.resolveDetailed.mockResolvedValue({ kind });
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+      expect(proxy.proxyRequest).toHaveBeenCalledWith(req, expect.anything(), '/events/evt%201/company-codes', 'GET');
+
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls.at(-1)?.[5]).toMatchObject({ event_slug: stored });
+    });
+
+    it("passes on the event service's 404 when it issues no codes for the event", async () => {
+      resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' });
+      proxy.proxyRequest.mockRejectedValue(new ResourceNotFoundError('Company codes', 'evt 1'));
+
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+    });
   });
 
   describe('for an event the warehouse has no row for (#7791)', () => {
