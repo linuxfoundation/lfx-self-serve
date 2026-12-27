@@ -12,6 +12,8 @@ export interface FormationCompanyRow {
   /** Stable row key: the account id when a source record or an email-domain match gives one, otherwise the normalized name. */
   key: string;
   name: string;
+  /** True when no readable name is on file, so `name` is the email domain the company was found from. */
+  domain_only: boolean;
   found_in: FormationCompanySource[];
   /** People from this company subscribed to the project's mailing lists; 0 when none. */
   mailing_list_subscribers: number;
@@ -52,6 +54,7 @@ export type FormationCompaniesState =
 export interface FormationCompanyAccumulator {
   name: string;
   accountId: string | null;
+  domainOnly: boolean;
   sources: Set<FormationCompanySource>;
   subscribers: number;
   meetingIds: Set<string>;
@@ -70,6 +73,8 @@ export interface FormationCompanyPerson {
   email: string;
   /** True when `name` was inferred from the email domain. */
   inferred: boolean;
+  /** True when the inferred `name` is the email domain itself. */
+  domainOnly?: boolean;
   /** Set for meeting attendees. */
   meetingId?: string;
   isMember?: boolean;
@@ -79,4 +84,6 @@ export interface FormationCompanyPerson {
 export interface FormationInferredCompany {
   name: string;
   accountId: string | null;
+  /** True when neither CDP nor the account has a readable name, so `name` is the domain. */
+  domainOnly: boolean;
 }

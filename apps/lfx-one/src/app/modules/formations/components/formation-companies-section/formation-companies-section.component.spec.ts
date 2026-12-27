@@ -17,6 +17,7 @@ const row = (overrides: Partial<FormationCompanyRow> & Pick<FormationCompanyRow,
   meetings_attended: 0,
   lf_membership: 'unknown',
   membership_level: null,
+  domain_only: false,
   ...overrides,
 });
 
@@ -102,6 +103,24 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
 
     expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(1);
     expect(q('formation-companies-row-u')).not.toBeNull();
+  });
+
+  it('marks a row that has only a domain, with a focusable explanation (#7810)', async () => {
+    await render(of(respond([...ROWS, row({ key: 'd', name: 'acme-motors.example', found_in: ['email_domain'], domain_only: true })])));
+
+    const marker = q('formation-companies-domain-only-d');
+    expect(marker?.textContent).toContain('acme-motors.example');
+    expect(marker?.textContent).toContain('Company name not on file; found from email domain');
+    expect(marker?.getAttribute('tabindex')).toBe('0');
+    expect(q('formation-companies-domain-only-a')).toBeNull();
+  });
+
+  it('says under the table that LF staff are not counted, with or without companies (#7810)', async () => {
+    await render(of(respond(ROWS)));
+    expect(q('formation-companies-staff-note')?.textContent?.trim()).toBe('LF staff are not counted.');
+
+    await render(of(respond([])));
+    expect(q('formation-companies-staff-note')).not.toBeNull();
   });
 
   it('has no checkbox or editable control in the table', async () => {
