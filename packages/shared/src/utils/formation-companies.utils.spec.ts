@@ -9,7 +9,9 @@ import {
   buildFormationCompaniesCsvRows,
   countFormationCompanies,
   currentProfileEmployer,
+  isLfAccountId,
   isPlaceholderAccountId,
+  isPlaceholderCompany,
   isSfidShaped,
   normalizeAccountSfid,
   normalizeCompanyName,
@@ -58,6 +60,7 @@ const row = (overrides: Partial<FormationCompanyRow>): FormationCompanyRow => ({
   meetings_attended: 0,
   lf_membership: 'unknown',
   membership_level: null,
+  domain_only: false,
   ...overrides,
 });
 
@@ -88,6 +91,29 @@ describe('isPlaceholderAccountId', () => {
     expect(isPlaceholderAccountId('0014100001AbCdEAAZ')).toBe(false);
     expect(isPlaceholderAccountId(null)).toBe(false);
     expect(isPlaceholderAccountId('')).toBe(false);
+  });
+});
+
+describe('isPlaceholderCompany', () => {
+  it('recognizes the no-account ids and names, and nothing else', () => {
+    expect(isPlaceholderAccountId('001Kc000002Scc2IAC')).toBe(true);
+    expect(isPlaceholderCompany('Acme', '001Kc000002THcsIAG')).toBe(true);
+    expect(isPlaceholderCompany('Individual - No Account', null)).toBe(true);
+    expect(isPlaceholderCompany('individual with no account', undefined)).toBe(true);
+    expect(isPlaceholderCompany('Individual Robotics', null)).toBe(false);
+    expect(isPlaceholderCompany('Acme', '0014100001AbCdEAAZ')).toBe(false);
+    expect(isPlaceholderCompany('', null)).toBe(false);
+  });
+});
+
+describe('isLfAccountId', () => {
+  it('recognizes the LF account in both forms and nothing else', () => {
+    expect(isLfAccountId('0014100000Te2ovAAB')).toBe(true);
+    expect(isLfAccountId('0014100000te2ovaab')).toBe(true);
+    expect(isLfAccountId('0014100000Te2ov')).toBe(true);
+    expect(isLfAccountId('0014100000te2ov')).toBe(false);
+    expect(isLfAccountId('0014100001AbCdEAAZ')).toBe(false);
+    expect(isLfAccountId(null)).toBe(false);
   });
 });
 

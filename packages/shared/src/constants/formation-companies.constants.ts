@@ -25,6 +25,21 @@ export const FORMATION_COMPANIES_FILTER_ALL = 'all';
 /** The Account id v1 assigns to members with no real organization (committee-service `IsV1PlaceholderOrgSFID`). Never a real company. */
 export const FORMATION_V1_PLACEHOLDER_ACCOUNT_ID = '0014100001NrJWnAAN';
 
+/** Accounts that stand for a person with no company: the v1 placeholder and the other "no account" records. None is a company (#7810). */
+export const FORMATION_NO_COMPANY_ACCOUNT_IDS: readonly string[] = [FORMATION_V1_PLACEHOLDER_ACCOUNT_ID, '001Kc000002Scc2IAC', '001Kc000002THcsIAG'];
+
+/** The same placeholders by name, as `normalizeCompanyName` folds them, for records that carry a name and no account id (#7810). */
+export const FORMATION_NO_COMPANY_NAMES: ReadonlySet<string> = new Set(['individual no account', 'individual with no account']);
+
+/** The Linux Foundation's own account. LF staff are on formation groups, so LF is left off the companies list and its counts (#7810). */
+export const FORMATION_LF_ACCOUNT_ID = '0014100000Te2ovAAB';
+
+/** Explains a row whose only name is the email domain it was found from (#7810). */
+export const FORMATION_COMPANY_DOMAIN_ONLY_TOOLTIP = 'Company name not on file; found from email domain';
+
+/** Note under the companies table (#7810). */
+export const FORMATION_COMPANIES_STAFF_NOTE = 'LF staff are not counted.';
+
 /** Most pages of a project's past meetings one request will read; reaching it with a page still pending fails the request rather than ranking a partial list. */
 export const FORMATION_COMPANIES_MAX_MEETING_PAGES = 200;
 
