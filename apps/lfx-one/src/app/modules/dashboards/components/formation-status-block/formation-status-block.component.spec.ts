@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, input, signal } from '@angular/core';
+import { Component, input, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
@@ -45,6 +45,8 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     dateReadable?: boolean;
     dateError?: boolean;
     stage?: string;
+    contextUid?: WritableSignal<string>;
+    project?: WritableSignal<{ uid: string; slug: string; name: string; stage: string }>;
   }): Promise<void> => {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -54,7 +56,8 @@ describe('FormationStatusBlockComponent (#7083)', () => {
         {
           provide: ProjectContextService,
           useValue: {
-            activeProject: signal({ uid: 'p1', slug: 'p', name: 'Project', stage: opts.stage ?? 'Formation - Engaged' }),
+            activeContextUid: opts.contextUid ?? signal('p1'),
+            activeProject: opts.project ?? signal({ uid: 'p1', slug: 'p', name: 'Project', stage: opts.stage ?? 'Formation - Engaged' }),
             activeProjectAnnouncementDate: signal(opts.date ?? null),
             activeProjectAnnouncementDateLoading: signal(false),
             activeProjectAnnouncementDateReadable: signal(opts.dateReadable ?? false),
@@ -199,5 +202,23 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
     expect(q('formation-status-block-lead-loading')).toBeNull();
     expect(q('formation-status-block-lead')).toBeNull();
+  });
+
+  it('mounts no edit actions or companies while the project on screen is not the selected one (#7120)', async () => {
+    // Delayed response: the selection has moved to the second project, its read has not landed yet.
+    const contextUid = signal('uid-first');
+    const project = signal({ uid: 'uid-first', slug: 'first', name: 'First', stage: 'Formation - Engaged' });
+    await render({ team: true, canEdit: true, contextUid, project });
+    expect(q('formation-status-block-actions')).not.toBeNull();
+
+    contextUid.set('uid-second');
+    fixture.detectChanges();
+    expect(q('formation-status-block-actions')).toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
+
+    project.set({ uid: 'uid-second', slug: 'second', name: 'Second', stage: 'Formation - Engaged' });
+    fixture.detectChanges();
+    expect(q('formation-status-block-actions')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).not.toBeNull();
   });
 });

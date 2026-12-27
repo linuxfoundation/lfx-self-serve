@@ -21,11 +21,10 @@ describe('formation pipeline copy (#5619)', () => {
   it('names the Prospect stage "Draft" everywhere the formation team reads copy', () => {
     expect(FORMATION_PIPELINE_PROSPECT_LABEL).toBe('Draft');
     expect(FORMATION_PIPELINE_STAGE_LABELS.prospect).toBe('Draft');
-    const queueCopy = [FORMATION_QUEUE_COPY.emptySubtitle, FORMATION_QUEUE_COPY.allSubtitle, FORMATION_QUEUE_COPY.foundationSubtitle('Example Foundation')];
+    const queueCopy = [FORMATION_QUEUE_COPY.allSubtitle, FORMATION_QUEUE_COPY.foundationSubtitle('Example Foundation')];
     for (const text of [...queueCopy, ...Object.values(FORMATION_PIPELINE_COPY)]) {
       expect(text).not.toMatch(/prospect/i);
     }
-    expect(FORMATION_QUEUE_COPY.emptySubtitle).toBe('Formations between Draft and Active will appear here.');
     expect(FORMATION_QUEUE_COPY.allSubtitle).toBe('Every foundation, project, and child project between Draft and Active.');
     expect(FORMATION_QUEUE_COPY.foundationSubtitle('Example Foundation')).toBe("Example Foundation's formations between Draft and Active.");
   });

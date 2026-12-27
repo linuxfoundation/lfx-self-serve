@@ -60,7 +60,7 @@ export const FORMATION_PIPELINE_STAGE_LABELS: Record<FormationPipelineStage, str
   archived: 'Archived',
 };
 
-/** Stage tag tone; Exploratory/Engaged/On hold follow `FORMATION_SUB_STAGE_SEVERITY` on the existing queue. */
+/** Stage tag tone. */
 export const FORMATION_PIPELINE_STAGE_SEVERITY: Record<FormationPipelineStage, TagSeverity> = {
   prospect: 'secondary',
   exploratory: 'info',
@@ -106,9 +106,8 @@ export const FORMATION_PIPELINE_STAT_CAPTIONS = {
   archived: 'No longer active',
 } as const;
 
-/** Formations tab copy that names the stage range, so the Formations and Pipeline tabs both call a v2 `Prospect` "Draft" (#5619). */
+/** Formations page subtitles that name the stage range, so they and the Pipeline both call a v2 `Prospect` "Draft" (#5619). */
 export const FORMATION_QUEUE_COPY = {
-  emptySubtitle: `Formations between ${FORMATION_PIPELINE_PROSPECT_LABEL} and Active will appear here.`,
   allSubtitle: `Every foundation, project, and child project between ${FORMATION_PIPELINE_PROSPECT_LABEL} and Active.`,
   foundationSubtitle: (foundationName: string): string => `${foundationName}'s formations between ${FORMATION_PIPELINE_PROSPECT_LABEL} and Active.`,
 } as const;

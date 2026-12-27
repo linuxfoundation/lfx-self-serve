@@ -3,10 +3,8 @@
 
 import { FormationOwnerTeam } from '../enums/formation.enum';
 import { ProjectStage } from '../enums/project-stage.enum';
-import type { TagSeverity } from '../interfaces/components.interface';
 import type { FilterPillOption } from '../interfaces/dashboard-metric.interface';
 import type {
-  FormationAnnouncementTiming,
   FormationDrawerData,
   FormationItemStatusGlyph,
   FormationLinkRowActionConfig,
@@ -16,13 +14,10 @@ import type {
 } from '../interfaces/formation-checklist.interface';
 import type {
   FormationActivityAction,
-  FormationEntityType,
   FormationItemAudience,
   FormationItemAvailableAction,
   FormationItemExternalAudience,
   FormationItemStatus,
-  FormationQueueTiles,
-  FormationsQueueResponse,
   FormationSubStage,
 } from '../interfaces/formation.interface';
 import { FORMATION_PIPELINE_LIVE_STAGES, FORMATION_PIPELINE_STAGE_LABELS } from './formation-pipeline.constants';
@@ -44,27 +39,12 @@ export const FORMATION_SUB_STAGE_LABELS = {
   on_hold: 'On hold',
 } as const satisfies Record<FormationSubStage, string>;
 
-/**
- * `FormationsTableComponent`'s stage chip severities, keyed by queue sub-stage — three distinct
- * tones, rendered as dot chips: early conversations read as informational, active formation work
- * carries the brand accent, and a parked formation reads as a prompt (it is neither ready nor
- * moving). An unmapped upstream stage renders `secondary` via `getFormationQueueStageDisplay`.
- */
-export const FORMATION_SUB_STAGE_SEVERITY = {
-  exploratory: 'info',
-  engaged: 'accent',
-  on_hold: 'warn',
-} as const satisfies Record<FormationSubStage, TagSeverity>;
-
 /** Queue filter-pill order (`All` is derived, not listed) — formations already in flight only. */
 export const FORMATION_QUEUE_SUB_STAGES: FormationSubStage[] = ['exploratory', 'engaged', 'on_hold'];
 
 /**
  * The Me-lens My Formations page's stage filter pills (#2753): `All` first, then
  * {@link FORMATION_QUEUE_SUB_STAGES} in order, labelled through {@link FORMATION_SUB_STAGE_LABELS}.
- * The foundation Formations queue builds its own pills from that same stage list and label map
- * (`formations-table.component.ts`'s `initStatusTabOptions`) so it can append the server-side
- * counts — the shared pair underneath is what still lands a new sub-stage on both surfaces at once.
  */
 export const FORMATION_STAGE_TAB_OPTIONS: FilterPillOption[] = [
   { id: 'all', label: 'All' },
@@ -107,7 +87,7 @@ export const FORMATION_OPEN_GATE_CEL_FILTER = 'data.gate == true && data.status 
 
 /**
  * `FormationItemDrawerComponent`'s sentinel for "closed" or "not yet loaded" — a factory, not a
- * shared object, for the same reason as `createEmptyFormationsQueueResponse`: `history` backs both
+ * shared object, so each consumer gets its own instance: `history` backs both
  * a `toSignal` `initialValue` and a `catchError` fallback, which would otherwise alias one mutable
  * array across every call site.
  */
@@ -154,29 +134,6 @@ export const FORMATION_LINK_ROW_ACTIONS = {
   link: { testidPrefix: 'formation-checklist-row-link' },
   status_only: { testidPrefix: 'formation-checklist-row-status-only' },
 } as const satisfies Record<'link' | 'status_only', FormationLinkRowActionConfig>;
-
-/** `FormationsQueueComponent`'s zeroed tile counts — the `catchError`/pre-fetch fallback for `FormationQueueTiles`. */
-export const FORMATION_EMPTY_QUEUE_TILES = {
-  exploratory: 0,
-  engaged: 0,
-  on_hold: 0,
-  total: 0,
-  foundations: 0,
-  projects: 0,
-  unmapped: 0,
-  ready: 0,
-  blocked: 0,
-  blocked_items: 0,
-} as const satisfies FormationQueueTiles;
-
-/**
- * `FormationsQueueComponent`'s sentinel for "not yet loaded" or a failed fetch — a factory, not a
- * shared object, so its `toSignal` `initialValue` use and its `catchError` fallback use each get
- * their own `tiles`/`rows`, never one singleton two call sites could mutate through each other.
- */
-export function createEmptyFormationsQueueResponse(): FormationsQueueResponse {
-  return { tiles: { ...FORMATION_EMPTY_QUEUE_TILES }, rows: [] };
-}
 
 /** `FormationChecklistRowComponent`'s status chip labels, mirroring `POLL_STATUS_LABELS`'s pattern. */
 export const FORMATION_ITEM_STATUS_LABELS = {
@@ -317,7 +274,7 @@ export const FORMATION_PROGRESS_RING_SIZE_CLASSES = {
 export const FORMATION_ACTIVITY_RELATIVE_TIME_WINDOW_MS = 7 * 86_400_000;
 
 /**
- * `FormationsTableComponent`'s progress-bar segment order (`buildFormationProgressSegments`) as a
+ * The progress-bar segment order (`buildFormationProgressSegments`) as a
  * rank per status — resolved work first, open work last, so the bar reads left to right as "how
  * far along". A rank map rather than an ordered array so it is exhaustiveness-checked like its
  * siblings: a status added to {@link FormationItemStatus} fails the build here instead of silently
@@ -331,38 +288,6 @@ export const FORMATION_PROGRESS_SEGMENT_RANK = {
   skipped: 3,
   not_started: 4,
 } as const satisfies Record<FormationItemStatus, number>;
-
-/**
- * `FormationsTableComponent`'s countdown-line colour per {@link FormationAnnouncementTiming}. A
- * passed or same-day date is a prompt (amber); an upcoming one is plain; `needed` is amber for the
- * reason that timing exists — the missing date is now all that stands between the formation and
- * Active. Assembled outside the app's Tailwind `content` globs, so it is spread into the safelist.
- */
-export const FORMATION_ANNOUNCEMENT_TIMING_CLASS = {
-  past: 'text-amber-600',
-  today: 'text-amber-600',
-  upcoming: 'text-gray-500',
-  unset: 'text-gray-400',
-  needed: 'text-amber-600',
-} as const satisfies Record<FormationAnnouncementTiming, string>;
-
-/** The Announcement cell's second line for a `needed` timing (see {@link FormationAnnouncementTiming}). */
-export const FORMATION_ANNOUNCEMENT_NEEDED_LABEL = 'Needed to activate';
-
-/**
- * `FormationsTableComponent`'s rows per page before the paginator appears, and the sizes it offers.
- * Every row is already on the client (the BFF materialises the whole queue), and a foundation's
- * queue can run past a hundred rows (GH-2699), so paging is a rendering courtesy, not a fetch size.
- */
-export const FORMATION_QUEUE_PAGE_SIZE = 25;
-export const FORMATION_QUEUE_PAGE_SIZE_OPTIONS: number[] = [FORMATION_QUEUE_PAGE_SIZE, 50, 100];
-
-/** The queue name cell's sub-line per derived {@link FormationEntityType} (`deriveFormationEntityType`) — the same taxonomy the "N foundations · N projects" tile counts. */
-export const FORMATION_ENTITY_TYPE_LABELS = {
-  foundation: 'Foundation',
-  project: 'Project',
-  child_project: 'Child project',
-} as const satisfies Record<FormationEntityType, string>;
 
 /**
  * Every action the deployed `lfx-v2-formation-service` publishes across every status (GH-2576,

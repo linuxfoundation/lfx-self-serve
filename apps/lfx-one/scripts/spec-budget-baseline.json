@@ -209,9 +209,6 @@
     "src/app/modules/formations/components/formations-pipeline/formations-pipeline.component.spec.ts": {
       "msPerTest": 308
     },
-    "src/app/modules/formations/components/formations-table/formations-table.component.spec.ts": {
-      "msPerTest": 161
-    },
     "src/app/modules/formations/components/project-application-form/project-application-form.component.spec.ts": {
       "msPerTest": 191
     },

@@ -1,16 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { ButtonSeverity, TagSeverity } from './components.interface';
+import type { ButtonSeverity } from './components.interface';
 import type { Project } from './project.interface';
-import type {
-  FormationActivity,
-  FormationItem,
-  FormationItemStatus,
-  FormationQueueRow,
-  FormationSubStage,
-  FormationTemplateSection,
-} from './formation.interface';
+import type { FormationActivity, FormationItem, FormationItemStatus, FormationTemplateSection } from './formation.interface';
 
 /**
  * A per-entry segment bar and status tally — everything `deriveFormationReadinessSummary`
@@ -62,21 +55,6 @@ export interface FormationItemDetail {
   history: FormationActivity[];
   history_state: FormationActivityHistoryState;
 }
-
-/** `FormationsTableComponent`'s emitted filter state — also the shape `FormationService.getFormationsQueue` accepts. */
-export interface FormationsQueueFilterState {
-  subStage: FormationSubStage | undefined;
-  search: string;
-}
-
-/**
- * Where a formation's announcement date sits relative to today, for the queue's countdown line
- * (`getFormationAnnouncementTiming`). `unset` covers both a missing date and one that fails to
- * parse. `needed` is `unset` while `gates_cleared` is true: every gating item is done, so the
- * missing date is now the only thing between the formation and Active (upstream's `is_activating`
- * requires one) — the one "unset" that deserves a prompt rather than a muted dash.
- */
-export type FormationAnnouncementTiming = 'past' | 'today' | 'upcoming' | 'unset' | 'needed';
 
 /**
  * One proportional segment of the queue's per-row progress bar (`buildFormationProgressSegments`)
@@ -170,28 +148,6 @@ export interface FormationItemDrawerFormValue {
   notes: string | null;
   ownerUsername: string | null;
   dueDate: Date | null;
-}
-
-/**
- * `FormationsTableComponent`'s render row — {@link FormationQueueRow} plus the pre-resolved stage chip, entity-type sub-line and
- * announcement strings, so the `#body` template (where PrimeNG types the row context `any`) does a plain property read instead of a
- * method call that re-executes on every change-detection pass. {@link entityTypeLabel} is derived live from `is_foundation`/`parent_uid`
- * via `deriveFormationEntityType`. Since #7028 the row carries no checklist progress or blocking fields.
- */
-export interface FormationTableRow extends FormationQueueRow {
-  stageLabel: string;
-  stageSeverity: TagSeverity;
-  /** `FORMATION_ENTITY_TYPE_LABELS[deriveFormationEntityType(row)]` — "Foundation" / "Project" / "Child project", the name cell's sub-line. */
-  entityTypeLabel: string;
-  /** `formatAnnouncementDateLabel(announcement_date)` — e.g. "Jul 14, 2026", or "Not set". */
-  announcementLabel: string;
-  /** The date line's text-colour class — muted for a plain `unset`, so an absent date reads as absence rather than as data. */
-  announcementLabelClass: string;
-  announcementTiming: FormationAnnouncementTiming;
-  /** The Announcement cell's second line: `formatFormationAnnouncementCountdown` ("182 days ago" / "Today" / "In 42 days"), or `null` for a plain `unset`. */
-  announcementDetail: string | null;
-  /** `FORMATION_ANNOUNCEMENT_TIMING_CLASS[announcementTiming]` — the second line's text-colour class. */
-  announcementDetailClass: string;
 }
 
 /**
