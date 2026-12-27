@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { FORMATION_V1_PLACEHOLDER_ACCOUNT_ID } from '../constants/formation-companies.constants';
+import { FORMATION_LF_ACCOUNT_ID, FORMATION_NO_COMPANY_ACCOUNT_IDS, FORMATION_NO_COMPANY_NAMES } from '../constants/formation-companies.constants';
 import type { FormationCompaniesCounts, FormationCompanyRow, FormationCompanySource } from '../interfaces/formation-companies.interface';
 
 /** Legal-form suffixes dropped from the end of a company name before comparing. A fixed list: anything fuzzier is a guess. */
@@ -115,14 +115,29 @@ export function buildFormationCompaniesCsvRows(
   ];
 }
 
+/** A 15-character Salesforce id is case-sensitive (as in committee-service); its 18-character form is not. */
+function isSameAccount(value: string, accountId: string): boolean {
+  if (value.length === 15) {
+    return value === accountId.slice(0, 15);
+  }
+  return value.toLowerCase() === accountId.toLowerCase();
+}
+
+/** Whether an account id is The Linux Foundation's own (#7810). */
+export function isLfAccountId(id: string | null | undefined): boolean {
+  return isSameAccount((id ?? '').trim(), FORMATION_LF_ACCOUNT_ID);
+}
+
 /**
- * Whether an account id is the v1 placeholder, in its 18-character form (case-insensitive) or its 15-character form
- * (case-sensitive, as in committee-service). A placeholder never identifies a company, so such a record is treated as name-only.
+ * Whether an account id is a "no account" placeholder (see `FORMATION_NO_COMPANY_ACCOUNT_IDS`), in either form. A placeholder
+ * never identifies a company.
  */
 export function isPlaceholderAccountId(id: string | null | undefined): boolean {
   const value = (id ?? '').trim();
-  if (value.length === 15) {
-    return value === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.slice(0, 15);
-  }
-  return value.toLowerCase() === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.toLowerCase();
+  return FORMATION_NO_COMPANY_ACCOUNT_IDS.some((placeholder) => isSameAccount(value, placeholder));
+}
+
+/** Whether a record's company is a placeholder for having none, by its account id or by its name (#7810). */
+export function isPlaceholderCompany(name: string | null | undefined, accountId: string | null | undefined): boolean {
+  return isPlaceholderAccountId(accountId) || FORMATION_NO_COMPANY_NAMES.has(normalizeCompanyName(name));
 }

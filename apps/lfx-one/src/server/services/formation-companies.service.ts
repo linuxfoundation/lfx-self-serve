@@ -10,15 +10,19 @@ import {
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES,
   FORMATION_COMPANY_SOURCES,
+  FORMATION_LF_ACCOUNT_ID,
   FORMATION_TEAM_REQUIRED_CODE,
+  LF_STAFF_EMAIL_DOMAIN,
 } from '@lfx-one/shared/constants';
 import type {
+  CdpOrganization,
   FormationCompaniesResponse,
   FormationCompanyAccumulator,
   FormationCompanyPerson,
   FormationCompanyRow,
   FormationInferredCompany,
   GroupsIOMailingList,
+  OrgLensAccountContextResponse,
   PastMeeting,
   ProjectSettings,
   QueryServiceResponse,
@@ -26,11 +30,14 @@ import type {
 import {
   countFormationCompanies,
   emailDomain,
+  isLfAccountId,
   isPersonalEmailDomain,
   isPlaceholderAccountId,
+  isPlaceholderCompany,
   isSfidShaped,
   normalizeAccountSfid,
   normalizeCompanyName,
+  normalizeDomain,
   registrableDomain,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
@@ -53,7 +60,10 @@ import { OrganizationService } from './organization.service';
  * and its mailing lists. Names and counts only: no person, email or contact is returned or logged.
  *
  * A person with no company on any record is counted under the company their email domain belongs to (#7794), for display
- * only: nothing is written back.
+ * only: nothing is written back. A "no account" placeholder counts as no company (#7810).
+ *
+ * The Linux Foundation is left off (#7810): its account and its staff's addresses are kept out of the rows and counts. A record
+ * that only names it is recognised by the account's own name, so it can still show when that read fails.
  *
  * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
  * email-domain match, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
@@ -89,17 +99,28 @@ export class FormationCompaniesService {
       this.collectMailingListPeople(req, projectUid, markers.mailingListUid),
       meetingPromise,
     ]);
-    const people = await this.assignCompanies(req, [...committeePeople, ...listPeople, ...meetingResult.attendees]);
+    const found = [...committeePeople, ...listPeople, ...meetingResult.attendees];
+    // Before assignment, so LF people are never looked up: LF staff addresses, and anyone on an LF record that names no company.
+    const lfEmails = new Set(found.filter((person) => person.accountId === FORMATION_LF_ACCOUNT_ID && person.email).map((person) => person.email));
+    const people = await this.assignCompanies(
+      req,
+      found.filter(
+        (person) => !this.isLfStaffAddress(person.email) && (!!person.name || (person.accountId !== FORMATION_LF_ACCOUNT_ID && !lfEmails.has(person.email)))
+      )
+    );
 
     const keyOf = this.buildKeyResolver(people);
     const rows = new Map<string, FormationCompanyAccumulator>();
-    const rowFor = (name: string, accountId: string | null): FormationCompanyAccumulator => {
+    const rowFor = (person: FormationCompanyPerson, accountId: string | null): FormationCompanyAccumulator => {
+      const { name } = person;
       const key = keyOf.keyFor(name, accountId);
       let row = rows.get(key);
       if (!row) {
         row = {
           name: name.trim(),
           accountId: key.startsWith('account:') ? key.slice('account:'.length) : null,
+          // People are read recorded first and domain-only last, so the one that creates the row also names it.
+          domainOnly: !!person.domainOnly,
           sources: new Set(),
           subscribers: 0,
           meetingIds: new Set(),
@@ -116,13 +137,13 @@ export class FormationCompaniesService {
     const subscribers = new Map<FormationCompanyAccumulator, Set<string>>();
     // Recorded before inferred, and account-backed records first, so a row is named by its own record rather than by a mention.
     const rank = (person: FormationCompanyPerson): number => {
-      if (person.inferred) return 2;
+      if (person.inferred) return person.domainOnly ? 3 : 2;
       return person.accountId ? 0 : 1;
     };
     for (const person of [...people].sort((a, b) => rank(a) - rank(b))) {
       // When records already key this name to other accounts, an inferred company joins them by name rather than adding its own.
       const recordedAccounts = person.inferred ? keyOf.recordedAccounts(person.name) : undefined;
-      const row = rowFor(person.name, recordedAccounts && !recordedAccounts.has(person.accountId ?? '') ? null : person.accountId);
+      const row = rowFor(person, recordedAccounts && !recordedAccounts.has(person.accountId ?? '') ? null : person.accountId);
       row.sources.add(person.source);
       row.recorded ||= !person.inferred;
       if (person.source === 'mailing_list') {
@@ -145,12 +166,21 @@ export class FormationCompaniesService {
       if (!row.recorded) row.sources.add('email_domain');
     }
 
-    const membership = await this.resolveMembership(
-      req,
-      Array.from(rows.values())
-        .map((row) => row.accountId)
-        .filter((id): id is string => !!id)
-    );
+    rows.delete(`account:${FORMATION_LF_ACCOUNT_ID}`);
+    const accountIds = Array.from(rows.values())
+      .map((row) => row.accountId)
+      .filter((id): id is string => !!id);
+    // A name-only mention of LF has no account id, so the LF account's own name is read to recognise it: its own read, so a
+    // failure there cannot blank the other companies' membership.
+    const hasNameOnlyRow = Array.from(rows.values()).some((row) => !row.accountId);
+    const [membership, lfAccount] = await Promise.all([
+      this.resolveMembership(req, accountIds),
+      this.resolveMembership(req, hasNameOnlyRow ? [FORMATION_LF_ACCOUNT_ID] : []),
+    ]);
+    const lfName = lfAccount.get(FORMATION_LF_ACCOUNT_ID)?.name;
+    if (lfName) {
+      rows.delete(`name:${normalizeCompanyName(lfName)}`);
+    }
 
     const result: FormationCompanyRow[] = Array.from(rows.entries())
       .map(([key, row]) => {
@@ -159,6 +189,7 @@ export class FormationCompaniesService {
         return {
           key,
           name: row.name,
+          domain_only: row.domainOnly,
           found_in: FORMATION_COMPANY_SOURCES.filter((source) => row.sources.has(source)),
           mailing_list_subscribers: row.subscribers,
           meetings_attended: row.meetingIds.size,
@@ -297,8 +328,9 @@ export class FormationCompaniesService {
       }
       try {
         const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
-        if (organization?.name?.trim()) {
-          result.set(domain, { name: organization.name.trim(), accountId: await this.findAccountId(req, organization.id) });
+        const company = organization ? await this.toInferredCompany(req, domain, organization) : null;
+        if (company) {
+          result.set(domain, company);
         }
       } catch {
         // The error can quote the upstream response, so only the count is logged.
@@ -315,22 +347,35 @@ export class FormationCompaniesService {
     return result;
   }
 
+  /**
+   * Names the company behind a domain (#7810): CDP's name, else the account's, else the domain itself, marked domain-only.
+   * Null for a "no account" placeholder, which is not a company, and for LF's account: dropped here, before the row keys
+   * could move its people onto a same-named record of another account.
+   */
+  private async toInferredCompany(req: Request, domain: string, organization: CdpOrganization): Promise<FormationInferredCompany | null> {
+    const account = await this.findAccount(req, organization.id);
+    const cdpName = organization.name?.trim() ?? '';
+    if (isPlaceholderCompany(cdpName, account?.accountId) || isLfAccountId(account?.accountId)) {
+      return null;
+    }
+    const domains = [domain, normalizeDomain(organization.domain)];
+    const readable = [cdpName, account?.accountName?.trim() ?? ''].find(
+      (name) => !!name && !isPlaceholderCompany(name, null) && !domains.includes(normalizeDomain(name) ?? name)
+    );
+    return { name: readable ?? domain, accountId: this.toAccountId(account?.accountId), domainOnly: !readable };
+  }
+
   /** The account behind a CDP company, when the warehouse lists one; a miss or a failed read leaves the company name-only. */
-  private async findAccountId(req: Request, cdpOrgId: string): Promise<string | null> {
+  private async findAccount(req: Request, cdpOrgId: string): Promise<OrgLensAccountContextResponse | null> {
     try {
       // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
-      const context = await withLookupDeadline(
-        this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS),
-        CDP_LOOKUP_TIMEOUT_MS,
-        {
-          subject: 'Account lookup',
-          timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
-          failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
-          operation: 'get_formation_companies',
-          service: 'formation_companies',
-        }
-      );
-      return this.toAccountId(context?.accountId);
+      return await withLookupDeadline(this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS), CDP_LOOKUP_TIMEOUT_MS, {
+        subject: 'Account lookup',
+        timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
+        failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
+        operation: 'get_formation_companies',
+        service: 'formation_companies',
+      });
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });
       return null;
@@ -387,7 +432,7 @@ export class FormationCompaniesService {
     );
     return perCommittee.flat().map((member) => {
       const name = member.organization?.name?.trim() ?? '';
-      return this.toPerson('committee', name, member.email, name ? this.toAccountId(member.organization?.id) : null);
+      return this.toPerson('committee', name, member.email, member.organization?.id);
     });
   }
 
@@ -395,17 +440,33 @@ export class FormationCompaniesService {
     source: FormationCompanyPerson['source'],
     name: string | null | undefined,
     email: string | null | undefined,
-    accountId: string | null = null
+    organizationId?: string | null
   ): FormationCompanyPerson {
-    return { source, name: name?.trim() ?? '', accountId, email: email?.trim().toLowerCase() ?? '', inferred: false };
+    const trimmed = name?.trim() ?? '';
+    const company = isPlaceholderCompany(trimmed, organizationId) ? '' : trimmed;
+    return {
+      source,
+      name: company,
+      // Kept for an unnamed LF record, so its person is still known to be LF's.
+      accountId: company || isLfAccountId(organizationId) ? this.toAccountId(organizationId) : null,
+      email: email?.trim().toLowerCase() ?? '',
+      inferred: false,
+    };
   }
 
-  /** An account id usable as a company key: SFID-shaped, not the v1 placeholder, in its 18-character form. Anything else is name-only. */
+  /** Whether the address is on LF's own domain or a subdomain of it. */
+  private isLfStaffAddress(email: string): boolean {
+    const domain = emailDomain(email);
+    return !!domain && registrableDomain(domain) === LF_STAFF_EMAIL_DOMAIN;
+  }
+
+  /** An account id usable as a company key: SFID-shaped, not a "no account" placeholder, in its 18-character form. Anything else is name-only. */
   private toAccountId(id: string | null | undefined): string | null {
     if (!id || !isSfidShaped(id) || isPlaceholderAccountId(id)) {
       return null;
     }
-    return normalizeAccountSfid(id);
+    // One spelling for LF's account, so it is recognised wherever rows are keyed by it.
+    return isLfAccountId(id) ? FORMATION_LF_ACCOUNT_ID : normalizeAccountSfid(id);
   }
 
   /** Every confirmed subscriber on the project's mailing lists (or only its marked formation list). */
@@ -469,12 +530,11 @@ export class FormationCompaniesService {
       const participants = await this.meetingService.getPastMeetingParticipants(req, meetingId, true);
       return participants
         .filter((participant) => participant.is_attended)
-        .map((participant) => ({
-          ...this.toPerson('meetings', participant.org_name, participant.email),
-          meetingId,
+        .map((participant) => {
+          const person = this.toPerson('meetings', participant.org_name, participant.email);
           // The flag describes the recorded company, so it says nothing about one inferred from the domain.
-          isMember: !!participant.org_name?.trim() && participant.org_is_member === true,
-        }));
+          return { ...person, meetingId, isMember: !!person.name && participant.org_is_member === true };
+        });
     });
 
     return { windowSize: recent.length, attendees: perMeeting.flat() };
@@ -484,15 +544,19 @@ export class FormationCompaniesService {
    * LF membership per account id, through the account-keyed Org Lens read. A failed read leaves every account unknown
    * rather than failing the list; a missing account is never read as "not a member".
    */
-  private async resolveMembership(req: Request, accountIds: string[]): Promise<Map<string, { isMember: boolean; level: string | null }>> {
-    const result = new Map<string, { isMember: boolean; level: string | null }>();
+  private async resolveMembership(req: Request, accountIds: string[]): Promise<Map<string, { name: string; isMember: boolean; level: string | null }>> {
+    const result = new Map<string, { name: string; isMember: boolean; level: string | null }>();
     if (accountIds.length === 0) {
       return result;
     }
     try {
       const contexts = await this.organizationService.getOrgLensAccountContext(Array.from(new Set(accountIds)));
       for (const context of contexts) {
-        result.set(context.accountId, { isMember: context.isMember === true, level: context.membershipTierDisplayName ?? null });
+        result.set(context.accountId, {
+          name: context.accountName ?? '',
+          isMember: context.isMember === true,
+          level: context.membershipTierDisplayName ?? null,
+        });
       }
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Membership lookup failed; membership left unknown', {
