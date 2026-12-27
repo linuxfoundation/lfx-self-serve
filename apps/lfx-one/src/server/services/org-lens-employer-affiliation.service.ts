@@ -129,8 +129,8 @@ export class OrgLensEmployerAffiliationService {
    * `could-not-load` with its Retry — an outage, which this is, must not arrive wearing a
    * successful unknown.
    */
-  public async getEmployerAffiliation(req: Request, lfid: string): Promise<OrgLensEmployerAffiliation> {
-    return withLookupDeadline(this.resolveEmployerAffiliation(req, lfid), ORG_AFFILIATION_LOOKUP_TIMEOUT_MS, {
+  public async getEmployerAffiliation(req: Request, lfid: string, { membership = true }: { membership?: boolean } = {}): Promise<OrgLensEmployerAffiliation> {
+    return withLookupDeadline(this.resolveEmployerAffiliation(req, lfid, membership), ORG_AFFILIATION_LOOKUP_TIMEOUT_MS, {
       subject: 'Employer affiliation lookup',
       operation: 'get_employer_affiliation',
       service: 'org_lens_employer_affiliation_service',
@@ -139,7 +139,7 @@ export class OrgLensEmployerAffiliationService {
     });
   }
 
-  private async resolveEmployerAffiliation(req: Request, lfid: string): Promise<OrgLensEmployerAffiliation> {
+  private async resolveEmployerAffiliation(req: Request, lfid: string, withMembership: boolean): Promise<OrgLensEmployerAffiliation> {
     // The deadline above only stops *waiting*; it cannot stop work already under way. Carry the
     // budget down so the parts that have not started yet can see it has gone.
     const startedAt = Date.now();
@@ -150,6 +150,10 @@ export class OrgLensEmployerAffiliationService {
 
     if (employerNames.length === 0) {
       return { employerName: null, membership: 'unresolved' };
+    }
+    // A caller that only needs the name is spared the warehouse read, which cannot prune.
+    if (!withMembership) {
+      return { employerName: employerNames[0], membership: 'unresolved' };
     }
 
     // A name with no Latin characters reduces to an empty key, which would match any account whose

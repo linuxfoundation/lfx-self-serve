@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_WORKSPACE_EVENT_ID_PATTERN, EVENT_WORKSPACE_FLAG, HEALTH_METRICS_PROJECT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import {
+  EVENT_COMPANY_CODES_FLAG,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
+  EVENT_WORKSPACE_FLAG,
+  HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -42,7 +47,9 @@ export class EventWorkspaceController {
         throw ServiceValidationError.forField('eventId', 'Invalid eventId format', { operation });
       }
 
-      const workspace = await this.eventWorkspaceService.getWorkspace(req, { foundationSlug, eventId });
+      // Event-service-only events are listed behind the company codes flag, so their workspace opens behind it too.
+      const servedOnly = await this.flags.isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false);
+      const workspace = await this.eventWorkspaceService.getWorkspace(req, { foundationSlug, eventId }, { servedOnly });
 
       logger.success(req, operation, startTime, {
         foundation_slug: foundationSlug,

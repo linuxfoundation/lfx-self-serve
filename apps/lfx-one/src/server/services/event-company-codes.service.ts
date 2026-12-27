@@ -17,6 +17,7 @@ import type {
   EventServiceCompanyCodeCreateRequest,
   EventServiceCompanyCodeList,
   EventWorkspaceQuery,
+  HealthMetricsEventsRevenueEvent,
 } from '@lfx-one/shared/interfaces';
 import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { eventServiceToday, toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
@@ -39,7 +40,7 @@ export class EventCompanyCodesService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
     private readonly resolver: Pick<EventUidResolver, 'resolveDetailed' | 'servesEventUid'> = new EventUidResolver(),
-    private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue'> = new HealthMetricsEventsService(),
+    private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue' | 'getFoundationEvent'> = new HealthMetricsEventsService(),
     private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance(),
     private readonly events: Pick<EventServiceEventsService, 'details' | 'find'> = new EventServiceEventsService()
   ) {}
@@ -95,15 +96,15 @@ export class EventCompanyCodesService {
   }
 
   /**
-   * The server's own record of the event: in the path foundation's event list (the check the workspace makes), still
-   * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
-   * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
-   * for is the exception, see {@link unlistedEvent}.
+   * The server's own record of the event: the path foundation's (the check the workspace makes), still
+   * ahead, with a page slug. Event pages reuse a slug from one year to the next, so a past event is refused, and so is a
+   * slug that another event still ahead also has, or that the event service resolves to another event. The service also
+   * issues codes for events native registration does not serve, so whether it has any is the codes call's answer. An
+   * event the warehouse has no row for is the exception, see {@link unlistedEvent}.
    */
   private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
-    const { foundationSlug, eventId } = query;
-    const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
-    const event = revenue.events.find((candidate) => candidate.eventId === eventId);
+    const { eventId } = query;
+    const event = await this.foundationEvent(req, query);
     if (!event) {
       return this.unlistedEvent(req, query, strict);
     }
@@ -122,14 +123,34 @@ export class EventCompanyCodesService {
       throw this.notFound(req, eventId, 'page slug shared with another event still ahead');
     }
     const resolution = await this.resolver.resolveDetailed(req, slug);
-    if (resolution.kind !== 'found') {
-      throw this.notFound(req, eventId, 'not served by the event service');
-    }
     // The service keys events by LFX event ID. A slug alias can still name an earlier edition, whose codes these are not.
-    if (resolution.value.eventUid !== eventId) {
+    if (resolution.kind === 'found' && resolution.value.eventUid !== eventId) {
       throw this.notFound(req, eventId, 'page slug resolves to another event');
     }
-    return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+    // The company's register link is built from the stored slug. One nothing resolves (a reused one included) cannot open
+    // this event, so the ID is stored, which gets no link.
+    return { eventUid: eventId, slug: resolution.kind === 'none' ? eventId : slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+  }
+
+  /**
+   * The path foundation's event: Health Metrics' record, else its row in the events table (#7809). As in the workspace, a
+   * failed Health Metrics read is thrown only when the events table has no row either.
+   */
+  private async foundationEvent(req: Request, query: EventWorkspaceQuery): Promise<HealthMetricsEventsRevenueEvent | null> {
+    let revenueError: unknown;
+
+    try {
+      const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug: query.foundationSlug });
+      const listed = revenue.events.find((candidate) => candidate.eventId === query.eventId);
+      if (listed) return listed;
+    } catch (error) {
+      revenueError = error;
+      logger.warning(req, EVENT_COMPANY_CODES_OPERATION, 'The revenue read failed; trying the events table', { event_id: query.eventId, err: error });
+    }
+
+    const row = await this.healthMetrics.getFoundationEvent(req, query);
+    if (!row && revenueError) throw revenueError;
+    return row;
   }
 
   /**

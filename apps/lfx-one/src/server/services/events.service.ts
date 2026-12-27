@@ -648,7 +648,7 @@ export class EventsService {
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
     const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
     // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
-    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // query, so page size and total stay right. The warehouse row is the one that can have Health Metrics data, so the Gatewaze row
     // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
     // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
     // event differently. A Gatewaze row with no twin stays.
