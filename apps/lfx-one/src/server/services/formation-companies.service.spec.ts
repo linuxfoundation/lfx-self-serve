@@ -582,6 +582,38 @@ describe('FormationCompaniesService', () => {
       expect(counts.companies).toBe(0);
     });
 
+    it('counts nobody from a Linux Foundation domain, even when another account is recorded under the same name', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'LF Alias', id: ACCT_1 } }],
+        listMembers: [{ email: 'a@lf-alias.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ email: 'b@lf-alias.example', is_attended: true }] },
+        domains: { 'lf-alias.example': { id: 'cdp-lf', name: 'LF Alias' } },
+        cdpAccounts: { 'cdp-lf': FORMATION_LF_ACCOUNT_ID },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 0, meetings_attended: 0 })]);
+    });
+
+    it('recognises the Linux Foundation account whatever the casing of an 18-character id', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'LF Alias', id: FORMATION_LF_ACCOUNT_ID.toLowerCase() } }] });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+    });
+
+    it('does not infer a company for a person on a Linux Foundation record that has no name', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: '', id: FORMATION_LF_ACCOUNT_ID }, email: 'a@acme-motors.example' }],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: { 'acme-motors.example': { id: 'cdp-acme', name: 'Acme Motors' } },
+      });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['the v1 placeholder account', { name: 'Individual - No Account', id: '0014100001NrJWnAAN' }],
       ['another no-account record', { name: 'Individual', id: '001Kc000002THcsIAG' }],

@@ -7,6 +7,7 @@ import type { FormationCompanyRow } from '../interfaces/formation-companies.inte
 import {
   buildFormationCompaniesCsvRows,
   countFormationCompanies,
+  isLfAccountId,
   isPlaceholderAccountId,
   isPlaceholderCompany,
   isSfidShaped,
@@ -100,6 +101,17 @@ describe('isPlaceholderCompany', () => {
     expect(isPlaceholderCompany('Individual Robotics', null)).toBe(false);
     expect(isPlaceholderCompany('Acme', '0014100001AbCdEAAZ')).toBe(false);
     expect(isPlaceholderCompany('', null)).toBe(false);
+  });
+});
+
+describe('isLfAccountId', () => {
+  it('recognizes the LF account in both forms and nothing else', () => {
+    expect(isLfAccountId('0014100000Te2ovAAB')).toBe(true);
+    expect(isLfAccountId('0014100000te2ovaab')).toBe(true);
+    expect(isLfAccountId('0014100000Te2ov')).toBe(true);
+    expect(isLfAccountId('0014100000te2ov')).toBe(false);
+    expect(isLfAccountId('0014100001AbCdEAAZ')).toBe(false);
+    expect(isLfAccountId(null)).toBe(false);
   });
 });
 

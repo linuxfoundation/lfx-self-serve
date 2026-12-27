@@ -30,6 +30,7 @@ import type {
 import {
   countFormationCompanies,
   emailDomain,
+  isLfAccountId,
   isPersonalEmailDomain,
   isPlaceholderAccountId,
   isPlaceholderCompany,
@@ -99,10 +100,13 @@ export class FormationCompaniesService {
       meetingPromise,
     ]);
     const found = [...committeePeople, ...listPeople, ...meetingResult.attendees];
-    // Before assignment, so an LF staff address is never looked up.
+    // Before assignment, so LF people are never looked up: LF staff addresses, and anyone on an LF record that names no company.
+    const lfEmails = new Set(found.filter((person) => person.accountId === FORMATION_LF_ACCOUNT_ID && person.email).map((person) => person.email));
     const people = await this.assignCompanies(
       req,
-      found.filter((person) => !this.isLfStaffAddress(person.email))
+      found.filter(
+        (person) => !this.isLfStaffAddress(person.email) && (!!person.name || (person.accountId !== FORMATION_LF_ACCOUNT_ID && !lfEmails.has(person.email)))
+      )
     );
 
     const keyOf = this.buildKeyResolver(people);
@@ -345,12 +349,13 @@ export class FormationCompaniesService {
 
   /**
    * Names the company behind a domain (#7810): CDP's name, else the account's, else the domain itself, marked domain-only.
-   * Null for a "no account" placeholder, which is not a company.
+   * Null for a "no account" placeholder, which is not a company, and for LF's account: dropped here, before the row keys
+   * could move its people onto a same-named record of another account.
    */
   private async toInferredCompany(req: Request, domain: string, organization: CdpOrganization): Promise<FormationInferredCompany | null> {
     const account = await this.findAccount(req, organization.id);
     const cdpName = organization.name?.trim() ?? '';
-    if (isPlaceholderCompany(cdpName, account?.accountId)) {
+    if (isPlaceholderCompany(cdpName, account?.accountId) || isLfAccountId(account?.accountId)) {
       return null;
     }
     const domains = [domain, normalizeDomain(organization.domain)];
@@ -442,7 +447,8 @@ export class FormationCompaniesService {
     return {
       source,
       name: company,
-      accountId: company ? this.toAccountId(organizationId) : null,
+      // Kept for an unnamed LF record, so its person is still known to be LF's.
+      accountId: company || isLfAccountId(organizationId) ? this.toAccountId(organizationId) : null,
       email: email?.trim().toLowerCase() ?? '',
       inferred: false,
     };
@@ -459,7 +465,8 @@ export class FormationCompaniesService {
     if (!id || !isSfidShaped(id) || isPlaceholderAccountId(id)) {
       return null;
     }
-    return normalizeAccountSfid(id);
+    // One spelling for LF's account, so it is recognised wherever rows are keyed by it.
+    return isLfAccountId(id) ? FORMATION_LF_ACCOUNT_ID : normalizeAccountSfid(id);
   }
 
   /** Every confirmed subscriber on the project's mailing lists (or only its marked formation list). */
