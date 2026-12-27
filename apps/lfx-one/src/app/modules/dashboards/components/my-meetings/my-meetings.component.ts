@@ -31,6 +31,8 @@ export class MyMeetingsComponent {
   public readonly projectScoped = input(false);
 
   protected readonly activeLens = computed(() => (this.projectScoped() ? 'project' : this.lensService.activeLens()));
+  /** `/meetings` follows the viewer's own lens, so a project scoped section offers it only on the project lens; empty hides the link. */
+  protected readonly viewAllLink = computed(() => (this.projectScoped() && this.lensService.activeLens() !== 'project' ? '' : '/meetings'));
   protected readonly upcomingLoading = signal(true);
   protected readonly pastLoading = signal(true);
 

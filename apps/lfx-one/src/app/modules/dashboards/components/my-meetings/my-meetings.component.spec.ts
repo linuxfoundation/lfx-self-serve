@@ -281,4 +281,19 @@ describe('MyMeetingsComponent', () => {
     expect(getUserMeetings).not.toHaveBeenCalled();
     expect(testId('dashboard-next-meeting-empty')?.textContent).toContain('No upcoming meetings found.');
   });
+
+  // `/meetings` follows the viewer's own lens, so for one who is not on the project lens it would list their meetings, not the project's.
+  it.each<[Lens, string]>([
+    ['me', ''],
+    ['project', '/meetings'],
+  ])('links "View all" from a project scoped section on the %s lens as "%s"', async (lens, link) => {
+    fixture.destroy();
+    activeLens.set(lens);
+    activeContext.set({ uid: 'uid-cascade', name: 'Cascade Data Alliance', slug: 'cascade-data-alliance' });
+    fixture = TestBed.createComponent(MyMeetingsComponent);
+    fixture.componentRef.setInput('projectScoped', true);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance['viewAllLink']()).toBe(link);
+  });
 });
