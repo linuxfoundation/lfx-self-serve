@@ -82,6 +82,16 @@ describe('EventServiceRegistrationController', () => {
 
       expect(service.getPageState.mock.calls[0][1]).toBe(key);
     });
+
+    it('keeps the case of a value it could not check', async () => {
+      const unchecked = new EventServiceRegistrationController(undefined, { lookUpEventId: async () => 'unknown' as const });
+      service.getPageState.mockResolvedValue({ kind: 'unavailable' });
+      const { req, res, next } = call({ params: { slug: ID } });
+
+      await unchecked.getSetup(req, res as never, next);
+
+      expect(service.getPageState.mock.calls[0][1]).toBe(ID);
+    });
   });
 
   describe('discount codes (#6555)', () => {
