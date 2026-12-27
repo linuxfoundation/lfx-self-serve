@@ -99,6 +99,7 @@ const AT_A_GLANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_AT_A_GLANCE
 const REGISTRATIONS_GROWTH_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATIONS_GROWTH';
 const REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REVENUE';
 const EVENTS_DIM_VIEW = 'ANALYTICS.SILVER_DIM.EVENTS';
+const PROJECTS_DIM_VIEW = 'ANALYTICS.SILVER_DIM.PROJECTS';
 const OVERVIEW_REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.HEALTH_OVERVIEW_REVENUE';
 const SPEAKERS_DRILLDOWN_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_ORG_DRILLDOWN';
 const SPEAKERS_LIST_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_LIST';
@@ -581,6 +582,42 @@ export class HealthMetricsEventsService {
     });
 
     return toIsoDate(result.rows[0]?.EVENT_END_DATE ?? null);
+  }
+
+  /**
+   * One event from the events table the events list reads, for an event the revenue view does not list (#7809). Null
+   * unless it is the foundation's own: the list shows a foundation's project only, never its child projects. No money
+   * figure: those come from the Health Metrics views alone.
+   */
+  public async getFoundationEvent(req: Request, query: HealthMetricsEventsSnapshotQuery): Promise<HealthMetricsEventsRevenueEvent | null> {
+    const sql = `
+      SELECT event_id, event_name, event_start_date, event_is_past AS is_past_event, event_city, event_location
+      FROM ${EVENTS_DIM_VIEW}
+      WHERE event_id = ?
+        AND event_status IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND project_id IN (SELECT project_id FROM ${PROJECTS_DIM_VIEW} WHERE LOWER(slug) = LOWER(?))
+      LIMIT 1
+    `;
+    const result = await executeSnowflakeViewRead<RevenueRow>(this.snowflakeService, req, sql, [query.eventId, query.foundationSlug], {
+      operation: 'get_events_foundation_event',
+      view: EVENTS_DIM_VIEW,
+      clientMessage: 'This event is unavailable right now.',
+    });
+
+    const row = result.rows[0];
+    return row ? mapRevenueEvent(row) : null;
+  }
+
+  /** Whether the events table has a row for the ID at all: any project, any status. */
+  public async hasEventRow(req: Request, eventId: string): Promise<boolean> {
+    const sql = `SELECT event_id FROM ${EVENTS_DIM_VIEW} WHERE event_id = ? LIMIT 1`;
+    const result = await executeSnowflakeViewRead<{ EVENT_ID: string }>(this.snowflakeService, req, sql, [eventId], {
+      operation: 'get_events_event_row',
+      view: EVENTS_DIM_VIEW,
+      clientMessage: 'This event is unavailable right now.',
+    });
+
+    return result.rows.length > 0;
   }
 
   /**

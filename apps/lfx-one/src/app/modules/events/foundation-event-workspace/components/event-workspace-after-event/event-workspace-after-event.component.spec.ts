@@ -23,6 +23,7 @@ const filled = (overrides: Partial<EventWorkspaceAfterEvent> = {}): EventWorkspa
     checkedIn: null,
     checkedInReason: 'not-available-in-data-layer',
     sponsorshipUsd: 3610730,
+    sponsorshipReason: null,
     sponsorshipCount: 123,
     ...overrides,
   },
@@ -66,9 +67,15 @@ describe('EventWorkspaceAfterEventComponent', () => {
   });
 
   it('shows sponsorship as not measured when it is null', () => {
-    const el = render(filled({ sponsorshipUsd: null, sponsorshipCount: null }));
+    const el = render(filled({ sponsorshipUsd: null, sponsorshipReason: 'not-measured', sponsorshipCount: null }));
 
     expect(text(el, 'event-workspace-after-event-sponsorship-empty')).toBe('Not measured.');
+  });
+
+  it('says sponsorship is unavailable when its read failed', () => {
+    const el = render(filled({ sponsorshipUsd: null, sponsorshipReason: 'source-unavailable', sponsorshipCount: null }));
+
+    expect(text(el, 'event-workspace-after-event-sponsorship-empty')).toContain('unavailable right now');
   });
 
   it('renders the empty state with its reason when the block has no data', () => {

@@ -111,7 +111,14 @@ describe('GET /api/foundations/:foundationSlug/events/:eventId/workspace', () =>
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual(workspace);
-    expect(getWorkspace).toHaveBeenCalledWith(expect.anything(), { foundationSlug: 'acme', eventId: 'evt-1' });
+    expect(getWorkspace).toHaveBeenCalledWith(expect.anything(), { foundationSlug: 'acme', eventId: 'evt-1' }, { servedOnly: true });
+  });
+
+  it('does not open an event-service-only event with the company codes flag off', async () => {
+    isFlagEnabled.mockImplementation(async (_req: unknown, flag: string) => flag !== 'event-company-codes');
+
+    expect((await get('acme', 'evt-1')).status).toBe(200);
+    expect(getWorkspace).toHaveBeenCalledWith(expect.anything(), { foundationSlug: 'acme', eventId: 'evt-1' }, { servedOnly: false });
   });
 
   it('serves LF staff', async () => {
