@@ -35,9 +35,11 @@ import {
   combineLatest,
   concat,
   concatMap,
+  defer,
   distinctUntilChanged,
   EMPTY,
   filter,
+  finalize,
   fromEvent,
   interval,
   ignoreElements,
@@ -89,6 +91,8 @@ export class MeetingDetailsContext {
   private readonly guestFactsRefresh$ = new Subject<void>();
   private readonly loadErrorState = signal(false);
   private readonly retryingState = signal(false);
+  /** Guest-facts read sequences in flight; a count, as an opening read and a refresh can overlap. */
+  private readonly guestFactsRuns = signal(0);
 
   /** The meeting could not be refreshed; the drawer shows an error with a retry instead of the row's data. */
   public readonly loadError: Signal<boolean> = this.loadErrorState.asReadonly();
@@ -99,6 +103,8 @@ export class MeetingDetailsContext {
   public readonly row: Signal<MeetingHomeRow> = signal(this.source.row).asReadonly();
   /** The meeting: the row's data first, replaced by the fresh detail of an upcoming meeting once it loads. */
   public readonly meeting: Signal<Meeting> = this.initMeeting();
+  /** A read that can bring the invited total is running and no total is known yet; false once it fails (#7451). */
+  public readonly guestTotalLoading: Signal<boolean> = computed(() => this.guestFactsRuns() > 0 && this.meeting().registrant_count === undefined);
   /** The date shown; null for a one-time or past meeting until another date is picked. */
   public readonly occurrence: WritableSignal<MeetingOccurrence | null> = signal(this.source.row.occurrence);
   /** The page clock, or the drawer's own when it is ahead: it ticks every 5s and on focus, so Join opens on time. */
@@ -246,7 +252,10 @@ export class MeetingDetailsContext {
     // Without a session or full access the detail is denied, so the date's own page loads the series instead.
     const pageSeries = of({ id: seriesId, title: row.meeting.title } as Meeting);
     let live$ = listed.length ? of(listed[0].meeting) : pageSeries;
-    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) live$ = this.meetingService.getMeetingDetail(seriesId);
+    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) {
+      // Without the detail's own guest count, as in `initMeeting`; the reopened details read the total (#7451).
+      live$ = this.meetingService.getMeetingDetail(seriesId).pipe(map((detail): Meeting => ({ ...detail, registrant_count: undefined })));
+    }
     const shown = this.occurrence();
     this.upcomingLoad = live$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (meeting) => {
@@ -304,8 +313,9 @@ export class MeetingDetailsContext {
       startWith(undefined),
       switchMap(() =>
         this.meetingService.getMeetingDetail(row.meeting.id, { skipCache: row.meeting.organizer === true }).pipe(
-          // The detail has no feed-only fields (the viewer's RSVP, registrations, counts), so they stay from the row.
-          map((detail): Meeting => ({ ...row.meeting, ...detail })),
+          // The detail has no feed-only fields (the viewer's RSVP, registrations), so they stay from the row. Its own guest count can
+          // differ from the guest facts' total, so only the row and those facts supply it (#7451).
+          map((detail): Meeting => ({ ...row.meeting, ...detail, registrant_count: row.meeting.registrant_count })),
           // Cleared on settle, not finalize: a retry cancelled by a newer one must not clear the newer one's spinner.
           tap(() => {
             this.loadErrorState.set(false);
@@ -329,9 +339,11 @@ export class MeetingDetailsContext {
     // The reads run in turn: a slow first read is not cancelled by the second, and cannot land after it (#7473).
     const refreshedFacts$ = this.guestFactsRefresh$.pipe(
       switchMap(() =>
-        timer(0, 1000).pipe(
-          take(2),
-          concatMap(() => this.readGuestFacts(row.meeting.id))
+        this.trackGuestFacts(
+          timer(0, 1000).pipe(
+            take(2),
+            concatMap(() => this.readGuestFacts(row.meeting.id))
+          )
         )
       )
     );
@@ -349,7 +361,7 @@ export class MeetingDetailsContext {
         startWith({})
       );
     // Refreshed facts win whichever read lands last: a slow opening read only fills in what they lack (#7452).
-    const facts$ = combineLatest([overlay(initialFacts$), overlay(refreshedFacts$)]).pipe(
+    const facts$ = combineLatest([overlay(this.trackGuestFacts(initialFacts$)), overlay(refreshedFacts$)]).pipe(
       map(([opening, refreshed]): Partial<Meeting> => ({ ...opening, ...refreshed }))
     );
     const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
@@ -388,6 +400,14 @@ export class MeetingDetailsContext {
         return EMPTY;
       })
     );
+  }
+
+  /** Counts a read sequence as running from subscribe until it completes, fails or is replaced. */
+  private trackGuestFacts(reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> {
+    return defer(() => {
+      this.guestFactsRuns.update((runs) => runs + 1);
+      return reads$.pipe(finalize(() => this.guestFactsRuns.update((runs) => runs - 1)));
+    });
   }
 
   private initShownRow(): Signal<MeetingHomeRow> {
