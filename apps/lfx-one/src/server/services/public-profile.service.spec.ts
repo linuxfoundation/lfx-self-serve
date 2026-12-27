@@ -409,6 +409,9 @@ describe('PublicProfileService.showsCompanyPublicly (#7800)', () => {
   it.each([
     ['the read fails upstream', () => mockResponse(500, '')],
     ['the artifact is not JSON', () => mockResponse(200, 'not json')],
+    ['the artifact is null', () => mockResponse(200, 'null')],
+    ['the artifact is an array', () => mockResponse(200, '[]')],
+    ['the artifact is a primitive', () => mockResponse(200, '"text"')],
   ])('rejects when %s, so the answer is never taken as visible', async (_label, response) => {
     fetchMock.mockResolvedValue(response());
 

@@ -208,8 +208,15 @@ export class PublicProfileService {
       });
     }
 
+    // Valid JSON of the wrong shape is a failed read, not "no company": a caller must not cache it as an answer.
     const record = asRecord(JSON.parse(await upstream.text()));
-    return !!record && resolvePublicFlag(record) && !!resolveAffiliationCompany(projectBasic(record['basic']));
+    if (!record) {
+      throw new MicroserviceError('Public profile fetch failed: unexpected response shape from upstream', 502, 'UPSTREAM_INVALID_RESPONSE', {
+        operation: 'get_public_company_visibility',
+        service: PUBLIC_PROFILE_SERVICE_NAME,
+      });
+    }
+    return resolvePublicFlag(record) && !!resolveAffiliationCompany(projectBasic(record['basic']));
   }
 
   public async getPublicProfile(req: Request, username: string): Promise<PublicProfile | null> {

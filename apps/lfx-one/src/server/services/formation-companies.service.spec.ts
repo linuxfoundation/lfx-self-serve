@@ -1245,6 +1245,19 @@ describe('FormationCompaniesService', () => {
       expect(rows).toEqual([]);
     });
 
+    it('leaves off an LF profile employer by its name when the account lookup fails', async () => {
+      setUpstream({
+        committeeMembers: [{ username: 'user-one' }],
+        profiles: { 'user-one': [{ organization: 'Linux Foundation', organizationId: 'cdp-lf' }] },
+        accounts: [{ accountId: FORMATION_LF_ACCOUNT_ID, accountName: 'The Linux Foundation', isMember: false, membershipTierDisplayName: null }],
+      });
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(new Error('warehouse down'));
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([]);
+    });
+
     it('stops starting account lookups once their own budget is spent, and keys the rest by name', async () => {
       const usernames = Array.from({ length: 10 }, (_, index) => `user-${index}`);
       setUpstream({
