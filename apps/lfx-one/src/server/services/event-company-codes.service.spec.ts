@@ -31,7 +31,7 @@ const upstreamCode = {
 
 const proxy = { proxyRequest: vi.fn() };
 const resolver = { resolveDetailed: vi.fn(), servesEventUid: vi.fn() };
-const health = { getRevenue: vi.fn() };
+const health = { getRevenue: vi.fn(), getFoundationEvent: vi.fn() };
 const warehouse = { execute: vi.fn() };
 const events = { details: vi.fn(), find: vi.fn() };
 const service = new EventCompanyCodesService(proxy, resolver, health as never, warehouse as never, events);
@@ -44,6 +44,7 @@ describe('EventCompanyCodesService', () => {
     resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt 1' } });
     events.details.mockResolvedValue(undefined);
     events.find.mockResolvedValue(undefined);
+    health.getFoundationEvent.mockResolvedValue(null);
   });
 
   it('lists without the code or its hint', async () => {
@@ -116,6 +117,36 @@ describe('EventCompanyCodesService', () => {
     await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
     await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
     expect(proxy.proxyRequest).not.toHaveBeenCalled();
+  });
+
+  describe("for the foundation's event that Health Metrics does not list (#7809)", () => {
+    beforeEach(() => {
+      health.getRevenue.mockResolvedValue({ events: [] });
+      health.getFoundationEvent.mockResolvedValue({ eventId: 'evt 1', eventName: 'Acme Summit 2027', isPastEvent: false });
+    });
+
+    it('lists and issues as for a listed event, never as an unlisted one', async () => {
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+      expect(health.getFoundationEvent).toHaveBeenCalledWith(req, query);
+      expect(resolver.servesEventUid).not.toHaveBeenCalled();
+
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls[1][5]).toMatchObject({ event_slug: 'acme-con', event_name: 'Acme Summit 2027' });
+    });
+
+    it('refuses a past one without asking for codes', async () => {
+      health.getFoundationEvent.mockResolvedValue({ eventId: 'evt 1', eventName: 'x', isPastEvent: true });
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the event service does not serve it', async () => {
+      resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' });
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
   });
 
   describe('for an event the warehouse has no row for (#7791)', () => {

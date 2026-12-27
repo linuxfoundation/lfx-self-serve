@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { HealthMetricsEventsForecastEvent } from './health-metrics-events.interface';
+import type { HealthMetricsEventsForecastEvent, HealthMetricsEventsRevenueEvent } from './health-metrics-events.interface';
 
 /** Why a workspace block carries no data; the page renders it as an empty state, never as an error for the whole page. */
 export type EventWorkspaceBlockReason =
@@ -105,6 +105,21 @@ export interface EventWorkspace {
 export interface EventWorkspaceQuery {
   foundationSlug: string;
   eventId: string;
+}
+
+/** Which sources a workspace read may fall back to. */
+export interface EventWorkspaceOptions {
+  /** Whether an event only the event service knows may open (the `event-company-codes` flag). */
+  servedOnly: boolean;
+}
+
+/** The event a workspace is built from. */
+export interface EventWorkspaceRecord {
+  event: HealthMetricsEventsRevenueEvent;
+  /** Set for an event-service-only event, whose end date the events table does not have. */
+  endDate?: string;
+  /** Health Metrics could not be read, so the sponsorship figure is unknown rather than unmeasured. */
+  revenueFailed?: boolean;
 }
 
 /** An event's sponsorship totals from the tier view that backs Health Metrics > Events > Snapshot. */

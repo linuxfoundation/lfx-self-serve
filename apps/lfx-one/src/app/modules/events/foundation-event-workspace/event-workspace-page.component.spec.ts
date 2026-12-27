@@ -273,6 +273,33 @@ describe('EventWorkspacePageComponent', () => {
     expect(has('event-workspace-unavailable')).toBe(true);
   });
 
+  /** What the server sends for an event Health Metrics holds nothing on (#7809). */
+  const noMetrics = (): EventWorkspace => ({
+    ...upcoming(),
+    pacing: { data: null, reason: 'not-measured' },
+    sponsorship: { data: null, reason: 'not-measured' },
+  });
+
+  it('renders an event with no Health Metrics data as empty states, never as unavailable', async () => {
+    await render(noMetrics());
+
+    expect(text('event-workspace-name')).toBe('Acme Con 2027');
+    for (const panel of ['pacing', 'sponsorship', 'unsponsored', 'share-kit', 'speakers']) {
+      expect(has(`event-workspace-${panel}-empty`)).toBe(true);
+    }
+    expect(has('event-workspace-unavailable')).toBe(false);
+  });
+
+  it.each([
+    ['shows', 'answers for the event', () => of({ codes: [] }), true],
+    ['hides', 'does not serve the event', () => throwError(() => notFound()), false],
+  ])('%s the company codes panel when the event service %s', async (_verb, _when, answer, shown) => {
+    getCompanyCodes.mockReturnValue(answer());
+    await render(noMetrics());
+
+    expect(has('event-workspace-company-codes')).toBe(shown);
+  });
+
   it('does not read anything before a foundation is selected', async () => {
     await render(upcoming(), null);
 

@@ -39,7 +39,7 @@ export class EventCompanyCodesService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
     private readonly resolver: Pick<EventUidResolver, 'resolveDetailed' | 'servesEventUid'> = new EventUidResolver(),
-    private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue'> = new HealthMetricsEventsService(),
+    private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue' | 'getFoundationEvent'> = new HealthMetricsEventsService(),
     private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance(),
     private readonly events: Pick<EventServiceEventsService, 'details' | 'find'> = new EventServiceEventsService()
   ) {}
@@ -95,7 +95,7 @@ export class EventCompanyCodesService {
   }
 
   /**
-   * The server's own record of the event: in the path foundation's event list (the check the workspace makes), still
+   * The server's own record of the event: the path foundation's (the check the workspace makes), still
    * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
    * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
    * for is the exception, see {@link unlistedEvent}.
@@ -103,7 +103,7 @@ export class EventCompanyCodesService {
   private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
     const { foundationSlug, eventId } = query;
     const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
-    const event = revenue.events.find((candidate) => candidate.eventId === eventId);
+    const event = revenue.events.find((candidate) => candidate.eventId === eventId) ?? (await this.healthMetrics.getFoundationEvent(req, query));
     if (!event) {
       return this.unlistedEvent(req, query, strict);
     }

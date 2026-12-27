@@ -240,14 +240,14 @@ export class EventsController {
       // Event-service-only events (#7626) join the first page. They have no status or category, so a filter on either leaves
       // them out. Read beside the warehouse list, so a slow event service does not add to its time.
       const addsServedOnly = foundationSlug && projectNames && !eventId && !status && !category && offset === 0;
-      const [response, servedOnly] = await Promise.all([
+      const [response, servedOnly, hasWorkspace] = await Promise.all([
         this.eventsService.getEvents(req, options),
         addsServedOnly ? this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortField, sortOrder }) : Promise.resolve([]),
+        // Every row of a foundation's list has a workspace (#7809). Without a project filter the rows are not one foundation's.
+        foundationSlug && projectNames ? this.canOpenWorkspace(req, foundationSlug) : Promise.resolve(false),
       ]);
-      const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
-      response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
       // The total, and so the tab counts and stat tiles, stays warehouse only.
-      response.data = [...servedOnly, ...response.data];
+      response.data = [...servedOnly, ...response.data].map((event) => ({ ...event, hasWorkspace }));
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,
@@ -781,37 +781,25 @@ export class EventsController {
   }
 
   /**
-   * The event ids a workspace can open for, for the page's foundation. One lookup per list page, never per row, and
-   * only when the workspace is on and the caller may see it (the guard Health Metrics uses, scoped to the foundation);
-   * otherwise no row has a workspace. Any failure reads as none.
+   * Whether the caller gets workspace links for this foundation: the workspace is on and the caller may see it (the
+   * guard Health Metrics uses, scoped to the foundation). Any failure reads as no.
    */
-  private async getWorkspaceEventIds(req: Request, foundationSlug: string | undefined): Promise<ReadonlySet<string>> {
-    if (!foundationSlug) return new Set();
-
+  private async canOpenWorkspace(req: Request, foundationSlug: string): Promise<boolean> {
     try {
-      if (!(await this.canOpenWorkspace(req, foundationSlug))) return new Set();
-
-      return await this.eventWorkspaceService.listWorkspaceEventIds(req, foundationSlug);
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return false;
+      const personas = await this.personaDetectionService.getPersonas(req);
+      return (await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) !== 'none';
     } catch (error) {
       logger.warning(req, 'get_events', 'Workspace availability could not be resolved; no row will link', { err: error });
-      return new Set();
+      return false;
     }
-  }
-
-  private async canOpenWorkspace(req: Request, foundationSlug: string): Promise<boolean> {
-    if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return false;
-    const personas = await this.personaDetectionService.getPersonas(req);
-    return (await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) !== 'none';
   }
 
   /** Behind the `event-company-codes` flag: with it off the event service is not called. A failure adds no rows. */
   private async getServedOnlyRows(req: Request, foundationSlug: string, filters: ServedEventFilters): Promise<FoundationEvent[]> {
     try {
       if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false))) return [];
-      const rows = await this.eventServiceEventsService.foundationRows(req, foundationSlug, filters);
-      if (rows.length === 0) return [];
-      const hasWorkspace = await this.canOpenWorkspace(req, foundationSlug);
-      return rows.map((row) => ({ ...row, hasWorkspace }));
+      return await this.eventServiceEventsService.foundationRows(req, foundationSlug, filters);
     } catch (error) {
       logger.warning(req, 'get_events', 'Event service events could not be added to the list', { err: error });
       return [];
