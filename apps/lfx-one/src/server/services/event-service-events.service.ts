@@ -25,6 +25,9 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
 import { SnowflakeService } from './snowflake.service';
 
+/** The statuses the warehouse events list shows. */
+const LISTED_STATUSES = ['Planned', 'Pending', 'Completed', 'Active'];
+
 /**
  * What the event service itself says about events (#7626), with the signed-in person's token. Every read is an extra to a
  * page built from the warehouse, so none throws: a failure is logged and reads as nothing.
@@ -64,8 +67,8 @@ export class EventServiceEventsService {
   }
 
   /**
-   * Foundation events list rows for the events the warehouse has no row for. A warehouse row wins, matched by event ID and
-   * then by page slug; a page slug is reused from one year to the next, so an earlier edition's row does not count. A
+   * Foundation events list rows for the events the warehouse list does not show. A warehouse row wins, matched by event ID
+   * (only a row this list shows, #7809) and then by page slug; a page slug is reused from one year to the next, so an earlier edition's row does not count. A
    * failed read adds no rows.
    */
   public async foundationRows(req: Request, foundationSlug: string, filters: ServedEventFilters): Promise<FoundationEvent[]> {
@@ -73,7 +76,7 @@ export class EventServiceEventsService {
       const events = await this.list(req, foundationSlug);
       if (events.length === 0) return [];
       const search = filters.searchQuery?.toLowerCase();
-      const rows = (await this.notInWarehouse(events))
+      const rows = (await this.notInWarehouse(events, filters.projectNames))
         .map((event) => {
           const summary = toEventServiceSummary(event.details);
           const lastDay = summary?.endDate ?? summary?.startDate;
@@ -119,20 +122,27 @@ export class EventServiceEventsService {
     return (answer?.events ?? []).filter((event) => EVENT_WORKSPACE_EVENT_ID_PATTERN.test(event.event_uid));
   }
 
-  private async notInWarehouse(events: EventServiceListedEvent[]): Promise<EventServiceListedEvent[]> {
+  private async notInWarehouse(events: EventServiceListedEvent[], projectNames: string[]): Promise<EventServiceListedEvent[]> {
     const ids = events.map((event) => event.event_uid);
     const slugs = events.flatMap((event) => [event.event_uid, ...(event.keys ?? [])]).map((slug) => slug.toLowerCase());
     const marks = (values: string[]) => values.map(() => '?').join(', ');
-    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null; LAST_DAY: string | null }>(
+    const { rows } = await this.warehouse.execute<{
+      EVENT_ID: string;
+      EVENT_URL: string | null;
+      LAST_DAY: string | null;
+      PROJECT_NAME: string | null;
+      EVENT_STATUS: string | null;
+    }>(
       `
-      SELECT EVENT_ID, EVENT_URL, TO_VARCHAR(COALESCE(EVENT_END_DATE, EVENT_START_DATE), 'YYYY-MM-DD') AS LAST_DAY
+      SELECT EVENT_ID, EVENT_URL, TO_VARCHAR(COALESCE(EVENT_END_DATE, EVENT_START_DATE), 'YYYY-MM-DD') AS LAST_DAY, PROJECT_NAME, EVENT_STATUS
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_ID IN (${marks(ids)})
         OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) IN (${marks(slugs)})
     `,
       [...ids, ...slugs]
     );
-    const listedIds = new Set(rows.map((row) => row.EVENT_ID));
+    const shown = rows.filter((row) => projectNames.includes(row.PROJECT_NAME ?? '') && LISTED_STATUSES.includes(row.EVENT_STATUS ?? ''));
+    const listedIds = new Set(shown.map((row) => row.EVENT_ID));
     const today = new Date().toISOString().slice(0, 10);
     return events.filter((event) => {
       if (listedIds.has(event.event_uid)) return false;

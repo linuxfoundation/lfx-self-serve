@@ -111,14 +111,14 @@ export interface EventWorkspaceQuery {
 
 /** Which sources a workspace read may fall back to. */
 export interface EventWorkspaceOptions {
-  /** Whether an event only the event service knows may open (the `event-company-codes` flag). */
+  /** Whether an event the warehouse does not give the foundation may open from the event service (the `event-company-codes` flag). */
   servedOnly: boolean;
 }
 
 /** The event a workspace is built from. */
 export interface EventWorkspaceRecord {
   event: HealthMetricsEventsRevenueEvent;
-  /** Set for an event-service-only event, whose end date the events table does not have. */
+  /** Set for an event taken from the event service, for the end date it gives. */
   endDate?: string;
   /** Health Metrics could not be read, so the sponsorship figure is unknown rather than unmeasured. */
   revenueFailed?: boolean;

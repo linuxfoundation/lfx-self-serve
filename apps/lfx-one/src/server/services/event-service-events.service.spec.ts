@@ -33,9 +33,18 @@ describe('EventServiceEventsService', () => {
   });
 
   describe('foundationRows', () => {
+    it.each([
+      ['another project', { PROJECT_NAME: 'Other', EVENT_STATUS: 'Active' }],
+      ['another status', { PROJECT_NAME: 'Acme', EVENT_STATUS: 'Cancelled' }],
+    ])('lists a served event whose warehouse row is under %s', async (_name, row) => {
+      proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1')] });
+      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'Uid1', EVENT_URL: null, ...row }] });
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortOrder: 'ASC' })).resolves.toHaveLength(1);
+    });
+
     it("lists a served event with its details in the event's own time zone", async () => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', ['acme-summit'], { details })] });
-      await expect(service.foundationRows(req, 'acme', { isPast: false, sortOrder: 'ASC' })).resolves.toEqual([
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], isPast: false, sortOrder: 'ASC' })).resolves.toEqual([
         expect.objectContaining({
           id: 'Uid1',
           name: 'Acme Summit',
@@ -53,11 +62,11 @@ describe('EventServiceEventsService', () => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1'), served('Uid2', ['Acme-Con']), served('Uid3', ['only-served'])] });
       warehouse.execute.mockResolvedValue({
         rows: [
-          { EVENT_ID: 'Uid1', EVENT_URL: null },
+          { EVENT_ID: 'Uid1', EVENT_URL: null, PROJECT_NAME: 'Acme', EVENT_STATUS: 'Active' },
           { EVENT_ID: 'other', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/?utm=x', LAST_DAY: '2999-12-31' },
         ],
       });
-      const rows = await service.foundationRows(req, 'acme', { sortOrder: 'ASC' });
+      const rows = await service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortOrder: 'ASC' });
       expect(rows.map((row) => row.id)).toEqual(['Uid3']);
     });
 
@@ -66,22 +75,22 @@ describe('EventServiceEventsService', () => {
       warehouse.execute.mockResolvedValue({
         rows: [{ EVENT_ID: 'old', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/', LAST_DAY: '2000-01-01' }],
       });
-      await expect(service.foundationRows(req, 'acme', { sortOrder: 'ASC' })).resolves.toHaveLength(1);
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortOrder: 'ASC' })).resolves.toHaveLength(1);
     });
 
     it('names an event without details by its slug key, undated and upcoming', async () => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', ['acme-summit'])] });
-      await expect(service.foundationRows(req, 'acme', { isPast: false, sortOrder: 'ASC' })).resolves.toEqual([
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], isPast: false, sortOrder: 'ASC' })).resolves.toEqual([
         expect.objectContaining({ name: 'acme-summit', date: '', location: '' }),
       ]);
-      await expect(service.foundationRows(req, 'acme', { isPast: true, sortOrder: 'ASC' })).resolves.toEqual([]);
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], isPast: true, sortOrder: 'ASC' })).resolves.toEqual([]);
     });
 
     it("keeps an event upcoming through its last day where it is held, past UTC's midnight", async () => {
       vi.useFakeTimers({ now: new Date('2027-01-02T04:00:00.000Z') });
       const lastNight = { end_date: '2027-01-02T07:00:00.000Z', timezone: 'America/Los_Angeles' };
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', [], { details: lastNight })] });
-      await expect(service.foundationRows(req, 'acme', { isPast: false, sortOrder: 'ASC' })).resolves.toHaveLength(1);
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], isPast: false, sortOrder: 'ASC' })).resolves.toHaveLength(1);
       vi.useRealTimers();
     });
 
@@ -92,13 +101,13 @@ describe('EventServiceEventsService', () => {
           served('Uid2', [], { details: { name: 'Alpha', start_date: '2999-02-01T12:00:00Z' } }),
         ],
       });
-      const rows = await service.foundationRows(req, 'acme', { sortField: 'EVENT_NAME', sortOrder: 'ASC' });
+      const rows = await service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortField: 'EVENT_NAME', sortOrder: 'ASC' });
       expect(rows.map((row) => row.name)).toEqual(['Alpha', 'Beta']);
     });
 
     it('narrows by the search text', async () => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1', ['acme-summit']), served('Uid2', ['other'])] });
-      const rows = await service.foundationRows(req, 'acme', { searchQuery: 'SUMMIT', sortOrder: 'ASC' });
+      const rows = await service.foundationRows(req, 'acme', { projectNames: ['Acme'], searchQuery: 'SUMMIT', sortOrder: 'ASC' });
       expect(rows.map((row) => row.id)).toEqual(['Uid1']);
     });
 
@@ -109,7 +118,7 @@ describe('EventServiceEventsService', () => {
     ])('adds no rows when %s fails', async (_name, arrange) => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1')] });
       arrange();
-      await expect(service.foundationRows(req, 'acme', { sortOrder: 'ASC' })).resolves.toEqual([]);
+      await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortOrder: 'ASC' })).resolves.toEqual([]);
     });
   });
 
