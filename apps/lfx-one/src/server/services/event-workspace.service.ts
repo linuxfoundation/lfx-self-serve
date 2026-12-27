@@ -87,7 +87,8 @@ export class EventWorkspaceService {
 
   /**
    * The event behind the page (#7809): Health Metrics' record when it has one; else the foundation's row in the events
-   * table; else, with `servedOnly`, what the event service lists for the foundation. An ID none of them has is a 404.
+   * table; else, with `servedOnly`, what the event service lists for the foundation, even where the events table has the
+   * ID under another project or status. An ID none of them has is a 404.
    * Each source is scoped to the path's foundation. A failed Health Metrics read is thrown only when the events table
    * has no row either.
    */
@@ -108,9 +109,7 @@ export class EventWorkspaceService {
     if (row) return { event: row, revenueFailed: !!revenueError };
     if (revenueError) throw revenueError;
 
-    // As the events list and company codes do: an event the events table has under another project or status is not served-only.
-    const servedOnly = options.servedOnly && !(await this.healthMetricsEventsService.hasEventRow(req, eventId));
-    const served = servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
+    const served = options.servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
     if (served) return this.servedRecord(eventId, served);
 
     throw new ResourceNotFoundError('Event', eventId, {
@@ -121,7 +120,7 @@ export class EventWorkspaceService {
     });
   }
 
-  /** An event only the event service knows, in the shape the page's blocks are built from. Undated reads as upcoming. */
+  /** An event taken from the event service, in the shape the page's blocks are built from. Undated reads as upcoming. */
   private servedRecord(eventId: string, served: EventServiceListedEvent): EventWorkspaceRecord {
     const summary = toEventServiceSummary(served.details);
     const lastDay = summary?.endDate ?? summary?.startDate;

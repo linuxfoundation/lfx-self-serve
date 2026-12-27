@@ -608,18 +608,6 @@ export class HealthMetricsEventsService {
     return row ? mapRevenueEvent(row) : null;
   }
 
-  /** Whether the events table has a row for the ID at all: any project, any status. */
-  public async hasEventRow(req: Request, eventId: string): Promise<boolean> {
-    const sql = `SELECT event_id FROM ${EVENTS_DIM_VIEW} WHERE event_id = ? LIMIT 1`;
-    const result = await executeSnowflakeViewRead<{ EVENT_ID: string }>(this.snowflakeService, req, sql, [eventId], {
-      operation: 'get_events_event_row',
-      view: EVENTS_DIM_VIEW,
-      clientMessage: 'This event is unavailable right now.',
-    });
-
-    return result.rows.length > 0;
-  }
-
   /**
    * Every closed event in the four periods, with each period's header totals. The headers repeat on
    * every row, so they come off the first; the client picks the period, so one read serves all four.

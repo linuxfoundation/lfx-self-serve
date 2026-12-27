@@ -37,6 +37,8 @@ export interface EventServiceEventSummary {
 
 /** What the foundation events list narrows event-service rows by. */
 export interface ServedEventFilters {
+  /** The list's project names: a warehouse row outside them is not on the list. */
+  projectNames: string[];
   isPast?: boolean;
   searchQuery?: string;
   /** A warehouse sort column; the rows are ordered among themselves by the matching field. */
