@@ -11,12 +11,19 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { SelectComponent } from '@components/select/select.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { TableComponent } from '@components/table/table.component';
-import { FORMATION_COMPANIES_FILTER_ALL, FORMATION_COMPANY_SOURCE_LABELS, FORMATION_COMPANY_SOURCES } from '@lfx-one/shared/constants';
+import {
+  FORMATION_COMPANIES_FILTER_ALL,
+  FORMATION_COMPANIES_STAFF_NOTE,
+  FORMATION_COMPANY_DOMAIN_ONLY_TOOLTIP,
+  FORMATION_COMPANY_SOURCE_LABELS,
+  FORMATION_COMPANY_SOURCES,
+} from '@lfx-one/shared/constants';
 import type { FormationCompaniesState, FormationCompanyRow, FormationCompanyView } from '@lfx-one/shared/interfaces';
 import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import type { TablePageEvent } from 'primeng/table';
+import { TooltipModule } from 'primeng/tooltip';
 import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 /**
@@ -26,7 +33,17 @@ import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, swi
  */
 @Component({
   selector: 'lfx-formation-companies-section',
-  imports: [ReactiveFormsModule, CardComponent, EmptyStateComponent, InputTextComponent, SelectComponent, TableComponent, TagComponent, SkeletonModule],
+  imports: [
+    ReactiveFormsModule,
+    CardComponent,
+    EmptyStateComponent,
+    InputTextComponent,
+    SelectComponent,
+    TableComponent,
+    TagComponent,
+    SkeletonModule,
+    TooltipModule,
+  ],
   templateUrl: './formation-companies-section.component.html',
 })
 export class FormationCompaniesSectionComponent {
@@ -36,6 +53,8 @@ export class FormationCompaniesSectionComponent {
   public readonly projectUid = input.required<string>();
 
   protected readonly sourceLabels = FORMATION_COMPANY_SOURCE_LABELS;
+  protected readonly domainOnlyTooltip = FORMATION_COMPANY_DOMAIN_ONLY_TOOLTIP;
+  protected readonly staffNote = FORMATION_COMPANIES_STAFF_NOTE;
   protected readonly filterForm = new FormGroup({
     search: new FormControl<string>('', { nonNullable: true }),
     foundIn: new FormControl<string>(FORMATION_COMPANIES_FILTER_ALL, { nonNullable: true }),
