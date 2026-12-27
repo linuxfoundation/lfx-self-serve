@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 intercom_collection: Dashboards
 ---
 
@@ -75,7 +75,7 @@ Each row shows the company, where it was found (**Committee**, **Meetings**, **M
 
 When a committee member, subscriber or attendee has no company on their record, they are counted under the company their email domain belongs to, if it is a known one. A company found only this way also shows **From email domain**: check it, and if it is wrong, set the person's company on their record. Nothing is saved to the record for you. Personal addresses (for example Gmail or Outlook) are never matched, so those people stay uncounted. A record that says **Individual - No Account** counts as having no company, so that person is matched by their email domain in the same way. A company found by domain is shown by its name on file; when there is none, the row shows the domain itself with a note that the company name is not on file. On a project with many different domains, or when the lookup is slow, some may be missing until you reload the page.
 
-Linux Foundation is not listed as a company, and LF staff are not counted.
+The Linux Foundation is left off the list, and LF staff are not counted.
 
 LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section itself is read-only; to choose the markers, see below.
 

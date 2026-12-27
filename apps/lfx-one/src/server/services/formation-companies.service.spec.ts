@@ -539,6 +539,19 @@ describe('FormationCompaniesService', () => {
       expect(getOrgLensAccountContext).toHaveBeenCalledWith([FORMATION_LF_ACCOUNT_ID]);
     });
 
+    it('keeps the other memberships when the LF account read fails', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Initech' } }] });
+      getOrgLensAccountContext.mockImplementation(async (ids: string[]) => {
+        if (ids.includes(FORMATION_LF_ACCOUNT_ID)) throw new Error('warehouse down');
+        return [{ accountId: ACCT_1, accountName: 'Acme', isMember: true, membershipTierDisplayName: 'Premier' }];
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
+      expect(rows).toHaveLength(2);
+    });
+
     it('does not count people with an LF staff address, or look their domain up', async () => {
       // Built from parts: the LF domain is real, and fixtures otherwise spell only reserved addresses.
       const staff = (user: string, host = 'linuxfoundation.org') => [user, host].join('@');

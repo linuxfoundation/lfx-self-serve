@@ -61,7 +61,8 @@ import { OrganizationService } from './organization.service';
  * A person with no company on any record is counted under the company their email domain belongs to (#7794), for display
  * only: nothing is written back. A "no account" placeholder counts as no company (#7810).
  *
- * The Linux Foundation is never a row (#7810): its account and its staff's addresses are left out of the rows and counts.
+ * The Linux Foundation is left off (#7810): its account and its staff's addresses are kept out of the rows and counts. A record
+ * that only names it is recognised by the account's own name, so it can still show when that read fails.
  *
  * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
  * email-domain match, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
@@ -165,12 +166,14 @@ export class FormationCompaniesService {
     const accountIds = Array.from(rows.values())
       .map((row) => row.accountId)
       .filter((id): id is string => !!id);
-    // A name-only mention of LF has no account id, so the LF account's own name is read to recognise it.
-    if (Array.from(rows.values()).some((row) => !row.accountId)) {
-      accountIds.push(FORMATION_LF_ACCOUNT_ID);
-    }
-    const membership = await this.resolveMembership(req, accountIds);
-    const lfName = membership.get(FORMATION_LF_ACCOUNT_ID)?.name;
+    // A name-only mention of LF has no account id, so the LF account's own name is read to recognise it: its own read, so a
+    // failure there cannot blank the other companies' membership.
+    const hasNameOnlyRow = Array.from(rows.values()).some((row) => !row.accountId);
+    const [membership, lfAccount] = await Promise.all([
+      this.resolveMembership(req, accountIds),
+      this.resolveMembership(req, hasNameOnlyRow ? [FORMATION_LF_ACCOUNT_ID] : []),
+    ]);
+    const lfName = lfAccount.get(FORMATION_LF_ACCOUNT_ID)?.name;
     if (lfName) {
       rows.delete(`name:${normalizeCompanyName(lfName)}`);
     }
@@ -451,7 +454,7 @@ export class FormationCompaniesService {
     return !!domain && registrableDomain(domain) === LF_STAFF_EMAIL_DOMAIN;
   }
 
-  /** An account id usable as a company key: SFID-shaped, not the v1 placeholder, in its 18-character form. Anything else is name-only. */
+  /** An account id usable as a company key: SFID-shaped, not a "no account" placeholder, in its 18-character form. Anything else is name-only. */
   private toAccountId(id: string | null | undefined): string | null {
     if (!id || !isSfidShaped(id) || isPlaceholderAccountId(id)) {
       return null;

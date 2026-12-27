@@ -110,7 +110,8 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
 
     const marker = q('formation-companies-domain-only-d');
     expect(marker?.textContent).toContain('acme-motors.example');
-    expect(marker?.textContent).toContain('Company name not on file; found from email domain');
+    expect(marker?.getAttribute('aria-label')).toBe('acme-motors.example. Company name not on file; found from email domain');
+    expect(marker?.getAttribute('role')).toBe('group');
     expect(marker?.getAttribute('tabindex')).toBe('0');
     expect(q('formation-companies-domain-only-a')).toBeNull();
   });
