@@ -154,12 +154,19 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
 
-    it.each(['not_served', 'none'])('asks for codes by LFX event ID when the slug resolves as %s', async (kind) => {
+    it.each([
+      ['not_served', 'acme-con'],
+      ['none', 'evt 1'],
+    ])('asks for codes by LFX event ID when the slug resolves as %s, storing %s as the slug', async (kind, stored) => {
       resolver.resolveDetailed.mockResolvedValue({ kind });
       proxy.proxyRequest.mockResolvedValue({ codes: [] });
 
       await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
       expect(proxy.proxyRequest).toHaveBeenCalledWith(req, expect.anything(), '/events/evt%201/company-codes', 'GET');
+
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls.at(-1)?.[5]).toMatchObject({ event_slug: stored });
     });
 
     it("passes on the event service's 404 when it issues no codes for the event", async () => {

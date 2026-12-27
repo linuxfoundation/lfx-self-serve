@@ -127,7 +127,9 @@ export class EventCompanyCodesService {
     if (resolution.kind === 'found' && resolution.value.eventUid !== eventId) {
       throw this.notFound(req, eventId, 'page slug resolves to another event');
     }
-    return { eventUid: eventId, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+    // The company's register link is built from the stored slug. One nothing resolves (a reused one included) cannot open
+    // this event, so the ID is stored, which gets no link.
+    return { eventUid: eventId, slug: resolution.kind === 'none' ? eventId : slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
   }
 
   /**
