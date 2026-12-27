@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 intercom_collection: Dashboards
 ---
 
@@ -38,7 +38,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the stage and legal entity there. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard.
+Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the stage and legal entity there. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
 
 ## Stages and the stage pills
 
@@ -73,7 +73,9 @@ Open a project from the pipeline and, below its items, formation team members se
 
 Each row shows the company, where it was found (**Committee**, **Meetings**, **Mailing list**, **From email domain**), how many of its people are subscribed to the project's lists, how many of the last six meetings someone from the company attended, and its LF membership. Companies are matched by their account when one is known and otherwise by name, ignoring case, punctuation and endings such as Inc or LLC, so two differently spelled names show as two rows.
 
-When a committee member, subscriber or attendee has no company on their record, they are counted under the company their email domain belongs to, if it is a known one. A company found only this way also shows **From email domain**: check it, and if it is wrong, set the person's company on their record. Nothing is saved to the record for you. Personal addresses (for example Gmail or Outlook) are never matched, so those people stay uncounted. On a project with many different domains, or when the lookup is slow, some may be missing until you reload the page.
+When a committee member, subscriber or attendee has no company on their record, they are counted under the company their email domain belongs to, if it is a known one. A company found only this way also shows **From email domain**: check it, and if it is wrong, set the person's company on their record. Nothing is saved to the record for you. Personal addresses (for example Gmail or Outlook) are never matched, so those people stay uncounted. A record that says **Individual - No Account** counts as having no company, so that person is matched by their email domain in the same way. A company found by domain is shown by its name on file; when there is none, the row shows the domain itself with a note that the company name is not on file. On a project with many different domains, or when the lookup is slow, some may be missing until you reload the page.
+
+The Linux Foundation is left off the list, and LF staff are not counted.
 
 LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section itself is read-only; to choose the markers, see below.
 

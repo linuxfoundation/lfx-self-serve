@@ -5,6 +5,7 @@ import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, Router, UrlTree } from '@angular/router';
 import { ProjectApplicationService } from '@services/project-application.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { firstValueFrom, Observable, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +13,7 @@ import { formationsPipelineAccessGuard } from './formations-pipeline-access.guar
 
 describe('formationsPipelineAccessGuard (#7028)', () => {
   let getAccessState: ReturnType<typeof vi.fn>;
+  let selectedSlug: string | null;
   const overview = { overview: true } as unknown as UrlTree;
 
   const runGuard = async (project: string | null = null): Promise<boolean | UrlTree> => {
@@ -22,9 +24,11 @@ describe('formationsPipelineAccessGuard (#7028)', () => {
 
   beforeEach(() => {
     getAccessState = vi.fn().mockReturnValue(of({ isFormationTeam: false, isLfStaff: false }));
+    selectedSlug = null;
     TestBed.configureTestingModule({
       providers: [
         { provide: ProjectApplicationService, useValue: { getAccessState } },
+        { provide: ProjectContextService, useValue: { selectedFoundation: () => (selectedSlug ? { slug: selectedSlug } : null) } },
         { provide: Router, useValue: { createUrlTree: vi.fn().mockReturnValue(overview) } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
@@ -55,5 +59,18 @@ describe('formationsPipelineAccessGuard (#7028)', () => {
     getAccessState.mockReturnValue(of({ isFormationTeam: true, isLfStaff: false }));
     expect(await runGuard('cncf')).toBe(overview);
     expect(getAccessState).not.toHaveBeenCalled();
+  });
+
+  it('sends the team to the overview when a non-LF foundation is selected and no ?project= is given (#7120)', async () => {
+    getAccessState.mockReturnValue(of({ isFormationTeam: true, isLfStaff: false }));
+    selectedSlug = 'cncf';
+    expect(await runGuard()).toBe(overview);
+    expect(TestBed.inject(Router).createUrlTree).toHaveBeenCalledWith(['/foundation/overview'], { queryParams: { project: 'cncf' } });
+  });
+
+  it('lets ?project=tlf through whatever foundation is selected', async () => {
+    getAccessState.mockReturnValue(of({ isFormationTeam: true, isLfStaff: false }));
+    selectedSlug = 'cncf';
+    expect(await runGuard('tlf')).toBe(true);
   });
 });
