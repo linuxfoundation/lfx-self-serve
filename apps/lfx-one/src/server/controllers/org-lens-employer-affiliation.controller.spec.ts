@@ -61,9 +61,20 @@ describe('OrgLensEmployerAffiliationController', () => {
 
     await h.controller.getEmployerAffiliation(h.req, h.res, h.next);
 
-    expect(getEmployerAffiliation).toHaveBeenCalledWith(h.req, 'lfid-1');
+    expect(getEmployerAffiliation).toHaveBeenCalledWith(h.req, 'lfid-1', { membership: true });
     expect(h.json).toHaveBeenCalledWith(AFFILIATION);
     expect(h.next).not.toHaveBeenCalled();
+  });
+
+  it('skips the membership read when the caller asks for the employer name only', async () => {
+    const h = harness();
+    getEffectiveUsername.mockReturnValue('lfid-1');
+    getEmployerAffiliation.mockResolvedValue(AFFILIATION);
+    h.req.query = { membership: 'false' };
+
+    await h.controller.getEmployerAffiliation(h.req, h.res, h.next);
+
+    expect(getEmployerAffiliation).toHaveBeenCalledWith(h.req, 'lfid-1', { membership: false });
   });
 
   // A username is PII in a log sink, and `logger.success` does not redact its metadata.

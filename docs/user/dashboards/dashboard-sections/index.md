@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-17
+last_updated: 2026-12-27
 intercom_collection: Dashboards
 ---
 
@@ -13,6 +13,16 @@ Each lens opens on a **Dashboard**, and what it shows depends on the lens and yo
 ## Home dashboard (Me lens)
 
 The Me lens is labelled **Home** in the sidebar. Its dashboard opens at `/` and looks different depending on whether LFX detects one role for you or more than one.
+
+### Confirm your name and company
+
+If your work history has no current job, a **Confirm your name and company** card appears at the top of the Home dashboard. It never blocks the page.
+
+- Check your first and last name, search for your company, and enter your job title and start date. **Save** adds it to your [work history](../../account/work-history/) as your current job.
+- If you have no company, select **Individual / no company**, then **Save**. Only your name is saved, and the card does not come back.
+- **Not now** hides the card for 30 days. **Don't ask again** hides it for good.
+
+These choices are remembered in your browser, so the card can appear again on another device. The card does not appear while someone is impersonating you.
 
 ### If you have one role
 

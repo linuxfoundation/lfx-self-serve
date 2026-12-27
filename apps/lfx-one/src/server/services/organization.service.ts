@@ -118,7 +118,7 @@ export class OrganizationService {
    * domain); the domain lookup only runs when the query is host-shaped, since a query with no dot
    * can never match CDP's exact primary-domain match.
    *
-   * With `includeCdpPartial` (the work-history dialogs' `cdp_partial=true`) a fourth lookup lists CDP
+   * With `includeCdpPartial` (`cdp_partial=true`, from forms that store the CDP id) a fourth lookup lists CDP
    * companies whose name contains the query (`CdpCompanySearchService.searchTypeahead`), so a partial
    * or punctuated name still finds the company CDP stores under its legal name. Its rows carry the
    * CDP id and no domain, and come after the exact hits and before Clearbit. A rejected or

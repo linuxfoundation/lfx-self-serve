@@ -19,7 +19,7 @@ export class OrganizationController {
 
   /**
    * GET /organizations/search
-   * `cdp_partial=true` (the work-history dialogs only) adds CDP companies matched on part of their name; absent, the
+   * `cdp_partial=true` (forms that store the CDP id) adds CDP companies matched on part of their name; absent, the
    * answer is unchanged. Any other value is a 400. Over the per-user budget (`orgSearchCdpPartialRateLimiter`) the
    * opt-in is dropped and the answer is the one an absent flag gets.
    */

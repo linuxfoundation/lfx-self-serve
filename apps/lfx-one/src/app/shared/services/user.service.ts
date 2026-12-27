@@ -33,6 +33,7 @@ import {
   MeetingRegistrationRemovalResult,
   MeetingRsvp,
   MeetingSelfGuest,
+  OrgLensEmployerAffiliation,
   PasswordResetLinkResponse,
   PastMeeting,
   ProfileAuthStatus,
@@ -812,6 +813,14 @@ export class UserService {
       this.quietSelfGuestLookup(this.getMeetingInviteEmail().pipe(map((inviteEmail) => ({ inviteEmail }))), 'meeting-invite email', 'not offering Add myself'),
       this.getCurrentEmployerName(),
     ]).pipe(map(([profile, invite, employerName]) => (invite ? buildMeetingSelfGuest(this.user(), profile, invite.inviteEmail, employerName) : null)));
+  }
+
+  /**
+   * The signed-in user's current employer (current jobs only). Unlike {@link getCurrentEmployerName}, a failed read
+   * errors, so a caller can tell "no employer" from "could not find out".
+   */
+  public getEmployerAffiliation(): Observable<OrgLensEmployerAffiliation> {
+    return this.http.get<OrgLensEmployerAffiliation>('/api/profile/employer-affiliation', { params: { membership: 'false' } });
   }
 
   /**

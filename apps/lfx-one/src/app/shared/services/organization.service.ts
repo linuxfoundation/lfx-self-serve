@@ -32,7 +32,7 @@ export class OrganizationService {
   /**
    * Search for organizations by name
    * @param searchTerm - The search term to look for
-   * @param options - Opt-ins; `includeCdpPartial` (work-history dialogs only) sends `cdp_partial=true` so CDP
+   * @param options - Opt-ins; `includeCdpPartial` (forms that store the CDP id) sends `cdp_partial=true` so CDP
    *   companies matched on part of their name are listed too. Without it the request carries `query` alone.
    * @returns Observable of organization suggestions
    */
