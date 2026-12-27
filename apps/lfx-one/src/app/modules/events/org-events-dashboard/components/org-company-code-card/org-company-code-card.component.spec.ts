@@ -101,13 +101,21 @@ describe('OrgCompanyCodeCardComponent', () => {
     expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ canShare: false }) }));
   });
 
-  it('says "Used up" and hides Share and Register, keeping the link', async () => {
+  it('says "Used up" and hides Share, Copy register link and Register', async () => {
     const { find } = await render({ row: { ...ROW, used: 10 } });
 
     expect(find('org-company-code-uses')!.textContent!.trim()).toBe('Used up');
     expect(find('org-company-code-share')).toBeNull();
     expect(find('org-company-code-colleague')).toBeNull();
-    expect(find('org-company-code-copy')).not.toBeNull();
+    expect(find('org-company-code-copy')).toBeNull();
+  });
+
+  it('offers Share, Copy register link and Register a colleague on an active card', async () => {
+    const { find } = await render();
+
+    for (const testId of ['org-company-code-share', 'org-company-code-copy', 'org-company-code-colleague']) {
+      expect(find(testId)).not.toBeNull();
+    }
   });
 
   it('offers no sharing while the history route is not released', async () => {

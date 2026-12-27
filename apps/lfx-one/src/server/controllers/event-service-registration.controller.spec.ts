@@ -65,6 +65,35 @@ describe('EventServiceRegistrationController', () => {
     flag.discounts = true;
   });
 
+  describe('an LFX event ID in place of the slug (#7822)', () => {
+    const ID = 'a0AMockEventId0001';
+    const withIds = new EventServiceRegistrationController(undefined, {
+      lookUpEventId: async (_req: unknown, value: string) => (value === ID ? 'served' : 'not_id'),
+    });
+
+    it.each([
+      [ID, ID],
+      ['Example-Summit-2027', 'example-summit-2027'],
+    ])('asks for %s as %s', async (requested, key) => {
+      service.getPageState.mockResolvedValue({ kind: 'unavailable' });
+      const { req, res, next } = call({ params: { slug: requested } });
+
+      await withIds.getSetup(req, res as never, next);
+
+      expect(service.getPageState.mock.calls[0][1]).toBe(key);
+    });
+
+    it('keeps the case of a value it could not check', async () => {
+      const unchecked = new EventServiceRegistrationController(undefined, { lookUpEventId: async () => 'unknown' as const });
+      service.getPageState.mockResolvedValue({ kind: 'unavailable' });
+      const { req, res, next } = call({ params: { slug: ID } });
+
+      await unchecked.getSetup(req, res as never, next);
+
+      expect(service.getPageState.mock.calls[0][1]).toBe(ID);
+    });
+  });
+
   describe('discount codes (#6555)', () => {
     const checkBody = { registrationTypeId: 't', admissionItemId: 'a', discountCode: ' LFXSECRET99 ' };
     const submitBody = { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [], discountCode: 'LFXSECRET99' };

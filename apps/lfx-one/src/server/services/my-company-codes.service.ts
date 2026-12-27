@@ -5,6 +5,7 @@ import {
   EVENT_REGISTER_DISCOUNT_CODE_PARAM,
   EVENT_SERVICE_MY_COMPANY_CODES_PATH,
   EVENT_SERVICE_REGISTRATION_SERVICE,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
 import type { EventServiceMyCompanyCodeList, MyCompanyCode } from '@lfx-one/shared/interfaces';
@@ -59,7 +60,7 @@ export class MyCompanyCodesService {
     const parsed = new URL(url, 'https://lfx.invalid');
     const slug = registerPageSlug(parsed.pathname);
     const code = parsed.searchParams.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
-    if (!slug || !SHARE_KIT_SLUG_PATTERN.test(slug) || !code) return null;
+    if (!slug || !(SHARE_KIT_SLUG_PATTERN.test(slug) || EVENT_WORKSPACE_EVENT_ID_PATTERN.test(slug)) || !code) return null;
     return `/events/${slug}/register?${EVENT_REGISTER_DISCOUNT_CODE_PARAM}=${encodeURIComponent(code)}`;
   }
 }

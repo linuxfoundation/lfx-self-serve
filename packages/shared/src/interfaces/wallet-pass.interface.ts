@@ -186,3 +186,6 @@ export interface EventServiceRegistrationResponse {
   /** Whether to offer cancelling it in LFX; sent with `registration_uid`. */
   can_cancel?: boolean;
 }
+
+/** Whether a value is an LFX event ID the event service serves. `unknown` means it could not be asked, so the value must not be rewritten (#7822). */
+export type EventIdLookup = 'served' | 'not_id' | 'unknown';
