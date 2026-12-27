@@ -111,14 +111,15 @@ export class OrgCompanyCodesService {
 
   /** The event is the index's answer, never the caller's, and only a code of this company is looked for. */
   private async codePath(req: Request, orgUid: string, codeUid: string): Promise<string> {
-    const document = (await this.documents(req, orgUid)).find((candidate) => candidate.uid === codeUid);
+    const document = (await this.documents(req, orgUid, codeUid)).find((candidate) => candidate.uid === codeUid);
     if (!document) {
       throw new ResourceNotFoundError('Company code', codeUid, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
     }
     return `/events/${encodeURIComponent(document.event_uid)}/companies/${encodeURIComponent(orgUid)}/company-codes/${encodeURIComponent(codeUid)}`;
   }
 
-  private async documents(req: Request, orgUid: string): Promise<EventCompanyCodeDocument[]> {
+  /** The company's code documents, or with `codeUid` that one alone. */
+  private async documents(req: Request, orgUid: string, codeUid?: string): Promise<EventCompanyCodeDocument[]> {
     const documents = await fetchAllQueryResources<EventCompanyCodeDocument>(
       req,
       (pageToken) =>
@@ -126,6 +127,7 @@ export class OrgCompanyCodesService {
           v: '1',
           type: 'company_event_code',
           tags: `b2b_org_uid:${orgUid}`,
+          ...(codeUid && { filters: [`uid:${codeUid}`] }),
           page_size: 200,
           ...(pageToken && { page_token: pageToken }),
         }),

@@ -21,6 +21,8 @@ export const EVENT_SERVICE_MY_COMPANY_CODES_PATH = '/me/company-codes';
 
 /** Share by email (#7814). The event service is the authority on both caps. */
 export const ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS = 20;
+/** The email service refuses a longer part before the `@`, counted in UTF-8 bytes. */
+export const ORG_COMPANY_CODE_SHARE_MAX_LOCAL_BYTES = 64;
 export const ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH = 500;
 /** The event service may take up to 50 seconds to send to a full list. */
 export const ORG_COMPANY_CODE_SHARE_TIMEOUT_MS = 60_000;

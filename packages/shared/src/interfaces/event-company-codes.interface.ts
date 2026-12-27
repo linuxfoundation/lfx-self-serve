@@ -253,6 +253,14 @@ export interface MyCompanyCode {
   registerPath: string;
 }
 
+/** A code as "Codes for you" draws it. */
+export interface MyCompanyCodeCard extends MyCompanyCode {
+  /** The event's dates, empty when unknown. */
+  when: string;
+  discountLabel: string;
+  expires: string;
+}
+
 export interface MyCompanyCodeList {
   codes: MyCompanyCode[];
 }

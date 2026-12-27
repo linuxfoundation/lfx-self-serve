@@ -81,6 +81,19 @@ describe('OrgCompanyCodesService domains and shares', () => {
     expect(proxyRequest.mock.calls[0][2]).toBe('/events/Uid1/companies/org-1/company-codes/c1/shares');
   });
 
+  it('looks up one code by its uid, and only within the company', async () => {
+    proxyRequest.mockResolvedValue({ code: 'LFX-MOCKCODE' });
+    documents.mockClear();
+    await codes.reveal({} as never, 'org-1', 'c1');
+    const fetchPage = documents.mock.calls[0][1] as (token?: string) => unknown;
+    proxyRequest.mockClear();
+    await fetchPage();
+    expect(proxyRequest.mock.calls[0][4]).toMatchObject({ tags: 'b2b_org_uid:org-1', filters: ['uid:c1'] });
+
+    documents.mockResolvedValue([{ ...codeDocument, company_uid: 'org-2' }]);
+    await expect(codes.reveal({} as never, 'org-1', 'c1')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('posts a share under the idempotency key', async () => {
     proxyRequest.mockResolvedValue({ sent: ['dana@acme.example'], refused: [{ email: 'sam@mail.example', reason: 'not_company_domain' }] });
     const body = { emails: ['dana@acme.example', 'sam@mail.example'] };

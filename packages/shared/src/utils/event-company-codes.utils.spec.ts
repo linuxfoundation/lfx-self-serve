@@ -69,6 +69,14 @@ describe('company code sharing', () => {
     expect(toShareChip(`${'a'.repeat(250)}@acme.example`, ['acme.example']).problem).toBe('invalid');
   });
 
+  it.each([
+    ['a'.repeat(64), undefined],
+    ['a'.repeat(65), 'invalid'],
+    ['é'.repeat(33), 'invalid'],
+  ])('limits the part before the @ to 64 bytes: %s', (local, problem) => {
+    expect(toShareChip(`${local}@acme.example`, ['acme.example']).problem).toBe(problem);
+  });
+
   it('marks addresses outside the company domains, exactly', () => {
     expect(toShareChip('sam@mail.example', ['acme.example']).problem).toBe('not_company_domain');
     expect(toShareChip('sam@evil-acme.example', ['acme.example']).problem).toBe('not_company_domain');
