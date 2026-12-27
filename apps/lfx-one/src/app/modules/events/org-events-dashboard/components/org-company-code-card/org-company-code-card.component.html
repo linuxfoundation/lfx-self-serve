@@ -1,0 +1,127 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<article class="flex min-w-0 grow flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5" data-testid="org-company-code-card">
+  <div class="flex items-start justify-between gap-3">
+    <div class="flex min-w-0 flex-col gap-1">
+      <h3 class="m-0 break-words text-base font-semibold text-gray-900">{{ row().eventName }}</h3>
+      @if (when()) {
+        <p class="m-0 text-sm text-gray-600" data-testid="org-company-code-when">{{ when() }}</p>
+      }
+    </div>
+    <lfx-tag class="shrink-0" severity="success" [rounded]="true" [value]="discount()" data-testid="org-company-code-discount" />
+  </div>
+
+  <div class="flex flex-col gap-1.5 text-sm">
+    <div class="flex justify-between gap-3">
+      <span class="text-gray-600">Uses left</span>
+      <span class="font-semibold text-gray-900" data-testid="org-company-code-uses">
+        @if (usesLeft() === 0) {
+          Used up
+        } @else {
+          {{ usesLeft() | number }} of {{ row().capacity | number }}
+        }
+      </span>
+    </div>
+    <div class="h-2 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+      <div class="h-2 rounded-full bg-blue-600" [style.width.%]="usesLeftPercent()"></div>
+    </div>
+    @if (sharing() !== 'unavailable') {
+      <div class="flex justify-between gap-3">
+        <span class="text-gray-600">Shared with</span>
+        @if (peopleCount()) {
+          <button
+            type="button"
+            class="font-semibold text-blue-700 hover:text-blue-800"
+            [attr.aria-label]="'Shared with ' + sharedWith() + ', show the history for ' + row().eventName"
+            data-testid="org-company-code-history"
+            (click)="openShares()">
+            {{ sharedWith() }}
+          </button>
+        } @else {
+          <span class="font-semibold text-gray-900" data-testid="org-company-code-shared">{{ sharedWith() }}</span>
+        }
+      </div>
+    }
+  </div>
+
+  @if (row().active) {
+    <div class="flex flex-col gap-1">
+      <p class="m-0 text-xs text-gray-600">Code · expires {{ expires() }}</p>
+      <!-- data-dd-privacy="hidden" keeps the code out of session replay; data-dd-action-name keeps it out of click action names. -->
+      <div
+        class="min-w-0 break-all rounded-lg bg-gray-100 px-3 py-2.5 font-mono text-sm text-gray-900"
+        data-dd-privacy="hidden"
+        data-dd-action-name="Company code value"
+        data-testid="org-company-code-value">
+        @if (canShare()) {
+          {{ code() ?? '…' }}
+        } @else {
+          {{ row().codeHint ? '•••• ' + row().codeHint : '••••' }}
+        }
+      </div>
+      @if (codeError()) {
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="m-0 text-sm text-red-600" role="alert" data-testid="org-company-code-error">{{ codeError() }}</p>
+          <lfx-button label="Try again" size="small" severity="secondary" [text]="true" (onClick)="retryCode()" data-testid="org-company-code-retry" />
+        </div>
+      }
+    </div>
+
+    @if (canShare()) {
+      <div class="mt-auto flex flex-wrap gap-3">
+        @if (offersShare()) {
+          <lfx-button
+            label="Share by email"
+            size="small"
+            [disabled]="sharing() === 'loading'"
+            [ariaLabel]="'Share by email for ' + row().eventName"
+            data-testid="org-company-code-share"
+            (onClick)="openShares()" />
+        }
+        @if (row().hasLink) {
+          <lfx-button
+            label="Copy register link"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="!code()"
+            [ariaLabel]="'Copy register link for ' + row().eventName"
+            data-testid="org-company-code-copy"
+            (onClick)="copyLink()" />
+          @if (usesLeft() > 0) {
+            <lfx-button
+              label="Register a colleague"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              [disabled]="!code()"
+              [ariaLabel]="'Register a colleague for ' + row().eventName"
+              data-testid="org-company-code-colleague"
+              (onClick)="registerColleague()" />
+          }
+        }
+      </div>
+    }
+    <!-- Always rendered: a live region that appears with its text is often not announced. -->
+    <span class="sr-only" role="status">{{ copied() ? 'Link copied.' : '' }}</span>
+    @if (copied()) {
+      <p class="m-0 text-sm text-gray-500" aria-hidden="true">Link copied.</p>
+    }
+    @if (manualLink()) {
+      <p class="m-0 text-sm text-red-600" role="alert">{{ copyFailedMessage }}</p>
+      <input
+        type="text"
+        readonly
+        class="w-full rounded-md border border-gray-300 px-2 py-1 font-mono text-sm text-gray-900"
+        [value]="manualLink()"
+        [attr.aria-label]="'Register link for ' + row().eventName"
+        (focus)="selectAll($event)"
+        data-dd-privacy="hidden"
+        data-dd-action-name="Company code value"
+        data-testid="org-company-code-manual" />
+    }
+  } @else {
+    <p class="m-0 text-sm font-medium text-gray-500" data-testid="org-company-code-inactive">No longer active · expires {{ expires() }}</p>
+  }
+</article>

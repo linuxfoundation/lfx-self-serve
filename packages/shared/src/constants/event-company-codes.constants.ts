@@ -16,6 +16,34 @@ export const EVENT_COMPANY_CODE_MAX_CAPACITY = 32767;
 export const EVENT_COMPANY_CODE_MAX_AMOUNT = 1_000_000;
 export const EVENT_COMPANY_CODE_MAX_NAME_LENGTH = 200;
 
+/** lfx-v2-event-service `GET /me/company-codes` (#168 D13). */
+export const EVENT_SERVICE_MY_COMPANY_CODES_PATH = '/me/company-codes';
+
+/** Share by email (#7814). The event service is the authority on both caps. */
+export const ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS = 20;
+/** The email service refuses a longer part before the `@`, counted in UTF-8 bytes. */
+export const ORG_COMPANY_CODE_SHARE_MAX_LOCAL_BYTES = 64;
+export const ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH = 500;
+/** The event service may take up to 50 seconds to send to a full list. */
+export const ORG_COMPANY_CODE_SHARE_TIMEOUT_MS = 60_000;
+export const ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES: Record<number, string> = {
+  400: 'Check the email addresses and the message.',
+  403: "You don't have permission to share this code.",
+  404: "Sharing isn't available for this code.",
+  409: 'This code can no longer be shared.',
+  429: 'Too many tries. Wait a minute and try again.',
+};
+export const ORG_COMPANY_CODE_SHARE_REFUSAL_MESSAGES = {
+  not_company_domain: "isn't a company address",
+  over_capacity: 'is more than the uses left',
+  invalid: "isn't a valid email address",
+} as const;
+
+export const ORG_COMPANY_CODES_DESCRIPTION =
+  'Codes LF events have issued to your company. Share a code by email, copy its register link, or register colleagues yourself. Each registration uses one code.';
+/** Where a company asks for codes for another event. */
+export const COMPANY_CODES_CONTACT_URL = 'mailto:events@linuxfoundation.org';
+
 /** UI copy per status, from lfx-v2-event-service#145. */
 export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
   400: "Check the expiry date: it can't be earlier than today in the event's time zone. Also check the discount and number of uses.",

@@ -531,3 +531,17 @@ export const shareKitMemberRateLimiter = rateLimit({
   keyGenerator: (req) => String(req.oidc?.user?.['sub']),
   message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
 });
+
+/**
+ * Limits company code shares per authenticated user (#7814): each one emails up to 20 addresses.
+ * The default MemoryStore is per pod, so the effective ceiling is `limit × pods`.
+ */
+export const companyCodeShareRateLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many tries. Wait a minute and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});

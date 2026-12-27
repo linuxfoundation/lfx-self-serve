@@ -1,12 +1,18 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE, ORG_COMPANY_CODE_SHARE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import type {
   EventCompanyCodeDocument,
   EventServiceCompanyCode,
+  EventServiceCompanyCodeShareList,
+  EventServiceEventSummary,
+  MemberServiceB2bOrgResponse,
   OrgCompanyCodeReveal,
   OrgCompanyCodeRow,
+  OrgCompanyCodeShareList,
+  OrgCompanyCodeShareRequest,
+  OrgCompanyCodeShareResult,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -14,6 +20,7 @@ import type { Request } from 'express';
 import { ResourceNotFoundError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { EventServiceEventsService } from './event-service-events.service';
+import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /**
@@ -30,27 +37,89 @@ export class OrgCompanyCodesService {
 
   public async list(req: Request, orgUid: string): Promise<OrgCompanyCodeRow[]> {
     const documents = await this.documents(req, orgUid);
-    const names = await this.namesFor(req, documents);
-    return documents
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      .map((document) => {
-        const name = names.get(document.event_uid);
-        return name ? { ...this.toRow(document), eventName: name } : this.toRow(document);
-      });
+    const summaries = await this.summariesFor(req, documents);
+    return documents.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((document) => this.toRow(document, summaries.get(document.event_uid)));
+  }
+
+  /** The company's email domains, for flagging an address before it is sent. A record that can't be read flags nothing. */
+  public async domains(req: Request, orgUid: string): Promise<string[]> {
+    try {
+      const org = await this.proxy.proxyRequest<MemberServiceB2bOrgResponse>(req, 'LFX_V2_SERVICE', `/b2b_orgs/${encodeURIComponent(orgUid)}`, 'GET');
+      const domains = [org?.primary_domain, ...(org?.domain_aliases ?? [])];
+      return [
+        ...new Set(
+          domains
+            .map((domain) =>
+              domain
+                ?.trim()
+                .toLowerCase()
+                .replace(/^www\./, '')
+            )
+            .filter((domain): domain is string => !!domain)
+        ),
+      ];
+    } catch (error) {
+      logger.warning(req, EVENT_COMPANY_CODES_OPERATION, 'The company domains could not be read', { org_uid: orgUid, err: error });
+      return [];
+    }
   }
 
   public async reveal(req: Request, orgUid: string, codeUid: string): Promise<OrgCompanyCodeReveal> {
-    // The event is the index's answer, never the caller's, and only a code of this company is looked for.
-    const document = (await this.documents(req, orgUid)).find((candidate) => candidate.uid === codeUid);
-    if (!document) {
-      throw new ResourceNotFoundError('Company code', codeUid, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
-    }
-    const path = `/events/${encodeURIComponent(document.event_uid)}/companies/${encodeURIComponent(orgUid)}/company-codes/${encodeURIComponent(codeUid)}`;
+    const path = await this.codePath(req, orgUid, codeUid);
     const answer = await this.proxy.proxyRequest<EventServiceCompanyCode>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
     return { code: answer.code };
   }
 
-  private async documents(req: Request, orgUid: string): Promise<EventCompanyCodeDocument[]> {
+  public async shares(req: Request, orgUid: string, codeUid: string): Promise<OrgCompanyCodeShareList> {
+    const path = `${await this.codePath(req, orgUid, codeUid)}/shares`;
+    const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeShareList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
+    return {
+      shares: (answer?.shares ?? []).map((share) => ({
+        email: share.email,
+        sentAt: share.sent_at,
+        sentByName: share.sent_by_name ?? '',
+        status: share.status === 'registered' ? 'registered' : 'sent',
+      })),
+    };
+  }
+
+  public async share(
+    req: Request,
+    orgUid: string,
+    codeUid: string,
+    idempotencyKey: string,
+    body: OrgCompanyCodeShareRequest
+  ): Promise<OrgCompanyCodeShareResult> {
+    const path = `${await this.codePath(req, orgUid, codeUid)}/shares`;
+    const answer = await this.proxy.proxyRequest<OrgCompanyCodeShareResult>(
+      req,
+      EVENT_SERVICE_REGISTRATION_SERVICE,
+      path,
+      'POST',
+      undefined,
+      body,
+      {
+        'Idempotency-Key': idempotencyKey,
+      },
+      { timeoutMs: ORG_COMPANY_CODE_SHARE_TIMEOUT_MS }
+    );
+    return {
+      sent: answer?.sent ?? [],
+      refused: (answer?.refused ?? []).map((refusal) => ({ email: refusal.email, reason: refusal.reason })),
+    };
+  }
+
+  /** The event is the index's answer, never the caller's, and only a code of this company is looked for. */
+  private async codePath(req: Request, orgUid: string, codeUid: string): Promise<string> {
+    const document = (await this.documents(req, orgUid, codeUid)).find((candidate) => candidate.uid === codeUid);
+    if (!document) {
+      throw new ResourceNotFoundError('Company code', codeUid, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
+    }
+    return `/events/${encodeURIComponent(document.event_uid)}/companies/${encodeURIComponent(orgUid)}/company-codes/${encodeURIComponent(codeUid)}`;
+  }
+
+  /** The company's code documents, or with `codeUid` that one alone. */
+  private async documents(req: Request, orgUid: string, codeUid?: string): Promise<EventCompanyCodeDocument[]> {
     const documents = await fetchAllQueryResources<EventCompanyCodeDocument>(
       req,
       (pageToken) =>
@@ -58,6 +127,7 @@ export class OrgCompanyCodesService {
           v: '1',
           type: 'company_event_code',
           tags: `b2b_org_uid:${orgUid}`,
+          ...(codeUid && { filters: [`uid:${codeUid}`] }),
           page_size: 200,
           ...(pageToken && { page_token: pageToken }),
         }),
@@ -66,18 +136,19 @@ export class OrgCompanyCodesService {
     return documents.filter((document) => document.company_uid === orgUid);
   }
 
-  /** A code stored with the event ID as its slug has no name either: the event's details give one, when the service has them. */
-  private async namesFor(req: Request, documents: EventCompanyCodeDocument[]): Promise<Map<string, string>> {
-    const unnamed = [...new Set(documents.filter((document) => document.event_slug === document.event_uid).map((document) => document.event_uid))];
-    const summaries = await Promise.all(unnamed.map(async (uid) => [uid, (await this.events.details(req, uid))?.name] as const));
-    return new Map(summaries.filter((entry): entry is readonly [string, string] => !!entry[1]));
+  /** The event service's details of each event: its dates and city, and the name of one stored with the event ID as its slug. */
+  private async summariesFor(req: Request, documents: EventCompanyCodeDocument[]): Promise<Map<string, EventServiceEventSummary>> {
+    const uids = [...new Set(documents.map((document) => document.event_uid))];
+    const summaries = await Promise.all(uids.map(async (uid) => [uid, await this.events.details(req, uid)] as const));
+    return new Map(summaries.filter((entry): entry is readonly [string, EventServiceEventSummary] => !!entry[1]));
   }
 
   /** Built field by field: only these reach the browser. */
-  private toRow(document: EventCompanyCodeDocument): OrgCompanyCodeRow {
+  private toRow(document: EventCompanyCodeDocument, summary?: EventServiceEventSummary): OrgCompanyCodeRow {
+    const unnamed = document.event_slug === document.event_uid;
     return {
       uid: document.uid,
-      eventName: document.event_name,
+      eventName: (unnamed && summary?.name) || document.event_name,
       eventSlug: document.event_slug,
       method: document.method,
       value: document.value,
@@ -86,6 +157,11 @@ export class OrgCompanyCodesService {
       used: document.used,
       expiresOn: document.expires_on,
       active: document.active,
+      codeHint: document.code_hint ?? '',
+      ...(typeof document.shared_count === 'number' ? { sharedCount: document.shared_count } : {}),
+      ...(summary?.startDate ? { startDate: summary.startDate } : {}),
+      ...(summary?.endDate ? { endDate: summary.endDate } : {}),
+      ...(summary?.location ? { location: summary.location } : {}),
     };
   }
 }

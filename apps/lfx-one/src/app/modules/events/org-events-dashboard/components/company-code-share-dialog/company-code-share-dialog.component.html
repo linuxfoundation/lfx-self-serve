@@ -1,0 +1,156 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Email addresses: data-dd-privacy="hidden" keeps them out of session replay (this is a body overlay), and
+     data-dd-action-name keeps them out of click action names. -->
+<div class="flex min-w-0 flex-col gap-5" data-dd-privacy="hidden" data-dd-action-name="Company code share" data-testid="company-code-share-dialog">
+  <p class="m-0 text-sm text-gray-600">
+    {{ data.eventName }}.
+    @if (canSend()) {
+      Each person gets an email from LFX with a register link that has the code in it.
+    }
+  </p>
+
+  @if (unavailable()) {
+    <p class="m-0 text-sm text-gray-600" data-testid="company-code-share-unavailable">Sharing isn't available for this code.</p>
+  }
+
+  @if (canSend()) {
+    <div class="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm">
+      <span class="text-gray-600">Uses left</span>
+      <span class="font-semibold text-gray-900">{{ data.usesLeft }} of {{ data.capacity }} · expires {{ expires }}</span>
+    </div>
+
+    <div class="flex flex-col gap-1.5">
+      <label for="company-code-share-emails" class="text-sm font-semibold text-gray-900">Email addresses</label>
+      <div class="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border border-gray-300 p-2 focus-within:ring-2 focus-within:ring-blue-500">
+        @for (chip of chips(); track chip.email) {
+          <span
+            class="inline-flex max-w-full items-center gap-1 break-all rounded-full py-1 pl-2.5 pr-1 text-sm"
+            [class]="chip.problem ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'"
+            [attr.data-testid]="chip.problem ? 'company-code-share-chip-refused' : 'company-code-share-chip'">
+            {{ chip.email }}
+            <button
+              type="button"
+              class="h-6 w-6 shrink-0 rounded-full"
+              [attr.aria-label]="'Remove ' + chip.email"
+              [disabled]="sending()"
+              (click)="remove(chip.email)">
+              ×
+            </button>
+          </span>
+        }
+        <!-- A bare input: no lfx-* wrapper draws chips inside the field. -->
+        <input
+          #draft
+          id="company-code-share-emails"
+          type="text"
+          inputmode="email"
+          autocomplete="off"
+          placeholder="Type or paste emails"
+          class="min-w-36 flex-1 border-0 p-1.5 text-sm outline-none"
+          aria-describedby="company-code-share-hint"
+          data-testid="company-code-share-input"
+          [readOnly]="sending()"
+          (input)="typed.set(draft.value)"
+          (keydown)="onKeydown($event)"
+          (paste)="onPaste($event)"
+          (blur)="commit(draft)" />
+      </div>
+      <p id="company-code-share-hint" class="m-0 text-xs text-gray-600">
+        @if (data.domains.length > 0) {
+          Only company addresses (&#64;{{ data.domains.join(', @') }}).
+        } @else {
+          Only company addresses.
+        }
+        Separate with commas or new lines.
+      </p>
+      @for (line of refusedChips(); track line) {
+        <p class="m-0 break-all text-xs text-red-700" role="alert">{{ line }}</p>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1.5">
+      <label for="company-code-share-message" class="text-sm font-semibold text-gray-900"
+        >Message <span class="font-normal text-gray-600">(optional)</span></label
+      >
+      <lfx-textarea
+        [form]="form"
+        control="message"
+        inputId="company-code-share-message"
+        styleClass="w-full"
+        [rows]="3"
+        [maxlength]="maxMessageLength"
+        dataTest="company-code-share-message" />
+    </div>
+  }
+
+  <div class="flex flex-col gap-2">
+    <p class="m-0 text-sm font-semibold text-gray-900">Already shared with</p>
+    @if (!shares() && loadingHistory()) {
+      <p class="m-0 text-sm text-gray-500">Loading…</p>
+    } @else if (!shares()) {
+      <p class="m-0 text-sm text-gray-500">The history couldn't be loaded.</p>
+    } @else {
+      <ul class="m-0 flex max-h-48 list-none flex-col overflow-y-auto p-0" data-testid="company-code-share-history">
+        @for (entry of history(); track entry.key) {
+          <li class="flex flex-wrap justify-between gap-x-3 border-t border-gray-100 py-1.5 text-sm">
+            <span class="min-w-0 break-all text-gray-900">{{ entry.email }}</span>
+            <span class="whitespace-nowrap text-gray-600">{{ entry.status }}</span>
+          </li>
+        } @empty {
+          <li class="text-sm text-gray-500" data-testid="company-code-share-never">Not shared yet.</li>
+        }
+      </ul>
+    }
+  </div>
+
+  <div role="status" aria-live="polite">
+    @if (result(); as done) {
+      <p class="m-0 text-sm text-gray-700" data-testid="company-code-share-result">
+        {{ done.sent === 1 ? 'Sent to 1 person.' : 'Sent to ' + done.sent + ' people.' }}
+      </p>
+      @for (line of done.refused; track line) {
+        <p class="m-0 break-all text-sm text-red-700">{{ line }}</p>
+      }
+    }
+  </div>
+  @if (errorMessage()) {
+    <p class="m-0 text-sm text-red-600" role="alert" data-testid="company-code-share-error">{{ errorMessage() }}</p>
+  }
+
+  @if (canSend() && tooMany()) {
+    <p class="m-0 text-sm text-red-700" role="alert" data-testid="company-code-share-too-many">Send to {{ maxRecipients }} people at a time.</p>
+  }
+  @if (canSend() && held() > 0) {
+    <p class="m-0 text-xs text-gray-600" data-testid="company-code-share-held">
+      {{ held() === 1 ? '1 use is' : held() + ' uses are' }} held for people who haven't registered yet.
+    </p>
+  }
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <span class="text-xs" [class]="overCap() ? 'text-red-700' : 'text-gray-600'" data-testid="company-code-share-count">
+      @if (canSend()) {
+        Sending to {{ newRecipients() }} of {{ data.usesLeft }} uses left
+      }
+    </span>
+    <div class="flex gap-3">
+      <lfx-button
+        [label]="canSend() && !result() ? 'Cancel' : 'Close'"
+        severity="secondary"
+        [outlined]="true"
+        size="small"
+        (onClick)="close()"
+        data-testid="company-code-share-close" />
+      @if (canSend()) {
+        <lfx-button
+          [label]="sendLabel()"
+          size="small"
+          [loading]="sending()"
+          [disabled]="sending() || (sendable().length === 0 && !typed().trim()) || overCap()"
+          (onClick)="send()"
+          data-testid="company-code-share-send" />
+      }
+    </div>
+  </div>
+</div>

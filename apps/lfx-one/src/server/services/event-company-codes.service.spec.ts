@@ -59,6 +59,15 @@ describe('EventCompanyCodesService', () => {
     expect(JSON.stringify(rows)).not.toContain('SECRET');
   });
 
+  it.each([
+    [{ username: 'jdoe', name: 'Jane Doe' }, 'Jane Doe'],
+    [{ username: 'jdoe' }, 'jdoe'],
+  ])('says who issued a code to the workspace: %j', async (issuer, issuedBy) => {
+    proxy.proxyRequest.mockResolvedValue({ codes: [{ ...upstreamCode, issued_by: issuer }] });
+    const { codes: rows } = await service.list(req, query);
+    expect(rows[0].issuedBy).toBe(issuedBy);
+  });
+
   it('lists a warehouse event with the details the event service has of it', async () => {
     events.details.mockResolvedValue({ endDate: '2999-02-03' });
     proxy.proxyRequest.mockResolvedValue({ codes: [] });

@@ -8,6 +8,10 @@ import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
   EventCompanyCodeIssued,
+  MyCompanyCodeList,
+  OrgCompanyCodeShareList,
+  OrgCompanyCodeShareRequest,
+  OrgCompanyCodeShareResult,
   EventCompanyCodeList,
   EventCompanyCodeRequest,
   EventWorkspace,
@@ -251,6 +255,22 @@ export class EventsService {
     return this.http.get<OrgCompanyCodeReveal>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/code`);
   }
 
+  public getOrgCompanyCodeShares(orgUid: string, codeUid: string): Observable<OrgCompanyCodeShareList> {
+    return this.http.get<OrgCompanyCodeShareList>(this.orgCompanyCodeSharesUrl(orgUid, codeUid));
+  }
+
+  /** Emails a code to company addresses. Reuse the key to recover a lost answer. */
+  public shareOrgCompanyCode(orgUid: string, codeUid: string, body: OrgCompanyCodeShareRequest, idempotencyKey: string): Observable<OrgCompanyCodeShareResult> {
+    return this.http.post<OrgCompanyCodeShareResult>(this.orgCompanyCodeSharesUrl(orgUid, codeUid), body, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** Company codes shared with the signed-in person. Each carries its code: keep it out of logs and links. */
+  public getMyCompanyCodes(): Observable<MyCompanyCodeList> {
+    return this.http.get<MyCompanyCodeList>('/api/events/company-codes/mine');
+  }
+
   public getOrgEventsSummary(
     accountId: string,
     params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company'> = {}
@@ -330,6 +350,10 @@ export class EventsService {
     if (params.range) httpParams = httpParams.set('range', params.range);
     if (params.company) httpParams = httpParams.set('company', params.company);
     return httpParams;
+  }
+
+  private orgCompanyCodeSharesUrl(orgUid: string, codeUid: string): string {
+    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/shares`;
   }
 
   private companyCodesUrl(foundationSlug: string, eventId: string): string {
