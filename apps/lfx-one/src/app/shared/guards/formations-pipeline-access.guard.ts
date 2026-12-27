@@ -24,10 +24,10 @@ export const formationsPipelineAccessGuard: CanActivateFn = (route): boolean | O
 
   const router = inject(Router);
   const requested = route.queryParamMap.get('project');
-  // The incoming route's own `?project=` — `preserve` would copy the page being left instead.
-  const overview = router.createUrlTree(['/foundation/overview'], { queryParams: requested ? { project: requested } : {} });
   // With no `?project=` the page opens on the selected foundation, so that one is checked too (#7120).
   const foundation = requested ?? inject(ProjectContextService).selectedFoundation()?.slug;
+  // Named from this route or that selection — `preserve` would copy the page being left instead.
+  const overview = router.createUrlTree(['/foundation/overview'], { queryParams: foundation ? { project: foundation } : {} });
   if (foundation && foundation !== LF_FOUNDATION_ROOT_SLUG) {
     return of(overview);
   }

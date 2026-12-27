@@ -65,6 +65,7 @@ describe('formationsPipelineAccessGuard (#7028)', () => {
     getAccessState.mockReturnValue(of({ isFormationTeam: true, isLfStaff: false }));
     selectedSlug = 'cncf';
     expect(await runGuard()).toBe(overview);
+    expect(TestBed.inject(Router).createUrlTree).toHaveBeenCalledWith(['/foundation/overview'], { queryParams: { project: 'cncf' } });
   });
 
   it('lets ?project=tlf through whatever foundation is selected', async () => {

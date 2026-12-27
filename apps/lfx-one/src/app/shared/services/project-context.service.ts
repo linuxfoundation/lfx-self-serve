@@ -110,6 +110,9 @@ export class ProjectContextService {
 
   /** The strict re-read in flight or answered for one slug and refresh, so both readers get the same answer from one request. */
   private refreshRead: { slug: string; refresh: number; read$: Observable<Project | null> } | null = null;
+  // Bumped whenever the (refresh, slug) pair changes; only the newest read may write.
+  private readKey = '';
+  private readGeneration = 0;
 
   /** True while the record on screen is older than the last refresh asked for; {@link retryActiveProjectRefresh} re-reads it. */
   public readonly activeProjectRefreshFailed: Signal<boolean> = computed(() => {
@@ -510,9 +513,16 @@ export class ProjectContextService {
       return this.refreshRead.read$;
     }
     const held = this.confirmedProject?.slug === slug ? this.confirmedProject : null;
-    // `shareReplay` keeps a superseded read alive, so one that answers after the context moved on must write nothing.
+    // `shareReplay` keeps a superseded read alive, so one overtaken by a newer refresh or a context switch must write nothing.
+    const key = `${refresh}:${slug}`;
+    if (key !== this.readKey) {
+      this.readKey = key;
+      this.readGeneration++;
+    }
+    const generation = this.readGeneration;
+    const isCurrent = (): boolean => generation === this.readGeneration && this.activeContext()?.slug === slug;
     const remember = (project: Project | null): void => {
-      if (this.activeContext()?.slug !== slug) return;
+      if (!isCurrent()) return;
       this.confirmedProject = project ? { slug, refresh, project } : null;
       this.refreshFailedSlug.set(null);
     };
@@ -527,7 +537,7 @@ export class ProjectContextService {
       catchError((error: unknown) => {
         console.error('ProjectContextService: failed to refresh the active project', error);
         if (isTransientHttpError(error)) {
-          if (this.activeContext()?.slug === slug) this.refreshFailedSlug.set(slug);
+          if (isCurrent()) this.refreshFailedSlug.set(slug);
           return of(held.project);
         }
         remember(null);

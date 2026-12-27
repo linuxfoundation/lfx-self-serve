@@ -182,6 +182,23 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
       expect(service.activeProjectRefreshFailed()).toBe(true);
     });
 
+    it('ignores a superseded refresh of the same project', () => {
+      getProject.mockReturnValue(of(project('Formation - Engaged', 'uid-twice')));
+      service.setProject({ ...CONTEXT, uid: 'uid-twice' }, false);
+      tick();
+      const older = new Subject<Project>();
+      getProjectStrict.mockReturnValue(older);
+      service.refreshActiveProject('uid-twice');
+      tick();
+
+      getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      service.refreshActiveProject('uid-twice');
+      tick();
+      older.next(project('Formation - Exploratory', 'uid-twice'));
+
+      expect(service.activeProjectRefreshFailed()).toBe(true);
+    });
+
     it('drops the warning once the context moves to another project', () => {
       loadThenRefresh(503);
       getProject.mockReturnValue(of({ ...project('Active', 'uid-other'), slug: 'other' }));
