@@ -78,7 +78,7 @@ export class EventWorkspaceService {
       // Plausible has no server-side reader yet; the panel waits for one (and a share-kit slug to event id mapping).
       shareKit: empty('not-yet-integrated'),
       speakers: empty('not-yet-integrated'),
-      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, revenueEvent.sponsorshipUsd, history),
+      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, revenueEvent.sponsorshipUsd, history, revenueFailed),
       asOf: new Date().toISOString(),
     };
 
@@ -259,7 +259,8 @@ export class EventWorkspaceService {
     pastRead: { value: HealthMetricsEventsPastEvent | null } | { failed: true } | null,
     sponsorshipRead: { value: HealthMetricsEventsEventSponsorship | null } | { failed: true },
     sponsorshipUsd: number | null,
-    historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null
+    historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null,
+    revenueFailed?: boolean
   ): EventWorkspaceBlock<EventWorkspaceAfterEvent> {
     if (!isPast) return empty('not-applicable');
     if (!pastRead || 'failed' in pastRead) return empty('source-unavailable');
@@ -267,6 +268,9 @@ export class EventWorkspaceService {
     if (!past || past.registrations === null) return empty('not-measured');
 
     const sponsorship = 'failed' in sponsorshipRead ? null : sponsorshipRead.value;
+
+    let sponsorshipReason: EventWorkspaceBlockReason | null = null;
+    if (sponsorshipUsd === null) sponsorshipReason = revenueFailed ? 'source-unavailable' : 'not-measured';
 
     return filled({
       registered: past.registrations,
@@ -276,6 +280,7 @@ export class EventWorkspaceService {
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
       sponsorshipUsd,
+      sponsorshipReason,
       sponsorshipCount: sponsorship?.count ?? null,
     });
   }

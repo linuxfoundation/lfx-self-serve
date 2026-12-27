@@ -111,7 +111,6 @@ describe('EventCompanyCodesService', () => {
       () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] }),
     ],
     ['a slug the service resolves to another edition', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt-0' } })],
-    ['an event the service does not serve', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' })],
   ])('answers 404 for %s and never asks for codes', async (_name, arrange) => {
     arrange();
     await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
@@ -155,10 +154,19 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
 
-    it('answers 404 when the event service does not serve it', async () => {
+    it.each(['not_served', 'none'])('asks for codes by LFX event ID when the slug resolves as %s', async (kind) => {
+      resolver.resolveDetailed.mockResolvedValue({ kind });
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+
+      await expect(service.list(req, query)).resolves.toEqual({ codes: [] });
+      expect(proxy.proxyRequest).toHaveBeenCalledWith(req, expect.anything(), '/events/evt%201/company-codes', 'GET');
+    });
+
+    it("passes on the event service's 404 when it issues no codes for the event", async () => {
       resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' });
+      proxy.proxyRequest.mockRejectedValue(new ResourceNotFoundError('Company codes', 'evt 1'));
+
       await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
-      expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
   });
 

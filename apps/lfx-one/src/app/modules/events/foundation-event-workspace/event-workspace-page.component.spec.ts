@@ -85,6 +85,7 @@ function past(): EventWorkspace {
         lastEditionRegistered: 4800,
         checkedIn: null,
         checkedInReason: 'not-available-in-data-layer',
+        sponsorshipReason: null,
         sponsorshipUsd: 3610730,
         sponsorshipCount: 123,
       },

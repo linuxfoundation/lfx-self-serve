@@ -204,6 +204,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
       sponsorshipUsd: 3610730,
+      sponsorshipReason: null,
       sponsorshipCount: 123,
     });
   });
@@ -414,6 +415,19 @@ describe('EventWorkspaceService.getWorkspace without Health Metrics data (#7809)
     const workspace = await new EventWorkspaceService().getWorkspace(req, query);
 
     expect(workspace.sponsorship).toEqual({ data: null, reason: 'source-unavailable' });
+  });
+
+  it.each([
+    ['unavailable when the revenue read failed', true, 'source-unavailable'],
+    ['unmeasured when there is none', false, 'not-measured'],
+  ])("marks a past event's after-event sponsorship %s", async (_name, revenueFails, sponsorshipReason) => {
+    if (revenueFails) getRevenue.mockRejectedValue(new Error('snowflake down'));
+    getFoundationEvent.mockResolvedValue(row({ isPastEvent: true, eventStartDate: '2026-10-22' }));
+    getPastEvents.mockResolvedValue({ periods: [], events: [{ eventId: query.eventId, registrations: 10, goal: null }] });
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
+
+    expect(workspace.afterEvent.data).toMatchObject({ sponsorshipUsd: null, sponsorshipReason });
   });
 
   it('fails when the revenue read fails and the events table has no row either', async () => {

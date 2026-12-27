@@ -81,6 +81,8 @@ export interface EventWorkspaceAfterEvent {
   checkedIn: number | null;
   checkedInReason: EventWorkspaceBlockReason | null;
   sponsorshipUsd: number | null;
+  /** Why `sponsorshipUsd` is null: unmeasured, or a read that failed. */
+  sponsorshipReason: EventWorkspaceBlockReason | null;
   sponsorshipCount: number | null;
 }
 

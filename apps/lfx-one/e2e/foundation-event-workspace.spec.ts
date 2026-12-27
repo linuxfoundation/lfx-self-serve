@@ -9,7 +9,7 @@
  * Prerequisites: dev server on the Playwright baseURL, and TEST_USERNAME / TEST_PASSWORD (tests skip otherwise).
  */
 
-import { EVENT_WORKSPACE_FLAG, PERSONA_COOKIE_KEY } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_FLAG, LENS_COOKIE_KEY, PERSONA_COOKIE_KEY, SELECTED_FOUNDATION_COOKIE_KEY } from '@lfx-one/shared/constants';
 import type { EventWorkspace, FoundationEvent, LensItem, PersistedPersonaState } from '@lfx-one/shared/interfaces';
 import { expect, Page, test } from '@playwright/test';
 
@@ -62,15 +62,29 @@ const EMPTY_WORKSPACE: EventWorkspace = {
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-/** Mocks the reads behind the list and the workspace, and opens `url` as an LF staff member of the test foundation. */
-async function open(page: Page, url: string, { flag = true, codes = 404 }: { flag?: boolean; codes?: 200 | 404 } = {}): Promise<void> {
-  await pinFlag(page, EVENT_WORKSPACE_FLAG, flag);
-  const persona: PersistedPersonaState = { primary: 'executive-director', all: ['executive-director'] };
+const PERSONA: PersistedPersonaState = { primary: 'executive-director', all: ['executive-director'] };
+
+async function seedContextCookies(page: Page): Promise<void> {
+  const cookie = (name: string, value: string) => ({ name, value, domain: 'localhost', path: '/', sameSite: 'Lax' as const });
   await page
     .context()
-    .addCookies([{ name: PERSONA_COOKIE_KEY, value: encodeURIComponent(JSON.stringify(persona)), domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+    .addCookies([
+      cookie(PERSONA_COOKIE_KEY, encodeURIComponent(JSON.stringify(PERSONA))),
+      cookie(LENS_COOKIE_KEY, 'foundation'),
+      cookie(SELECTED_FOUNDATION_COOKIE_KEY, encodeURIComponent(JSON.stringify({ uid: FOUNDATION.uid, slug: SLUG, name: FOUNDATION.name }))),
+    ]);
+}
+
+/**
+ * Mocks the reads behind the list and the workspace, and opens `url` as an LF staff member of the test foundation. The
+ * app boots at `/` and then navigates in the browser: a full load of `url` would resolve the synthetic foundation on the
+ * server, where `page.route` cannot answer.
+ */
+async function open(page: Page, url: string, { flag = true, codes = 404 }: { flag?: boolean; codes?: 200 | 404 } = {}): Promise<void> {
+  await pinFlag(page, EVENT_WORKSPACE_FLAG, flag);
+  await seedContextCookies(page);
   await page.route('**/api/user/personas*', (route) =>
-    route.fulfill(json({ personas: persona.all, personaProjects: {}, projects: [], organizations: [], isRootWriter: false, isLFStaff: true }))
+    route.fulfill(json({ personas: PERSONA.all, personaProjects: {}, projects: [], organizations: [], isRootWriter: false, isLFStaff: true }))
   );
   await page.route('**/api/nav/lens-items*', (route) => route.fulfill(json({ items: [FOUNDATION], next_page_token: null, upstream_failed: false })));
   await page.route(`**/api/projects/${SLUG}*`, (route) =>
@@ -87,16 +101,30 @@ async function open(page: Page, url: string, { flag = true, codes = 404 }: { fla
     return route.fulfill(codes === 200 ? json({ codes: [] }) : json({ error: 'Not found' }, 404));
   });
 
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
-  const { hostname } = new URL(page.url());
-  if (hostname === 'auth0.com' || hostname.endsWith('.auth0.com')) {
-    test.skip(true, 'TEST_USERNAME / TEST_PASSWORD not configured — see global-setup.ts');
-  }
+  // The sidebar that says the app has booted is `hidden lg:flex`, so boot wide and narrow afterwards.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page).not.toHaveURL(/auth0\.com/);
+  await expect(page.getByTestId('sidebar')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (viewport) await page.setViewportSize(viewport);
+  // The '/' boot can set the account's own selection; re-assert the test one.
+  await seedContextCookies(page);
+  await page.evaluate((target) => {
+    window.history.pushState({}, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, url);
 }
 
 for (const width of [1280, 390, 430]) {
   test.describe(`foundation event workspace at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
+
+    test.beforeEach(() => {
+      if (!process.env.TEST_USERNAME || !process.env.TEST_PASSWORD) {
+        test.skip(true, 'TEST_USERNAME / TEST_PASSWORD not configured — see global-setup.ts');
+      }
+    });
 
     test('links every row to its workspace', async ({ page }, testInfo) => {
       await open(page, `/foundation/events?project=${SLUG}`);

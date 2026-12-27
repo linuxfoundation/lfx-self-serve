@@ -97,9 +97,10 @@ export class EventCompanyCodesService {
 
   /**
    * The server's own record of the event: the path foundation's (the check the workspace makes), still
-   * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
-   * past event is refused, and so is a slug that another event still ahead also has. An event the warehouse has no row
-   * for is the exception, see {@link unlistedEvent}.
+   * ahead, with a page slug. Event pages reuse a slug from one year to the next, so a past event is refused, and so is a
+   * slug that another event still ahead also has, or that the event service resolves to another event. The service also
+   * issues codes for events native registration does not serve, so whether it has any is the codes call's answer. An
+   * event the warehouse has no row for is the exception, see {@link unlistedEvent}.
    */
   private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
     const { eventId } = query;
@@ -122,14 +123,11 @@ export class EventCompanyCodesService {
       throw this.notFound(req, eventId, 'page slug shared with another event still ahead');
     }
     const resolution = await this.resolver.resolveDetailed(req, slug);
-    if (resolution.kind !== 'found') {
-      throw this.notFound(req, eventId, 'not served by the event service');
-    }
     // The service keys events by LFX event ID. A slug alias can still name an earlier edition, whose codes these are not.
-    if (resolution.value.eventUid !== eventId) {
+    if (resolution.kind === 'found' && resolution.value.eventUid !== eventId) {
       throw this.notFound(req, eventId, 'page slug resolves to another event');
     }
-    return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+    return { eventUid: eventId, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
   }
 
   /**
