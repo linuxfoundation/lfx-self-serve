@@ -4,9 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FormationCompanyRow } from '../interfaces/formation-companies.interface';
+import type { WorkExperienceEntry } from '../interfaces';
 import {
   buildFormationCompaniesCsvRows,
   countFormationCompanies,
+  currentProfileEmployer,
   isLfAccountId,
   isPlaceholderAccountId,
   isPlaceholderCompany,
@@ -73,7 +75,7 @@ describe('buildFormationCompaniesCsvRows', () => {
   it('emits a header, then names and counts only', () => {
     const rows = buildFormationCompaniesCsvRows(
       [row({ found_in: ['committee', 'meetings'], lf_membership: 'member', membership_level: 'Premier' })],
-      { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list', email_domain: 'From email domain' },
+      { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list', profile: 'From profile', email_domain: 'From email domain' },
       6
     );
     expect(rows[1]).toEqual(['Acme', 'Committee; Meetings', '0', '0', 'Member', 'Premier']);
@@ -128,5 +130,35 @@ describe('account id helpers', () => {
     expect(normalizeAccountSfid('001000000000000')).toBe('001000000000000AAA');
     expect(normalizeAccountSfid('A00000000000000')).toBe('A00000000000000BAA');
     expect(normalizeAccountSfid(' 0014100001AbCdEAAZ ')).toBe('0014100001AbCdEAAZ');
+  });
+});
+
+describe('currentProfileEmployer', () => {
+  const job = (organization: string, overrides: Partial<WorkExperienceEntry> = {}): WorkExperienceEntry => ({
+    id: 'we-1',
+    organization,
+    jobTitle: 'Engineer',
+    startDate: 'Jan 2024',
+    source: 'manual',
+    ...overrides,
+  });
+
+  it.each<[string, WorkExperienceEntry[], string | null]>([
+    ['there is no history', [], null],
+    ['every job has ended', [job('Old Co', { endDate: 'Mar 2025' })], null],
+    ['the employer is the no-account stand-in', [job('Individual - No Account')], null],
+    ['the name is blank', [job('   ')], null],
+    ['only an unconfirmed job is current', [job('Guessed Co', { needsReview: true })], null],
+    [
+      'a later unconfirmed job is ignored, and the latest confirmed one wins',
+      [
+        job('Guessed Co', { startDate: 'Jun 2026', needsReview: true }),
+        job('Older Co', { startDate: 'Feb 2020' }),
+        job('Vendor Corp', { startDate: 'May 2025' }),
+      ],
+      'Vendor Corp',
+    ],
+  ])('when %s', (_label, history, expected) => {
+    expect(currentProfileEmployer(history)?.organization ?? null).toBe(expected);
   });
 });

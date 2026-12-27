@@ -74,6 +74,12 @@ export const VALKEY_CACHE = {
   /** Freshness window for a CDP company-by-domain answer (1 hour). */
   CDP_ORG_DOMAIN_TTL_SECONDS: 3600,
 
+  /** Domain + schema-version segment for a person's current profile employer (#7800): one entry per username (hashed), "none" included. */
+  CDP_PROFILE_EMPLOYER_NAMESPACE: 'cdp-profile-employer:v1',
+
+  /** Freshness window for a profile employer (15 minutes). */
+  CDP_PROFILE_EMPLOYER_TTL_SECONDS: 900,
+
   /**
    * Domain + schema-version segment for the per-user org People directory cache. Each entry is keyed by
    * one scope — `roster` (the unranged ORG_PEOPLE_ALL roster the reassign pickers read) or

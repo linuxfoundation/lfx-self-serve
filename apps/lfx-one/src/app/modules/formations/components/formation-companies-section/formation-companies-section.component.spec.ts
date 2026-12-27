@@ -105,6 +105,13 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(q('formation-companies-row-u')).not.toBeNull();
   });
 
+  it('labels a company found from a profile employer and offers it as a filter (#7800)', async () => {
+    await render(of(respond([...ROWS, row({ key: 'v', name: 'Vendor Corp', found_in: ['committee', 'profile'] })])));
+
+    expect(q('formation-companies-found-in-v')?.textContent).toContain('Committee · From profile');
+    expect(fixture.componentInstance['foundInOptions']).toContainEqual({ label: 'From profile', value: 'profile' });
+  });
+
   it('marks a row that has only a domain, with a focusable explanation (#7810)', async () => {
     await render(of(respond([...ROWS, row({ key: 'd', name: 'acme-motors.example', found_in: ['email_domain'], domain_only: true })])));
 

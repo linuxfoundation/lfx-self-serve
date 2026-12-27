@@ -449,7 +449,7 @@ export class CdpService {
   /**
    * Get work experiences for a CDP member
    */
-  public async getMemberWorkExperiences(req: Request | undefined, memberId: string): Promise<CdpWorkExperience[]> {
+  public async getMemberWorkExperiences(req: Request | undefined, memberId: string, signal?: AbortSignal): Promise<CdpWorkExperience[]> {
     const token = await this.generateToken(req);
     const url = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.MEMBER_WORK_EXPERIENCES(memberId)}`;
     const requestId = randomUUID();
@@ -462,7 +462,7 @@ export class CdpService {
         Authorization: `Bearer ${token}`,
         'X-LFX-Request-ID': requestId,
       },
-      signal: AbortSignal.timeout(10000),
+      signal: signal ?? AbortSignal.timeout(10000),
     });
 
     if (!response.ok) {
@@ -513,45 +513,61 @@ export class CdpService {
   }
 
   /**
-   * #4225 — work history for a caller we are only reading about, which never creates a CDP member.
+   * #4225 — work history for a person we are only reading about, which never creates a CDP member.
    *
    * {@link getWorkExperiencesForUser} resolves through `resolveMember`, and that helper *creates* a
    * member when CDP has none. That is right on the profile, where the user is curating their own
-   * record, but wrong on `GET /api/orgs/me/role-grants`: it would make a read endpoint write to CDP
-   * for precisely the population this lookup runs for — callers with no Org Lens grant, who are the
-   * most likely to have no CDP profile yet — and make a page-blocking call wait on that create.
+   * record, but wrong on a read: on `GET /api/orgs/me/role-grants` it would make a read endpoint write
+   * to CDP for precisely the population this lookup runs for — callers with no Org Lens grant, who are
+   * the most likely to have no CDP profile yet — and make a page-blocking call wait on that create.
    *
    * An unknown member is not an error here: they simply have no work history, so the caller reads
-   * "no employer" and gets the unchanged copy.
+   * "no employer".
+   *
+   * `quiet` is for reading many other people in one request (#7800): nothing is logged here, because CDP's error
+   * body can echo the username and concurrent reads would share one operation name; the caller reports counts.
+   * `signal` cancels both CDP requests, so an abandoned read does not run on.
    */
-  public async getWorkExperiencesForKnownUser(req: Request | undefined, sub: string): Promise<WorkExperienceEntry[]> {
-    // `sub` is the caller's LFID username, not an opaque id, so it stays out of every log line here:
-    // this runs on a page-blocking request for every grant-less caller, which would put a username in
-    // production logs for exactly that group (PR #4318 review; `security/pii-in-logs-and-identifiers`).
+  public async getWorkExperiencesForKnownUser(
+    req: Request | undefined,
+    sub: string,
+    { quiet = false, signal }: { quiet?: boolean; signal?: AbortSignal } = {}
+  ): Promise<WorkExperienceEntry[]> {
+    // `sub` is the person's LFID username, not an opaque id, so it stays out of every log line here:
+    // the role-grants read runs on a page-blocking request for every grant-less caller, which would put a
+    // username in production logs for exactly that group (PR #4318 review; `security/pii-in-logs-and-identifiers`).
     // CDP's own member id is opaque and safe, and the request-scoped logger already identifies the caller.
-    const startTime = logger.startOperation(req, 'get_cdp_work_experiences_for_known_user');
+    const startTime = quiet ? 0 : logger.startOperation(req, 'get_cdp_work_experiences_for_known_user');
 
     try {
-      const memberId = await this.resolveMemberId(req, [sub]);
+      const memberId = await this.resolveMemberId(req, [sub], undefined, signal);
       if (!memberId) {
-        logger.debug(req, 'get_cdp_work_experiences_for_known_user', 'No CDP member for caller; reporting no work history');
+        if (!quiet) {
+          logger.debug(req, 'get_cdp_work_experiences_for_known_user', 'No CDP member for this person; reporting no work history');
+        }
         return [];
       }
 
-      const entries = (await this.getMemberWorkExperiences(req, memberId)).map((raw) => this.toWorkExperienceEntry(raw, sub));
+      const entries = (await this.getMemberWorkExperiences(req, memberId, signal)).map((raw) => this.toWorkExperienceEntry(raw, sub));
 
-      logger.success(req, 'get_cdp_work_experiences_for_known_user', startTime, { member_id: memberId, work_experience_count: entries.length });
+      if (!quiet) {
+        logger.success(req, 'get_cdp_work_experiences_for_known_user', startTime, { member_id: memberId, work_experience_count: entries.length });
+      }
 
       return entries;
     } catch (error) {
       // A 404 from the token endpoint (`CDP_TOKEN_ERROR`) is an outage, not a missing member: it must reject so the
       // employee-view gate answers a retriable 503 and never caches "no employer" for the caller.
       if (error instanceof MicroserviceError && error.statusCode === 404 && error.code !== 'CDP_TOKEN_ERROR') {
-        logger.warning(req, 'get_cdp_work_experiences_for_known_user', 'No CDP profile found for caller');
+        if (!quiet) {
+          logger.warning(req, 'get_cdp_work_experiences_for_known_user', 'No CDP profile found for this person');
+        }
         return [];
       }
 
-      logger.error(req, 'get_cdp_work_experiences_for_known_user', startTime, error);
+      if (!quiet) {
+        logger.error(req, 'get_cdp_work_experiences_for_known_user', startTime, error);
+      }
       throw error;
     }
   }
@@ -1079,7 +1095,7 @@ export class CdpService {
    * (NOT_FOUND / "Member not found") or a 2xx response with no `memberId`. Both are
    * treated as "no member" rather than an upstream failure. Any other non-2xx throws.
    */
-  private async resolveMemberId(req: Request | undefined, lfids: string[], emails?: string[]): Promise<string | undefined> {
+  private async resolveMemberId(req: Request | undefined, lfids: string[], emails?: string[], signal?: AbortSignal): Promise<string | undefined> {
     const token = await this.generateToken(req);
     const resolveUrl = `${this.cdpApiUrl}${CDP_CONFIG.ENDPOINTS.RESOLVE_MEMBER}`;
     const requestId = randomUUID();
@@ -1102,7 +1118,7 @@ export class CdpService {
         'X-LFX-Request-ID': requestId,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
+      signal: signal ?? AbortSignal.timeout(10000),
     });
 
     if (!response.ok) {
