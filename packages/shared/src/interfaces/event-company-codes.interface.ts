@@ -37,7 +37,7 @@ export interface EventCompanyCodeStaffRow extends EventCompanyCodeRow {
 
 export interface EventCompanyCodeList {
   codes: EventCompanyCodeStaffRow[];
-  /** Set for an event the warehouse does not list, known only to the event service (#7791). */
+  /** Set for an event the warehouse does not give the foundation, taken from the event service (#7791). */
   unlisted?: true;
   /** The event service's details of the event, when it has them. */
   event?: EventServiceEventSummary;
@@ -89,8 +89,10 @@ export interface EventCompanyCodeEvent {
   eventUid: string;
   slug: string;
   name: string;
-  /** The warehouse has no row for the event (#7791). */
+  /** Taken from the event service: the warehouse has no row for it (#7791), or has it under another project or status (#7809). */
   unlisted?: true;
+  /** On an unlisted event: its warehouse row, when it has one, says it is over. */
+  rowPast?: boolean;
   /** Read with the record of an unlisted event, for its heading. */
   summary?: EventServiceEventSummary;
 }

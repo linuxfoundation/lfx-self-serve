@@ -57,9 +57,10 @@ export class EventCompanyCodesService {
   public async create(req: Request, query: EventWorkspaceQuery, idempotencyKey: string, input: EventCompanyCodeRequest): Promise<EventCompanyCodeIssued> {
     // Strict: what is read here is stored on the code, and a retry under the same key must send the same body.
     const event = await this.event(req, query, true);
-    // The listed path refuses a past event in `event`; an unlisted one is known to be past only from its details.
+    // The listed path refuses a past event in `event`; an unlisted one by its details, or by its row when they have no dates.
     const lastDay = event.summary?.endDate ?? event.summary?.startDate;
-    if (event.unlisted && lastDay && lastDay < eventServiceToday(event.summary?.timezone)) {
+    const over = lastDay ? lastDay < eventServiceToday(event.summary?.timezone) : event.rowPast;
+    if (event.unlisted && over) {
       throw this.notFound(req, query.eventId, 'past event');
     }
     const body: EventServiceCompanyCodeCreateRequest = {
@@ -107,7 +108,7 @@ export class EventCompanyCodesService {
    * ahead, with a page slug. Event pages reuse a slug from one year to the next, so a past event is refused, and so is a
    * slug that another event still ahead also has, or that the event service resolves to another event. The service also
    * issues codes for events native registration does not serve, so whether it has any is the codes call's answer. An
-   * event the warehouse has no row for is the exception, see {@link unlistedEvent}.
+   * event that is not the foundation's in the warehouse is the exception, see {@link unlistedEvent}.
    */
   private async event(req: Request, query: EventWorkspaceQuery, strict = false): Promise<EventCompanyCodeEvent> {
     const { eventId } = query;
@@ -170,9 +171,9 @@ export class EventCompanyCodesService {
    * who may see or issue is the service's answer.
    */
   private async unlistedEvent(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery, strict: boolean): Promise<EventCompanyCodeEvent> {
-    const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_IS_PAST?: boolean | null }>(
       `
-      SELECT EVENT_ID
+      SELECT EVENT_ID, EVENT_IS_PAST
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_ID = ?
         OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) = LOWER(?)
@@ -193,7 +194,7 @@ export class EventCompanyCodesService {
     const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId, strict));
     const slug = (await this.linkableKey(listed?.keys ?? [], eventId)) ?? eventId;
     const name = (details?.name ?? slug).slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH);
-    return { eventUid: eventId, slug, name, unlisted: true, summary: { ...details, name } };
+    return { eventUid: eventId, slug, name, unlisted: true, rowPast: !!rows[0]?.EVENT_IS_PAST, summary: { ...details, name } };
   }
 
   /** The first key the register page can open that no other event still ahead has as its page slug. */

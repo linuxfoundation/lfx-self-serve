@@ -240,7 +240,9 @@ export class EventsController {
       const addsServedOnly = foundationSlug && projectNames && !eventId && !status && !category && offset === 0;
       const [response, servedOnly, hasWorkspace] = await Promise.all([
         this.eventsService.getEvents(req, options),
-        addsServedOnly ? this.getServedOnlyRows(req, foundationSlug, { isPast, searchQuery, sortField, sortOrder }) : Promise.resolve([]),
+        addsServedOnly
+          ? this.getServedOnlyRows(req, foundationSlug, { projectNames: projectNames ?? [], isPast, searchQuery, sortField, sortOrder })
+          : Promise.resolve([]),
         // Every row of a foundation's list has a workspace (#7809). Without a project filter the rows are not one foundation's.
         foundationSlug && projectNames ? this.canOpenWorkspace(req, foundationSlug) : Promise.resolve(false),
       ]);

@@ -120,7 +120,7 @@ export class EventWorkspaceService {
     });
   }
 
-  /** An event only the event service knows, in the shape the page's blocks are built from. Undated reads as upcoming. */
+  /** An event taken from the event service, in the shape the page's blocks are built from. Undated reads as upcoming. */
   private servedRecord(eventId: string, served: EventServiceListedEvent): EventWorkspaceRecord {
     const summary = toEventServiceSummary(served.details);
     const lastDay = summary?.endDate ?? summary?.startDate;

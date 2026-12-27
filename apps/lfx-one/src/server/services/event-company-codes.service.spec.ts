@@ -204,8 +204,21 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest.mock.calls.at(-1)?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'Acme Summit' });
     });
 
+    it('issues nothing for one its row says is over, when the event service has no dates', async () => {
+      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt 1', EVENT_IS_PAST: true }] });
+      events.find.mockResolvedValue({ event_uid: 'evt 1' });
+
+      await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+
     it('answers 404 when the ID is also another event page slug, even if listed', async () => {
-      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: null }] });
+      warehouse.execute.mockResolvedValue({
+        rows: [
+          { EVENT_ID: 'evt 1', EVENT_URL: null },
+          { EVENT_ID: 'evt-2', EVENT_URL: null },
+        ],
+      });
       events.find.mockResolvedValue({ event_uid: 'evt 1' });
 
       await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
@@ -292,6 +305,8 @@ describe('EventCompanyCodesService', () => {
       await service.list(req, { ...query, eventId: 'Evt_1' });
       const [sql, binds] = warehouse.execute.mock.calls[0] as [string, string[]];
       expect(sql).toContain('WHERE EVENT_ID = ?');
+      // Every match is read, so the event's own row cannot hide another event's.
+      expect(sql).not.toContain('LIMIT');
       // Equality on the last path segment, both sides lowercased: `_` is not a wildcard and capitals still match.
       expect(sql).toContain("'[^/]+$')) = LOWER(?)");
       expect(sql).not.toContain('LIKE');
