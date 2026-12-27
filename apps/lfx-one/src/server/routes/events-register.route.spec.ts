@@ -129,6 +129,11 @@ describe('events register deep link with an LFX event ID (#7822)', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('redirects an ID with an underscore and no capital the same way', async () => {
+    const { res } = await open('event_2027');
+    expect(res.redirect).toHaveBeenCalledWith(302, '/events/my-event/register?code=MOCK&utm_source=x');
+  });
+
   it('serves the page under the ID, case kept, when the event has no slug', async () => {
     const { res, next, getNativeStatus } = await open(ID, { pageSlug: null });
     expect(next).toHaveBeenCalled();
