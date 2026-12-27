@@ -7,6 +7,7 @@ import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
+  FORMATION_LF_ACCOUNT_ID,
   FORMATION_TEAM_REQUIRED_CODE,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
@@ -84,11 +85,11 @@ function setUpstream(opts: {
   listMembers?: { organization?: string; email?: string; status?: string }[];
   meetings?: ReturnType<typeof meeting>[];
   participants?: Record<string, { org_name?: string; email?: string; is_attended: boolean; org_is_member?: boolean }[]>;
-  accounts?: { accountId: string; isMember: boolean; membershipTierDisplayName: string | null }[];
+  accounts?: { accountId: string; accountName?: string; isMember: boolean; membershipTierDisplayName: string | null }[];
   /** CDP company per email domain; any other domain is a miss. */
-  domains?: Record<string, { id: string; name: string }>;
-  /** Account id behind a CDP company id; any other id has no account. */
-  cdpAccounts?: Record<string, string>;
+  domains?: Record<string, { id: string; name: string; domain?: string }>;
+  /** Account id (and name) behind a CDP company id; any other id has no account. */
+  cdpAccounts?: Record<string, string | { accountId: string; accountName: string }>;
 }): void {
   getCommittees.mockResolvedValue(opts.committeeMembers ? [{ uid: 'c1' }] : []);
   getCommitteeMembers.mockResolvedValue(opts.committeeMembers ?? []);
@@ -99,7 +100,11 @@ function setUpstream(opts: {
   getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
   proxyRequest.mockResolvedValue({ resources: [] });
   findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => opts.domains?.[domain] ?? null);
-  getOrgLensAccountContextByCdevOrgId.mockImplementation(async (id: string) => (opts.cdpAccounts?.[id] ? { accountId: opts.cdpAccounts[id] } : null));
+  getOrgLensAccountContextByCdevOrgId.mockImplementation(async (id: string) => {
+    const account = opts.cdpAccounts?.[id];
+    if (!account) return null;
+    return typeof account === 'string' ? { accountId: account } : account;
+  });
 }
 
 describe('FormationCompaniesService', () => {
@@ -185,14 +190,15 @@ describe('FormationCompaniesService', () => {
     expect(rows).toHaveLength(2);
   });
 
-  it('treats the v1 placeholder account id as name-only, so it never collapses differently named companies', async () => {
+  it('treats a record on the v1 placeholder account as having no company, so it shows no row', async () => {
     setUpstream({
       committeeMembers: [{ organization: { name: 'Acme', id: '0014100001NrJWnAAN' } }, { organization: { name: 'Globex', id: '0014100001NrJWn' } }],
     });
 
-    const { rows } = await service.getCompanies(req, 'p1');
+    const { rows, counts } = await service.getCompanies(req, 'p1');
 
-    expect(rows.map((row) => row.name).sort()).toEqual(['Acme', 'Globex']);
+    expect(rows).toEqual([]);
+    expect(counts.companies).toBe(0);
     expect(getOrgLensAccountContext).not.toHaveBeenCalled();
   });
 
@@ -304,7 +310,8 @@ describe('FormationCompaniesService', () => {
     const { rows } = await service.getCompanies(req, 'p1');
 
     expect(rows[0].key).toBe('name:acme');
-    expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+    // Only LF's own account is read, to recognise a name-only mention of it.
+    expect(getOrgLensAccountContext.mock.calls).toEqual([[[FORMATION_LF_ACCOUNT_ID]]]);
   });
 
   it('looks accounts up by their 18-character form and matches the result back to a 15-character id', async () => {
@@ -445,6 +452,7 @@ describe('FormationCompaniesService', () => {
     setUpstream({ committeeMembers: [{ organization: { name: 'Acme' } }] });
     const { rows } = await service.getCompanies(req, 'p1');
     expect(Object.keys(rows[0]).sort()).toEqual([
+      'domain_only',
       'found_in',
       'key',
       'lf_membership',
@@ -453,6 +461,185 @@ describe('FormationCompaniesService', () => {
       'membership_level',
       'name',
     ]);
+  });
+
+  describe('readable names, LF staff and placeholders (#7810)', () => {
+    const inferred = (name: string, account?: { accountId: string; accountName: string }) =>
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }],
+        domains: { 'acme-motors.example': { id: 'cdp-acme', name, domain: 'acme-motors.example' } },
+        cdpAccounts: account ? { 'cdp-acme': account } : {},
+      });
+    const ACCOUNT = { accountId: ACCT_1, accountName: 'Acme Motors Holdings' };
+
+    it('prefers the CDP display name over the account name', async () => {
+      inferred('Acme Motors', ACCOUNT);
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Acme Motors', domain_only: false })]);
+    });
+
+    it.each(['acme-motors.example', 'ACME-Motors.example', 'www.acme-motors.example', '', '  '])(
+      'falls back to the account name when the CDP name is %j',
+      async (cdpName) => {
+        inferred(cdpName, ACCOUNT);
+
+        const { rows } = await service.getCompanies(req, 'p1');
+
+        expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, name: 'Acme Motors Holdings', domain_only: false })]);
+      }
+    );
+
+    it.each([
+      ['there is no account', 'acme-motors.example', undefined],
+      ['the CDP name is empty and there is no account', '', undefined],
+      ['the account name is the domain too', '', { accountId: ACCT_1, accountName: 'acme-motors.example' }],
+    ])('keeps the domain, marked domain-only, when %s', async (_case, cdpName, account) => {
+      inferred(cdpName, account);
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'acme-motors.example', domain_only: true, found_in: ['committee', 'email_domain'] })]);
+      expect(counts.companies).toBe(1);
+    });
+
+    it('never marks a company recorded on a source record as domain-only', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'Initech' } }] });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows[0].domain_only).toBe(false);
+    });
+
+    it('leaves the Linux Foundation account off the rows and counts, with every record that names it', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'The Linux Foundation', id: FORMATION_LF_ACCOUNT_ID } }, { organization: { name: 'Initech' } }],
+        listMembers: [{ organization: 'Linux Foundation' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ org_name: 'The Linux Foundation', is_attended: true, org_is_member: true }] },
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Initech']);
+      expect(counts).toEqual({ companies: 1, on_mailing_list: 0, attending_meetings: 0, lf_members: 0 });
+    });
+
+    it('leaves off a name-only record that uses the Linux Foundation account name', async () => {
+      setUpstream({
+        listMembers: [{ organization: 'Linux Foundation' }, { organization: 'Initech' }],
+        accounts: [{ accountId: FORMATION_LF_ACCOUNT_ID, accountName: 'The Linux Foundation', isMember: false, membershipTierDisplayName: null }],
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Initech']);
+      expect(counts.companies).toBe(1);
+      expect(getOrgLensAccountContext).toHaveBeenCalledWith([FORMATION_LF_ACCOUNT_ID]);
+    });
+
+    it('keeps the other memberships when the LF account read fails', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Initech' } }] });
+      getOrgLensAccountContext.mockImplementation(async (ids: string[]) => {
+        if (ids.includes(FORMATION_LF_ACCOUNT_ID)) throw new Error('warehouse down');
+        return [{ accountId: ACCT_1, accountName: 'Acme', isMember: true, membershipTierDisplayName: 'Premier' }];
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
+      expect(rows).toHaveLength(2);
+    });
+
+    it('does not count people with an LF staff address, or look their domain up', async () => {
+      // Built from parts: the LF domain is real, and fixtures otherwise spell only reserved addresses.
+      const staff = (user: string, host = 'linuxfoundation.org') => [user, host].join('@');
+      setUpstream({
+        committeeMembers: [{ email: staff('a') }, { organization: { name: 'Initech' }, email: staff('b') }],
+        listMembers: [{ email: staff('c', 'eng.linuxfoundation.org') }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ org_name: 'Linux Foundation', email: staff('d'), is_attended: true }] },
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([]);
+      expect(counts.companies).toBe(0);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it('leaves off a domain that resolves to the Linux Foundation account', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@lf-alias.example' }],
+        domains: { 'lf-alias.example': { id: 'cdp-lf', name: 'LF Alias' } },
+        cdpAccounts: { 'cdp-lf': FORMATION_LF_ACCOUNT_ID },
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([]);
+      expect(counts.companies).toBe(0);
+    });
+
+    it('counts nobody from a Linux Foundation domain, even when another account is recorded under the same name', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: 'LF Alias', id: ACCT_1 } }],
+        listMembers: [{ email: 'a@lf-alias.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ email: 'b@lf-alias.example', is_attended: true }] },
+        domains: { 'lf-alias.example': { id: 'cdp-lf', name: 'LF Alias' } },
+        cdpAccounts: { 'cdp-lf': FORMATION_LF_ACCOUNT_ID },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, mailing_list_subscribers: 0, meetings_attended: 0 })]);
+    });
+
+    it('recognises the Linux Foundation account whatever the casing of an 18-character id', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'LF Alias', id: FORMATION_LF_ACCOUNT_ID.toLowerCase() } }] });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+    });
+
+    it('does not infer a company for a person on a Linux Foundation record that has no name', async () => {
+      setUpstream({
+        committeeMembers: [{ organization: { name: '', id: FORMATION_LF_ACCOUNT_ID }, email: 'a@acme-motors.example' }],
+        listMembers: [{ email: 'a@acme-motors.example' }],
+        domains: { 'acme-motors.example': { id: 'cdp-acme', name: 'Acme Motors' } },
+      });
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the v1 placeholder account', { name: 'Individual - No Account', id: '0014100001NrJWnAAN' }],
+      ['another no-account record', { name: 'Individual', id: '001Kc000002THcsIAG' }],
+      ['the no-account name alone', { name: 'Individual - No Account' }],
+      ['the no-account name with a long dash', { name: 'Individual \u2013 No Account' }],
+    ])('infers the company by email domain for a person on %s', async (_case, organization) => {
+      setUpstream({
+        committeeMembers: [{ organization, email: 'a@acme-motors.example' }],
+        listMembers: [{ organization: 'Individual - No Account', email: 'b@acme-motors.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ org_name: 'Individual - No Account', email: 'c@acme-motors.example', is_attended: true, org_is_member: true }] },
+        domains: { 'acme-motors.example': { id: 'cdp-acme', name: 'Acme Motors' } },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([
+        expect.objectContaining({ name: 'Acme Motors', found_in: expect.arrayContaining(['committee', 'meetings', 'email_domain']), lf_membership: 'unknown' }),
+      ]);
+    });
+
+    it('adds nothing for a domain that resolves to a placeholder company', async () => {
+      inferred('Individual - No Account');
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ rows: [] });
+    });
   });
 
   describe('formation markers in project settings', () => {
