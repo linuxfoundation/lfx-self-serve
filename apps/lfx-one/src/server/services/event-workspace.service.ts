@@ -108,7 +108,9 @@ export class EventWorkspaceService {
     if (row) return { event: row, revenueFailed: !!revenueError };
     if (revenueError) throw revenueError;
 
-    const served = options.servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
+    // As the events list and company codes do: an event the events table has under another project or status is not served-only.
+    const servedOnly = options.servedOnly && !(await this.healthMetricsEventsService.hasEventRow(req, eventId));
+    const served = servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
     if (served) return this.servedRecord(eventId, served);
 
     throw new ResourceNotFoundError('Event', eventId, {

@@ -26,13 +26,13 @@ export interface EventWorkspaceFilledBlock<T> {
 
 export type EventWorkspaceBlock<T> = EventWorkspaceFilledBlock<T> | EventWorkspaceNullBlock;
 
-/** The event header: the same record Health Metrics > Events lists. */
+/** The event header: from Health Metrics' record, else the events table, else the event service. */
 export interface EventWorkspaceEvent {
   eventId: string;
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string;
-  /** `YYYY-MM-DD` last day, from the events table the events list reads; null when it has none. */
+  /** `YYYY-MM-DD` last day, from the events table (the event service for an event only it knows); null when there is none. */
   eventEndDate: string | null;
   city: string | null;
   isVirtual: boolean;

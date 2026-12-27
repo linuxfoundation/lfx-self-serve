@@ -1913,3 +1913,37 @@ describe('HealthMetricsEventsService.getEventEndDate', () => {
     await expect(read()).resolves.toBeNull();
   });
 });
+
+describe('HealthMetricsEventsService.getFoundationEvent', () => {
+  const read = () => new HealthMetricsEventsService().getFoundationEvent(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("reads one listed-status event of the foundation's own project, with no money figure", async () => {
+    execute.mockResolvedValue({
+      rows: [{ EVENT_ID: 'evt-1', EVENT_NAME: 'Acme Summit', EVENT_START_DATE: '2027-04-28', IS_PAST_EVENT: false, EVENT_CITY: 'Lisbon' }],
+    });
+
+    await expect(read()).resolves.toMatchObject({
+      eventId: 'evt-1',
+      eventName: 'Acme Summit',
+      eventStartDate: '2027-04-28',
+      isPastEvent: false,
+      city: 'Lisbon',
+      sponsorshipUsd: null,
+      registrationUsd: null,
+    });
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1', 'acme']);
+    expect(sql).toMatch(/project_id IN \(SELECT project_id FROM ANALYTICS\.SILVER_DIM\.PROJECTS WHERE LOWER\(slug\) = LOWER\(\?\)\)/);
+    expect(sql).toContain("event_status IN ('Planned', 'Pending', 'Completed', 'Active')");
+  });
+
+  it('is null when the foundation has no such event', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await expect(read()).resolves.toBeNull();
+  });
+});

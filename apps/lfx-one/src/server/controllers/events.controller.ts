@@ -7,7 +7,6 @@ import { NextFunction, Request, Response } from 'express';
 
 import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
 import { EventServiceEventsService } from '../services/event-service-events.service';
-import { EventWorkspaceService } from '../services/event-workspace.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
@@ -66,7 +65,6 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
-  private readonly eventWorkspaceService = new EventWorkspaceService();
   private readonly eventServiceEventsService = new EventServiceEventsService();
   private readonly emailVerificationService = new EmailVerificationService();
 

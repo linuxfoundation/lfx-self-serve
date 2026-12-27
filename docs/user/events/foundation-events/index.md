@@ -4,7 +4,7 @@ description: See the events hosted by a foundation and its ecosystem in the Foun
 audience: [all]
 product_area: Events
 tags: [events, foundation, foundation-lens, registration, recap]
-last_updated: 2026-12-27
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -43,12 +43,6 @@ Below them, three tabs, each with a count:
 | **Registration Status** | **Registration Open**, **Coming Soon**, or **Completed**                                    |
 | **Attendees**           | How many people attended (**Past** tab only)                                                |
 | **Action**              | **View event** on upcoming events, **View Recap** on past events — both open the event page |
-
-## Event workspace
-
-Executive directors of the foundation and LF staff may also see an event workspace, where it is turned on for them. Every event in the list then has a **Workspace** button (**View Recap** on the **Past** tab), and selecting the event's name opens the workspace too; **Event page** still opens the public page.
-
-The workspace shows the event's name, dates and place, with panels for registration pacing, sponsorship and the after-event numbers. A panel with no data for the event says so. **Company codes** appears only for people who may issue codes, on upcoming events that take them.
 
 ## Search and filter
 
