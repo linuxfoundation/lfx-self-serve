@@ -53,8 +53,9 @@ export class OrgCompanyCodesComponent {
         switchMap(([orgUid, isOffered]) => {
           if (!isOffered) return of<OrgCompanyCodesState>({ status: 'hidden' });
           return this.retry$.pipe(
-            startWith(undefined),
-            switchMap(() =>
+            map(() => true),
+            startWith(false),
+            switchMap((isRetry) =>
               this.eventsService.getOrgCompanyCodes(orgUid).pipe(
                 map(
                   (list): OrgCompanyCodesState => ({
@@ -71,7 +72,8 @@ export class OrgCompanyCodesComponent {
                   if (!refused) console.error('Company event codes could not be read', error.status);
                   return of<OrgCompanyCodesState>({ status: refused ? 'hidden' : 'error' });
                 }),
-                startWith<OrgCompanyCodesState>({ status: 'loading' })
+                // Hidden until the first answer, so someone who is refused never sees the section flash.
+                startWith<OrgCompanyCodesState>({ status: isRetry ? 'loading' : 'hidden' })
               )
             )
           );

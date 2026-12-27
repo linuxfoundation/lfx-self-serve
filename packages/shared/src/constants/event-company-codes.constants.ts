@@ -20,13 +20,15 @@ export const EVENT_COMPANY_CODE_MAX_NAME_LENGTH = 200;
 export const EVENT_SERVICE_MY_COMPANY_CODES_PATH = '/me/company-codes';
 
 /** Share by email (#7814). The event service is the authority on both caps. */
-export const ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS = 100;
+export const ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS = 20;
 export const ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH = 500;
+/** The event service may take up to 50 seconds to send to a full list. */
+export const ORG_COMPANY_CODE_SHARE_TIMEOUT_MS = 60_000;
 export const ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES: Record<number, string> = {
   400: 'Check the email addresses and the message.',
   403: "You don't have permission to share this code.",
   404: "Sharing isn't available for this code.",
-  409: 'These details changed since your last try. Try again.',
+  409: 'This code can no longer be shared.',
   429: 'Too many tries. Wait a minute and try again.',
 };
 export const ORG_COMPANY_CODE_SHARE_REFUSAL_MESSAGES = {

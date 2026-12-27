@@ -33,10 +33,11 @@ const share = (email: string): OrgCompanyCodeShare => ({ email, sentAt: '2026-12
 async function render({
   row = ROW,
   canShare = true,
+  code = of({ code: CODE }) as Observable<{ code: string }>,
   shares = of({ shares: [] as OrgCompanyCodeShare[] }) as Observable<{ shares: OrgCompanyCodeShare[] }>,
 } = {}) {
   const closed = new Subject<void>();
-  const events = { getOrgCompanyCode: vi.fn(() => of({ code: CODE })), getOrgCompanyCodeShares: vi.fn(() => shares) };
+  const events = { getOrgCompanyCode: vi.fn(() => code), getOrgCompanyCodeShares: vi.fn(() => shares) };
   const dialog = { open: vi.fn(() => ({ onClose: closed })) };
   TestBed.configureTestingModule({
     imports: [OrgCompanyCodeCardComponent],
@@ -134,6 +135,36 @@ describe('OrgCompanyCodeCardComponent', () => {
 
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/events/example-summit-2027/register?code=${CODE}`);
     expect([...root.querySelectorAll('a')].some((anchor) => anchor.href.includes(CODE))).toBe(false);
+  });
+
+  it("shows the index's count without reading the history", async () => {
+    const { find, events, closed, click } = await render({ row: { ...ROW, sharedCount: 3 } });
+
+    expect(find('org-company-code-history')!.textContent!.trim()).toBe('3 people');
+    expect(events.getOrgCompanyCodeShares).not.toHaveBeenCalled();
+    await click('org-company-code-share');
+    closed.next();
+    expect(events.getOrgCompanyCodeShares).toHaveBeenCalledOnce();
+  });
+
+  it('says when the code cannot be read, and reads it again on retry', async () => {
+    const { find, click, events } = await render({ code: throwError(() => new HttpErrorResponse({ status: 503 })) });
+
+    expect(find('org-company-code-error')).not.toBeNull();
+    await click('org-company-code-retry');
+    expect(events.getOrgCompanyCode).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a link to copy by hand, hidden from replay, when the clipboard refuses', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    const { click, find, fixture } = await render();
+
+    await click('org-company-code-copy');
+    await fixture.whenStable();
+
+    const input = find('org-company-code-manual') as HTMLInputElement;
+    expect(input.value).toContain(`register?code=${CODE}`);
+    expect(input.getAttribute('data-dd-privacy')).toBe('hidden');
   });
 
   it('registers a colleague on the form for someone else, with the code', async () => {

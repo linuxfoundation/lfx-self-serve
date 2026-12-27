@@ -29,7 +29,7 @@
     @if (sharing() !== 'unavailable') {
       <div class="flex justify-between gap-3">
         <span class="text-gray-600">Shared with</span>
-        @if (shares()?.length) {
+        @if (peopleCount()) {
           <button
             type="button"
             class="font-semibold text-blue-600 hover:text-blue-700"

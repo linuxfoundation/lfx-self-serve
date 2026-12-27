@@ -29,6 +29,7 @@ vi.mock('../services/logger.service', () => ({
 
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 const router = (await import('./events.route')).default;
+const { MicroserviceError } = await import('../errors');
 
 let server: Server;
 let url: string;
@@ -77,5 +78,20 @@ describe('my company codes route (#7814)', () => {
   it('gives an impersonated session no codes', async () => {
     expect((await fetch(url, { headers: { 'x-test-impersonating': 'true' } })).status).toBe(403);
     expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it('keeps an upstream answer, which carries codes, out of the body and the logs', async () => {
+    mocks.list.mockRejectedValue(
+      new MicroserviceError('secret LFX-SECRETCODE', 502, 'UPSTREAM', { service: 'api_client_service', errorBody: { code: 'LFX-SECRETCODE' } })
+    );
+
+    const res = await fetch(url);
+
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain('LFX-SECRETCODE');
+    const { logger } = await import('../services/logger.service');
+    expect(JSON.stringify([...vi.mocked(logger.warning).mock.calls, ...vi.mocked(logger.error).mock.calls].map((call) => call.slice(1)))).not.toContain(
+      'LFX-SECRETCODE'
+    );
   });
 });

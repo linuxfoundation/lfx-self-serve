@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE, ORG_COMPANY_CODE_SHARE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import type {
   EventCompanyCodeDocument,
   EventServiceCompanyCode,
@@ -80,9 +80,18 @@ export class OrgCompanyCodesService {
     body: OrgCompanyCodeShareRequest
   ): Promise<OrgCompanyCodeShareResult> {
     const path = `${await this.codePath(req, orgUid, codeUid)}/shares`;
-    const answer = await this.proxy.proxyRequest<OrgCompanyCodeShareResult>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'POST', undefined, body, {
-      'Idempotency-Key': idempotencyKey,
-    });
+    const answer = await this.proxy.proxyRequest<OrgCompanyCodeShareResult>(
+      req,
+      EVENT_SERVICE_REGISTRATION_SERVICE,
+      path,
+      'POST',
+      undefined,
+      body,
+      {
+        'Idempotency-Key': idempotencyKey,
+      },
+      { timeoutMs: ORG_COMPANY_CODE_SHARE_TIMEOUT_MS }
+    );
     return {
       sent: answer?.sent ?? [],
       refused: (answer?.refused ?? []).map((refusal) => ({ email: refusal.email, reason: refusal.reason })),
@@ -136,6 +145,7 @@ export class OrgCompanyCodesService {
       expiresOn: document.expires_on,
       active: document.active,
       codeHint: document.code_hint ?? '',
+      ...(typeof document.shared_count === 'number' ? { sharedCount: document.shared_count } : {}),
       ...(summary?.startDate ? { startDate: summary.startDate } : {}),
       ...(summary?.endDate ? { endDate: summary.endDate } : {}),
       ...(summary?.location ? { location: summary.location } : {}),

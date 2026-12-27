@@ -88,7 +88,7 @@ describe('OrgCompanyCodesService domains and shares', () => {
       sent: ['dana@acme.example'],
       refused: [{ email: 'sam@mail.example', reason: 'not_company_domain' }],
     });
-    expect(proxyRequest.mock.calls[0].slice(3)).toEqual(['POST', undefined, body, { 'Idempotency-Key': 'key-1' }]);
+    expect(proxyRequest.mock.calls[0].slice(3)).toEqual(['POST', undefined, body, { 'Idempotency-Key': 'key-1' }, { timeoutMs: 60_000 }]);
   });
 
   it('shares only a code of the company', async () => {

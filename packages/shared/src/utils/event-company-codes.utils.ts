@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EVENT_REGISTER_EMAIL_PATTERN } from '../constants/event-service-registration.constants';
 import { EVENT_COMPANY_CODE_MAX_AMOUNT, EVENT_COMPANY_CODE_MAX_CAPACITY } from '../constants/event-company-codes.constants';
-import { EMAIL_REGEX } from '../constants/regex.constants';
 import type { CompanyCodeShareChip, EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
 import { formatAnnouncementDateLabel } from './date-time.utils';
 
@@ -44,7 +44,7 @@ export function parseShareEmails(text: string): string[] {
 
 /** Marks an address that will not be sent. With no known domain the service alone decides. The domain must match exactly. */
 export function toShareChip(email: string, domains: string[]): CompanyCodeShareChip {
-  if (!EMAIL_REGEX.test(email)) {
+  if (!EVENT_REGISTER_EMAIL_PATTERN.test(email)) {
     return { email, problem: 'invalid' };
   }
   const domain = email.slice(email.lastIndexOf('@') + 1);

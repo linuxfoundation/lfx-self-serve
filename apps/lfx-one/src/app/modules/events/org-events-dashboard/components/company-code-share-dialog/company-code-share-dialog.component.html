@@ -28,6 +28,7 @@
             <button type="button" class="h-6 w-6 shrink-0 rounded-full" [attr.aria-label]="'Remove ' + chip.email" (click)="remove(chip.email)">×</button>
           </span>
         }
+        <!-- A bare input: no lfx-* wrapper draws chips inside the field. -->
         <input
           #draft
           id="company-code-share-emails"
@@ -72,17 +73,19 @@
 
   <div class="flex flex-col gap-2">
     <p class="m-0 text-sm font-semibold text-gray-900">Already shared with</p>
-    @if (!shares()) {
+    @if (!shares() && loadingHistory()) {
+      <p class="m-0 text-sm text-gray-500">Loading…</p>
+    } @else if (!shares()) {
       <p class="m-0 text-sm text-gray-500">The history couldn't be loaded.</p>
     } @else {
       <ul class="m-0 flex max-h-48 list-none flex-col overflow-y-auto p-0" data-testid="company-code-share-history">
-        @for (entry of history(); track $index) {
+        @for (entry of history(); track entry.key) {
           <li class="flex flex-wrap justify-between gap-x-3 border-t border-gray-100 py-1.5 text-sm">
             <span class="min-w-0 break-all text-gray-900">{{ entry.email }}</span>
             <span class="whitespace-nowrap text-gray-600">{{ entry.status }}</span>
           </li>
         } @empty {
-          <li class="text-sm text-gray-500">Not shared yet.</li>
+          <li class="text-sm text-gray-500" data-testid="company-code-share-never">Not shared yet.</li>
         }
       </ul>
     }
@@ -100,6 +103,15 @@
   </div>
   @if (errorMessage()) {
     <p class="m-0 text-sm text-red-600" role="alert" data-testid="company-code-share-error">{{ errorMessage() }}</p>
+  }
+
+  @if (data.canShare && tooMany()) {
+    <p class="m-0 text-sm text-red-700" role="alert" data-testid="company-code-share-too-many">Send to {{ maxRecipients }} people at a time.</p>
+  }
+  @if (data.canShare && held() > 0) {
+    <p class="m-0 text-xs text-gray-600" data-testid="company-code-share-held">
+      {{ held() === 1 ? '1 use is' : held() + ' uses are' }} held for people who haven't registered yet.
+    </p>
   }
 
   <div class="flex flex-wrap items-center justify-between gap-3">

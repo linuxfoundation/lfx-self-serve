@@ -6,6 +6,7 @@ import {
   EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_COMPANY_CODES_OPERATION,
   EVENT_REGISTER_EMAIL_MAX_LENGTH,
+  EVENT_REGISTER_EMAIL_PATTERN,
   ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES,
   ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH,
   ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS,
@@ -26,7 +27,7 @@ import { OrgCompanyCodesService } from '../services/org-company-codes.service';
 import { isImpersonating } from '../utils/auth-helper';
 
 /**
- * A company's event codes for its admins (#7721): `/api/orgs/:orgUid/lens/events/company-codes`. A code is never
+ * A company's event codes for its admins and Viewers (#7721, #7814): `/api/orgs/:orgUid/lens/events/company-codes`. A code is never
  * logged: success lines carry ids only, and a failed reveal's upstream error is not logged whole.
  */
 export class OrgCompanyCodesController {
@@ -46,8 +47,9 @@ export class OrgCompanyCodesController {
   }
 
   /**
-   * Company admins and Company Admin Viewers (`b2b_org#auditor`, #7814): the list and the share history. The lens read
-   * gate also admits key contacts, so it is not enough here. `res.locals['canShare']` says which one the caller is.
+   * Company admins and `b2b_org#auditor` (#7814): the list and the share history. `auditor` is the relation the event
+   * service reads these with; besides Company Admin Viewers it covers key contacts, LF staff and the parent cascade.
+   * `res.locals['canShare']` says whether the caller is an admin.
    */
   public requireViewer(req: Request, res: Response, next: NextFunction): Promise<void> {
     return this.guard(req, res, next, true);
@@ -173,7 +175,7 @@ export class OrgCompanyCodesController {
       !Array.isArray(emails) ||
       emails.length === 0 ||
       emails.length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS ||
-      !emails.every((email) => typeof email === 'string' && email.length > 0 && email.length <= EVENT_REGISTER_EMAIL_MAX_LENGTH)
+      !emails.every((email) => typeof email === 'string' && email.length <= EVENT_REGISTER_EMAIL_MAX_LENGTH && EVENT_REGISTER_EMAIL_PATTERN.test(email))
     ) {
       throw ServiceValidationError.forField('emails', `Enter 1 to ${ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS} email addresses`, { operation });
     }

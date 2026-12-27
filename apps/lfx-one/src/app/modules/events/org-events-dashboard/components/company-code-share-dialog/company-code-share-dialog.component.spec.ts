@@ -115,6 +115,47 @@ describe('CompanyCodeShareDialogComponent', () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
+  it('uses a new key to send to the same people again once answered', async () => {
+    const { type, sendButton, fixture, events } = await render();
+
+    for (let i = 0; i < 2; i++) {
+      await type('priya@example.com');
+      sendButton().click();
+      await fixture.whenStable();
+    }
+
+    const keys = (events.shareOrgCompanyCode.mock.calls as unknown as string[][]).map((call) => call[3]);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('counts the uses held for people who have not registered', async () => {
+    const { type, find, sendButton } = await render({ shares: [{ ...DANA, status: 'sent' }] });
+
+    await type('a@example.com b@example.com');
+
+    expect(find('company-code-share-held')!.textContent).toContain('1 use is held');
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it('says why more than 20 cannot be sent', async () => {
+    const { type, find, sendButton } = await render({ usesLeft: 50, capacity: 50 });
+
+    await type(Array.from({ length: 21 }, (_, i) => `p${i}@example.com`).join(' '));
+
+    expect(find('company-code-share-too-many')!.textContent).toContain('Send to 20 people at a time.');
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it('reads the history when the card had none, and says when there is none', async () => {
+    const read = await render({ shares: undefined });
+    expect(read.events.getOrgCompanyCodeShares).toHaveBeenCalledOnce();
+    expect(read.text()).toContain('dana@example.com');
+
+    TestBed.resetTestingModule();
+    const never = await render({ shares: [] });
+    expect(never.find('company-code-share-never')!.textContent).toContain('Not shared yet.');
+  });
+
   it('is the history alone for a Viewer', async () => {
     const { find, text } = await render({ canShare: false });
 

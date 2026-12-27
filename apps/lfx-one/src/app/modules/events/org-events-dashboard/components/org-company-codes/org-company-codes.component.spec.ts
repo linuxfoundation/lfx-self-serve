@@ -66,11 +66,13 @@ describe('OrgCompanyCodesComponent', () => {
     expect(find('org-company-codes')).toBeNull();
   });
 
-  it('shows loading, the empty note and the contact line', async () => {
-    const loading = await render({ answer: NEVER as Observable<OrgCompanyCodeList> });
-    expect(loading.find('org-company-codes-loading')).not.toBeNull();
+  it('stays hidden until the first answer', async () => {
+    const { find } = await render({ answer: NEVER as Observable<OrgCompanyCodeList> });
 
-    TestBed.resetTestingModule();
+    expect(find('org-company-codes')).toBeNull();
+  });
+
+  it('shows the empty note and the contact line', async () => {
     const empty = await render({ answer: list([]) });
     expect(empty.find('org-company-codes-empty')!.textContent).toContain('Your company has no event codes yet.');
     expect(empty.find('org-company-codes-contact')!.textContent).toContain('Need codes for another event? Contact LF Events');

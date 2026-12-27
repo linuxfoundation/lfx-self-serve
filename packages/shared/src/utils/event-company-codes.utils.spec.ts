@@ -54,7 +54,11 @@ describe('company code sharing', () => {
   });
 
   it('splits pasted addresses and drops repeats and name wrappers', () => {
-    expect(parseShareEmails('Priya <Priya@Acme.example>, tom@acme.example\nTOM@acme.example; li@acme.example')).toEqual(['priya@acme.example', 'tom@acme.example', 'li@acme.example']);
+    expect(parseShareEmails('Priya <Priya@Acme.example>, tom@acme.example\nTOM@acme.example; li@acme.example')).toEqual([
+      'priya@acme.example',
+      'tom@acme.example',
+      'li@acme.example',
+    ]);
   });
 
   it('marks addresses outside the company domains, exactly', () => {

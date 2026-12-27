@@ -19,14 +19,14 @@ import type { CompanyCodeShareDialogData, OrgCompanyCodeShare, OrgCompanyCodeVie
 import { companyCodeDiscountLabel, companyCodeEventWhen, formatAnnouncementDateLabel } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, distinctUntilChanged, map, of, startWith, Subject, switchMap, take } from 'rxjs';
+import { catchError, distinctUntilChanged, map, of, startWith, Subject, switchMap, take, tap } from 'rxjs';
 
 import { CompanyCodeShareDialogComponent } from '../company-code-share-dialog/company-code-share-dialog.component';
 
 /**
  * One event code as a card (#7814). An admin's card fetches its code, keeps it in memory only and masks it from
- * session replay; a Viewer's (and an impersonated session's) shows the hint. Share history and its count come from the
- * history route: its 404 means sharing is not released, and the card then offers none.
+ * session replay; a Viewer's (and an impersonated session's) shows the hint. The share count is the index's; without it
+ * the history is read, and its 404 means sharing is not released: the card then offers none.
  */
 @Component({
   selector: 'lfx-org-company-code-card',
@@ -59,6 +59,8 @@ export class OrgCompanyCodeCardComponent {
   protected readonly when = computed(() => companyCodeEventWhen(this.row().startDate, this.row().endDate, this.row().location));
   protected readonly discount = computed(() => companyCodeDiscountLabel(this.row().method, this.row().value, this.row().currency));
   protected readonly expires = computed(() => formatAnnouncementDateLabel(this.row().expiresOn));
+  /** Distinct people from the history once read, else the index's count; null when neither is known. */
+  protected readonly peopleCount: Signal<number | null> = this.initPeopleCount();
   protected readonly sharedWith: Signal<string> = this.initSharedWith();
   protected readonly offersShare = computed(() => this.canShare() && this.row().active && this.usesLeft() > 0 && this.sharing() !== 'unavailable');
 
@@ -138,12 +140,19 @@ export class OrgCompanyCodeCardComponent {
     return `/events/${this.row().eventSlug}/register?${audience}${EVENT_REGISTER_DISCOUNT_CODE_PARAM}=${encodeURIComponent(code)}`;
   }
 
+  private initPeopleCount(): Signal<number | null> {
+    return computed(() => {
+      const shares = this.shares();
+      if (shares) return new Set(shares.map((share) => share.email.toLowerCase())).size;
+      return this.row().sharedCount ?? null;
+    });
+  }
+
   private initSharedWith(): Signal<string> {
     return computed(() => {
       if (this.sharing() === 'loading') return '…';
-      const shares = this.shares();
-      if (!shares) return 'Unavailable';
-      const people = new Set(shares.map((share) => share.email.toLowerCase())).size;
+      const people = this.peopleCount();
+      if (people === null) return 'Unavailable';
       if (people === 0) return 'Not shared yet';
       return people === 1 ? '1 person' : `${people} people`;
     });
@@ -181,17 +190,21 @@ export class OrgCompanyCodeCardComponent {
   private watchShares(): void {
     toObservable(computed(() => `${this.orgUid()}/${this.row().uid}`))
       .pipe(
-        switchMap(() =>
-          this.reloadShares$.pipe(
-            startWith(undefined),
+        switchMap(() => {
+          // The index's count saves a history read per card; without it the history is read now.
+          const counted = this.row().sharedCount !== undefined;
+          this.shares.set(null);
+          this.sharing.set(counted ? 'ready' : 'loading');
+          return this.reloadShares$.pipe(
+            counted ? tap() : startWith(undefined),
             switchMap(() =>
               this.eventsService.getOrgCompanyCodeShares(this.orgUid(), this.row().uid).pipe(
                 map((list) => ({ status: 'ready' as const, shares: list.shares })),
                 catchError((error: HttpErrorResponse) => of({ status: error.status === 404 ? ('unavailable' as const) : ('error' as const), shares: null }))
               )
             )
-          )
-        ),
+          );
+        }),
         takeUntilDestroyed()
       )
       .subscribe(({ status, shares }) => {

@@ -54,7 +54,7 @@ export interface EventCompanyCodeIssued {
   row: EventCompanyCodeStaffRow;
 }
 
-/** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create and on a company admin's reveal. */
+/** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create, on a company admin's reveal and, inside `register_url`, to a person it was shared with. */
 export interface EventServiceCompanyCode {
   uid: string;
   company_name: string;
@@ -121,14 +121,18 @@ export interface EventCompanyCodeDocument {
   created_at: string;
   /** A few characters of the code, for telling codes apart; never the code. */
   code_hint?: string;
+  /** Addresses the code has been shared with. Absent on records published before sharing (lfx-v2-event-service#168). */
+  shared_count?: number;
 }
 
-/** One of a company's codes as its admins list it (#7721). It never carries the code itself. */
+/** One of a company's codes as its admins and Viewers list it (#7721). It never carries the code itself. */
 export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyName'> {
   eventName: string;
   eventSlug: string;
   active: boolean;
   codeHint: string;
+  /** Absent when the index record predates sharing: the history then gives the count. */
+  sharedCount?: number;
   /** `YYYY-MM-DD`, when the event service has the event's details. */
   startDate?: string;
   endDate?: string;
@@ -157,7 +161,7 @@ export interface OrgCompanyCodeReveal {
   code: string;
 }
 
-/** What the company codes section shows. `hidden` is a refusal: not an admin, or the feature is off. */
+/** What the company codes section shows. `hidden` is a refusal (not an admin or Viewer, or the feature is off) and the state until the first answer. */
 export type OrgCompanyCodesState =
   | { status: 'loading' | 'hidden' | 'error' }
   | { status: 'ready'; codes: OrgCompanyCodeViewRow[]; canShare: boolean; domains: string[] };

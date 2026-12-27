@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 /**
  * #7721 — company event codes. Router-level, with the real flag gate, admin check, controller and service: the lens read
- * gate is stubbed to pass, as it does for viewers, key contacts and LF staff, so a route that relied on it fails here.
+ * gate is stubbed to pass, as it does for viewers, key contacts and a caller with no grant on the company, so a route that relied on it fails here.
  */
 const mocks = vi.hoisted(() => ({
   isFlagEnabled: vi.fn(),
@@ -193,8 +193,8 @@ describe('company event codes routes (#7721)', () => {
   // Each passes the lens read gate and is not a writer of this company.
   it.each([
     ['a lens reader who is not a company Viewer', []],
-    ['a key contact', []],
-    ['LF staff without the Admin role', []],
+    ['a caller with no grant', []],
+    ['a caller with no grant on the company without the Admin role', []],
     ['an admin of another company', [OTHER_ORG]],
   ])('refuses %s with 403 on both routes', async (_role, editors) => {
     mocks.getRoleGrants.mockResolvedValue({ editors, degraded: false, lookupOutcome: 'ok' });
@@ -341,7 +341,13 @@ describe('company event codes routes (#7721)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sent: [ADDRESS], refused: [] });
-    expect(codeCalls().at(-1)!.slice(3)).toEqual(['POST', undefined, { emails: [ADDRESS], message: 'Come along' }, { 'Idempotency-Key': OTHER_UID }]);
+    expect(codeCalls().at(-1)!.slice(3)).toEqual([
+      'POST',
+      undefined,
+      { emails: [ADDRESS], message: 'Come along' },
+      { 'Idempotency-Key': OTHER_UID },
+      { timeoutMs: 60_000 },
+    ]);
     expect(logged()).not.toContain(ADDRESS);
     expect(logged()).not.toContain('Come along');
   });

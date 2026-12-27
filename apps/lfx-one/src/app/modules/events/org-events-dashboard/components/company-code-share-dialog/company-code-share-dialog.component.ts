@@ -40,6 +40,7 @@ export class CompanyCodeShareDialogComponent {
 
   protected readonly chips = signal<CompanyCodeShareChip[]>([]);
   protected readonly shares = signal<OrgCompanyCodeShare[] | null>(this.data.shares ?? null);
+  protected readonly loadingHistory = signal(false);
   protected readonly sending = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly result = signal<{ sent: number; refused: string[] } | null>(null);
@@ -55,9 +56,18 @@ export class CompanyCodeShareDialogComponent {
     const already = new Set((this.shares() ?? []).map((share) => share.email.toLowerCase()));
     return this.sendable().filter((chip) => !already.has(chip.email)).length;
   });
-  protected readonly overCap = computed(() => this.newRecipients() > this.data.usesLeft || this.sendable().length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS);
+  /** People sent the code who haven't registered: the event service holds a use for each. */
+  protected readonly held = computed(() => {
+    const registered = new Set((this.shares() ?? []).filter((share) => share.status === 'registered').map((share) => share.email.toLowerCase()));
+    const sent = (this.shares() ?? []).map((share) => share.email.toLowerCase()).filter((email) => !registered.has(email));
+    return new Set(sent).size;
+  });
+  protected readonly tooMany = computed(() => this.sendable().length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS);
+  protected readonly overCap = computed(() => this.tooMany() || (this.newRecipients() > 0 && this.newRecipients() > this.data.usesLeft - this.held()));
+  protected readonly maxRecipients = ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS;
   protected readonly history = computed(() =>
     (this.shares() ?? []).map((share) => ({
+      key: `${share.email}|${share.sentAt}`,
       email: share.email,
       status: `${share.status === 'registered' ? 'Registered' : 'Sent'} · ${formatAnnouncementDateLabel(share.sentAt)}`,
     }))
@@ -69,6 +79,10 @@ export class CompanyCodeShareDialogComponent {
 
   /** One key per distinct request, kept for retries so a lost answer doesn't email everyone twice. */
   private attempt: { signature: string; key: string } | null = null;
+
+  public constructor() {
+    if (!this.data.shares) this.loadHistory();
+  }
 
   protected onKeydown(event: KeyboardEvent): void {
     const input = event.target as HTMLInputElement;
@@ -137,6 +151,8 @@ export class CompanyCodeShareDialogComponent {
   }
 
   private sent(result: OrgCompanyCodeShareResult): void {
+    // Answered: sending the same people again is a new request.
+    this.attempt = null;
     this.result.set({
       sent: result.sent.length,
       refused: result.refused.map((refusal) => `${refusal.email} ${ORG_COMPANY_CODE_SHARE_REFUSAL_MESSAGES[refusal.reason] ?? 'was refused'} and wasn't sent.`),
@@ -144,10 +160,21 @@ export class CompanyCodeShareDialogComponent {
     this.chips.set([]);
     this.form.reset();
     this.sending.set(false);
-    // The history is the service's; if it can't be read, the one shown stays.
+    this.loadHistory();
+  }
+
+  /** The history is the service's; if it can't be read, the one shown stays. */
+  private loadHistory(): void {
+    this.loadingHistory.set(true);
     this.eventsService
       .getOrgCompanyCodeShares(this.data.orgUid, this.data.codeUid)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (list) => this.shares.set(list.shares), error: () => undefined });
+      .subscribe({
+        next: (list) => {
+          this.shares.set(list.shares);
+          this.loadingHistory.set(false);
+        },
+        error: () => this.loadingHistory.set(false),
+      });
   }
 }
