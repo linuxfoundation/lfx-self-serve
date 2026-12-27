@@ -76,6 +76,9 @@ export class ProjectDashboardComponent {
     formatAnnouncementDateLabel(this.projectContextService.activeProjectAnnouncementDate())
   );
 
+  /** The record on screen is older than the last refresh asked for, after a transient failure (#7120). */
+  protected readonly refreshFailed = this.projectContextService.activeProjectRefreshFailed;
+
   public readonly pendingActions: Signal<PendingActionItem[]>;
 
   public constructor() {
@@ -88,6 +91,10 @@ export class ProjectDashboardComponent {
     // A forced refresh must not reuse the cached list.
     this.pendingActionsService.invalidate();
     this.refresh$.next();
+  }
+
+  protected onRetryRefresh(): void {
+    this.projectContextService.retryActiveProjectRefresh();
   }
 
   protected handleVoteSubmitted(): void {

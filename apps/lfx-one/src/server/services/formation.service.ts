@@ -889,7 +889,7 @@ export class FormationService {
           announcement_date: aggregateRow.announcement_date,
           ...summarizeMyFormationItems(assignedItems),
           // Folds `skipped` in alongside `done` (PR #2444 review) — mirrors the queue's own
-          // `doneCount` convention (`formations-table.component.ts`): skipping is a resolved state
+          // `doneCount` convention: skipping is a resolved state
           // for the checklist as a whole, so a fully-skipped formation reads "3 of 3", not "0 of 3".
           items_done: (aggregateRow.progress.done ?? 0) + (aggregateRow.progress.skipped ?? 0),
           items_total: itemsTotal,
@@ -1054,7 +1054,7 @@ export class FormationService {
     // The projection's key set is confirmed (indexer_publisher.go's projectionData always emits all
     // six FormationItemStatus keys) — these defaults guard against a malformed document only, not an
     // open contract question, so a row missing one doesn't throw downstream (queue tiles,
-    // formations-table.component.ts's progress/blocked-title rendering).
+    // progress and blocked-title rendering).
     const normalizedRows = rawRows.map((row) => this.normalizeQueueRow(row, rootUid));
 
     // GH-2699: the tlf partition — LF's own formations are the rows with no parent (ROOT-collapsed
