@@ -53,7 +53,9 @@ class StubDashboardCastDrawerHostComponent {
 class StubRecentProgressComponent {}
 
 @Component({ selector: 'lfx-my-meetings', standalone: true, template: '' })
-class StubMyMeetingsComponent {}
+class StubMyMeetingsComponent {
+  public readonly projectScoped = input(false);
+}
 
 @Component({ selector: 'lfx-pending-actions', standalone: true, template: '' })
 class StubPendingActionsComponent {

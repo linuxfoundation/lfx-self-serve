@@ -429,6 +429,15 @@ describe('DashboardMeetingCardComponent', () => {
     });
   });
 
+  it('keeps the overlap hint when there is neither a "View all" link nor a pager', async () => {
+    await render(buildMeeting({ id: 'meeting-1' }));
+    fixture.componentRef.setInput('cardLabel', 'NEXT MEETING');
+    fixture.componentRef.setInput('overlappingCount', 2);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="dashboard-meeting-card-overlap-hint"]')?.textContent?.trim()).toBe('+2 overlapping');
+  });
+
   describe('header pager', () => {
     const pager = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="dashboard-meeting-card-pager"]');
     const button = (kind: 'previous' | 'next'): HTMLButtonElement =>

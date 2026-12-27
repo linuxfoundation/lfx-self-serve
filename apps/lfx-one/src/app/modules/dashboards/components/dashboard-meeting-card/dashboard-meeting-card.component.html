@@ -15,10 +15,12 @@
         [class.text-blue-800]="cardVariant() === 'accent'">
         {{ cardLabel() }}
       </span>
-      @if (viewAllRouterLink() || showPager()) {
+      @if (viewAllRouterLink() || showPager() || overlappingCount() > 0) {
         <div class="flex items-center gap-2">
           @if (overlappingCount() > 0) {
-            <span class="text-[11px] text-gray-600" data-testid="dashboard-meeting-card-overlap-hint"> +{{ overlappingCount() }} overlapping · </span>
+            <span class="text-[11px] text-gray-600" data-testid="dashboard-meeting-card-overlap-hint">
+              +{{ overlappingCount() }} overlapping{{ viewAllRouterLink() || showPager() ? ' · ' : '' }}</span
+            >
           }
           @if (showPager()) {
             <div class="flex items-center gap-1" role="group" aria-label="Upcoming meetings" data-testid="dashboard-meeting-card-pager">

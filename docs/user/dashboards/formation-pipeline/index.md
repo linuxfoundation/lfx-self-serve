@@ -40,6 +40,8 @@ Select a column heading to sort by it. Select it again to reverse the order. The
 
 Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the stage and legal entity there. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
 
+While a project is in formation, anyone who can open the project sees this dashboard, including from a Pipeline link or an old formation link. That is true even if you do not have the **Projects** lens: the page lists that project's meetings (without the **View all** link), and the menu stays as it was. Once the project leaves formation, you see your usual dashboard again.
+
 ## Stages and the stage pills
 
 The pills above the list choose which stages you see:

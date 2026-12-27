@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { afterNextRender, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { MARKETING_OPS_FGA_ENABLED_FLAG } from '@lfx-one/shared/constants';
-import { isBoardScopedPersona } from '@lfx-one/shared/utils';
+import { isBoardScopedPersona, isFormationBlockStage } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { NavigationService } from '@services/navigation.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@services/project-context.service';
 
 import { BoardMemberDashboardComponent } from './board-member/board-member-dashboard.component';
 import { ExecutiveDirectorDashboardComponent } from './executive-director/executive-director-dashboard.component';
@@ -42,7 +44,9 @@ export class DashboardComponent {
   private readonly lensService = inject(LensService);
   private readonly navigationService = inject(NavigationService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly projectContextService = inject(ProjectContextService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
   private readonly isMarketingOpsFgaEnabled = this.featureFlagService.getBooleanFlag(MARKETING_OPS_FGA_ENABLED_FLAG, false);
 
   protected readonly activeLens = this.lensService.activeLens;
@@ -72,8 +76,37 @@ export class DashboardComponent {
     return isBoardScopedPersona(persona) ? persona : 'board-member';
   });
 
+  /** The stage is only settled in the browser, so server and first client render both wait and agree. */
+  private readonly hydrated = signal(false);
+
+  /**
+   * A viewer who can read a project but is not on the project lens (they have none) still gets that project's Dashboard while it is in formation
+   * (#7120): Pipeline rows and old formation links land there. `null` leaves the choice to the lens. Read access is upstream's:
+   * `projectQueryParamGuard` has already sent an unreadable `?project=` to not-found.
+   */
+  protected readonly viewerProjectView = computed<'loading' | 'project' | null>(() => {
+    const context = this.projectContextService.activeContext();
+    if (this.route.snapshot.data['lens'] !== 'project' || this.activeLens() === 'project' || !context) {
+      return null;
+    }
+    // A refresh after a save re-reads the stage; the record already held keeps the Dashboard mounted meanwhile.
+    const project = this.projectContextService.activeProject();
+    const held = project?.uid === context.uid ? project : null;
+    if (!this.hydrated() || (!held && !this.projectContextService.activeProjectStageResolved())) {
+      return 'loading';
+    }
+    return isFormationBlockStage(held ? held.stage : this.projectContextService.activeProjectStage()) ? 'project' : null;
+  });
+
+  /** One template site for both routes in, so a lens grant that lands late does not remount the Dashboard. */
+  protected readonly showProjectDashboard = computed(
+    () => this.viewerProjectView() === 'project' || (this.activeLens() === 'project' && this.projectLensLoaded())
+  );
+
   public constructor() {
     afterNextRender(() => {
+      this.hydrated.set(true);
+
       let index = 0;
       const interval = setInterval(() => {
         if (this.personaLoaded()) {

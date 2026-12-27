@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { Component, computed, inject, input, signal, Signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { DashboardMeetingCardComponent } from '@app/modules/dashboards/components/dashboard-meeting-card/dashboard-meeting-card.component';
 import { getActiveOccurrences } from '@lfx-one/shared';
@@ -27,7 +27,12 @@ export class MyMeetingsComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly lensService = inject(LensService);
 
-  protected readonly activeLens = this.lensService.activeLens;
+  /** Set by the project Dashboard, whose meetings are the project's even for a viewer whose own lens is Me (#7120). */
+  public readonly projectScoped = input(false);
+
+  protected readonly activeLens = computed(() => (this.projectScoped() ? 'project' : this.lensService.activeLens()));
+  /** `/meetings` follows the viewer's own lens, so a project scoped section offers it only on the project lens; empty hides the link. */
+  protected readonly viewAllLink = computed(() => (this.projectScoped() && this.lensService.activeLens() !== 'project' ? '' : '/meetings'));
   protected readonly upcomingLoading = signal(true);
   protected readonly pastLoading = signal(true);
 
