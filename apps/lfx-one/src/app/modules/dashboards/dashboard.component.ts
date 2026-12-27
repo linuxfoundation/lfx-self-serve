@@ -80,21 +80,28 @@ export class DashboardComponent {
   private readonly hydrated = signal(false);
 
   /**
-   * A viewer who can read a project but has no project lens still gets that project's Dashboard while it is in formation (#7120): Pipeline rows
-   * and old formation links land there. `null` leaves the choice to the lens. Read access is upstream's: `projectQueryParamGuard` has already
-   * sent an unreadable `?project=` to not-found.
+   * A viewer who can read a project but is not on the project lens (they have none) still gets that project's Dashboard while it is in formation
+   * (#7120): Pipeline rows and old formation links land there. `null` leaves the choice to the lens. Read access is upstream's:
+   * `projectQueryParamGuard` has already sent an unreadable `?project=` to not-found.
    */
   protected readonly viewerProjectView = computed<'loading' | 'project' | null>(() => {
-    const isProjectRoute = this.route.snapshot.data['lens'] === 'project';
-    const hasProjectLens = this.lensService.availableLenses().some((lens) => lens.id === 'project');
-    if (!isProjectRoute || hasProjectLens || !this.projectContextService.activeContext()) {
+    const context = this.projectContextService.activeContext();
+    if (this.route.snapshot.data['lens'] !== 'project' || this.activeLens() === 'project' || !context) {
       return null;
     }
-    if (!this.hydrated() || !this.projectContextService.activeProjectStageResolved()) {
+    // A refresh after a save re-reads the stage; the record already held keeps the Dashboard mounted meanwhile.
+    const project = this.projectContextService.activeProject();
+    const held = project?.uid === context.uid ? project : null;
+    if (!this.hydrated() || (!held && !this.projectContextService.activeProjectStageResolved())) {
       return 'loading';
     }
-    return isFormationBlockStage(this.projectContextService.activeProjectStage()) ? 'project' : null;
+    return isFormationBlockStage(held ? held.stage : this.projectContextService.activeProjectStage()) ? 'project' : null;
   });
+
+  /** One template site for both routes in, so a lens grant that lands late does not remount the Dashboard. */
+  protected readonly showProjectDashboard = computed(
+    () => this.viewerProjectView() === 'project' || (this.activeLens() === 'project' && this.projectLensLoaded())
+  );
 
   public constructor() {
     afterNextRender(() => {

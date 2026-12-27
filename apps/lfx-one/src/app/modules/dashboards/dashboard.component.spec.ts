@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { DashboardComponent } from './dashboard.component';
 
-import type { Lens, LensOption, ProjectContext } from '@lfx-one/shared/interfaces';
+import type { Lens, LensOption, Project, ProjectContext } from '@lfx-one/shared/interfaces';
 
 /** Which dashboard renders, above all for a viewer who can read a project but has no project lens (#7120). */
 describe('DashboardComponent', () => {
@@ -25,6 +25,7 @@ describe('DashboardComponent', () => {
   const activeContext = signal<ProjectContext | null>(PROJECT);
   const stage = signal<string | null>(null);
   const stageResolved = signal(true);
+  const project = signal<Project | null>(null);
   let routeLens: Lens;
 
   const lenses = (...ids: Lens[]): LensOption[] => ids.map((id) => ({ id }) as LensOption);
@@ -42,6 +43,7 @@ describe('DashboardComponent', () => {
     activeContext.set(PROJECT);
     stage.set(ProjectStage.FormationEngaged);
     stageResolved.set(true);
+    project.set(null);
     routeLens = 'project';
 
     TestBed.configureTestingModule({
@@ -51,7 +53,10 @@ describe('DashboardComponent', () => {
         { provide: NavigationService, useValue: { contextReady: () => signal(true) } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), allPersonas: signal([]) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
-        { provide: ProjectContextService, useValue: { activeContext, activeProjectStage: stage, activeProjectStageResolved: stageResolved } },
+        {
+          provide: ProjectContextService,
+          useValue: { activeContext, activeProjectStage: stage, activeProjectStageResolved: stageResolved, activeProject: project },
+        },
       ],
     });
     // Child dashboards are left as unknown elements: only which one is chosen matters here.
@@ -108,5 +113,30 @@ describe('DashboardComponent', () => {
     expect(has(fixture, '[data-testid="dashboard-loading"]')).toBe(true);
     expect(has(fixture, 'lfx-user-dashboard')).toBe(false);
     expect(has(fixture, 'lfx-project-dashboard')).toBe(false);
+  });
+
+  it('keeps the Dashboard mounted while a refresh re-reads the stage', async () => {
+    project.set({ uid: PROJECT.uid, stage: ProjectStage.FormationEngaged } as Project);
+    const fixture = await render();
+    const mounted = fixture.nativeElement.querySelector('lfx-project-dashboard');
+
+    stageResolved.set(false);
+    stage.set(null);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('lfx-project-dashboard')).toBe(mounted);
+  });
+
+  it('does not remount the Dashboard when the project lens is granted late', async () => {
+    const fixture = await render();
+    const mounted = fixture.nativeElement.querySelector('lfx-project-dashboard');
+
+    availableLenses.set(lenses('me', 'project'));
+    await fixture.whenStable();
+    activeLens.set('project');
+    await fixture.whenStable();
+
+    expect(mounted).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-project-dashboard')).toBe(mounted);
   });
 });
