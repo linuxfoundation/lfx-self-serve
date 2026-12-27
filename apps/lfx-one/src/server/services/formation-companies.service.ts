@@ -19,6 +19,7 @@ import type {
   FormationCompanyPerson,
   FormationCompanyRow,
   FormationInferredCompany,
+  FormationProfileEmployerEntry,
   GroupsIOMailingList,
   PastMeeting,
   ProjectSettings,
@@ -50,6 +51,7 @@ import { MailingListService } from './mailing-list.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { OrganizationService } from './organization.service';
+import { withCdpProfileEmployerCache } from './valkey.service';
 
 /**
  * Companies on a formation project (#5477), found automatically in the project's committees, its last past meetings
@@ -288,7 +290,8 @@ export class FormationCompaniesService {
 
   /**
    * The current employer on each person's LFX profile (#7800). Reads never create a CDP member, stop starting once the request's
-   * budget is spent, and a failed one leaves that person to the email domain. Usernames go no further: only counts are logged.
+   * budget is spent, and a failed one leaves that person to the email domain. Answers are cached, so a reload gets further.
+   * No username or email address is logged.
    */
   private async lookupProfileEmployers(req: Request, usernames: string[]): Promise<Map<string, FormationInferredCompany>> {
     const result = new Map<string, FormationInferredCompany>();
@@ -301,21 +304,14 @@ export class FormationCompaniesService {
         return;
       }
       try {
-        const experiences = await withLookupDeadline(
-          this.cdpService.getWorkExperiencesForKnownUser(req, username, { logFailures: false }),
-          CDP_LOOKUP_TIMEOUT_MS,
-          {
-            subject: 'Profile employer lookup',
-            timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
-            failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
-            operation: 'get_formation_companies',
-            service: 'formation_companies',
-          }
+        const { employer } = await withCdpProfileEmployerCache(
+          username,
+          () => this.readProfileEmployer(req, username),
+          FormationCompaniesService.isProfileEmployerEntry
         );
-        const employer = currentProfileEmployer(experiences);
         if (employer) {
           const accountId = employer.organizationId ? await this.findAccountId(req, employer.organizationId) : null;
-          result.set(username, { name: employer.organization.trim(), accountId });
+          result.set(username, { name: employer.name, accountId });
         }
       } catch {
         // The error can quote the upstream response, so only the count is logged.
@@ -330,6 +326,30 @@ export class FormationCompaniesService {
       });
     }
     return result;
+  }
+
+  private static isProfileEmployerEntry(value: unknown): boolean {
+    const employer = (value as FormationProfileEmployerEntry | null)?.employer;
+    return employer === null || typeof employer?.name === 'string';
+  }
+
+  /** One person's profile employer from CDP. A failed or timed-out read rejects, so it is never cached as "none". */
+  private async readProfileEmployer(req: Request, username: string): Promise<FormationProfileEmployerEntry> {
+    // The signal cancels the CDP requests at the budget, so a slow read does not run on after its slot is reused; the wrapper
+    // still bounds a stalled token request.
+    const experiences = await withLookupDeadline(
+      this.cdpService.getWorkExperiencesForKnownUser(req, username, { quiet: true, signal: AbortSignal.timeout(CDP_LOOKUP_TIMEOUT_MS) }),
+      CDP_LOOKUP_TIMEOUT_MS,
+      {
+        subject: 'Profile employer lookup',
+        timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
+        failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
+        operation: 'get_formation_companies',
+        service: 'formation_companies',
+      }
+    );
+    const employer = currentProfileEmployer(experiences);
+    return { employer: employer ? { name: employer.organization.trim(), organizationId: employer.organizationId } : null };
   }
 
   /**

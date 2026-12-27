@@ -107,12 +107,23 @@ describe('CdpService.getWorkExperiencesForKnownUser', () => {
     expect(JSON.stringify(loggerCalls)).not.toContain(LFID);
   });
 
-  it('leaves a failure unlogged when the caller reads other people, since the CDP error body can echo the username', async () => {
+  it('logs nothing on a quiet read of another person, since the CDP error body can echo the username', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: `no access for ${LFID}` }, 500));
 
-    await expect(new CdpService().getWorkExperiencesForKnownUser(undefined, LFID, { logFailures: false })).rejects.toMatchObject({ statusCode: 500 });
+    await expect(new CdpService().getWorkExperiencesForKnownUser(undefined, LFID, { quiet: true })).rejects.toMatchObject({ statusCode: 500 });
 
-    expect(JSON.stringify(loggerCalls)).not.toContain(LFID);
+    const logged = JSON.stringify(loggerCalls);
+    expect(logged).not.toContain(LFID);
+    expect(logged).not.toContain('get_cdp_work_experiences_for_known_user');
+  });
+
+  it('passes the caller signal to the CDP requests, so an abandoned read is cancelled', async () => {
+    const { signal } = new AbortController();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ memberId: MEMBER_ID })).mockResolvedValueOnce(jsonResponse({ workExperiences: [] }));
+
+    await new CdpService().getWorkExperiencesForKnownUser(undefined, LFID, { signal });
+
+    expect(fetchMock.mock.calls.slice(-2).map((call) => call[1]?.signal)).toEqual([signal, signal]);
   });
 
   it('reads the work history of a member that already exists', async () => {

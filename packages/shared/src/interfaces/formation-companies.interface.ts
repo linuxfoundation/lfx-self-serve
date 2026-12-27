@@ -87,3 +87,8 @@ export interface FormationInferredCompany {
   name: string;
   accountId: string | null;
 }
+
+/** A person's cached current profile employer (#7800); null when the profile names none. Server-only. */
+export interface FormationProfileEmployerEntry {
+  employer: { name: string; organizationId?: string } | null;
+}

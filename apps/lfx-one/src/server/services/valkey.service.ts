@@ -853,6 +853,16 @@ export function withCdpOrgDomainCache<T>(domain: string, fetcher: () => Promise<
   return valkeyService.withCache(key, VALKEY_CACHE.CDP_ORG_DOMAIN_TTL_SECONDS, fetcher, accept);
 }
 
+/**
+ * Read-through helper for a person's current profile employer (#7800). The username is sha256-hashed into the key, and the
+ * answer is a property of that person, so there is no principal segment; the caller authorizes before reading.
+ */
+export function withCdpProfileEmployerCache<T>(username: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T> {
+  const digest = createHash('sha256').update(username).digest('hex').slice(0, 32);
+  const key = `${keyPrefix()}:${VALKEY_CACHE.CDP_PROFILE_EMPLOYER_NAMESPACE}:${digest}`;
+  return valkeyService.withCache(key, VALKEY_CACHE.CDP_PROFILE_EMPLOYER_TTL_SECONDS, fetcher, accept);
+}
+
 /** Read-through helper for a per-org Snowflake-backed cache whose stored form differs from the caller's (GH-1906); a null key (unsafe account id) fetches directly. */
 export function withOrgCompactCache<T, S>(
   accountId: string,

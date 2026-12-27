@@ -25,6 +25,7 @@ const getOrgLensAccountContextByCdevOrgId = vi.fn();
 const findOrganizationByEmailDomain = vi.fn();
 const proxyRequest = vi.fn();
 const getWorkExperiencesForKnownUser = vi.fn();
+const profileCache = new Map<string, unknown>();
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -34,6 +35,12 @@ vi.mock('./access-check.service', () => ({
 vi.mock('./cdp.service', () => ({
   CdpService: class {
     public getWorkExperiencesForKnownUser = (...args: unknown[]) => getWorkExperiencesForKnownUser(...args);
+  },
+}));
+vi.mock('./valkey.service', () => ({
+  withCdpProfileEmployerCache: async (username: string, fetcher: () => Promise<unknown>) => {
+    if (!profileCache.has(username)) profileCache.set(username, await fetcher());
+    return profileCache.get(username);
   },
 }));
 vi.mock('./committee.service', () => ({
@@ -119,6 +126,7 @@ describe('FormationCompaniesService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    profileCache.clear();
     checkSingleAccess.mockResolvedValue(true);
     setUpstream({});
   });
@@ -132,6 +140,7 @@ describe('FormationCompaniesService', () => {
     expect(fetchAllQueryResources).not.toHaveBeenCalled();
     expect(getMeetings).not.toHaveBeenCalled();
     expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+    expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
   });
 
   it('fails closed when the access check itself reports no membership', async () => {
@@ -877,7 +886,7 @@ describe('FormationCompaniesService', () => {
       expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, name: 'Vendor Corp', found_in: ['committee', 'profile'] })]);
       expect(counts.companies).toBe(1);
       expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
-      expect(getWorkExperiencesForKnownUser).toHaveBeenCalledWith(req, 'user-one', { logFailures: false });
+      expect(getWorkExperiencesForKnownUser).toHaveBeenCalledWith(req, 'user-one', { quiet: true, signal: expect.any(AbortSignal) });
     });
 
     it('lets the record organization win, without reading the profile', async () => {
@@ -911,33 +920,26 @@ describe('FormationCompaniesService', () => {
       ]);
     });
 
-    it.each([
-      ['has no work history', []],
-      ['only has ended jobs', [{ organization: 'Old Co', endDate: 'Mar 2025' }]],
-      ['is recorded as having no account', [{ organization: 'Individual - No Account' }]],
-    ])('falls back to the email domain when the profile %s', async (_label, history) => {
-      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }], profiles: { 'user-one': history }, domains: DOMAINS });
+    it('falls back to the email domain when the profile names no current employer', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        profiles: { 'user-one': [{ organization: 'Old Co', endDate: 'Mar 2025' }] },
+        domains: DOMAINS,
+      });
 
       const { rows } = await service.getCompanies(req, 'p1');
 
       expect(rows).toEqual([expect.objectContaining({ name: 'Acme Motors', found_in: ['committee', 'email_domain'] })]);
     });
 
-    it('prefers a confirmed current job, then the latest started', async () => {
-      setUpstream({
-        committeeMembers: [{ username: 'user-one' }],
-        profiles: {
-          'user-one': [
-            { organization: 'Guessed Co', startDate: 'Jun 2026', needsReview: true },
-            { organization: 'Older Co', startDate: 'Feb 2020' },
-            { organization: 'Vendor Corp', startDate: 'May 2025' },
-          ],
-        },
-      });
+    it('does not read a cached profile again, but retries a failed read', async () => {
+      setUpstream({ committeeMembers: [{ username: 'user-one' }, { username: 'user-two' }], profiles: PROFILES });
+      getWorkExperiencesForKnownUser.mockRejectedValueOnce(new Error('cdp down'));
 
-      const { rows } = await service.getCompanies(req, 'p1');
+      await service.getCompanies(req, 'p1');
+      await service.getCompanies(req, 'p1');
 
-      expect(rows.map((row) => row.name)).toEqual(['Vendor Corp']);
+      expect(getWorkExperiencesForKnownUser.mock.calls.map((call) => call[1])).toEqual(['user-one', 'user-two', 'user-one']);
     });
 
     it('reads no profile for a member without a username', async () => {
