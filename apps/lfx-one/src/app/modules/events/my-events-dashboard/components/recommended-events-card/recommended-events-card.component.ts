@@ -72,12 +72,9 @@ export class RecommendedEventsCardComponent {
   private actionFor(event: MyEvent): RecommendedEventAction | null {
     const target = resolveRegisterTarget(event.registration, event.registrationUrl);
     if (target) {
-      // Without a resolved `registration` the target is only the legacy URL, which need not be Cvent.
-      let label = 'Register';
-      if (event.registration) {
-        label = target.internal ? 'Register in LFX' : 'Register on Cvent';
-      }
-      return { label, icon: 'fa-light fa-ticket', target };
+      return target.internal
+        ? { label: 'Register', icon: 'fa-light fa-ticket', target }
+        : { label: 'Register', icon: 'fa-light fa-arrow-up-right-from-square', ariaLabel: 'Register (opens in a new tab)', target };
     }
     // Only `other` mode offers "View event", and it opens the resolved registration URL; `none` (and a bare `other` without a URL) show no action.
     return event.registration?.mode === 'other' && event.registration.url

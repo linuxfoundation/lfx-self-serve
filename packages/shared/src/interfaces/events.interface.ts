@@ -126,6 +126,8 @@ export interface MyEventRow {
 export interface RecommendedEventAction {
   label: string;
   icon: string;
+  /** Set where the visible label does not say enough, e.g. that the action opens a new tab. */
+  ariaLabel?: string;
   target: { href: string; internal: boolean };
 }
 
