@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-23
+last_updated: 2026-12-27
 intercom_collection: Events
 ---
 
@@ -47,15 +47,15 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 ## Recommended for you
 
-On the **Registered** tab, below your upcoming events (or first, if you have none), the card shows up to three upcoming conference events, open for registration, from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. Community meetups and events that are not open yet are not listed. **Register in LFX** appears only for events that take registrations in LFX; the button reflects what the event supports. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
+On the **Registered** tab, below your upcoming events (or first, if you have none), the card shows up to three upcoming conference events, open for registration, from projects you contribute to that you have not registered for. Each event shows **Register** or **View event**, depending on where the event takes registrations. Community meetups and events that are not open yet are not listed. A **Register** button with an external-link icon opens another site in a new tab; without that icon, you register in LFX. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
 
 If the card cannot load, it says **Recommendations are unavailable right now.** Reload the page to try again; **Discover events** still works.
 
 ## Register for an event
 
-On the **Recommended for you** card, select **Register in LFX** to register in the app. Select **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's registration page on its own site in a new tab. **Register** opens the event's registration page in a new tab (shown when only a registration link is known). An event with none of these buttons has no online registration yet.
+On the **Recommended for you** card, select **Register** to register. For events that take registrations in LFX, it opens registration in the app. Otherwise the button has an external-link icon and opens the event's registration page in a new tab. **View event** also opens the event's registration page in a new tab. An event with neither button has no online registration yet.
 
-**Register in LFX** opens a registration page in LFX with three steps. Move between them with **Next** and **Back**, or select a finished step in the list on the left (on a narrow screen, the header shows which step you are on). **Cancel** returns you to Events.
+Registration in LFX has three steps. Move between them with **Next** and **Back**, or select a finished step in the list on the left (on a narrow screen, the header shows which step you are on). **Cancel** returns you to Events.
 
 1. **Ticket** — choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
 2. **Your details** — check your details and address, which are filled in from your LFX profile. **Company** suggests the one on your profile; you can also type another. Changes here are used for this registration and don't change your LFX profile.
