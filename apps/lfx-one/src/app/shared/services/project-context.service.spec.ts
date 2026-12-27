@@ -160,6 +160,28 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
       expect(service.activeProjectRefreshFailed()).toBe(false);
     });
 
+    it('ignores a slow refresh that answers after the context has moved on', () => {
+      getProject.mockReturnValue(of(project('Formation - Engaged', 'uid-slow')));
+      service.setProject({ ...CONTEXT, uid: 'uid-slow' }, false);
+      tick();
+      const slow = new Subject<Project>();
+      getProjectStrict.mockReturnValue(slow);
+      service.refreshActiveProject('uid-slow');
+      tick();
+
+      getProject.mockReturnValue(of({ ...project('Formation - On Hold', 'uid-next'), slug: 'next' }));
+      service.setProject({ uid: 'uid-next', slug: 'next', name: 'Next' }, false);
+      tick();
+      slow.next(project('Formation - Engaged', 'uid-slow'));
+
+      getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      service.refreshActiveProject('uid-next');
+      tick();
+
+      expect(service.activeProject()?.uid).toBe('uid-next');
+      expect(service.activeProjectRefreshFailed()).toBe(true);
+    });
+
     it('drops the warning once the context moves to another project', () => {
       loadThenRefresh(503);
       getProject.mockReturnValue(of({ ...project('Active', 'uid-other'), slug: 'other' }));

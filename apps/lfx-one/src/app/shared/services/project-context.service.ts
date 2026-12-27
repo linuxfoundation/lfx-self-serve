@@ -510,7 +510,9 @@ export class ProjectContextService {
       return this.refreshRead.read$;
     }
     const held = this.confirmedProject?.slug === slug ? this.confirmedProject : null;
+    // `shareReplay` keeps a superseded read alive, so one that answers after the context moved on must write nothing.
     const remember = (project: Project | null): void => {
+      if (this.activeContext()?.slug !== slug) return;
       this.confirmedProject = project ? { slug, refresh, project } : null;
       this.refreshFailedSlug.set(null);
     };
@@ -525,7 +527,7 @@ export class ProjectContextService {
       catchError((error: unknown) => {
         console.error('ProjectContextService: failed to refresh the active project', error);
         if (isTransientHttpError(error)) {
-          this.refreshFailedSlug.set(slug);
+          if (this.activeContext()?.slug === slug) this.refreshFailedSlug.set(slug);
           return of(held.project);
         }
         remember(null);

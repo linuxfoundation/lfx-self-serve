@@ -87,7 +87,7 @@ export const FORMATION_OPEN_GATE_CEL_FILTER = 'data.gate == true && data.status 
 
 /**
  * `FormationItemDrawerComponent`'s sentinel for "closed" or "not yet loaded" — a factory, not a
- * shared object, for the same reason as `createEmptyFormationsQueueResponse`: `history` backs both
+ * shared object, so each consumer gets its own instance: `history` backs both
  * a `toSignal` `initialValue` and a `catchError` fallback, which would otherwise alias one mutable
  * array across every call site.
  */

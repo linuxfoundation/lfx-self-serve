@@ -101,7 +101,7 @@ export interface Formation {
    * (`UpstreamFormationChecklist`) carries no stage field of its own. `null` when the project's
    * `ProjectStage` has no queue-taxonomy equivalent: the 5-value Formation taxonomy's
    * `Disengaged`/`Confidential`, or a non-Formation stage like `Active`. Never widen
-   * {@link FormationSubStage} to cover these — a consumer renders {@link sub_stage_raw} through
+   * {@link FormationSubStage} to cover these — a consumer renders {@link sub_stage_raw}
    * as is instead of guessing. Nothing here decides whether such a
    * project belongs on the checklist page at all (#2328 scope item 2).
    */

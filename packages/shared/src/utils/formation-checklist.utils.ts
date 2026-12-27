@@ -32,7 +32,7 @@ const EMPTY_COUNTS: Record<FormationItemStatus, number> = {
  * The readiness strip's per-item segment bar and a plain per-status tally (`counts.done`,
  * `counts.skipped`, etc., each a literal `status === X` count — nothing here combines them). Callers
  * that need **checklist completion** — "is there anything left for a human to do here?" — fold
- * `counts.done + counts.skipped` themselves ; a
+ * `counts.done + counts.skipped` themselves; a
  * skipped item has nothing left to act on, even though it doesn't clear a gate. That is a different
  * question from **readiness** — "can this formation go Active?" — which is upstream's alone and only
  * counts `done`. A formation with a skipped gating item can be checklist-complete by that done+skipped

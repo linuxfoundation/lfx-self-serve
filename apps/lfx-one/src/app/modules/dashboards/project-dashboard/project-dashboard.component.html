@@ -38,7 +38,13 @@
       role="status"
       data-testid="project-dashboard-refresh-warning">
       <span class="text-gray-900">Couldn't refresh this project, so it may not show your latest change.</span>
-      <button type="button" class="font-medium text-blue-600 hover:underline shrink-0 self-start" (click)="onRetryRefresh()">Retry</button>
+      <button
+        type="button"
+        class="font-medium text-blue-600 hover:underline shrink-0 self-start"
+        (click)="onRetryRefresh()"
+        data-testid="project-dashboard-refresh-retry">
+        Retry
+      </button>
     </div>
   }
 

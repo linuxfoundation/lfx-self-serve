@@ -504,7 +504,7 @@ describe.each([false, true])('ProjectDashboardComponent — formation status blo
     refreshFailed.set(true);
     fixture.detectChanges();
     expect(warning()?.textContent).toContain("Couldn't refresh this project");
-    warning()?.querySelector('button')?.click();
+    fixture.nativeElement.querySelector('[data-testid="project-dashboard-refresh-retry"]')?.click();
 
     expect(retryActiveProjectRefresh).toHaveBeenCalled();
     refreshFailed.set(false);

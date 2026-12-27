@@ -1,16 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { ButtonSeverity, TagSeverity } from './components.interface';
+import type { ButtonSeverity } from './components.interface';
 import type { Project } from './project.interface';
-import type {
-  FormationActivity,
-  FormationItem,
-  FormationItemStatus,
-  FormationQueueRow,
-  FormationSubStage,
-  FormationTemplateSection,
-} from './formation.interface';
+import type { FormationActivity, FormationItem, FormationItemStatus, FormationTemplateSection } from './formation.interface';
 
 /**
  * A per-entry segment bar and status tally — everything `deriveFormationReadinessSummary`

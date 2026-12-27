@@ -102,8 +102,7 @@ export class FormationsQueueComponent {
     return uid ? { [PROJECT_APPLICATION_PARENT_QUERY_PARAM]: uid } : null;
   });
 
-  // GH-2367: reflects the foundation the queue is actually scoped to, so the copy doesn't claim
-  // "every foundation" once a `parent` filter has narrowed the rows to one.
+  // The Pipeline tab describes the Pipeline; the proposals tab has its own subtitle.
   protected readonly subtitle = computed(() => {
     if (this.pageTab() === FORMATION_PIPELINE_TAB_ID) {
       return FORMATION_PIPELINE_COPY.description;
@@ -140,7 +139,7 @@ export class FormationsQueueComponent {
         });
       });
 
-    // The count needs the staff queue even while the Formations tab is showing. The read is shared with the
+    // The count needs the staff queue even while the Pipeline tab is showing. The read is shared with the
     // proposals panel (joined while in flight), and is made only for callers who can see the tab at all.
     toObservable(this.showProposalsTab)
       .pipe(filter(Boolean), takeUntilDestroyed())

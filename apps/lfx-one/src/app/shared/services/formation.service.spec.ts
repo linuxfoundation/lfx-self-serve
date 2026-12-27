@@ -87,7 +87,6 @@ describe('FormationService', () => {
     http.expectOne('/api/projects/cascade-data-alliance/formation/people').flush({ state: 'loaded', people: [] });
   });
 
-  // GH-2367: scope the queue to the selected foundation.
   it('getMyFormations shares one GET across concurrent subscribers', () => {
     service.getMyFormations().subscribe();
     service.getMyFormations().subscribe();
