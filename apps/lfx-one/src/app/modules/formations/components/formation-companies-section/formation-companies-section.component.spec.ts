@@ -104,6 +104,13 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(q('formation-companies-row-u')).not.toBeNull();
   });
 
+  it('labels a company found from a profile employer and offers it as a filter (#7800)', async () => {
+    await render(of(respond([...ROWS, row({ key: 'v', name: 'Vendor Corp', found_in: ['committee', 'profile'] })])));
+
+    expect(q('formation-companies-found-in-v')?.textContent).toContain('Committee · From profile');
+    expect(fixture.componentInstance['foundInOptions']).toContainEqual({ label: 'From profile', value: 'profile' });
+  });
+
   it('has no checkbox or editable control in the table', async () => {
     await render(of(respond(ROWS)));
 

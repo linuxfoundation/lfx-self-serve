@@ -3,6 +3,8 @@
 
 import { FORMATION_V1_PLACEHOLDER_ACCOUNT_ID } from '../constants/formation-companies.constants';
 import type { FormationCompaniesCounts, FormationCompanyRow, FormationCompanySource } from '../interfaces/formation-companies.interface';
+import type { WorkExperienceEntry } from '../interfaces/profile.interface';
+import { monthYearToOrdinal } from './invitation.utils';
 
 /** Legal-form suffixes dropped from the end of a company name before comparing. A fixed list: anything fuzzier is a guess. */
 const COMPANY_NAME_SUFFIXES = new Set([
@@ -125,4 +127,20 @@ export function isPlaceholderAccountId(id: string | null | undefined): boolean {
     return value === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.slice(0, 15);
   }
   return value.toLowerCase() === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.toLowerCase();
+}
+
+/** The v1 stand-in employer for someone with no company; never a company to show. */
+const NO_ACCOUNT_EMPLOYER = /^individual\s*-\s*no account$/i;
+
+/**
+ * The employer a profile says someone works for now (#7800), or null. Only jobs with no end date count: naming a company
+ * someone has left would be wrong. With several, a job the person confirmed wins, then the latest started one.
+ */
+export function currentProfileEmployer(experiences: readonly WorkExperienceEntry[]): WorkExperienceEntry | null {
+  const current = experiences.filter((entry) => {
+    const name = entry.organization?.trim();
+    return !entry.endDate && !!name && !NO_ACCOUNT_EMPLOYER.test(name);
+  });
+  const rank = (entry: WorkExperienceEntry): number => (entry.needsReview ? 0 : 1);
+  return current.sort((a, b) => rank(b) - rank(a) || monthYearToOrdinal(b.startDate) - monthYearToOrdinal(a.startDate))[0] ?? null;
 }

@@ -7,6 +7,7 @@ import {
   FORMATION_COMPANIES_FETCH_CONCURRENCY,
   FORMATION_COMPANIES_MAX_MEETING_PAGES,
   FORMATION_COMPANIES_MEETING_WINDOW,
+  FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES,
   FORMATION_COMPANY_SOURCES,
@@ -25,6 +26,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   countFormationCompanies,
+  currentProfileEmployer,
   emailDomain,
   isPersonalEmailDomain,
   isPlaceholderAccountId,
@@ -41,6 +43,7 @@ import { isForwardingAliasDomain } from '../helpers/forwarding-alias.helper';
 import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { AccessCheckService } from './access-check.service';
+import { CdpService } from './cdp.service';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
 import { MailingListService } from './mailing-list.service';
@@ -52,15 +55,16 @@ import { OrganizationService } from './organization.service';
  * Companies on a formation project (#5477), found automatically in the project's committees, its last past meetings
  * and its mailing lists. Names and counts only: no person, email or contact is returned or logged.
  *
- * A person with no company on any record is counted under the company their email domain belongs to (#7794), for display
- * only: nothing is written back.
+ * A person with no company on any record is counted under their LFX profile's current employer (committee members with an
+ * account, #7800), else under the company their email domain belongs to (#7794). For display only: nothing is written back.
  *
  * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
- * email-domain match, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
+ * inferred company, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
  * exact normalized name; nothing fuzzier is attempted, so differently spelled names stay separate rows.
  */
 export class FormationCompaniesService {
   private readonly accessCheckService = new AccessCheckService();
+  private readonly cdpService = new CdpService();
   private readonly committeeService = new CommitteeService();
   private readonly mailingListService = new MailingListService();
   private readonly meetingService = new MeetingService();
@@ -105,6 +109,7 @@ export class FormationCompaniesService {
           meetingIds: new Set(),
           memberFromSource: false,
           recorded: false,
+          inferredFrom: new Set(),
         };
         rows.set(key, row);
       }
@@ -116,7 +121,8 @@ export class FormationCompaniesService {
     const subscribers = new Map<FormationCompanyAccumulator, Set<string>>();
     // Recorded before inferred, and account-backed records first, so a row is named by its own record rather than by a mention.
     const rank = (person: FormationCompanyPerson): number => {
-      if (person.inferred) return 2;
+      if (person.inferred === 'email_domain') return 3;
+      if (person.inferred === 'profile') return 2;
       return person.accountId ? 0 : 1;
     };
     for (const person of [...people].sort((a, b) => rank(a) - rank(b))) {
@@ -124,7 +130,11 @@ export class FormationCompaniesService {
       const recordedAccounts = person.inferred ? keyOf.recordedAccounts(person.name) : undefined;
       const row = rowFor(person.name, recordedAccounts && !recordedAccounts.has(person.accountId ?? '') ? null : person.accountId);
       row.sources.add(person.source);
-      row.recorded ||= !person.inferred;
+      if (person.inferred) {
+        row.inferredFrom.add(person.inferred);
+      } else {
+        row.recorded = true;
+      }
       if (person.source === 'mailing_list') {
         // Per row, not per spelled name: one company recorded under two names is still one company.
         const seen = subscribers.get(row) ?? new Set<string>();
@@ -142,7 +152,7 @@ export class FormationCompaniesService {
       }
     }
     for (const row of rows.values()) {
-      if (!row.recorded) row.sources.add('email_domain');
+      if (!row.recorded) row.inferredFrom.forEach((inference) => row.sources.add(inference));
     }
 
     const membership = await this.resolveMembership(
@@ -176,7 +186,7 @@ export class FormationCompaniesService {
    * Maps a record to its row key, independent of the order the sources were read in. An account id keys its own row. A name-only
    * record joins the account row whose records use the same normalized name, but only when exactly one account does: a name used by
    * two different accounts cannot say which company a name-only mention means, so it keeps its own row. Every name an account's
-   * records use counts as that account's name, so a shared alias is seen as ambiguous too. An account found through an email domain
+   * records use counts as that account's name, so a shared alias is seen as ambiguous too. An account found for an inferred company
    * claims a name only when no record's account already does. It never moves a record that has its own account, but a name-only
    * record joins it on the same name.
    */
@@ -187,7 +197,7 @@ export class FormationCompaniesService {
     const collect = (inferred: boolean): Map<string, Set<string>> => {
       const accountsByName = new Map<string, Set<string>>();
       for (const person of people) {
-        if (!person.accountId || person.inferred !== inferred) continue;
+        if (!person.accountId || !!person.inferred !== inferred) continue;
         const normalized = normalizeCompanyName(person.name);
         const accounts = accountsByName.get(normalized) ?? new Set<string>();
         accounts.add(person.accountId);
@@ -210,8 +220,8 @@ export class FormationCompaniesService {
 
   /**
    * Gives every person a company, or drops them. A record's own company always wins. A person with none on one record but one on
-   * another (same email) counts under that one, or not at all when their records disagree. Everyone else is looked up by email
-   * domain; free-mail, relay and unusable addresses stay uncounted.
+   * another (same email) counts under that one, or not at all when their records disagree. Everyone else counts under their
+   * profile's current employer, then under their email domain; free-mail, relay and unusable addresses stay uncounted.
    */
   private async assignCompanies(req: Request, people: FormationCompanyPerson[]): Promise<FormationCompanyPerson[]> {
     const recordedByEmail = new Map<string, FormationCompanyPerson[]>();
@@ -226,7 +236,7 @@ export class FormationCompaniesService {
     }
 
     const assigned: FormationCompanyPerson[] = [];
-    const byDomain = new Map<string, FormationCompanyPerson[]>();
+    const unnamed: FormationCompanyPerson[] = [];
     for (const person of people) {
       if (person.name) {
         assigned.push(person);
@@ -236,6 +246,25 @@ export class FormationCompaniesService {
       if (records) {
         const company = this.toOneCompany(records);
         if (company) assigned.push({ ...person, name: company.name, accountId: company.accountId });
+        continue;
+      }
+      unnamed.push(person);
+    }
+
+    // Only committee records name the account to read; the same email on a list or a meeting is the same person.
+    const usernameByEmail = new Map<string, string>();
+    for (const person of unnamed) {
+      if (person.email && person.username && !usernameByEmail.has(person.email)) usernameByEmail.set(person.email, person.username);
+    }
+    const usernameOf = (person: FormationCompanyPerson): string | undefined => usernameByEmail.get(person.email) ?? person.username;
+    const employers = await this.lookupProfileEmployers(req, Array.from(new Set(unnamed.map(usernameOf).filter((username): username is string => !!username))));
+
+    const byDomain = new Map<string, FormationCompanyPerson[]>();
+    for (const person of unnamed) {
+      const username = usernameOf(person);
+      const employer = username ? employers.get(username) : undefined;
+      if (employer) {
+        assigned.push({ ...person, ...employer, inferred: 'profile' });
         continue;
       }
       const domain = this.toCompanyDomain(person.email);
@@ -252,9 +281,55 @@ export class FormationCompaniesService {
     // In the order the people were read, not the order the lookups finished, so a row is always named the same way.
     for (const [domain, waiting] of byDomain) {
       const company = companies.get(domain);
-      if (company) assigned.push(...waiting.map((person) => ({ ...person, ...company, inferred: true })));
+      if (company) assigned.push(...waiting.map((person) => ({ ...person, ...company, inferred: 'email_domain' as const })));
     }
     return assigned;
+  }
+
+  /**
+   * The current employer on each person's LFX profile (#7800). Reads never create a CDP member, stop starting once the request's
+   * budget is spent, and a failed one leaves that person to the email domain. Usernames go no further: only counts are logged.
+   */
+  private async lookupProfileEmployers(req: Request, usernames: string[]): Promise<Map<string, FormationInferredCompany>> {
+    const result = new Map<string, FormationInferredCompany>();
+    const deadline = Date.now() + FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS;
+    let failed = 0;
+    let skipped = 0;
+    await this.mapWithConcurrency(usernames, async (username) => {
+      if (Date.now() >= deadline) {
+        skipped += 1;
+        return;
+      }
+      try {
+        const experiences = await withLookupDeadline(
+          this.cdpService.getWorkExperiencesForKnownUser(req, username, { logFailures: false }),
+          CDP_LOOKUP_TIMEOUT_MS,
+          {
+            subject: 'Profile employer lookup',
+            timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
+            failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
+            operation: 'get_formation_companies',
+            service: 'formation_companies',
+          }
+        );
+        const employer = currentProfileEmployer(experiences);
+        if (employer) {
+          const accountId = employer.organizationId ? await this.findAccountId(req, employer.organizationId) : null;
+          result.set(username, { name: employer.organization.trim(), accountId });
+        }
+      } catch {
+        // The error can quote the upstream response, so only the count is logged.
+        failed += 1;
+      }
+    });
+    if (failed > 0 || skipped > 0) {
+      logger.warning(req, 'get_formation_companies', 'Some profile reads did not run; those people fall back to their email domain', {
+        profile_count: usernames.length,
+        failed_count: failed,
+        skipped_count: skipped,
+      });
+    }
+    return result;
   }
 
   /**
@@ -387,7 +462,8 @@ export class FormationCompaniesService {
     );
     return perCommittee.flat().map((member) => {
       const name = member.organization?.name?.trim() ?? '';
-      return this.toPerson('committee', name, member.email, name ? this.toAccountId(member.organization?.id) : null);
+      const person = this.toPerson('committee', name, member.email, name ? this.toAccountId(member.organization?.id) : null);
+      return { ...person, username: member.username?.trim() || undefined };
     });
   }
 

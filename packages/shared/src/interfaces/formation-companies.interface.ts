@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 /** Where a company was found on a formation project (#5477). */
-export type FormationCompanySource = 'committee' | 'meetings' | 'mailing_list' | 'email_domain';
+export type FormationCompanySource = 'committee' | 'meetings' | 'mailing_list' | 'profile' | 'email_domain';
+
+/** How a company was worked out when no record names it: the person's LFX profile (#7800) or their email domain (#7794). */
+export type FormationCompanyInference = Extract<FormationCompanySource, 'profile' | 'email_domain'>;
 
 /** `member` only when a source says so; everything else is `unknown` and renders as a dash, never as "Not a member". */
 export type FormationCompanyMembership = 'member' | 'unknown';
 
 /** One company on a formation project. Names and counts only: no person, email or contact detail. */
 export interface FormationCompanyRow {
-  /** Stable row key: the account id when a source record or an email-domain match gives one, otherwise the normalized name. */
+  /** Stable row key: the account id when a source record, a profile employer or an email-domain match gives one, otherwise the normalized name. */
   key: string;
   name: string;
   found_in: FormationCompanySource[];
@@ -56,20 +59,24 @@ export interface FormationCompanyAccumulator {
   subscribers: number;
   meetingIds: Set<string>;
   memberFromSource: boolean;
-  /** True once any record names this company itself; false means it was only inferred from email domains. */
+  /** True once any record names this company itself; false means it was only inferred. */
   recorded: boolean;
+  /** The inferences that put people in this row; shown only when `recorded` is false. */
+  inferredFrom: Set<FormationCompanyInference>;
 }
 
 /** One person as a source lists them, before rows are built. Server-only working state: `email` never leaves the BFF. */
 export interface FormationCompanyPerson {
-  source: Exclude<FormationCompanySource, 'email_domain'>;
-  /** Company on the record, or the one inferred from the email domain; empty when neither gives one. */
+  source: Exclude<FormationCompanySource, FormationCompanyInference>;
+  /** Company on the record, or the inferred one; empty when nothing gives one. */
   name: string;
   accountId: string | null;
   /** Trimmed and lowercased; empty when the record has none. */
   email: string;
-  /** True when `name` was inferred from the email domain. */
-  inferred: boolean;
+  /** Where `name` came from when no record gives one; `false` for a company on the record. */
+  inferred: FormationCompanyInference | false;
+  /** LFID username of a committee member, used only to read their profile employer (#7800). Never leaves the BFF. */
+  username?: string;
   /** Set for meeting attendees. */
   meetingId?: string;
   isMember?: boolean;

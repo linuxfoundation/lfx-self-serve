@@ -107,6 +107,14 @@ describe('CdpService.getWorkExperiencesForKnownUser', () => {
     expect(JSON.stringify(loggerCalls)).not.toContain(LFID);
   });
 
+  it('leaves a failure unlogged when the caller reads other people, since the CDP error body can echo the username', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ message: `no access for ${LFID}` }, 500));
+
+    await expect(new CdpService().getWorkExperiencesForKnownUser(undefined, LFID, { logFailures: false })).rejects.toMatchObject({ statusCode: 500 });
+
+    expect(JSON.stringify(loggerCalls)).not.toContain(LFID);
+  });
+
   it('reads the work history of a member that already exists', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ memberId: MEMBER_ID })).mockResolvedValueOnce(
       jsonResponse({

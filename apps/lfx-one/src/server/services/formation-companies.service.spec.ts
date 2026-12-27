@@ -6,6 +6,7 @@ import '@angular/compiler';
 import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
+  FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_TEAM_REQUIRED_CODE,
 } from '@lfx-one/shared/constants';
@@ -23,10 +24,16 @@ const getOrgLensAccountContext = vi.fn();
 const getOrgLensAccountContextByCdevOrgId = vi.fn();
 const findOrganizationByEmailDomain = vi.fn();
 const proxyRequest = vi.fn();
+const getWorkExperiencesForKnownUser = vi.fn();
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
     public checkSingleAccess = (...args: unknown[]) => checkSingleAccess(...args);
+  },
+}));
+vi.mock('./cdp.service', () => ({
+  CdpService: class {
+    public getWorkExperiencesForKnownUser = (...args: unknown[]) => getWorkExperiencesForKnownUser(...args);
   },
 }));
 vi.mock('./committee.service', () => ({
@@ -80,7 +87,9 @@ function meeting(id: string, start: string) {
 }
 
 function setUpstream(opts: {
-  committeeMembers?: { organization?: { name: string; id?: string }; email?: string }[];
+  committeeMembers?: { organization?: { name: string; id?: string }; email?: string; username?: string }[];
+  /** Work history per LFID username; any other username has none. */
+  profiles?: Record<string, { organization: string; organizationId?: string; startDate?: string; endDate?: string; needsReview?: boolean }[]>;
   listMembers?: { organization?: string; email?: string; status?: string }[];
   meetings?: ReturnType<typeof meeting>[];
   participants?: Record<string, { org_name?: string; email?: string; is_attended: boolean; org_is_member?: boolean }[]>;
@@ -98,6 +107,9 @@ function setUpstream(opts: {
   getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => opts.participants?.[id] ?? []);
   getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
   proxyRequest.mockResolvedValue({ resources: [] });
+  getWorkExperiencesForKnownUser.mockImplementation(async (_req: unknown, username: string) =>
+    (opts.profiles?.[username] ?? []).map((entry) => ({ startDate: 'Jan 2024', ...entry }))
+  );
   findOrganizationByEmailDomain.mockImplementation(async (_req: unknown, domain: string) => opts.domains?.[domain] ?? null);
   getOrgLensAccountContextByCdevOrgId.mockImplementation(async (id: string) => (opts.cdpAccounts?.[id] ? { accountId: opts.cdpAccounts[id] } : null));
 }
@@ -845,6 +857,149 @@ describe('FormationCompaniesService', () => {
       expect(JSON.stringify(result)).not.toContain('@');
       const logged = Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((call: unknown[]) => JSON.stringify(call.slice(1))));
       expect(logged.join()).not.toContain('@');
+    });
+  });
+
+  describe('company from the LFX profile (#7800)', () => {
+    const DOMAINS = { 'acme-motors.example': { id: 'cdp-acme', name: 'Acme Motors' } };
+    const PROFILES = { 'user-one': [{ organization: 'Vendor Corp', organizationId: 'cdp-vendor' }] };
+
+    it('counts a member with no company on the record under their profile employer, marked From profile', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        profiles: PROFILES,
+        domains: DOMAINS,
+        cdpAccounts: { 'cdp-vendor': ACCT_1 },
+      });
+
+      const { rows, counts } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, name: 'Vendor Corp', found_in: ['committee', 'profile'] })]);
+      expect(counts.companies).toBe(1);
+      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
+      expect(getWorkExperiencesForKnownUser).toHaveBeenCalledWith(req, 'user-one', { logFailures: false });
+    });
+
+    it('lets the record organization win, without reading the profile', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'Initech' }, email: 'a@acme-motors.example', username: 'user-one' }], profiles: PROFILES });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Initech', found_in: ['committee'] })]);
+      expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
+    });
+
+    it('counts the same person once across sources, under the profile employer', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        listMembers: [{ email: 'A@acme-motors.example' }],
+        meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+        participants: { m1: [{ email: 'a@acme-motors.example', is_attended: true }] },
+        profiles: PROFILES,
+        domains: DOMAINS,
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([
+        expect.objectContaining({
+          name: 'Vendor Corp',
+          found_in: ['committee', 'meetings', 'mailing_list', 'profile'],
+          mailing_list_subscribers: 1,
+          meetings_attended: 1,
+        }),
+      ]);
+    });
+
+    it.each([
+      ['has no work history', []],
+      ['only has ended jobs', [{ organization: 'Old Co', endDate: 'Mar 2025' }]],
+      ['is recorded as having no account', [{ organization: 'Individual - No Account' }]],
+    ])('falls back to the email domain when the profile %s', async (_label, history) => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }], profiles: { 'user-one': history }, domains: DOMAINS });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Acme Motors', found_in: ['committee', 'email_domain'] })]);
+    });
+
+    it('prefers a confirmed current job, then the latest started', async () => {
+      setUpstream({
+        committeeMembers: [{ username: 'user-one' }],
+        profiles: {
+          'user-one': [
+            { organization: 'Guessed Co', startDate: 'Jun 2026', needsReview: true },
+            { organization: 'Older Co', startDate: 'Feb 2020' },
+            { organization: 'Vendor Corp', startDate: 'May 2025' },
+          ],
+        },
+      });
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows.map((row) => row.name)).toEqual(['Vendor Corp']);
+    });
+
+    it('reads no profile for a member without a username', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example' }], domains: DOMAINS });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps the list when a profile read fails, and logs counts only', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }], domains: DOMAINS });
+      getWorkExperiencesForKnownUser.mockRejectedValue(new Error('cdp down for user-one'));
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Acme Motors', found_in: ['committee', 'email_domain'] })]);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_formation_companies', expect.any(String), {
+        profile_count: 1,
+        failed_count: 1,
+        skipped_count: 0,
+      });
+    });
+
+    it('stops waiting for a stalled profile read', async () => {
+      vi.useFakeTimers();
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }], domains: DOMAINS });
+      getWorkExperiencesForKnownUser.mockReturnValue(new Promise(() => undefined));
+
+      const pending = service.getCompanies(req, 'p1');
+      await vi.advanceTimersByTimeAsync(CDP_LOOKUP_TIMEOUT_MS);
+      const { rows } = await pending;
+      vi.useRealTimers();
+
+      expect(rows.map((row) => row.name)).toEqual(['Acme Motors']);
+    });
+
+    it('stops starting profile reads once the time budget is spent', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      setUpstream({ committeeMembers: Array.from({ length: 10 }, (_, index) => ({ username: `user-${index}` })) });
+      getWorkExperiencesForKnownUser.mockImplementation(async () => {
+        now.mockReturnValue(FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS);
+        return [];
+      });
+
+      await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(getWorkExperiencesForKnownUser.mock.calls.length).toBeLessThan(10);
+    });
+
+    it('puts no username or email address in the response or the logs', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }, { username: 'user-two' }],
+        profiles: PROFILES,
+      });
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(new Error('warehouse down'));
+
+      const result = await service.getCompanies(req, 'p1');
+
+      const logged = Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((call: unknown[]) => JSON.stringify(call.slice(1))));
+      expect(JSON.stringify(result) + logged.join()).not.toMatch(/@|user-(one|two)/);
     });
   });
 });

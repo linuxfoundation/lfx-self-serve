@@ -523,8 +523,15 @@ export class CdpService {
    *
    * An unknown member is not an error here: they simply have no work history, so the caller reads
    * "no employer" and gets the unchanged copy.
+   *
+   * `logFailures: false` is for a caller reading many other people (#7800): CDP's error body can echo the username,
+   * so the failure is thrown unlogged and the caller reports counts only.
    */
-  public async getWorkExperiencesForKnownUser(req: Request | undefined, sub: string): Promise<WorkExperienceEntry[]> {
+  public async getWorkExperiencesForKnownUser(
+    req: Request | undefined,
+    sub: string,
+    { logFailures = true }: { logFailures?: boolean } = {}
+  ): Promise<WorkExperienceEntry[]> {
     // `sub` is the caller's LFID username, not an opaque id, so it stays out of every log line here:
     // this runs on a page-blocking request for every grant-less caller, which would put a username in
     // production logs for exactly that group (PR #4318 review; `security/pii-in-logs-and-identifiers`).
@@ -551,7 +558,9 @@ export class CdpService {
         return [];
       }
 
-      logger.error(req, 'get_cdp_work_experiences_for_known_user', startTime, error);
+      if (logFailures) {
+        logger.error(req, 'get_cdp_work_experiences_for_known_user', startTime, error);
+      }
       throw error;
     }
   }

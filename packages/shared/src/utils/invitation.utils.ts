@@ -28,7 +28,8 @@ export function currentEmployerFromWorkExperiences(experiences: WorkExperienceEn
   return { name: current.organization, id: current.organizationId ?? null };
 }
 
-function monthYearToOrdinal(monthYear: string): number {
+/** Orders the BFF's "MMM YYYY" work-history dates; 0 when the year cannot be read. */
+export function monthYearToOrdinal(monthYear: string): number {
   const MONTHS: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
   const [mon, yr] = monthYear.split(' ');
   const month = MONTHS[mon] ?? 0;
