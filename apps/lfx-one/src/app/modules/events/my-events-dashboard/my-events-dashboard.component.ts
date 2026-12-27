@@ -27,6 +27,7 @@ import { Tooltip } from 'primeng/tooltip';
 import { combineLatest, filter, map } from 'rxjs';
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
+import { MyCompanyCodesComponent } from './components/my-company-codes/my-company-codes.component';
 import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
 import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
@@ -40,6 +41,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
     CardComponent,
     CardTabsBarComponent,
     RecommendedEventsCardComponent,
+    MyCompanyCodesComponent,
     EventsTopBarComponent,
     EventsListComponent,
     Tooltip,

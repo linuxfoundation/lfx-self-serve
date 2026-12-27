@@ -82,6 +82,8 @@ const OTHER_UID = '1b5a9f3e-2c4d-4e6f-8a1b-3c5d7e9f1a2b';
 const SECRET = 'LFX-SECRETSECRET1';
 const LIST = `/${ORG}/lens/events/company-codes`;
 const REVEAL = `${LIST}/${CODE_UID}/code`;
+const SHARES = `${LIST}/${CODE_UID}/shares`;
+const ADDRESS = 'dana@example.com';
 
 function document(overrides: Record<string, unknown> = {}) {
   return {
@@ -139,10 +141,35 @@ beforeEach(() => {
   mocks.getRoleGrants.mockResolvedValue({ editors: [ORG], degraded: false, lookupOutcome: 'ok' });
   mocks.checkWriter.mockResolvedValue(false);
   documents = [document()];
-  mocks.proxyRequest.mockImplementation(async (_req: unknown, _service: string, path: string) =>
-    path === '/query/resources' ? { resources: documents.map((data) => ({ data })) } : { ...documents[0], code: SECRET }
-  );
+  mocks.proxyRequest.mockImplementation(async (_req: unknown, _service: string, path: string, method: string) => upstreamAnswer(path, method));
 });
+
+function upstreamAnswer(path: string, method: string): unknown {
+  if (path === '/query/resources') return { resources: documents.map((data) => ({ data })) };
+  if (path.startsWith('/b2b_orgs/')) return { primary_domain: 'example.com' };
+  if (path.endsWith('/shares')) {
+    return method === 'POST'
+      ? { sent: [ADDRESS], refused: [] }
+      : { shares: [{ email: ADDRESS, sent_at: '2026-12-20T10:00:00Z', sent_by_name: 'Person One', status: 'sent' }] };
+  }
+  if (path.includes('/company-codes/')) return { ...documents[0], code: SECRET };
+  throw upstream(404);
+}
+
+/** Calls to the event service's company code routes. */
+const codeCalls = () => mocks.proxyRequest.mock.calls.filter((call) => String(call[2]).includes('/company-codes'));
+
+function viewer(): void {
+  mocks.getRoleGrants.mockResolvedValue({ editors: [], degraded: false, lookupOutcome: 'ok' });
+  mocks.checkWriter.mockImplementation(async (_req: unknown, resource: { access: string }) => resource.access === 'auditor');
+}
+
+const share = (headers: Record<string, string> = {}, body: unknown = { emails: [ADDRESS], message: 'Come along' }) =>
+  fetch(`${baseUrl}${SHARES}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': OTHER_UID, ...headers },
+    body: JSON.stringify(body),
+  });
 
 const get = (path: string) => fetch(`${baseUrl}${path}`);
 
@@ -165,7 +192,7 @@ describe('company event codes routes (#7721)', () => {
 
   // Each passes the lens read gate and is not a writer of this company.
   it.each([
-    ['a viewer', []],
+    ['a lens reader who is not a company Viewer', []],
     ['a key contact', []],
     ['LF staff without the Admin role', []],
     ['an admin of another company', [OTHER_ORG]],
@@ -230,8 +257,11 @@ describe('company event codes routes (#7721)', () => {
       used: 2,
       expiresOn: '2027-03-31',
       active: true,
+      codeHint: 'AB12',
     });
+    expect(JSON.parse(text)).toMatchObject({ canShare: true, domains: ['example.com'] });
     expect(text).not.toContain(SECRET);
+    expect(text).not.toContain('issued');
     expect(mocks.proxyRequest).toHaveBeenCalledWith(expect.anything(), 'LFX_V2_SERVICE', '/query/resources', 'GET', {
       v: '1',
       type: 'company_event_code',
@@ -262,7 +292,7 @@ describe('company event codes routes (#7721)', () => {
     arrange();
 
     expect((await get(REVEAL)).status).toBe(404);
-    expect(mocks.proxyRequest).toHaveBeenCalledTimes(1);
+    expect(codeCalls()).toEqual([]);
   });
 
   it('refuses a code uid that is not a UUID', async () => {
@@ -284,6 +314,57 @@ describe('company event codes routes (#7721)', () => {
 
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ error: message });
+    expect(logged()).not.toContain(SECRET);
+  });
+
+  it('lets a Company Admin Viewer read the list and the history, and neither reveal nor share', async () => {
+    viewer();
+
+    const list = await get(LIST);
+    expect(list.status).toBe(200);
+    expect(await list.json()).toMatchObject({ canShare: false });
+    expect((await get(SHARES)).status).toBe(200);
+    expect((await get(REVEAL)).status).toBe(403);
+    expect((await share()).status).toBe(403);
+    expect(codeCalls().map((call) => call[3])).toEqual(['GET']);
+  });
+
+  it('gives an impersonated admin no share', async () => {
+    expect((await share({ 'x-test-impersonating': 'true' })).status).toBe(403);
+    expect(mocks.proxyRequest).not.toHaveBeenCalled();
+    const list = await fetch(`${baseUrl}${LIST}`, { headers: { 'x-test-impersonating': 'true' } });
+    expect(await list.json()).toMatchObject({ canShare: false });
+  });
+
+  it('shares under the caller’s key, and logs no address or message', async () => {
+    const res = await share();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: [ADDRESS], refused: [] });
+    expect(codeCalls().at(-1)!.slice(3)).toEqual(['POST', undefined, { emails: [ADDRESS], message: 'Come along' }, { 'Idempotency-Key': OTHER_UID }]);
+    expect(logged()).not.toContain(ADDRESS);
+    expect(logged()).not.toContain('Come along');
+  });
+
+  it.each([
+    ['no addresses', {}, { emails: [] }],
+    ['a message over the limit', {}, { emails: [ADDRESS], message: 'x'.repeat(501) }],
+    ['no idempotency key', { 'Idempotency-Key': '' }, { emails: [ADDRESS] }],
+  ])('refuses a share with %s', async (_case, headers, body) => {
+    expect((await share(headers as Record<string, string>, body)).status).toBe(400);
+    expect(codeCalls()).toEqual([]);
+  });
+
+  it('passes on the 404 of a share route that is not released', async () => {
+    mocks.proxyRequest.mockImplementation(async (_req: unknown, _service: string, path: string, method: string) => {
+      if (path.endsWith('/shares')) throw upstream(404);
+      return upstreamAnswer(path, method);
+    });
+
+    const res = await get(SHARES);
+
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain(SECRET);
     expect(logged()).not.toContain(SECRET);
   });
 });

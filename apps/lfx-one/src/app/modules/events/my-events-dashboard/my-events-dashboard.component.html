@@ -73,6 +73,9 @@
       </lfx-card>
     </div>
 
+    <!-- Company codes shared with the person (#7814); renders nothing without one. -->
+    <lfx-my-company-codes class="contents" />
+
     <!-- Order follows the user's registrations (#7701). Tracked by id, so a reorder moves the blocks without remounting or refetching. -->
     <div class="flex flex-col gap-6" [class.invisible]="isOrderPending()" data-testid="my-events-sections">
       @for (section of sections(); track section) {

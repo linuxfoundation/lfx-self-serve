@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isCompanyCodeCapacity, isCompanyCodeValue } from './event-company-codes.utils';
+import {
+  companyCodeDiscountLabel,
+  companyCodeEventWhen,
+  isCompanyCodeCapacity,
+  isCompanyCodeValue,
+  parseShareEmails,
+  toShareChip,
+} from './event-company-codes.utils';
 
 describe('isCompanyCodeValue', () => {
   it.each([
@@ -34,5 +41,36 @@ describe('isCompanyCodeCapacity', () => {
     [null, false],
   ])('%s is %s', (capacity, valid) => {
     expect(isCompanyCodeCapacity(capacity)).toBe(valid);
+  });
+});
+
+describe('company code sharing', () => {
+  it.each([
+    ['percent', 100, '', 'Free ticket'],
+    ['percent', 25, '', '25% off'],
+    ['amount', 50, 'USD', '$50.00 off'],
+  ] as const)('labels a %s discount of %s', (method, value, currency, label) => {
+    expect(companyCodeDiscountLabel(method, value, currency)).toBe(label);
+  });
+
+  it('splits pasted addresses and drops repeats and name wrappers', () => {
+    expect(parseShareEmails('Priya <Priya@Acme.example>, tom@acme.example\nTOM@acme.example; li@acme.example')).toEqual(['priya@acme.example', 'tom@acme.example', 'li@acme.example']);
+  });
+
+  it('marks addresses outside the company domains, exactly', () => {
+    expect(toShareChip('sam@mail.example', ['acme.example']).problem).toBe('not_company_domain');
+    expect(toShareChip('sam@evil-acme.example', ['acme.example']).problem).toBe('not_company_domain');
+    expect(toShareChip('sam@acme.example', ['acme.example']).problem).toBeUndefined();
+    expect(toShareChip('sam', ['acme.example']).problem).toBe('invalid');
+    expect(toShareChip('sam@mail.example', []).problem).toBeUndefined();
+  });
+});
+
+describe('companyCodeEventWhen', () => {
+  it('joins the days and the city, leaving out what is unknown', () => {
+    expect(companyCodeEventWhen('2027-03-01', '2027-03-03', 'Amsterdam')).toBe('Mar 1, 2027 – Mar 3, 2027 · Amsterdam');
+    expect(companyCodeEventWhen('2027-03-01', '2027-03-01')).toBe('Mar 1, 2027');
+    expect(companyCodeEventWhen(undefined, undefined, 'Amsterdam')).toBe('Amsterdam');
+    expect(companyCodeEventWhen()).toBe('');
   });
 });

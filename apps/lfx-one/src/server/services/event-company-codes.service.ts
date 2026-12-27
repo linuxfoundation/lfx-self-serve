@@ -13,6 +13,7 @@ import type {
   EventCompanyCodeList,
   EventCompanyCodeRequest,
   EventCompanyCodeRow,
+  EventCompanyCodeStaffRow,
   EventServiceCompanyCode,
   EventServiceCompanyCodeCreateRequest,
   EventServiceCompanyCodeList,
@@ -47,7 +48,7 @@ export class EventCompanyCodesService {
   public async list(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeList> {
     const event = await this.event(req, query);
     const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'GET');
-    const codes = (answer?.codes ?? []).map((code) => this.toRow(code));
+    const codes = (answer?.codes ?? []).map((code) => this.toStaffRow(code));
     const summary = event.unlisted ? event.summary : await this.events.details(req, event.eventUid);
     return { codes, ...(event.unlisted ? { unlisted: true as const } : {}), ...(summary ? { event: summary } : {}) };
   }
@@ -73,7 +74,7 @@ export class EventCompanyCodesService {
     const created = await this.proxy.proxyRequest<EventServiceCompanyCode>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'POST', undefined, body, {
       'Idempotency-Key': idempotencyKey,
     });
-    return { companyName: created.company_name, code: created.code, row: this.toRow(created) };
+    return { companyName: created.company_name, code: created.code, row: this.toStaffRow(created) };
   }
 
   /** Built field by field: the service's list carries every code, and none may reach the browser. */
@@ -88,6 +89,12 @@ export class EventCompanyCodesService {
       used: code.used,
       expiresOn: code.expires_on,
     };
+  }
+
+  /** The workspace's row also says who issued the code; the company's rows never do. */
+  private toStaffRow(code: EventServiceCompanyCode): EventCompanyCodeStaffRow {
+    const issuedBy = code.issued_by?.name || code.issued_by?.username;
+    return { ...this.toRow(code), ...(issuedBy ? { issuedBy } : {}) };
   }
 
   private path(event: EventCompanyCodeEvent): string {

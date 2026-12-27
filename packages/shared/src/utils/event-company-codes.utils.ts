@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { EVENT_COMPANY_CODE_MAX_AMOUNT, EVENT_COMPANY_CODE_MAX_CAPACITY } from '../constants/event-company-codes.constants';
-import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+import { EMAIL_REGEX } from '../constants/regex.constants';
+import type { CompanyCodeShareChip, EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+import { formatAnnouncementDateLabel } from './date-time.utils';
 
 /** The event service's value rule: a percentage in (0, 100], or an amount in (0, max] with at most two decimals. */
 export function isCompanyCodeValue(method: EventCompanyCodeMethod, value: unknown): value is number {
@@ -17,4 +19,40 @@ export function isCompanyCodeValue(method: EventCompanyCodeMethod, value: unknow
 
 export function isCompanyCodeCapacity(capacity: unknown): capacity is number {
   return typeof capacity === 'number' && Number.isInteger(capacity) && capacity >= 1 && capacity <= EVENT_COMPANY_CODE_MAX_CAPACITY;
+}
+
+/** "Free ticket" for a whole ticket, else the discount. */
+export function companyCodeDiscountLabel(method: EventCompanyCodeMethod, value: number, currency?: string): string {
+  if (method === 'percent') {
+    return value >= 100 ? 'Free ticket' : `${value}% off`;
+  }
+  return `${currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value) : value} off`;
+}
+
+/** The addresses in typed or pasted text: split on commas, semicolons and whitespace, lowercased, without `Name <…>` wrappers. */
+export function parseShareEmails(text: string): string[] {
+  const bracketed = text.replace(/[^,;\n<>]*<([^<>]*)>/g, ' $1 ');
+  return [
+    ...new Set(
+      bracketed
+        .split(/[\s,;]+/)
+        .filter(Boolean)
+        .map((email) => email.toLowerCase())
+    ),
+  ];
+}
+
+/** Marks an address that will not be sent. With no known domain the service alone decides. The domain must match exactly. */
+export function toShareChip(email: string, domains: string[]): CompanyCodeShareChip {
+  if (!EMAIL_REGEX.test(email)) {
+    return { email, problem: 'invalid' };
+  }
+  const domain = email.slice(email.lastIndexOf('@') + 1);
+  return domains.length > 0 && !domains.includes(domain) ? { email, problem: 'not_company_domain' } : { email };
+}
+
+/** A card's "dates · city" line, from whatever is known. */
+export function companyCodeEventWhen(startDate?: string, endDate?: string, location?: string): string {
+  const days = [...new Set([startDate, endDate].filter((day): day is string => !!day))].map(formatAnnouncementDateLabel);
+  return [days.join(' – '), location].filter(Boolean).join(' · ');
 }

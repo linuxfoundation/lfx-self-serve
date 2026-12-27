@@ -138,6 +138,11 @@ describe('EventRegisterComponent', () => {
 
   beforeEach(() => vi.useRealTimers());
 
+  it('opens the form for someone else from "Register a colleague" (`?for=other`)', () => {
+    create({ for: 'other' }, StateOnlyRegisterComponent);
+    http.expectOne(`${SETUP}?for=other`);
+  });
+
   it('keeps the visitor’s tracking parameters on the event site link of the "not available" state', async () => {
     const page = create({ utm_source: 'email', ref: 'partner', other: 'dropped' });
     http.expectOne(SETUP).flush({ kind: 'unavailable', fallbackUrl: 'https://cvent.example/register' });

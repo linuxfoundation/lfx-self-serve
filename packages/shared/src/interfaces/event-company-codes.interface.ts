@@ -29,8 +29,14 @@ export interface EventCompanyCodeRow {
   expiresOn: string;
 }
 
+/** A row of the staff list. Only the staff routes say who issued a code; no company type carries it. */
+export interface EventCompanyCodeStaffRow extends EventCompanyCodeRow {
+  /** The issuer's name, or their LFID when the service gives no name. */
+  issuedBy?: string;
+}
+
 export interface EventCompanyCodeList {
-  codes: EventCompanyCodeRow[];
+  codes: EventCompanyCodeStaffRow[];
   /** Set for an event the warehouse does not list, known only to the event service (#7791). */
   unlisted?: true;
   /** The event service's details of the event, when it has them. */
@@ -45,7 +51,7 @@ export interface EventCompanyCodeIssued {
   companyName: string;
   code: string;
   /** The new code as the list shows it, so the panel has it before a re-read does. Holds no code. */
-  row: EventCompanyCodeRow;
+  row: EventCompanyCodeStaffRow;
 }
 
 /** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create and on a company admin's reveal. */
@@ -59,6 +65,8 @@ export interface EventServiceCompanyCode {
   used: number;
   expires_on: string;
   code: string;
+  /** Staff routes only (lfx-v2-event-service#168). */
+  issued_by?: { username?: string; name?: string };
 }
 
 export interface EventServiceCompanyCodeList {
@@ -111,6 +119,8 @@ export interface EventCompanyCodeDocument {
   /** False once the code has expired or Cvent no longer offers it. */
   active: boolean;
   created_at: string;
+  /** A few characters of the code, for telling codes apart; never the code. */
+  code_hint?: string;
 }
 
 /** One of a company's codes as its admins list it (#7721). It never carries the code itself. */
@@ -118,6 +128,11 @@ export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyNam
   eventName: string;
   eventSlug: string;
   active: boolean;
+  codeHint: string;
+  /** `YYYY-MM-DD`, when the event service has the event's details. */
+  startDate?: string;
+  endDate?: string;
+  location?: string;
 }
 
 /** A row as the section draws it. */
@@ -128,6 +143,10 @@ export interface OrgCompanyCodeViewRow extends OrgCompanyCodeRow {
 
 export interface OrgCompanyCodeList {
   codes: OrgCompanyCodeRow[];
+  /** The caller is a company admin who may see the codes and share them. False for Viewers and impersonated sessions. */
+  canShare: boolean;
+  /** The company's email domains, lowercase. Empty when the company record has none: the service then decides alone. */
+  domains: string[];
 }
 
 /**
@@ -139,6 +158,97 @@ export interface OrgCompanyCodeReveal {
 }
 
 /** What the company codes section shows. `hidden` is a refusal: not an admin, or the feature is off. */
-export type OrgCompanyCodesState = { status: 'loading' | 'hidden' | 'error' } | { status: 'ready'; codes: OrgCompanyCodeViewRow[] };
+export type OrgCompanyCodesState =
+  | { status: 'loading' | 'hidden' | 'error' }
+  | { status: 'ready'; codes: OrgCompanyCodeViewRow[]; canShare: boolean; domains: string[] };
 
-export type OrgCompanyCodeCopyKind = 'code' | 'link';
+export type OrgCompanyCodeShareStatus = 'sent' | 'registered';
+
+/** One share as the company sees it. It never says whether the address has an LFX account. */
+export interface OrgCompanyCodeShare {
+  email: string;
+  /** ISO 8601. */
+  sentAt: string;
+  sentByName: string;
+  status: OrgCompanyCodeShareStatus;
+}
+
+export interface OrgCompanyCodeShareList {
+  shares: OrgCompanyCodeShare[];
+}
+
+export interface OrgCompanyCodeShareRequest {
+  emails: string[];
+  message?: string;
+}
+
+export type OrgCompanyCodeShareRefusalReason = 'not_company_domain' | 'over_capacity' | 'invalid';
+
+export interface OrgCompanyCodeShareResult {
+  sent: string[];
+  refused: { email: string; reason: OrgCompanyCodeShareRefusalReason }[];
+}
+
+/** The event service's share history (lfx-v2-event-service#168). */
+export interface EventServiceCompanyCodeShareList {
+  shares: { email: string; sent_at: string; sent_by_name?: string; status: OrgCompanyCodeShareStatus }[];
+}
+
+/** An email address typed or pasted into the share dialog. */
+export interface CompanyCodeShareChip {
+  email: string;
+  /** Why it will not be sent; absent when it will. */
+  problem?: 'invalid' | 'not_company_domain';
+}
+
+/** What a company code card passes to the share dialog. */
+export interface CompanyCodeShareDialogData {
+  orgUid: string;
+  codeUid: string;
+  eventName: string;
+  usesLeft: number;
+  capacity: number;
+  expiresOn: string;
+  domains: string[];
+  /** Absent when the history could not be read. */
+  shares?: OrgCompanyCodeShare[];
+  /** False for a Viewer: the dialog is the history only. */
+  canShare: boolean;
+}
+
+export interface MyCompanyCodeDiscount {
+  method: EventCompanyCodeMethod;
+  value: number;
+  currency?: string;
+}
+
+/** The event service's `GET /me/company-codes` (lfx-v2-event-service#168 D13). `register_url` carries the code. */
+export interface EventServiceMyCompanyCodeList {
+  codes: {
+    event_uid: string;
+    event_name: string;
+    start?: string;
+    end?: string;
+    discount: MyCompanyCodeDiscount;
+    expires_at: string;
+    company_name: string;
+    register_url: string;
+  }[];
+}
+
+/** A code shared with the signed-in person. */
+export interface MyCompanyCode {
+  eventUid: string;
+  eventName: string;
+  startDate?: string;
+  endDate?: string;
+  companyName: string;
+  discount: MyCompanyCodeDiscount;
+  expiresOn: string;
+  /** Same-origin register page path carrying the code. Never log it or put it in a link's `href`. */
+  registerPath: string;
+}
+
+export interface MyCompanyCodeList {
+  codes: MyCompanyCode[];
+}

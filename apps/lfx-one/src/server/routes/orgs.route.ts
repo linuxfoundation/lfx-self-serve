@@ -304,13 +304,16 @@ function buildOrgsRouter(): Router {
   // Spec (LFXV2-1898) — Events page keys off the Salesforce accountId (not the b2b_org uuid), so these routes
   // intentionally use `:accountId`. /events is an exact path and won't capture /events/summary or the per-event
   // /attendees and /speakers paths, so ordering isn't strictly required; they're grouped here for readability.
-  // Company event codes (#7721): company admins only, on top of the lens read gate. Codes are revealed one at a time.
-  const companyCodesGuards = [blockEmployeeView, orgCompanyCodesController.requireAdmin.bind(orgCompanyCodesController)];
-  router.get('/:orgUid/lens/events/company-codes', ...companyCodesGuards, (req, res, next) => orgCompanyCodesController.list(req, res, next));
-  // A working code is a credential, so an impersonated session is not given one.
-  router.get('/:orgUid/lens/events/company-codes/:codeUid/code', blockDuringImpersonation, ...companyCodesGuards, (req, res, next) =>
-    orgCompanyCodesController.reveal(req, res, next)
+  // Company event codes (#7721, #7814), on top of the lens read gate: admins and Viewers read the list and the share
+  // history; only admins reveal a code or share it, never while impersonating. Codes are revealed one at a time.
+  const companyCodesViewers = [blockEmployeeView, orgCompanyCodesController.requireViewer.bind(orgCompanyCodesController)];
+  const companyCodesAdmins = [blockDuringImpersonation, blockEmployeeView, orgCompanyCodesController.requireAdmin.bind(orgCompanyCodesController)];
+  router.get('/:orgUid/lens/events/company-codes', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.list(req, res, next));
+  router.get('/:orgUid/lens/events/company-codes/:codeUid/code', ...companyCodesAdmins, (req, res, next) => orgCompanyCodesController.reveal(req, res, next));
+  router.get('/:orgUid/lens/events/company-codes/:codeUid/shares', ...companyCodesViewers, (req, res, next) =>
+    orgCompanyCodesController.shares(req, res, next)
   );
+  router.post('/:orgUid/lens/events/company-codes/:codeUid/shares', ...companyCodesAdmins, (req, res, next) => orgCompanyCodesController.share(req, res, next));
   router.get('/:accountId/lens/events/summary', (req, res, next) => orgLensEventsController.getOrgEventsSummary(req, res, next));
   router.get('/:accountId/lens/events/foundations', (req, res, next) => orgLensEventsController.getOrgEventFoundations(req, res, next));
   router.get('/:orgUid/lens/events/:eventId/attendees', blockEmployeeView, (req, res, next) => orgLensEventsController.getEventAttendees(req, res, next));

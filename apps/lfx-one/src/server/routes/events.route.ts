@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { EventServiceRegistrationController } from '../controllers/event-service-registration.controller';
 import { EventPaymentsController } from '../controllers/event-payments.controller';
 import { EventsController } from '../controllers/events.controller';
+import { MyCompanyCodesController } from '../controllers/my-company-codes.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import { orgCreateRateLimiter } from '../middleware/rate-limit.middleware';
 import { WalletPassController } from '../controllers/wallet-pass.controller';
@@ -14,6 +15,7 @@ const router = Router();
 const eventsController = new EventsController();
 const walletPassController = new WalletPassController();
 const registrationController = new EventServiceRegistrationController();
+const myCompanyCodesController = new MyCompanyCodesController();
 const eventPaymentsController = new EventPaymentsController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
@@ -35,6 +37,13 @@ router.get('/organizations-by-domain', (req, res, next) => eventsController.find
 // Adds a company to organization-service under the caller's identity, so an impersonated session can't add one for the target,
 // and each user can add only a few an hour.
 router.post('/create-organization', blockDuringImpersonation, orgCreateRateLimiter, (req, res, next) => eventsController.createOrganization(req, res, next));
+// Company codes shared with the caller (#7814). The answer carries working codes, so an impersonated session gets none.
+router.get(
+  '/company-codes/mine',
+  (req, res, next) => myCompanyCodesController.requireOffered(req, res, next),
+  blockDuringImpersonation,
+  (req, res, next) => myCompanyCodesController.list(req, res, next)
+);
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
 // Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.
