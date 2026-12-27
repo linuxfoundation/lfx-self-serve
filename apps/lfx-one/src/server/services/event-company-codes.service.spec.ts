@@ -186,6 +186,33 @@ describe('EventCompanyCodesService', () => {
     });
   });
 
+  describe('for an event the events table has under another project (#7809)', () => {
+    beforeEach(() => {
+      health.getRevenue.mockResolvedValue({ events: [] });
+      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt 1', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
+      resolver.servesEventUid.mockResolvedValue(false);
+    });
+
+    it('lists and issues when the event service lists it for this foundation', async () => {
+      events.find.mockResolvedValue({ event_uid: 'evt 1', details: { name: 'Acme Summit' } });
+      proxy.proxyRequest.mockResolvedValue({ codes: [] });
+      await expect(service.list(req, query)).resolves.toMatchObject({ codes: [], unlisted: true, event: { name: 'Acme Summit' } });
+      expect(events.find).toHaveBeenCalledWith(req, 'acme', 'evt 1', false);
+
+      proxy.proxyRequest.mockResolvedValue(upstreamCode);
+      await service.create(req, query, 'key-1234567890abcdef', input);
+      expect(proxy.proxyRequest.mock.calls.at(-1)?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'Acme Summit' });
+    });
+
+    it('answers 404 when the ID is also another event page slug, even if listed', async () => {
+      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: null }] });
+      events.find.mockResolvedValue({ event_uid: 'evt 1' });
+
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+  });
+
   describe('for an event the warehouse has no row for (#7791)', () => {
     beforeEach(() => {
       health.getRevenue.mockResolvedValue({ events: [] });

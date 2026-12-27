@@ -3,35 +3,23 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  getRevenue,
-  getRegistrationForecast,
-  getPastEvents,
-  getEventSponsorship,
-  getEventEndDate,
-  getRegistrationHistory,
-  getFoundationEvent,
-  hasEventRow,
-  find,
-  warning,
-} = vi.hoisted(() => ({
-  getFoundationEvent: vi.fn(),
-  hasEventRow: vi.fn(),
-  find: vi.fn(),
-  getRevenue: vi.fn(),
-  getRegistrationForecast: vi.fn(),
-  getPastEvents: vi.fn(),
-  getEventSponsorship: vi.fn(),
-  getEventEndDate: vi.fn(),
-  getRegistrationHistory: vi.fn(),
-  warning: vi.fn(),
-}));
+const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, getRegistrationHistory, getFoundationEvent, find, warning } =
+  vi.hoisted(() => ({
+    getFoundationEvent: vi.fn(),
+    find: vi.fn(),
+    getRevenue: vi.fn(),
+    getRegistrationForecast: vi.fn(),
+    getPastEvents: vi.fn(),
+    getEventSponsorship: vi.fn(),
+    getEventEndDate: vi.fn(),
+    getRegistrationHistory: vi.fn(),
+    warning: vi.fn(),
+  }));
 
 vi.mock('./health-metrics-events.service', () => ({
   HealthMetricsEventsService: class {
     public getRevenue = getRevenue;
     public getFoundationEvent = getFoundationEvent;
-    public hasEventRow = hasEventRow;
     public getRegistrationForecast = getRegistrationForecast;
     public getPastEvents = getPastEvents;
     public getEventSponsorship = getEventSponsorship;
@@ -385,7 +373,6 @@ describe('EventWorkspaceService.getWorkspace without Health Metrics data (#7809)
     getEventSponsorship.mockResolvedValue(null);
     getEventEndDate.mockResolvedValue('2027-04-29');
     getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2027', formats: [] });
-    hasEventRow.mockResolvedValue(false);
     find.mockResolvedValue(undefined);
   });
 
@@ -449,13 +436,14 @@ describe('EventWorkspaceService.getWorkspace without Health Metrics data (#7809)
     expect(workspace.sponsorship.reason).toBe('not-measured');
   });
 
-  it('answers not found for an event the events table has elsewhere, even when the event service lists it', async () => {
+  it('opens an event the events table has under another project when the event service lists it for this foundation', async () => {
     getFoundationEvent.mockResolvedValue(null);
-    hasEventRow.mockResolvedValue(true);
-    find.mockResolvedValue({ event_uid: 'evt-2027' });
+    find.mockResolvedValue({ event_uid: 'evt-2027', details: { name: 'Test Event', start_date: '2027-02-01' } });
 
-    await expect(new EventWorkspaceService().getWorkspace(req, query, { servedOnly: true })).rejects.toMatchObject({ statusCode: 404 });
-    expect(find).not.toHaveBeenCalled();
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query, { servedOnly: true });
+
+    expect(find).toHaveBeenCalledWith(req, 'acme', 'evt-2027');
+    expect(workspace.event).toMatchObject({ eventId: 'evt-2027', eventName: 'Test Event' });
   });
 
   it.each([

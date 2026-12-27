@@ -161,12 +161,13 @@ export class EventCompanyCodesService {
   }
 
   /**
-   * An event the event service is configured for and the warehouse has no row for (#7791). A row means the event is
-   * another foundation's, and stays a 404. So does an ID that is some event's page slug: the service can be keyed by a
+   * An event the event service is configured for and the warehouse has no row for (#7791). With a row, under another
+   * project or status, it is the foundation's only when the event service lists it for the path foundation, as in the
+   * workspace. An ID that is another event's page slug stays a 404: the service can be keyed by a
    * slug too, which would skip every check the listed path makes. A code is stored with the event's first key that the
    * register page can open and no other event still ahead has as its page slug, and with the name in its details; the ID
-   * stands in for whatever the service does not give. Without a row there is no foundation to check: who may see or issue
-   * is the service's answer.
+   * stands in for whatever the service does not give. With neither a row nor a listing there is no foundation to check:
+   * who may see or issue is the service's answer.
    */
   private async unlistedEvent(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery, strict: boolean): Promise<EventCompanyCodeEvent> {
     const { rows } = await this.warehouse.execute<{ EVENT_ID: string }>(
@@ -175,17 +176,20 @@ export class EventCompanyCodesService {
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_ID = ?
         OR LOWER(REGEXP_SUBSTR(RTRIM(REGEXP_REPLACE(EVENT_URL, '[?#].*$', ''), '/'), '[^/]+$')) = LOWER(?)
-      LIMIT 1
     `,
       [eventId, eventId]
     );
-    if (rows.length > 0) {
-      throw this.notFound(req, eventId, 'not in the foundation');
+    if (rows.some((row) => row.EVENT_ID !== eventId)) {
+      throw this.notFound(req, eventId, "another event's page slug");
     }
-    if (!(await this.resolver.servesEventUid(req, eventId))) {
+    const hasRow = rows.length > 0;
+    if (!hasRow && !(await this.resolver.servesEventUid(req, eventId))) {
       throw this.notFound(req, eventId, 'not in the warehouse or the event service');
     }
     const listed = await this.events.find(req, foundationSlug, eventId, strict);
+    if (hasRow && !listed) {
+      throw this.notFound(req, eventId, 'not in the foundation');
+    }
     const details = toEventServiceSummary(listed?.details) ?? (await this.events.details(req, eventId, strict));
     const slug = (await this.linkableKey(listed?.keys ?? [], eventId)) ?? eventId;
     const name = (details?.name ?? slug).slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH);
