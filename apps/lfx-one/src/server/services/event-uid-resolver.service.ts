@@ -28,6 +28,7 @@ import {
 } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
 
+import { MicroserviceError } from '../errors';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
@@ -67,8 +68,12 @@ export class EventUidResolver {
 
   /** Same lookup as `resolve`, keeping the event service's `not_served` answer (and its Cvent registration page) for the fallback page. */
   public async resolveDetailed(req: Request | undefined, slug: string): Promise<EventUidResolution> {
-    if (req && (await this.lookUpEventId(req, slug)) === 'served') {
+    const asId = req ? await this.lookUpEventId(req, slug) : 'not_id';
+    if (asId === 'served') {
       return { kind: 'found', value: { eventUid: slug } };
+    }
+    if (asId === 'unknown') {
+      return this.resolveUnchecked(req, slug);
     }
     if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
       return { kind: 'none' };
@@ -135,6 +140,22 @@ export class EventUidResolver {
       return 'unknown';
     }
     return answer.kind === 'found' && answer.eventUid === value ? 'served' : 'not_id';
+  }
+
+  /**
+   * The ID could not be checked. The value may still be a page slug written with capitals, so that is tried; failing that
+   * this throws, as for any lookup that could not be made, so the page says to try again rather than "not available".
+   */
+  private async resolveUnchecked(req: Request | undefined, value: string): Promise<EventUidResolution> {
+    const asSlug = value.toLowerCase();
+    const resolution: EventUidResolution = SHARE_KIT_SLUG_PATTERN.test(asSlug) ? await this.resolveDetailed(req, asSlug) : { kind: 'none' };
+    if (resolution.kind === 'none') {
+      throw new MicroserviceError('The event could not be checked', 503, 'SERVICE_UNAVAILABLE', {
+        operation: WALLET_PASS_EVENT_UID_RESOLVE_OPERATION,
+        service: EVENT_SERVICE_REGISTRATION_SERVICE,
+      });
+    }
+    return resolution;
   }
 
   private notServed(answer: Extract<EventServiceResolveAnswer, { kind: 'not_served' }>): EventUidResolution {

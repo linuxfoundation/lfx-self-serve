@@ -318,7 +318,8 @@ describe('EventUidResolver', () => {
 
 describe('EventUidResolver with an LFX event ID (#7822)', () => {
   const ID = 'a0AMockEventId0001';
-  const make = (proxyRequest: () => Promise<unknown>) => new EventUidResolver({ execute: vi.fn() } as never, Date.now, { proxyRequest } as never);
+  const make = (proxyRequest: () => Promise<unknown>) =>
+    new EventUidResolver({ execute: vi.fn(async () => ({ rows: [] })) } as never, Date.now, { proxyRequest } as never);
 
   it('resolves a served ID to itself, case kept', async () => {
     const resolver = make(async () => ({ event_uid: ID }));
@@ -347,5 +348,23 @@ describe('EventUidResolver with an LFX event ID (#7822)', () => {
     });
     await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('unknown');
     await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('served');
+  });
+
+  it('fails as retryable, not as unavailable, when an ID cannot be checked', async () => {
+    const resolver = make(async () => {
+      throw Object.assign(new Error('unavailable'), { statusCode: 503 });
+    });
+    await expect(resolver.resolveDetailed({} as never, ID)).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('still resolves a page slug written with capitals when the ID check fails', async () => {
+    const resolver = make(async (...args: unknown[]) => {
+      const { slug } = args[4] as { slug: string };
+      if (slug === 'example-summit-2027') {
+        return { event_uid: ID };
+      }
+      throw Object.assign(new Error('unavailable'), { statusCode: 503 });
+    });
+    await expect(resolver.resolveDetailed({} as never, 'Example-Summit-2027')).resolves.toEqual({ kind: 'found', value: { eventUid: ID } });
   });
 });
