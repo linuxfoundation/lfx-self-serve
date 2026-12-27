@@ -17,13 +17,13 @@ import { getRegistrationModeResolver, RegistrationModeResolver } from '../servic
  * page asks the event service whether the event is served and says so when it is not.
  *
  * `:slug` may also be an LFX event ID the event service serves (#7822): it is redirected to the event's page slug with the query kept, or, when
- * no slug is found, the register page is served under the ID.
+ * no slug is found, the register page is served under the ID. When the service cannot be asked, the page is served at the address as written.
  */
 export function createEventsRegisterHandler(
   deps: {
     resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
     events?: Pick<EventsService, 'getEventLinksBySlug'>;
-    eventIds?: Pick<EventUidResolver, 'isServedEventId'>;
+    eventIds?: Pick<EventUidResolver, 'lookUpEventId'>;
     pageSlugs?: Pick<EventPageSlugService, 'forEventId'>;
   } = {}
 ) {
@@ -34,9 +34,9 @@ export function createEventsRegisterHandler(
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const requested = req.params['slug'] ?? '';
-    const isEventId = await eventIds.isServedEventId(req, requested);
-    const slug = isEventId ? requested : requested.toLowerCase();
-    if (!isEventId && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
+    const lookup = await eventIds.lookUpEventId(req, requested);
+    const slug = lookup === 'not_id' ? requested.toLowerCase() : requested;
+    if (lookup === 'not_id' && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
       next();
       return;
     }
@@ -47,8 +47,14 @@ export function createEventsRegisterHandler(
       res.setHeader('Referrer-Policy', 'strict-origin');
     }
 
+    // The ID could not be checked: lowercasing it or redirecting would lose it, so the page asks again from this address.
+    if (lookup === 'unknown') {
+      next();
+      return;
+    }
+
     try {
-      const pageSlug = isEventId ? await pageSlugs.forEventId(req, requested) : undefined;
+      const pageSlug = lookup === 'served' ? await pageSlugs.forEventId(req, requested) : undefined;
       if (pageSlug) {
         const query = req.originalUrl.indexOf('?');
         res.redirect(302, `/events/${pageSlug}/register${query === -1 ? '' : req.originalUrl.slice(query)}`);

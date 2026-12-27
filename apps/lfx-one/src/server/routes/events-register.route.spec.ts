@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EventIdLookup } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@lfx-one/shared/constants', () => ({
@@ -34,7 +35,7 @@ const run = async (
   const handler = createEventsRegisterHandler({
     resolver: new RegistrationModeResolver({ getNativeStatus }),
     events: { getEventLinksBySlug },
-    eventIds: { isServedEventId: vi.fn(async () => false) },
+    eventIds: { lookUpEventId: vi.fn(async () => 'not_id' as const) },
     pageSlugs: { forEventId: vi.fn(async () => undefined) },
   });
   const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
@@ -106,13 +107,13 @@ describe('events register deep link', () => {
 
 describe('events register deep link with an LFX event ID (#7822)', () => {
   const ID = 'a0AMockEventId0001';
-  const open = async (requested: string, { served = true, pageSlug = 'my-event' as string | null } = {}) => {
+  const open = async (requested: string, { lookup = 'served' as EventIdLookup, pageSlug = 'my-event' as string | null } = {}) => {
     const getNativeStatus = vi.fn(async () => 'native' as NativeRegistrationStatus);
     const forEventId = vi.fn(async () => pageSlug ?? undefined);
     const handler = createEventsRegisterHandler({
       resolver: new RegistrationModeResolver({ getNativeStatus }),
       events: { getEventLinksBySlug: vi.fn(async () => null) },
-      eventIds: { isServedEventId: vi.fn(async () => served) },
+      eventIds: { lookUpEventId: vi.fn(async () => lookup) },
       pageSlugs: { forEventId },
     });
     const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
@@ -136,9 +137,18 @@ describe('events register deep link with an LFX event ID (#7822)', () => {
   });
 
   it('leaves an unknown ID to the register page, which says it is not available', async () => {
-    const { res, next, forEventId } = await open('a0AUnknownId000001', { served: false });
+    const { res, next, forEventId } = await open('a0AUnknownId000001', { lookup: 'not_id' });
     expect(forEventId).not.toHaveBeenCalled();
     expect(res.redirect).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalled();
+  });
+
+  it('serves the page at the address as written when the ID cannot be checked, so a retry can succeed', async () => {
+    const { res, next, forEventId, getNativeStatus } = await open(ID, { lookup: 'unknown' });
+    expect(next).toHaveBeenCalled();
+    expect(res.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'strict-origin');
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(forEventId).not.toHaveBeenCalled();
+    expect(getNativeStatus).not.toHaveBeenCalled();
   });
 });

@@ -323,12 +323,29 @@ describe('EventUidResolver with an LFX event ID (#7822)', () => {
   it('resolves a served ID to itself, case kept', async () => {
     const resolver = make(async () => ({ event_uid: ID }));
     await expect(resolver.resolveDetailed({} as never, ID)).resolves.toEqual({ kind: 'found', value: { eventUid: ID } });
-    await expect(resolver.isServedEventId({} as never, ID)).resolves.toBe(true);
+    await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('served');
   });
 
-  it('does not take an alias of another event, or a value without a capital, for an ID', async () => {
+  it('does not take an alias of another event, or a value written like a slug, for an ID', async () => {
     const resolver = make(async () => ({ event_uid: 'a0AOtherEventId01' }));
-    await expect(resolver.isServedEventId({} as never, ID)).resolves.toBe(false);
-    await expect(resolver.isServedEventId({} as never, 'example-summit-2027')).resolves.toBe(false);
+    await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('not_id');
+    await expect(resolver.lookUpEventId({} as never, 'example-summit-2027')).resolves.toBe('not_id');
+  });
+
+  it('takes a served ID without a capital, one that cannot be a slug', async () => {
+    const resolver = make(async () => ({ event_uid: 'event_2027' }));
+    await expect(resolver.lookUpEventId({} as never, 'event_2027')).resolves.toBe('served');
+  });
+
+  it('cannot say when the service fails, and asks again the next time', async () => {
+    let calls = 0;
+    const resolver = make(async () => {
+      if (calls++ === 0) {
+        throw Object.assign(new Error('unavailable'), { statusCode: 503 });
+      }
+      return { event_uid: ID };
+    });
+    await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('unknown');
+    await expect(resolver.lookUpEventId({} as never, ID)).resolves.toBe('served');
   });
 });

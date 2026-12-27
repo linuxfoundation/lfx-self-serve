@@ -67,7 +67,9 @@ describe('EventServiceRegistrationController', () => {
 
   describe('an LFX event ID in place of the slug (#7822)', () => {
     const ID = 'a0AMockEventId0001';
-    const withIds = new EventServiceRegistrationController(undefined, { isServedEventId: async (_req: unknown, value: string) => value === ID });
+    const withIds = new EventServiceRegistrationController(undefined, {
+      lookUpEventId: async (_req: unknown, value: string) => (value === ID ? 'served' : 'not_id'),
+    });
 
     it.each([
       [ID, ID],
