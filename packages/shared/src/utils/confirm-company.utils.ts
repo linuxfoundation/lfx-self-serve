@@ -27,6 +27,6 @@ export function isFutureMonthYear(month: string, year: string, today: Date): boo
 export function canSaveConfirmCompany(value: ConfirmCompanyFormValue, websiteValid: boolean, today: Date): boolean {
   if (!value.firstName.trim() || !value.lastName.trim()) return false;
   if (value.individual) return true;
-  if (!value.organization.trim() || !websiteValid || !value.jobTitle.trim()) return false;
+  if (!value.organization?.trim() || !websiteValid || !value.jobTitle.trim()) return false;
   return !!value.startMonth && !!value.startYear && !isFutureMonthYear(value.startMonth, value.startYear, today);
 }

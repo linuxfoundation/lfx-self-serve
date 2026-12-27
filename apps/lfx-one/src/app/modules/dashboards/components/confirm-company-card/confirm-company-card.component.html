@@ -48,24 +48,24 @@
 
         @if (!individual()) {
           <div class="flex flex-col gap-1">
-            <label for="confirm-company-organization" class="text-sm font-medium text-gray-700">{{ copy.company }}</label>
+            <label for="confirm-company-name" class="text-sm font-medium text-gray-700">{{ copy.company }}</label>
             <lfx-organization-search
               [form]="form"
               nameControl="organization"
               domainControl="domain"
               idControl="organizationId"
-              inputId="confirm-company-organization"
+              inputId="confirm-company-name"
               styleClass="w-full"
               inputStyleClass="w-full"
-              dataTestId="confirm-company-organization"
+              dataTestId="confirm-company-name"
               [placeholder]="copy.companyPlaceholder"
               [domainRequired]="true"
               [includeCdpPartial]="true"
               [invalid]="companyError()"
-              [describedBy]="companyError() ? 'confirm-company-organization-error' : undefined"
+              [describedBy]="companyError() ? 'confirm-company-name-error' : undefined"
               (onOrganizationResolved)="onOrganizationResolved($event.id)" />
             @if (companyError()) {
-              <p id="confirm-company-organization-error" class="m-0 text-xs text-red-600" role="alert">{{ copy.companyError }}</p>
+              <p id="confirm-company-name-error" class="m-0 text-xs text-red-600" role="alert">{{ copy.companyError }}</p>
             }
           </div>
 

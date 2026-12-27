@@ -43,6 +43,7 @@ describe('canSaveConfirmCompany (#7801)', () => {
     ['there is no first name', { firstName: '  ' }, true, false],
     ['there is no last name', { lastName: '' }, true, false],
     ['there is no company', { organization: '' }, true, false],
+    ['the picker cleared the company', { organization: null as unknown as string }, true, false],
     ['the website is invalid', {}, false, false],
     ['there is no job title', { jobTitle: ' ' }, true, false],
     ['there is no start month', { startMonth: '' }, true, false],

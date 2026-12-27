@@ -12,7 +12,7 @@ import { ProfileSaveSyncService } from '@services/profile-save-sync.service';
 import { ProfileSavedFieldsService } from '@services/profile-saved-fields.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmCompanyCardComponent } from './confirm-company-card.component';
@@ -165,7 +165,7 @@ describe('ConfirmCompanyCardComponent (#7801)', () => {
   it('gives every control a keyboard-reachable button or a label', async () => {
     await render();
 
-    for (const id of ['confirm-company-first-name', 'confirm-company-last-name', 'confirm-company-organization', 'confirm-company-job-title']) {
+    for (const id of ['confirm-company-first-name', 'confirm-company-last-name', 'confirm-company-name', 'confirm-company-job-title']) {
       expect(card()?.querySelector(`label[for="${id}"]`), id).not.toBeNull();
       expect(card()?.querySelector(`input#${id}`), id).not.toBeNull();
     }
@@ -266,6 +266,45 @@ describe('ConfirmCompanyCardComponent (#7801)', () => {
       expect(createWorkExperience).not.toHaveBeenCalled();
       expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ never: true });
       expect(component()['visible']()).toBe(false);
+    });
+
+    it('does not offer Save again once the job is saved and only the name awaits authorization', async () => {
+      updateUserProfile.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'management_token_required', authorize_url: '#authorize' } }))
+      );
+      await renderState();
+      fill({ firstName: 'Changed' });
+
+      component()['save']();
+
+      expect(component()['visible']()).toBe(false);
+    });
+
+    it('does not dismiss "no company" before the name is saved', async () => {
+      updateUserProfile.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'management_token_required', authorize_url: '#authorize' } }))
+      );
+      await renderState();
+      component()['form'].patchValue({ individual: true, firstName: 'Changed' });
+
+      component()['save']();
+
+      expect(localStorage.getItem(KEY)).toBeNull();
+      expect(component()['visible']()).toBe(true);
+    });
+
+    it('finishes the name save when the card is destroyed mid-save', async () => {
+      const jobSaved = new Subject<{ success: boolean }>();
+      createWorkExperience.mockReturnValue(jobSaved);
+      await renderState();
+      fill({ firstName: 'Changed' });
+
+      component()['save']();
+      fixture.destroy();
+      jobSaved.next({ success: true });
+      jobSaved.complete();
+
+      expect(updateUserProfile).toHaveBeenCalled();
     });
   });
 });

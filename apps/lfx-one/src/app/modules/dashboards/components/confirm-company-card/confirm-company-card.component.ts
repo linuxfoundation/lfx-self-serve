@@ -99,16 +99,14 @@ export class ConfirmCompanyCardComponent {
     if (!this.canSave() || this.saving() || !this.visible()) return;
     this.saving.set(true);
     this.companyError.set(false);
+    // Neither write below is tied to the card's lifetime: leaving the dashboard must not drop half of a confirmed save.
 
     if (this.individual()) {
       this.saveName(true);
       return;
     }
     this.resolveOrganizationId()
-      .pipe(
-        concatMap((organizationId) => this.createCurrentJob(organizationId)),
-        takeUntilDestroyed(this.destroyRef)
-      )
+      .pipe(concatMap((organizationId) => this.createCurrentJob(organizationId)))
       .subscribe({
         next: () => this.saveName(false),
         error: () => {
@@ -211,10 +209,7 @@ export class ConfirmCompanyCardComponent {
 
     this.userService
       .updateUserProfile({ user_metadata: userMetadata })
-      .pipe(
-        finalize(() => this.saving.set(false)),
-        takeUntilDestroyed(this.destroyRef)
-      )
+      .pipe(finalize(() => this.saving.set(false)))
       .subscribe({
         next: () => {
           this.saveSync.apply(userMetadata, this.savedUser);
@@ -245,7 +240,9 @@ export class ConfirmCompanyCardComponent {
     } catch {
       // Blocked storage: the name is not replayed, and the user can set it on their profile.
     }
-    if (individual) this.writeDismissal({ never: true });
+    // The job is already saved, so Save must not be offered again if the user comes back. With no company nothing is saved
+    // yet: the card stays, and is not dismissed until a name save succeeds.
+    if (!individual) this.eligible.set(false);
     window.location.href = authorizeUrl;
   }
 
