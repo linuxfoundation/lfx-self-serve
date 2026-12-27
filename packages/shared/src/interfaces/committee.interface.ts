@@ -1593,8 +1593,13 @@ export type CommitteePermissionLevel = 'manage' | 'review' | 'member';
 export interface CommitteeMemberPermissionInfo {
   /** Resolved permission level shown on the roster. */
   level: CommitteePermissionLevel;
-  /** True when `level` comes only from an inherited (project/foundation) grant, not a committee-scoped role. */
+  /**
+   * True when the member has no direct committee role and `level` comes from a project/foundation grant, or when the
+   * formation team grant lifts a member who is not a direct writer to Manager.
+   */
   inherited: boolean;
+  /** Set when the inherited Manager level comes only from the formation team's global grant (#7742). */
+  formationTeam?: boolean;
 }
 
 /**
