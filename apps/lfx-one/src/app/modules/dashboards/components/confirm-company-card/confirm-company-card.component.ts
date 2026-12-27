@@ -21,8 +21,10 @@ import {
   PERSONAL_INFORMATION_FIELD_LIMITS,
   YEAR_OPTIONS,
 } from '@lfx-one/shared/constants';
-import type { ConfirmCompanyDismissal, UserMetadata } from '@lfx-one/shared/interfaces';
-import { isConfirmCompanyDismissed, monthYearToIsoDate } from '@lfx-one/shared/utils';
+import type { CombinedProfile, ConfirmCompanyDismissal, UserMetadata } from '@lfx-one/shared/interfaces';
+import { canSaveConfirmCompany, isConfirmCompanyDismissed, isFutureMonthYear, monthYearToIsoDate } from '@lfx-one/shared/utils';
+import { ProfileSaveSyncService } from '@services/profile-save-sync.service';
+import { ProfileSavedFieldsService } from '@services/profile-saved-fields.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { catchError, concatMap, finalize, forkJoin, map, Observable, of, startWith, take, throwError } from 'rxjs';
@@ -40,6 +42,8 @@ import { catchError, concatMap, finalize, forkJoin, map, Observable, of, startWi
 export class ConfirmCompanyCardComponent {
   private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
+  private readonly saveSync = inject(ProfileSaveSyncService);
+  private readonly savedFields = inject(ProfileSavedFieldsService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly orgSearch = viewChild(OrganizationSearchComponent);
@@ -79,8 +83,15 @@ export class ConfirmCompanyCardComponent {
   protected readonly canSave: Signal<boolean> = this.initCanSave();
 
   private originalName = { given_name: '', family_name: '' };
+  private savedUser: CombinedProfile['user'] | null = null;
 
   public constructor() {
+    // The search component sets website validators that outlive it, so "no company" clears the company fields.
+    this.form.controls.individual.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.form.controls.domain.clearValidators();
+      this.form.patchValue({ organization: '', organizationId: '', domain: '' });
+      this.companyError.set(false);
+    });
     afterNextRender(() => this.load());
   }
 
@@ -120,17 +131,37 @@ export class ConfirmCompanyCardComponent {
     this.form.patchValue({ organizationId: id ?? '' });
   }
 
+  private initFutureStart(): Signal<boolean> {
+    return computed(() => {
+      const { startMonth, startYear } = this.formValue();
+      return isFutureMonthYear(startMonth, startYear, new Date());
+    });
+  }
+
+  private initCanSave(): Signal<boolean> {
+    // `formValue` changes whenever the domain control's validators do, so its validity is re-read with it. A company
+    // still being found or created blocks Save, or a second request could create it twice.
+    return computed(() => {
+      const value = this.formValue();
+      return !this.orgSearch()?.resolvingOrg() && canSaveConfirmCompany(value, this.form.controls.domain.valid, new Date());
+    });
+  }
+
   private load(): void {
     if (this.userService.impersonating() || isConfirmCompanyDismissed(this.readDismissal(), Date.now())) return;
 
     forkJoin([this.userService.getEmployerAffiliation().pipe(take(1)), this.userService.getCurrentUserProfile().pipe(take(1))])
       .pipe(
-        catchError(() => of(null)),
+        catchError((error: HttpErrorResponse) => {
+          console.warn('Confirm-company card hidden: the profile could not be read', error.status);
+          return of(null);
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((result) => {
         if (!result || result[0].employerName) return;
         const metadata = result[1].profile;
+        this.savedUser = result[1].user;
         const user = this.userService.user();
         this.originalName = {
           given_name: (metadata?.given_name ?? user?.given_name ?? '').trim(),
@@ -185,7 +216,11 @@ export class ConfirmCompanyCardComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => this.finish(individual),
+        next: () => {
+          this.saveSync.apply(userMetadata, this.savedUser);
+          this.savedFields.record(userMetadata);
+          this.finish(individual);
+        },
         error: (error: HttpErrorResponse) => {
           const authorizeUrl = error.error?.authorize_url;
           if (error.status === 403 && error.error?.error === 'management_token_required' && authorizeUrl) {
@@ -245,23 +280,5 @@ export class ConfirmCompanyCardComponent {
     } catch {
       // Blocked storage: the card stays hidden for this page view only.
     }
-  }
-
-  private initFutureStart(): Signal<boolean> {
-    return computed(() => {
-      const { startMonth, startYear } = this.formValue();
-      if (!startMonth || !startYear) return false;
-      const today = new Date();
-      return Number(startYear) * 12 + Number(startMonth) > today.getFullYear() * 12 + today.getMonth() + 1;
-    });
-  }
-
-  private initCanSave(): Signal<boolean> {
-    return computed(() => {
-      const value = this.formValue();
-      if (!value.firstName.trim() || !value.lastName.trim()) return false;
-      if (value.individual) return true;
-      return !!value.organization.trim() && !!value.jobTitle.trim() && !!value.startMonth && !!value.startYear && !this.futureStart();
-    });
   }
 }

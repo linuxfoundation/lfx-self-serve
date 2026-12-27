@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CONFIRM_COMPANY_SNOOZE_MS } from '../constants/confirm-company.constants';
-import { isConfirmCompanyDismissed } from './confirm-company.utils';
+import { canSaveConfirmCompany, isConfirmCompanyDismissed } from './confirm-company.utils';
 
 const NOW = 1_800_000_000_000;
 
@@ -23,5 +23,32 @@ describe('isConfirmCompanyDismissed', () => {
 
   it('snoozes for 30 days', () => {
     expect(CONFIRM_COMPANY_SNOOZE_MS).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+});
+
+describe('canSaveConfirmCompany (#7801)', () => {
+  const today = new Date(2026, 5, 15);
+  const value = {
+    firstName: 'Test',
+    lastName: 'Person',
+    individual: false,
+    organization: 'Vendor Corp',
+    jobTitle: 'Engineer',
+    startMonth: '06',
+    startYear: '2026',
+  };
+
+  it.each([
+    ['everything is filled in', {}, true, true],
+    ['there is no first name', { firstName: '  ' }, true, false],
+    ['there is no last name', { lastName: '' }, true, false],
+    ['there is no company', { organization: '' }, true, false],
+    ['the website is invalid', {}, false, false],
+    ['there is no job title', { jobTitle: ' ' }, true, false],
+    ['there is no start month', { startMonth: '' }, true, false],
+    ['the start date is in the future', { startMonth: '07' }, true, false],
+    ['the person has no company, whatever the company fields hold', { individual: true, organization: '', jobTitle: '' }, false, true],
+  ])('when %s', (_label, overrides, websiteValid, expected) => {
+    expect(canSaveConfirmCompany({ ...value, ...overrides }, websiteValid, today)).toBe(expected);
   });
 });

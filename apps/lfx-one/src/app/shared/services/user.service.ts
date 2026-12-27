@@ -820,7 +820,7 @@ export class UserService {
    * errors, so a caller can tell "no employer" from "could not find out".
    */
   public getEmployerAffiliation(): Observable<OrgLensEmployerAffiliation> {
-    return this.http.get<OrgLensEmployerAffiliation>('/api/profile/employer-affiliation');
+    return this.http.get<OrgLensEmployerAffiliation>('/api/profile/employer-affiliation', { params: { membership: 'false' } });
   }
 
   /**

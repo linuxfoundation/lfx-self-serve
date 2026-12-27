@@ -119,6 +119,16 @@ describe('OrgLensEmployerAffiliationService', () => {
     });
   });
 
+  it('reads no membership for a caller that only needs the employer name', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Vendor Corp')]);
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid', { membership: false })).resolves.toEqual({
+      employerName: 'Vendor Corp',
+      membership: 'unresolved',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   // The shared `currentEmployerFromWorkExperiences` falls back to the most recent ended job; naming a
   // company someone has left is exactly the misleading copy this state exists to remove.
   it('reports no employer for a profile whose jobs have all ended', async () => {

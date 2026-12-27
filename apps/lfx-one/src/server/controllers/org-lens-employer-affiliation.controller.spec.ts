@@ -61,7 +61,7 @@ describe('OrgLensEmployerAffiliationController', () => {
 
     await h.controller.getEmployerAffiliation(h.req, h.res, h.next);
 
-    expect(getEmployerAffiliation).toHaveBeenCalledWith(h.req, 'lfid-1');
+    expect(getEmployerAffiliation).toHaveBeenCalledWith(h.req, 'lfid-1', { membership: true });
     expect(h.json).toHaveBeenCalledWith(AFFILIATION);
     expect(h.next).not.toHaveBeenCalled();
   });

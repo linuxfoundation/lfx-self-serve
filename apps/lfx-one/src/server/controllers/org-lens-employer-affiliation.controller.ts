@@ -18,8 +18,9 @@ import { getEffectiveUsername } from '../utils/auth-helper';
  * that reaches Snowflake, and keeping that dependency out of the profile controller keeps the rest of
  * the profile surface free of it.
  *
- * Not behind the Org Lens read gate by design — only a caller with no grant ever asks, and the answer
- * is their own employer's name plus one tri-state verdict about that company's membership.
+ * Not behind the Org Lens read gate by design: the answer is the caller's own employer name plus one tri-state
+ * verdict about that company's membership. Two callers: the Org Lens empty state, for a caller with no grant, and
+ * the Home dashboard's confirm-company card (#7801), which sends `membership=false` to skip the warehouse read.
  */
 export class OrgLensEmployerAffiliationController {
   private employerAffiliationService: OrgLensEmployerAffiliationService = new OrgLensEmployerAffiliationService();
@@ -38,7 +39,7 @@ export class OrgLensEmployerAffiliationController {
         });
       }
 
-      const affiliation = await this.employerAffiliationService.getEmployerAffiliation(req, lfid);
+      const affiliation = await this.employerAffiliationService.getEmployerAffiliation(req, lfid, { membership: req.query?.['membership'] !== 'false' });
 
       // No `lfid`: a username is PII in a log sink, and `logger.success` does not run metadata through
       // the sensitive-field redaction. `request_id` already correlates the line.
