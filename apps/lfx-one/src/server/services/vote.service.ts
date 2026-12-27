@@ -1354,12 +1354,14 @@ export class VoteService {
       if (id && submittedAt !== undefined) responseSubmittedAtByVote.set(id, submittedAt);
     }
 
-    // Votes whose ballot the list can confirm as changeable (#7280): an exactly `responded` current row with its own id. Stricter than
-    // getMyVoteBallot, which also accepts a row that counts as submitted through its timestamp or `ended` status; those stay unconfirmed.
-    const respondedBallotVotes = new Set<string>();
+    // Votes whose ballot the list can confirm as changeable (#7280): every current submitted row with its own id is exactly `responded`.
+    // getMyVoteBallot opens the first such row and also accepts one submitted only through its timestamp or `ended` status, so a single
+    // row like that leaves the vote unconfirmed, whichever row the drawer opens.
+    const ballotConfirmedByVote = new Map<string, boolean>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
-      if (id && (r.uid || r.vote_id) && r.vote_status === IndexedVoteResponseStatus.RESPONDED) respondedBallotVotes.add(id);
+      if (!id || !(r.uid || r.vote_id) || !this.isVoteResponseSubmitted(r)) continue;
+      ballotConfirmedByVote.set(id, ballotConfirmedByVote.get(id) !== false && r.vote_status === IndexedVoteResponseStatus.RESPONDED);
     }
 
     // Extract unique vote UIDs
@@ -1396,7 +1398,7 @@ export class VoteService {
           if (exposeBallotDetails && responseStatus === VoteResponseStatus.RESPONDED && submittedAt !== undefined) {
             decorated.response_submitted_at = new Date(submittedAt).toISOString();
           }
-          if (exposeBallotDetails && respondedBallotVotes.has(uid) && isVoteOpenForBallotChange(vote, Date.now())) {
+          if (exposeBallotDetails && ballotConfirmedByVote.get(uid) === true && isVoteOpenForBallotChange(vote, Date.now())) {
             decorated.response_can_change = true;
           }
           return decorated;

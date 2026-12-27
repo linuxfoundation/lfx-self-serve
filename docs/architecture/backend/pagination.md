@@ -296,8 +296,8 @@ when no submitted row has a time, and in Admin Mode, which never exposes submiss
 Pseudo-anonymous votes still return it, because it is the viewer's own data.
 
 A vote also carries `response_can_change: true` (#7280) when the viewer's submitted ballot is
-confirmed as still changeable: a current row of theirs has its own id and a `vote_status` of exactly
-`responded`, and the live vote has `allow_vote_change: true`, an active status and an `end_time`
+confirmed as still changeable: they have a current submitted row with its own id, every such row has a
+`vote_status` of exactly `responded`, and the live vote has `allow_vote_change: true`, an active status and an `end_time`
 still ahead. It is absent, never `false`, when the ballot is locked or any of that is unknown, after
 an incomplete response scan and in Admin Mode; an upstream value is never forwarded. It comes from
 the response rows and vote details this endpoint already reads, so it adds no upstream request. It

@@ -3112,6 +3112,11 @@ describe('VoteService', () => {
         ['a pseudo-anonymous vote', [responded], { ...changeableVote, pseudo_anonymity: true }],
         ['a legacy poll_id row', [{ ...responded, uid: undefined, vote_id: 'ballot-1', poll_id: MY_VOTE_UID }], changeableVote],
         ['a responded row beside a removed one', [{ ...responded, uid: 'ballot-0', voter_removed: true }, responded], changeableVote],
+        [
+          'a responded row beside an unsubmitted one',
+          [{ ...responded, uid: 'ballot-0', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }, responded],
+          changeableVote,
+        ],
       ])('confirms it for %s on an open vote that allows changes', async (_label, rows, voteDetail) => {
         const vote = await loadMyVote(rows, voteDetail);
 
@@ -3144,6 +3149,15 @@ describe('VoteService', () => {
           [
             { ...responded, voter_removed: true },
             { ...responded, uid: 'ballot-2', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+        ],
+        ['an ended row before a responded one', [{ ...responded, uid: 'ballot-0', vote_status: IndexedVoteResponseStatus.ENDED }, responded]],
+        ['an ended row after a responded one', [responded, { ...responded, uid: 'ballot-2', vote_status: IndexedVoteResponseStatus.ENDED }]],
+        [
+          'a timestamp-only submitted row beside a responded legacy poll_id row',
+          [
+            { ...responded, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE, vote_creation_time: '2026-10-01T08:00:00Z' },
+            { ...responded, uid: 'ballot-2', poll_id: MY_VOTE_UID },
           ],
         ],
         ['an unknown response, ignoring an upstream value', [{ ...responded, vote_status: 'withdrawn' }]],
