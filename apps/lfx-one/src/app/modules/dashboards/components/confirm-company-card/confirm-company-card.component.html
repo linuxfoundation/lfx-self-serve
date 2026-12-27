@@ -1,0 +1,141 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (visible()) {
+  <lfx-card data-testid="confirm-company-card">
+    <section class="flex flex-col gap-4" aria-labelledby="confirm-company-heading">
+      <div class="flex flex-col gap-1">
+        <h2 id="confirm-company-heading" class="m-0 text-base font-semibold text-gray-900">{{ copy.title }}</h2>
+        <p class="m-0 text-sm text-gray-500">{{ copy.subtitle }}</p>
+      </div>
+
+      <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="$event.preventDefault()">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="flex flex-col gap-1">
+            <label for="confirm-company-first-name" class="text-sm font-medium text-gray-700">{{ copy.firstName }}</label>
+            <lfx-input-text
+              [form]="form"
+              control="firstName"
+              id="confirm-company-first-name"
+              autocomplete="given-name"
+              styleClass="w-full"
+              size="small"
+              [maxlength]="limits.given_name"
+              [required]="true" />
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="confirm-company-last-name" class="text-sm font-medium text-gray-700">{{ copy.lastName }}</label>
+            <lfx-input-text
+              [form]="form"
+              control="lastName"
+              id="confirm-company-last-name"
+              autocomplete="family-name"
+              styleClass="w-full"
+              size="small"
+              [maxlength]="limits.family_name"
+              [required]="true" />
+          </div>
+        </div>
+
+        <lfx-checkbox
+          [form]="form"
+          control="individual"
+          inputId="confirm-company-individual"
+          [label]="copy.individual"
+          data-testid="confirm-company-individual" />
+
+        @if (!individual()) {
+          <div class="flex flex-col gap-1">
+            <label for="confirm-company-organization" class="text-sm font-medium text-gray-700">{{ copy.company }}</label>
+            <lfx-organization-search
+              [form]="form"
+              nameControl="organization"
+              domainControl="domain"
+              idControl="organizationId"
+              inputId="confirm-company-organization"
+              styleClass="w-full"
+              inputStyleClass="w-full"
+              dataTestId="confirm-company-organization"
+              [placeholder]="copy.companyPlaceholder"
+              [domainRequired]="true"
+              [includeCdpPartial]="true"
+              [invalid]="companyError()"
+              [describedBy]="companyError() ? 'confirm-company-organization-error' : undefined"
+              (onOrganizationResolved)="onOrganizationResolved($event.id)" />
+            @if (companyError()) {
+              <p id="confirm-company-organization-error" class="m-0 text-xs text-red-600" role="alert">{{ copy.companyError }}</p>
+            }
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div class="flex flex-col gap-1">
+              <label for="confirm-company-job-title" class="text-sm font-medium text-gray-700">{{ copy.jobTitle }}</label>
+              <lfx-input-text
+                [form]="form"
+                control="jobTitle"
+                id="confirm-company-job-title"
+                autocomplete="organization-title"
+                styleClass="w-full"
+                size="small"
+                [maxlength]="limits.job_title"
+                [required]="true" />
+            </div>
+            <fieldset class="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+              <legend class="mb-1 p-0 text-sm font-medium text-gray-700">{{ copy.startDate }}</legend>
+              <div class="grid grid-cols-2 gap-2">
+                <lfx-select
+                  [form]="form"
+                  control="startMonth"
+                  [options]="monthOptions"
+                  placeholder="Month"
+                  [ariaLabel]="copy.startMonth"
+                  styleClass="w-full"
+                  data-testid="confirm-company-start-month" />
+                <lfx-select
+                  [form]="form"
+                  control="startYear"
+                  [options]="yearOptions"
+                  placeholder="Year"
+                  [ariaLabel]="copy.startYear"
+                  styleClass="w-full"
+                  data-testid="confirm-company-start-year" />
+              </div>
+              @if (futureStart()) {
+                <p class="m-0 text-xs text-red-600" role="alert">{{ copy.futureDate }}</p>
+              }
+            </fieldset>
+          </div>
+        }
+
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <lfx-button
+            [label]="copy.save"
+            size="small"
+            styleClass="w-full sm:w-auto"
+            [disabled]="!canSave()"
+            [loading]="saving()"
+            (onClick)="save()"
+            data-testid="confirm-company-save" />
+          <lfx-button
+            [label]="copy.notNow"
+            severity="secondary"
+            [outlined]="true"
+            size="small"
+            styleClass="w-full sm:w-auto"
+            [disabled]="saving()"
+            (onClick)="notNow()"
+            data-testid="confirm-company-not-now" />
+          <lfx-button
+            [label]="copy.never"
+            severity="secondary"
+            [text]="true"
+            size="small"
+            styleClass="w-full sm:w-auto"
+            [disabled]="saving()"
+            (onClick)="never()"
+            data-testid="confirm-company-never" />
+        </div>
+      </form>
+    </section>
+  </lfx-card>
+}

@@ -10,6 +10,7 @@ import { PendingActionsService } from '@services/pending-actions.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, switchMap } from 'rxjs';
 
+import { ConfirmCompanyCardComponent } from '../components/confirm-company-card/confirm-company-card.component';
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
 import { FoundationHealthComponent } from '../components/foundation-health/foundation-health.component';
 import { MyMeetingsComponent } from '../components/my-meetings/my-meetings.component';
@@ -20,6 +21,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 @Component({
   selector: 'lfx-user-dashboard',
   imports: [
+    ConfirmCompanyCardComponent,
     FoundationHealthComponent,
     RecentProgressComponent,
     PendingActionsComponent,
