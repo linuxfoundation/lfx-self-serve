@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
@@ -12,114 +12,12 @@ import { ProjectService } from '@services/project.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { ProjectContextService } from '@services/project-context.service';
-import { createEmptyFormationsQueueResponse } from '@lfx-one/shared/constants';
 import { emptyPipelineCounts } from '@lfx-one/shared/utils';
-import type { FormationsQueueResponse, ProjectApplication, ProjectContext } from '@lfx-one/shared/interfaces';
+import type { ProjectApplication, ProjectContext } from '@lfx-one/shared/interfaces';
 import { map, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FormationsQueueComponent } from './formations-queue.component';
-
-describe('FormationsQueueComponent — foundation scoping (GH-2367)', () => {
-  let fixture: ComponentFixture<FormationsQueueComponent>;
-  let getFormationsQueue: ReturnType<typeof vi.fn>;
-  let selectedFoundation: ReturnType<typeof signal<ProjectContext | null>>;
-
-  const render = async (): Promise<void> => {
-    TestBed.resetTestingModule();
-    getFormationsQueue = vi.fn(() => of(createEmptyFormationsQueueResponse()));
-    selectedFoundation = signal<ProjectContext | null>(null);
-
-    await TestBed.configureTestingModule({
-      imports: [FormationsQueueComponent],
-      providers: [
-        provideRouter([{ path: 'foundation/overview', children: [] }]),
-        { provide: FormationService, useValue: { getFormationsQueue } },
-        { provide: ProjectContextService, useValue: { selectedFoundation } },
-        { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(FormationsQueueComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-  };
-
-  it('fetches root-scoped (no foundation_uid) when no foundation is selected', async () => {
-    await render();
-
-    expect(getFormationsQueue).toHaveBeenCalledWith(undefined, '', undefined);
-  });
-
-  // #5619: the formation team's stage name is "Draft", never "Prospect".
-  it('words the Formations tab subtitle with Draft, rooted and foundation-scoped', async () => {
-    await render();
-    expect(fixture.componentInstance['subtitle']()).toBe('Every foundation, project, and child project between Draft and Active.');
-
-    selectedFoundation.set({ uid: 'aaif-uid-1', name: 'AAIF', slug: 'aaif' } as ProjectContext);
-    fixture.detectChanges();
-    expect(fixture.componentInstance['subtitle']()).toBe("AAIF's formations between Draft and Active.");
-  });
-
-  it('forwards the selected foundation uid once a foundation is chosen', async () => {
-    await render();
-
-    selectedFoundation.set({ uid: 'aaif-uid-1', name: 'AAIF', slug: 'aaif' } as ProjectContext);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(getFormationsQueue).toHaveBeenLastCalledWith(undefined, '', 'aaif-uid-1');
-  });
-
-  it('drops the foundation_uid param again once the selection is cleared', async () => {
-    await render();
-
-    selectedFoundation.set({ uid: 'aaif-uid-1', name: 'AAIF', slug: 'aaif' } as ProjectContext);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    selectedFoundation.set(null);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(getFormationsQueue).toHaveBeenLastCalledWith(undefined, '', undefined);
-  });
-});
-
-describe('FormationsQueueComponent — no checklist health tiles (#7028)', () => {
-  const render = async (response: FormationsQueueResponse): Promise<ComponentFixture<FormationsQueueComponent>> => {
-    TestBed.resetTestingModule();
-
-    await TestBed.configureTestingModule({
-      imports: [FormationsQueueComponent],
-      providers: [
-        provideRouter([{ path: 'foundation/overview', children: [] }]),
-        { provide: FormationService, useValue: { getFormationsQueue: vi.fn(() => of(response)) } },
-        { provide: ProjectContextService, useValue: { selectedFoundation: signal<ProjectContext | null>(null) } },
-        { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
-      ],
-    }).compileComponents();
-
-    const fixture = TestBed.createComponent(FormationsQueueComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    return fixture;
-  };
-
-  it('renders no stat tiles, and no checklist, progress or blocking wording, on the formations list', async () => {
-    const fixture = await render({
-      rows: [],
-      tiles: { total: 5, foundations: 2, projects: 3, exploratory: 1, engaged: 3, on_hold: 1, unmapped: 0, ready: 2, blocked: 1, blocked_items: 3 },
-    });
-
-    expect(fixture.nativeElement.querySelector('[data-testid^="stat-card-"]')).toBeNull();
-    expect(fixture.nativeElement.textContent).not.toMatch(/checklist|\d+ of \d+|blocking|blocked|ready to activate/i);
-    // The stage pills still carry the server counts.
-    expect(fixture.nativeElement.querySelector('[data-testid="filter-pill-all"]')?.textContent?.trim()).toBe('All (5)');
-  });
-});
 
 function buildApplication(overrides: Partial<ProjectApplication> = {}): ProjectApplication {
   return {
@@ -138,7 +36,6 @@ function buildApplication(overrides: Partial<ProjectApplication> = {}): ProjectA
 }
 
 describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
-  let getFormationsQueue: ReturnType<typeof vi.fn>;
   let getFormationPipeline: ReturnType<typeof vi.fn>;
   let getApplications: ReturnType<typeof vi.spyOn>;
   let applicationService: ProjectApplicationService;
@@ -151,13 +48,12 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
     queue?: ProjectApplication[] | Observable<ProjectApplication[]>;
   }): Promise<ComponentFixture<FormationsQueueComponent>> => {
     TestBed.resetTestingModule();
-    getFormationsQueue = vi.fn(() => of(createEmptyFormationsQueueResponse()));
     getFormationPipeline = vi.fn(() => of({ rows: [], counts: emptyPipelineCounts(), viewer: 'formation_team' as const }));
     await TestBed.configureTestingModule({
       imports: [FormationsQueueComponent],
       providers: [
         provideRouter([{ path: 'foundation/overview', children: [] }]),
-        { provide: FormationService, useValue: { getFormationsQueue, getFormationPipeline } },
+        { provide: FormationService, useValue: { getFormationPipeline } },
         {
           provide: ProjectContextService,
           useValue: {
@@ -206,32 +102,10 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
     expect(query(fixture, 'formations-queue-proposals')).toBeNull();
   });
 
-  it('renders the staff queue for ?tab=proposals and skips the formations read', async () => {
+  it('renders the staff queue for ?tab=proposals', async () => {
     const fixture = await render({ slug: 'tlf', isFormationTeam: true, tab: 'proposals' });
-    expect(getFormationsQueue).not.toHaveBeenCalled();
     expect(query(fixture, 'formations-queue-proposals')).not.toBeNull();
     expect(query(fixture, 'project-applications-staff')).not.toBeNull();
-  });
-
-  it('holds the formations read on a cold ?tab=proposals load until the access check answers', async () => {
-    const access = new Subject<boolean>();
-    const fixture = await render({ slug: 'tlf', isFormationTeam: access.asObservable(), tab: 'proposals' });
-    expect(getFormationsQueue).not.toHaveBeenCalled();
-
-    // Not on the formation team: the proposals tab isn't available, so the formations list loads now.
-    access.next(false);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    expect(getFormationsQueue).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the formations read skipped once access confirms a formation-team member', async () => {
-    const access = new Subject<boolean>();
-    const fixture = await render({ slug: 'tlf', isFormationTeam: access.asObservable(), tab: 'proposals' });
-    access.next(true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    expect(getFormationsQueue).not.toHaveBeenCalled();
   });
 
   it('hides the tab from a caller outside the formation team, even with ?tab=proposals', async () => {
@@ -325,48 +199,6 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       expect(getFormationPipeline).toHaveBeenCalled();
     });
 
-    it('makes no formations read while Pipeline shows, and holds it until access answers on a bare link', async () => {
-      const access = new Subject<boolean>();
-      const fixture = await render({ slug: 'tlf', isFormationTeam: access.asObservable() });
-      expect(getFormationsQueue).not.toHaveBeenCalled();
-      access.next(true);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      expect(getFormationsQueue).not.toHaveBeenCalled();
-    });
-
-    it('fires the Formations read and shows no empty state while access is pending, once access answers no', async () => {
-      const access = new Subject<boolean>();
-      const fixture = await render({ slug: 'tlf', isFormationTeam: access.asObservable() });
-      expect(getFormationsQueue).not.toHaveBeenCalled();
-      expect(fixture.nativeElement.textContent).not.toContain('No formations yet');
-
-      access.next(false);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      expect(getFormationsQueue).toHaveBeenCalledTimes(1);
-      expect(query(fixture, 'formations-queue-pipeline')).toBeNull();
-    });
-
-    it('fires the Formations read when the access check errors (it fails closed to no)', async () => {
-      const fixture = await render({ slug: 'tlf', isFormationTeam: of(false) });
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const real = TestBed.inject(ProjectApplicationService);
-      vi.mocked(real.getAccessState).mockRestore();
-      const http = TestBed.inject(HttpTestingController);
-      const failing = TestBed.createComponent(FormationsQueueComponent);
-      getFormationsQueue.mockClear();
-      failing.detectChanges();
-      http.match((request) => request.url.endsWith('/access')).forEach((request) => request.flush('boom', { status: 500, statusText: 'Server Error' }));
-      failing.detectChanges();
-      await failing.whenStable();
-      failing.detectChanges();
-
-      expect(getFormationsQueue).toHaveBeenCalledTimes(1);
-      expect(query(failing, 'formations-queue-pipeline')).toBeNull();
-      expect(fixture).toBeTruthy();
-    });
-
     it('drops the Pipeline filter params when switching to another tab, and keeps the Pipeline tab param-free (#5619)', async () => {
       const fixture = await render({ slug: 'tlf', isFormationTeam: true, tab: 'pipeline' });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -391,7 +223,6 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
     it('lands on Pipeline for the retired ?tab=formations link', async () => {
       const fixture = await render({ slug: 'tlf', isFormationTeam: true, tab: 'formations' });
       expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
-      expect(getFormationsQueue).not.toHaveBeenCalled();
       expect(getFormationPipeline).toHaveBeenCalled();
     });
 
@@ -400,7 +231,6 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       expect(query(fixture, 'formations-queue-pipeline')).toBeNull();
       expect(query(fixture, 'formations-queue-page-tabs-pipeline')).toBeNull();
       expect(getFormationPipeline).not.toHaveBeenCalled();
-      expect(getFormationsQueue).toHaveBeenCalled();
     });
 
     describe('viewers without Pipeline access are sent to the foundation overview (#7028)', () => {
@@ -515,7 +345,6 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       it('lands on Pipeline for the retired ?tab=formations link', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true, tab: 'formations' });
         expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
-        expect(getFormationsQueue).not.toHaveBeenCalled();
       });
 
       it('leaves any other foundation unchanged', async () => {
@@ -527,6 +356,23 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       it('keeps both tabs for a formation-team member who is also staff', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: true, isLfStaff: true });
         expect(query(fixture, 'formations-queue-page-tabs-proposals')).not.toBeNull();
+      });
+    });
+
+    describe('before the foundation is known (#7120)', () => {
+      it('shows the Pipeline to the formation team rather than an older queue', async () => {
+        const fixture = await render({ slug: null, isFormationTeam: true });
+        expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
+      });
+
+      it('keeps a ?tab=proposals link in the address until the foundation resolves', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: null, isFormationTeam: true, tab: 'proposals' });
+          expect(navigate).not.toHaveBeenCalledWith([], expect.anything());
+        } finally {
+          navigate.mockRestore();
+        }
       });
     });
 
@@ -555,7 +401,7 @@ describe('FormationsQueueComponent — "Propose a project" button (#5187)', () =
       imports: [FormationsQueueComponent],
       providers: [
         provideRouter([{ path: 'foundation/overview', children: [] }]),
-        { provide: FormationService, useValue: { getFormationsQueue: vi.fn(() => of(createEmptyFormationsQueueResponse())) } },
+        { provide: FormationService, useValue: {} },
         { provide: ProjectContextService, useValue: { selectedFoundation } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
       ],

@@ -130,4 +130,15 @@ describe.each([false, true])('DashboardSidebarComponent — Formation cards (GH-
     await render(true, true, true, { uid: 'other-project', canRead: true });
     expect(fixture.nativeElement.textContent).not.toContain('formation-people-rendered');
   });
+
+  it('mounts neither the rail Formation card nor the people card while the loaded project is not the selected one (#7120)', async () => {
+    for (const blockShown of [false, true]) {
+      await render(true, true, blockShown);
+      fixture.componentRef.setInput('projectUid', 'proj-2');
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
+      expect(fixture.nativeElement.textContent).not.toContain('formation-people-rendered');
+    }
+  });
 });

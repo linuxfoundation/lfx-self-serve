@@ -43,6 +43,12 @@ export class DashboardSidebarComponent {
   protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
 
   /**
+   * False while a project switch is in flight: `activeProject` still holds the previous project for a moment, so neither
+   * formation card (both offer writes) mounts until it matches the project this sidebar was given (#7120).
+   */
+  protected readonly isCurrentProject = computed(() => this.activeProject()?.uid === this.projectUid());
+
+  /**
    * The rail people card reads the project's settings-backed people list, which the BFF allows for a writer or auditor only. The settings-read
    * probe the context already makes answers that for the active project, so a viewer without it gets no card and no request (#7121).
    */

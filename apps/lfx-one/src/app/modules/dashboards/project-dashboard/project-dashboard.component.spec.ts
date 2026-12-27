@@ -78,6 +78,9 @@ function settings(announcementDate: string): ProjectSettings {
   };
 }
 
+const refreshFailed = signal(false);
+const retryActiveProjectRefresh = vi.fn();
+
 describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () => {
   let fixture: ComponentFixture<ProjectDashboardComponent>;
   let flagEnabled: WritableSignal<boolean>;
@@ -126,6 +129,8 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             // and these badge/subtitle assertions stay about the header only.
             activeProjectStage: signal<string | null>(null),
             canWrite: signal(false),
+            activeProjectRefreshFailed: refreshFailed,
+            retryActiveProjectRefresh,
             activeProject: signal({ stage: isFormation ? stage : 'Active' }),
             isActiveProjectInFormation: signal(isFormation),
             activeProjectFormationSubStage: signal(isFormation ? subStage : null),
@@ -283,6 +288,8 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             activeContext,
             activeProjectStage,
             canWrite: signal(false),
+            activeProjectRefreshFailed: refreshFailed,
+            retryActiveProjectRefresh,
             activeProject: signal({ stage: 'Active' }),
             // Not under test here — kept false/null so the GH-1955 header badge never renders and
             // these entry-card assertions stay about the teaser card only.
@@ -370,6 +377,8 @@ describe.each([false, true])('ProjectDashboardComponent — formation status blo
           provide: ProjectContextService,
           useValue: {
             activeContext: signal<ProjectContext | null>({ uid: 'proj-1', name: 'Project One', slug: 'project-one' }),
+            activeProjectRefreshFailed: refreshFailed,
+            retryActiveProjectRefresh,
             canWrite: signal(opts.writer === true),
             activeProject: signal({ stage: opts.stage }),
             isActiveProjectInFormation: signal(opts.stage.startsWith('Formation')),
@@ -487,5 +496,19 @@ describe.each([false, true])('ProjectDashboardComponent — formation status blo
 
     expect(el('lfx-formation-status-block')).toBeNull();
     expect(el('lfx-recent-progress')).not.toBeNull();
+  });
+
+  it('warns with a Retry while the last refresh of the project failed (#7120)', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: false, isLfStaff: false } });
+    const warning = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="project-dashboard-refresh-warning"]');
+    expect(warning()).toBeNull();
+
+    refreshFailed.set(true);
+    fixture.detectChanges();
+    expect(warning()?.textContent).toContain("Couldn't refresh this project");
+    fixture.nativeElement.querySelector('[data-testid="project-dashboard-refresh-retry"]')?.click();
+
+    expect(retryActiveProjectRefresh).toHaveBeenCalled();
+    refreshFailed.set(false);
   });
 });
