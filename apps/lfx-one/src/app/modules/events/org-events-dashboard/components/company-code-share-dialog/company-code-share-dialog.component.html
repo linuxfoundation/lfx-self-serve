@@ -71,7 +71,9 @@
           class="self-start text-xs font-semibold text-blue-700 hover:text-blue-800"
           [attr.aria-expanded]="showAllDomains()"
           aria-controls="company-code-share-domains"
+          [attr.aria-label]="showAllDomains() ? 'Show fewer domains' : 'Show all domains'"
           data-testid="company-code-share-domains-toggle"
+          (mousedown)="$event.preventDefault()"
           (click)="toggleDomains()">
           {{ showAllDomains() ? 'Show fewer' : 'Show all' }}
         </button>

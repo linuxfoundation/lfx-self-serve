@@ -80,7 +80,7 @@ export class OrgCompanyCodeCardComponent {
     this.reloadCode$.next();
   }
 
-  /** Share by email for an admin; the history alone for a Viewer or a used-up code. */
+  /** Share by email for an admin; the history alone for a Viewer, a used-up code or an event with no register page. */
   protected openShares(): void {
     const row = this.row();
     const canShare = this.offersShare();
