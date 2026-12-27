@@ -384,3 +384,40 @@ describe('PublicProfileService.getPublicProfile', () => {
     await expect(service.getPublicProfile(req, 'jane')).rejects.toMatchObject({ statusCode: 502 });
   });
 });
+
+describe('PublicProfileService.showsCompanyPublicly (#7800)', () => {
+  const { signal } = new AbortController();
+  const read = () => new PublicProfileService().showsCompanyPublicly('user-one', signal);
+
+  beforeEach(() => {
+    process.env[BUCKET_ENV] = 'https://profiles-bucket.example.com';
+  });
+
+  it.each([
+    ['a public profile showing a company', 200, { IsPublic: true, basic: { AccountName: 'Vendor Corp' } }, true],
+    ['a private profile', 200, { IsPublic: false, basic: { AccountName: 'Vendor Corp' } }, false],
+    ['a public profile with Personal information off', 200, { IsPublic: true }, false],
+    ['the no-employer placeholder', 200, { IsPublic: true, basic: { AccountName: 'Individual - No Account' } }, false],
+    ['no published profile', 404, {}, false],
+  ])('answers for %s', async (_label, status, body, expected) => {
+    fetchMock.mockResolvedValue(mockResponse(status, JSON.stringify(body)));
+
+    await expect(read()).resolves.toBe(expected);
+    expect(fetchMock).toHaveBeenCalledWith('https://profiles-bucket.example.com/user-one.json', { signal });
+  });
+
+  it.each([
+    ['the read fails upstream', () => mockResponse(500, '')],
+    ['the artifact is not JSON', () => mockResponse(200, 'not json')],
+  ])('rejects when %s, so the answer is never taken as visible', async (_label, response) => {
+    fetchMock.mockResolvedValue(response());
+
+    await expect(read()).rejects.toBeDefined();
+  });
+
+  it('rejects when the bucket is not configured', async () => {
+    delete process.env[BUCKET_ENV];
+
+    await expect(read()).rejects.toBeDefined();
+  });
+});

@@ -58,6 +58,7 @@ import { MailingListService } from './mailing-list.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { OrganizationService } from './organization.service';
+import { PublicProfileService } from './public-profile.service';
 import { withCdpProfileEmployerCache } from './valkey.service';
 
 /**
@@ -78,6 +79,7 @@ import { withCdpProfileEmployerCache } from './valkey.service';
 export class FormationCompaniesService {
   private readonly accessCheckService = new AccessCheckService();
   private readonly cdpService = new CdpService();
+  private readonly publicProfileService = new PublicProfileService();
   private readonly committeeService = new CommitteeService();
   private readonly mailingListService = new MailingListService();
   private readonly meetingService = new MeetingService();
@@ -401,23 +403,27 @@ export class FormationCompaniesService {
     return employer === null || typeof employer?.name === 'string';
   }
 
-  /** One person's profile employer from CDP. A failed or timed-out read rejects, so it is never cached as "none". */
+  /**
+   * One person's profile employer from CDP, only when their published profile shows a company (#7800): a private profile, or
+   * one with Personal information off, answers none and no work history is read. A failed or timed-out read rejects, so it is
+   * never cached as "none".
+   */
   private async readProfileEmployer(req: Request, username: string): Promise<FormationProfileEmployerEntry> {
-    // The signal cancels the CDP requests at the budget, so a slow read does not run on after its slot is reused; the wrapper
+    // One signal for both reads cancels them at the budget, so a slow one does not run on after its slot is reused; the wrapper
     // still bounds a stalled token request.
-    const experiences = await withLookupDeadline(
-      this.cdpService.getWorkExperiencesForKnownUser(req, username, { quiet: true, signal: AbortSignal.timeout(CDP_LOOKUP_TIMEOUT_MS) }),
-      CDP_LOOKUP_TIMEOUT_MS,
-      {
-        subject: 'Profile employer lookup',
-        timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
-        failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
-        operation: 'get_formation_companies',
-        service: 'formation_companies',
-      }
-    );
-    const employer = currentProfileEmployer(experiences);
-    return { employer: employer ? { name: employer.organization.trim(), organizationId: employer.organizationId } : null };
+    const signal = AbortSignal.timeout(CDP_LOOKUP_TIMEOUT_MS);
+    const read = async (): Promise<FormationProfileEmployerEntry> => {
+      if (!(await this.publicProfileService.showsCompanyPublicly(username, signal))) return { employer: null };
+      const employer = currentProfileEmployer(await this.cdpService.getWorkExperiencesForKnownUser(req, username, { quiet: true, signal }));
+      return { employer: employer ? { name: employer.organization.trim(), organizationId: employer.organizationId } : null };
+    };
+    return withLookupDeadline(read(), CDP_LOOKUP_TIMEOUT_MS, {
+      subject: 'Profile employer lookup',
+      timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
+      failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
+      operation: 'get_formation_companies',
+      service: 'formation_companies',
+    });
   }
 
   /**

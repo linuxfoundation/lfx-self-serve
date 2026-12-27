@@ -9,7 +9,7 @@ import {
   PublicProfileYearContribution,
 } from '@lfx-one/shared/interfaces';
 // Deep import: the `utils` barrel pulls in @angular/forms, which fails to load under plain-Node vitest.
-import { mapYearLabelToNumber } from '@lfx-one/shared/utils/public-profile.utils';
+import { mapYearLabelToNumber, resolveAffiliationCompany } from '@lfx-one/shared/utils/public-profile.utils';
 import { Request } from 'express';
 
 import { PUBLIC_PROFILE_FETCH_TIMEOUT_MS, PUBLIC_PROFILE_SERVICE_NAME, PUBLIC_PROFILE_USERNAME_PATTERN, PUBLIC_PROFILES_BUCKET_URL_ENV } from '../constants';
@@ -184,6 +184,34 @@ export function projectPublicProfile(record: Record<string, unknown>, username?:
  * is malformed or the artifact is missing (404); other failures throw a MicroserviceError.
  */
 export class PublicProfileService {
+  /**
+   * Whether this person's published profile shows their company to anyone (#7800): the profile is public and Personal
+   * information is on, which is what puts a company in the artifact. No published profile means no. A failed read
+   * rejects, so a caller never takes it as visible. Logs nothing, since a bulk caller must not log usernames.
+   */
+  public async showsCompanyPublicly(username: string, signal: AbortSignal): Promise<boolean> {
+    if (!PUBLIC_PROFILE_USERNAME_PATTERN.test(username)) return false;
+    const bucketUrl = getPublicProfilesBucketUrl();
+    if (!bucketUrl) {
+      throw new MicroserviceError(`${PUBLIC_PROFILES_BUCKET_URL_ENV} is not configured`, 503, 'PUBLIC_PROFILES_NOT_CONFIGURED', {
+        operation: 'get_public_company_visibility',
+        service: PUBLIC_PROFILE_SERVICE_NAME,
+      });
+    }
+
+    const upstream = await fetch(`${bucketUrl}/${encodeURIComponent(username)}.json`, { signal });
+    if (upstream.status === 404 || upstream.status === 403) return false;
+    if (!upstream.ok) {
+      throw new MicroserviceError(`Public profile fetch failed: ${upstream.status}`, upstream.status, 'PUBLIC_PROFILE_FETCH_FAILED', {
+        operation: 'get_public_company_visibility',
+        service: PUBLIC_PROFILE_SERVICE_NAME,
+      });
+    }
+
+    const record = asRecord(JSON.parse(await upstream.text()));
+    return !!record && resolvePublicFlag(record) && !!resolveAffiliationCompany(projectBasic(record['basic']));
+  }
+
   public async getPublicProfile(req: Request, username: string): Promise<PublicProfile | null> {
     const operation = 'get_public_profile';
 

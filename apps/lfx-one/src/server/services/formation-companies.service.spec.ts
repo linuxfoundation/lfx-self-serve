@@ -26,6 +26,7 @@ const getOrgLensAccountContextByCdevOrgId = vi.fn();
 const findOrganizationByEmailDomain = vi.fn();
 const proxyRequest = vi.fn();
 const getWorkExperiencesForKnownUser = vi.fn();
+const showsCompanyPublicly = vi.fn();
 const profileCache = new Map<string, unknown>();
 const onProfileCacheRead = vi.fn();
 
@@ -37,6 +38,11 @@ vi.mock('./access-check.service', () => ({
 vi.mock('./cdp.service', () => ({
   CdpService: class {
     public getWorkExperiencesForKnownUser = (...args: unknown[]) => getWorkExperiencesForKnownUser(...args);
+  },
+}));
+vi.mock('./public-profile.service', () => ({
+  PublicProfileService: class {
+    public showsCompanyPublicly = (...args: unknown[]) => showsCompanyPublicly(...args);
   },
 }));
 vi.mock('./valkey.service', () => ({
@@ -134,6 +140,7 @@ describe('FormationCompaniesService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     profileCache.clear();
+    showsCompanyPublicly.mockResolvedValue(true);
     checkSingleAccess.mockResolvedValue(true);
     setUpstream({});
   });
@@ -1129,6 +1136,19 @@ describe('FormationCompaniesService', () => {
       await service.getCompanies(req, 'p1');
 
       expect(getWorkExperiencesForKnownUser.mock.calls.map((call) => call[1])).toEqual(['user-one', 'user-two', 'user-one']);
+    });
+
+    it.each([
+      ['is hidden', () => showsCompanyPublicly.mockResolvedValue(false)],
+      ['cannot be read', () => showsCompanyPublicly.mockRejectedValue(new Error('bucket down'))],
+    ])('uses the email domain, and reads no work history, when profile visibility %s', async (_label, arrange) => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }], profiles: PROFILES, domains: DOMAINS });
+      arrange();
+
+      const { rows } = await service.getCompanies(req, 'p1');
+
+      expect(rows).toEqual([expect.objectContaining({ name: 'Acme Motors', found_in: ['committee', 'email_domain'] })]);
+      expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
     });
 
     it('reads no profile for a member without a username', async () => {
