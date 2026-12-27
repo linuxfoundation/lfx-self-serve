@@ -6,7 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import type { CompanyCodeShareDialogData, OrgCompanyCodeShare } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyCodeShareDialogComponent } from './company-code-share-dialog.component';
@@ -24,10 +24,10 @@ const DATA: CompanyCodeShareDialogData = {
   canShare: true,
 };
 
-async function render(data: Partial<CompanyCodeShareDialogData> = {}) {
+async function render(data: Partial<CompanyCodeShareDialogData> = {}, history?: Observable<never>) {
   const events = {
     shareOrgCompanyCode: vi.fn(() => of({ sent: ['priya@example.com'], refused: [{ email: 'tom@example.com', reason: 'over_capacity' }] })),
-    getOrgCompanyCodeShares: vi.fn(() => of({ shares: [DANA, { ...DANA, email: 'priya@example.com', status: 'sent' as const }] })),
+    getOrgCompanyCodeShares: vi.fn(() => history ?? of({ shares: [DANA, { ...DANA, email: 'priya@example.com', status: 'sent' as const }] })),
   };
   TestBed.configureTestingModule({
     imports: [CompanyCodeShareDialogComponent],
@@ -154,6 +154,44 @@ describe('CompanyCodeShareDialogComponent', () => {
     TestBed.resetTestingModule();
     const never = await render({ shares: [] });
     expect(never.find('company-code-share-never')!.textContent).toContain('Not shared yet.');
+  });
+
+  it('enables Send for typed text the field has not turned into a chip yet', async () => {
+    const { find, sendButton, fixture, events } = await render();
+    const input = find('company-code-share-input') as HTMLInputElement;
+    input.value = 'priya@example.com';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(sendButton().disabled).toBe(false);
+
+    input.dispatchEvent(new FocusEvent('blur'));
+    await fixture.whenStable();
+    sendButton().click();
+    expect(events.shareOrgCompanyCode).toHaveBeenCalledOnce();
+  });
+
+  it('locks the recipients while a send is running', async () => {
+    const { type, sendButton, find, fixture, events } = await render();
+    events.shareOrgCompanyCode.mockReturnValue(NEVER);
+    await type('priya@example.com');
+
+    sendButton().click();
+    await fixture.whenStable();
+    await type('late@example.com');
+
+    expect((find('company-code-share-input') as HTMLInputElement).readOnly).toBe(true);
+    expect(find('company-code-share-dialog')!.textContent).not.toContain('late@example.com');
+  });
+
+  it('offers no send when the history route is not released', async () => {
+    const { find } = await render(
+      { shares: undefined },
+      throwError(() => new HttpErrorResponse({ status: 404 }))
+    );
+
+    expect(find('company-code-share-input')).toBeNull();
+    expect(find('company-code-share-send')).toBeNull();
+    expect(find('company-code-share-unavailable')).not.toBeNull();
   });
 
   it('is the history alone for a Viewer', async () => {

@@ -61,6 +61,14 @@ describe('company code sharing', () => {
     ]);
   });
 
+  it('keeps a bare address written before a named one', () => {
+    expect(parseShareEmails('alice@acme.example Bob <bob@acme.example>')).toEqual(['alice@acme.example', 'bob@acme.example']);
+  });
+
+  it('marks an address over the length limit invalid', () => {
+    expect(toShareChip(`${'a'.repeat(250)}@acme.example`, ['acme.example']).problem).toBe('invalid');
+  });
+
   it('marks addresses outside the company domains, exactly', () => {
     expect(toShareChip('sam@mail.example', ['acme.example']).problem).toBe('not_company_domain');
     expect(toShareChip('sam@evil-acme.example', ['acme.example']).problem).toBe('not_company_domain');

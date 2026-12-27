@@ -1,16 +1,21 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- Email addresses: masked in session replay. -->
-<div class="flex min-w-0 flex-col gap-5" data-dd-privacy="mask" data-testid="company-code-share-dialog">
+<!-- Email addresses: data-dd-privacy="hidden" keeps them out of session replay (this is a body overlay), and
+     data-dd-action-name keeps them out of click action names. -->
+<div class="flex min-w-0 flex-col gap-5" data-dd-privacy="hidden" data-dd-action-name="Company code share" data-testid="company-code-share-dialog">
   <p class="m-0 text-sm text-gray-600">
     {{ data.eventName }}.
-    @if (data.canShare) {
+    @if (canSend()) {
       Each person gets an email from LFX with a register link that has the code in it.
     }
   </p>
 
-  @if (data.canShare) {
+  @if (unavailable()) {
+    <p class="m-0 text-sm text-gray-600" data-testid="company-code-share-unavailable">Sharing isn't available for this code.</p>
+  }
+
+  @if (canSend()) {
     <div class="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm">
       <span class="text-gray-600">Uses left</span>
       <span class="font-semibold text-gray-900">{{ data.usesLeft }} of {{ data.capacity }} · expires {{ expires }}</span>
@@ -25,7 +30,14 @@
             [class]="chip.problem ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'"
             [attr.data-testid]="chip.problem ? 'company-code-share-chip-refused' : 'company-code-share-chip'">
             {{ chip.email }}
-            <button type="button" class="h-6 w-6 shrink-0 rounded-full" [attr.aria-label]="'Remove ' + chip.email" (click)="remove(chip.email)">×</button>
+            <button
+              type="button"
+              class="h-6 w-6 shrink-0 rounded-full"
+              [attr.aria-label]="'Remove ' + chip.email"
+              [disabled]="sending()"
+              (click)="remove(chip.email)">
+              ×
+            </button>
           </span>
         }
         <!-- A bare input: no lfx-* wrapper draws chips inside the field. -->
@@ -39,6 +51,8 @@
           class="min-w-36 flex-1 border-0 p-1.5 text-sm outline-none"
           aria-describedby="company-code-share-hint"
           data-testid="company-code-share-input"
+          [readOnly]="sending()"
+          (input)="typed.set(draft.value)"
           (keydown)="onKeydown($event)"
           (paste)="onPaste($event)"
           (blur)="commit(draft)" />
@@ -105,10 +119,10 @@
     <p class="m-0 text-sm text-red-600" role="alert" data-testid="company-code-share-error">{{ errorMessage() }}</p>
   }
 
-  @if (data.canShare && tooMany()) {
+  @if (canSend() && tooMany()) {
     <p class="m-0 text-sm text-red-700" role="alert" data-testid="company-code-share-too-many">Send to {{ maxRecipients }} people at a time.</p>
   }
-  @if (data.canShare && held() > 0) {
+  @if (canSend() && held() > 0) {
     <p class="m-0 text-xs text-gray-600" data-testid="company-code-share-held">
       {{ held() === 1 ? '1 use is' : held() + ' uses are' }} held for people who haven't registered yet.
     </p>
@@ -116,24 +130,24 @@
 
   <div class="flex flex-wrap items-center justify-between gap-3">
     <span class="text-xs" [class]="overCap() ? 'text-red-700' : 'text-gray-600'" data-testid="company-code-share-count">
-      @if (data.canShare) {
+      @if (canSend()) {
         Sending to {{ newRecipients() }} of {{ data.usesLeft }} uses left
       }
     </span>
     <div class="flex gap-3">
       <lfx-button
-        [label]="data.canShare && !result() ? 'Cancel' : 'Close'"
+        [label]="canSend() && !result() ? 'Cancel' : 'Close'"
         severity="secondary"
         [outlined]="true"
         size="small"
         (onClick)="close()"
         data-testid="company-code-share-close" />
-      @if (data.canShare) {
+      @if (canSend()) {
         <lfx-button
           [label]="sendLabel()"
           size="small"
           [loading]="sending()"
-          [disabled]="sending() || sendable().length === 0 || overCap()"
+          [disabled]="sending() || (sendable().length === 0 && !typed().trim()) || overCap()"
           (onClick)="send()"
           data-testid="company-code-share-send" />
       }

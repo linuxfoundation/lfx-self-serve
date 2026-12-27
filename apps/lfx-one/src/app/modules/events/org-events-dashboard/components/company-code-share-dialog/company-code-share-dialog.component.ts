@@ -41,6 +41,11 @@ export class CompanyCodeShareDialogComponent {
   protected readonly chips = signal<CompanyCodeShareChip[]>([]);
   protected readonly shares = signal<OrgCompanyCodeShare[] | null>(this.data.shares ?? null);
   protected readonly loadingHistory = signal(false);
+  /** The history route answered 404: sharing is not released, so nothing can be sent. */
+  protected readonly unavailable = signal(false);
+  protected readonly canSend = computed(() => this.data.canShare && !this.unavailable());
+  /** Text not yet made into a chip: the field's blur makes it one as Send is pressed. */
+  protected readonly typed = signal('');
   protected readonly sending = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly result = signal<{ sent: number; refused: string[] } | null>(null);
@@ -74,6 +79,7 @@ export class CompanyCodeShareDialogComponent {
   );
   protected readonly sendLabel = computed(() => {
     const count = this.sendable().length;
+    if (count === 0) return 'Send';
     return count === 1 ? 'Send to 1 person' : `Send to ${count} people`;
   });
 
@@ -89,7 +95,7 @@ export class CompanyCodeShareDialogComponent {
     if (event.key === 'Enter' || event.key === ',' || event.key === ';') {
       event.preventDefault();
       this.commit(input);
-    } else if (event.key === 'Backspace' && !input.value) {
+    } else if (event.key === 'Backspace' && !input.value && !this.sending()) {
       this.chips.update((chips) => chips.slice(0, -1));
     }
   }
@@ -99,13 +105,15 @@ export class CompanyCodeShareDialogComponent {
     if (!pasted) return;
     event.preventDefault();
     const input = event.target as HTMLInputElement;
+    if (this.sending()) return;
     this.add(`${input.value} ${pasted}`);
-    input.value = '';
+    this.clear(input);
   }
 
   protected commit(input: HTMLInputElement): void {
+    if (this.sending()) return;
     this.add(input.value);
-    input.value = '';
+    this.clear(input);
   }
 
   protected remove(email: string): void {
@@ -122,6 +130,8 @@ export class CompanyCodeShareDialogComponent {
       this.attempt = { signature, key: crypto.randomUUID() };
     }
     this.sending.set(true);
+    // The request is already captured: nothing is edited until it settles.
+    this.form.controls.message.disable();
     this.errorMessage.set('');
     this.result.set(null);
     this.eventsService
@@ -131,13 +141,23 @@ export class CompanyCodeShareDialogComponent {
         next: (result) => this.sent(result),
         error: (error: HttpErrorResponse) => {
           this.errorMessage.set(ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES[error.status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
-          this.sending.set(false);
+          this.settled();
         },
       });
   }
 
   protected close(): void {
     this.dialogRef.close();
+  }
+
+  private clear(input: HTMLInputElement): void {
+    input.value = '';
+    this.typed.set('');
+  }
+
+  private settled(): void {
+    this.sending.set(false);
+    this.form.controls.message.enable();
   }
 
   private add(text: string): void {
@@ -159,7 +179,7 @@ export class CompanyCodeShareDialogComponent {
     });
     this.chips.set([]);
     this.form.reset();
-    this.sending.set(false);
+    this.settled();
     this.loadHistory();
   }
 
@@ -174,7 +194,10 @@ export class CompanyCodeShareDialogComponent {
           this.shares.set(list.shares);
           this.loadingHistory.set(false);
         },
-        error: () => this.loadingHistory.set(false),
+        error: (error: HttpErrorResponse) => {
+          this.unavailable.set(error.status === 404);
+          this.loadingHistory.set(false);
+        },
       });
   }
 }

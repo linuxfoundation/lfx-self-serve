@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_REGISTER_EMAIL_PATTERN } from '../constants/event-service-registration.constants';
+import { EVENT_REGISTER_EMAIL_MAX_LENGTH, EVENT_REGISTER_EMAIL_PATTERN } from '../constants/event-service-registration.constants';
 import { EVENT_COMPANY_CODE_MAX_AMOUNT, EVENT_COMPANY_CODE_MAX_CAPACITY } from '../constants/event-company-codes.constants';
 import type { CompanyCodeShareChip, EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
 import { formatAnnouncementDateLabel } from './date-time.utils';
@@ -29,22 +29,22 @@ export function companyCodeDiscountLabel(method: EventCompanyCodeMethod, value: 
   return `${currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value) : value} off`;
 }
 
-/** The addresses in typed or pasted text: split on commas, semicolons and whitespace, lowercased, without `Name <…>` wrappers. */
+/**
+ * The addresses in typed or pasted text: split on commas, semicolons and whitespace, lowercased. In a part written as
+ * `Name <address>`, the words without an `@` are the name. No backtracking pattern runs over the pasted text.
+ */
 export function parseShareEmails(text: string): string[] {
-  const bracketed = text.replace(/[^,;\n<>]*<([^<>]*)>/g, ' $1 ');
-  return [
-    ...new Set(
-      bracketed
-        .split(/[\s,;]+/)
-        .filter(Boolean)
-        .map((email) => email.toLowerCase())
-    ),
-  ];
+  const emails = text.split(/[,;\n\r]/).flatMap((part) => {
+    const words = part.replace(/[<>]/g, ' ').split(/\s+/).filter(Boolean);
+    const addresses = part.includes('<') ? words.filter((word) => word.includes('@')) : [];
+    return addresses.length > 0 ? addresses : words;
+  });
+  return [...new Set(emails.map((email) => email.toLowerCase()))];
 }
 
 /** Marks an address that will not be sent. With no known domain the service alone decides. The domain must match exactly. */
 export function toShareChip(email: string, domains: string[]): CompanyCodeShareChip {
-  if (!EVENT_REGISTER_EMAIL_PATTERN.test(email)) {
+  if (email.length > EVENT_REGISTER_EMAIL_MAX_LENGTH || !EVENT_REGISTER_EMAIL_PATTERN.test(email)) {
     return { email, problem: 'invalid' };
   }
   const domain = email.slice(email.lastIndexOf('@') + 1);

@@ -147,6 +147,16 @@ describe('OrgCompanyCodeCardComponent', () => {
     expect(events.getOrgCompanyCodeShares).toHaveBeenCalledOnce();
   });
 
+  it('keeps the history it showed when reading it again fails', async () => {
+    const { find, click, events, closed } = await render({ shares: of({ shares: [share('a@example.com')] }) });
+    events.getOrgCompanyCodeShares.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+
+    await click('org-company-code-share');
+    closed.next();
+
+    expect(find('org-company-code-history')!.textContent!.trim()).toBe('1 person');
+  });
+
   it('says when the code cannot be read, and reads it again on retry', async () => {
     const { find, click, events } = await render({ code: throwError(() => new HttpErrorResponse({ status: 503 })) });
 

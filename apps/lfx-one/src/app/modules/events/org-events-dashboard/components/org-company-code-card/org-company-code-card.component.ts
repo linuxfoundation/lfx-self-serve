@@ -209,7 +209,8 @@ export class OrgCompanyCodeCardComponent {
       )
       .subscribe(({ status, shares }) => {
         this.sharing.set(status);
-        this.shares.set(shares);
+        // A failed re-read keeps the history already shown.
+        if (shares || status === 'unavailable') this.shares.set(shares);
       });
   }
 }

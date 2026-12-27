@@ -64,7 +64,7 @@ describe('OrgCompanyCodesService domains and shares', () => {
   });
 
   it('reads the company domains, lowercase and once each', async () => {
-    proxyRequest.mockResolvedValue({ primary_domain: 'Acme.example', domain_aliases: ['acme-io.example', 'acme.example'] });
+    proxyRequest.mockResolvedValue({ primary_domain: 'www.Acme.example', domain_aliases: ['acme-io.example', 'acme.example'] });
     await expect(codes.domains({} as never, 'org-1')).resolves.toEqual(['acme.example', 'acme-io.example']);
   });
 

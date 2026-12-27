@@ -46,7 +46,18 @@ export class OrgCompanyCodesService {
     try {
       const org = await this.proxy.proxyRequest<MemberServiceB2bOrgResponse>(req, 'LFX_V2_SERVICE', `/b2b_orgs/${encodeURIComponent(orgUid)}`, 'GET');
       const domains = [org?.primary_domain, ...(org?.domain_aliases ?? [])];
-      return [...new Set(domains.map((domain) => domain?.trim().toLowerCase()).filter((domain): domain is string => !!domain))];
+      return [
+        ...new Set(
+          domains
+            .map((domain) =>
+              domain
+                ?.trim()
+                .toLowerCase()
+                .replace(/^www\./, '')
+            )
+            .filter((domain): domain is string => !!domain)
+        ),
+      ];
     } catch (error) {
       logger.warning(req, EVENT_COMPANY_CODES_OPERATION, 'The company domains could not be read', { org_uid: orgUid, err: error });
       return [];
