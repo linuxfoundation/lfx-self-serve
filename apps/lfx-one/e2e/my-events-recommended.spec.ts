@@ -64,8 +64,10 @@ for (const viewport of [
 
       // Rows keep the server's order; each action is named from the resolved mode.
       await expect(page.getByTestId('recommended-events-list').locator('li').first()).toContainText('Native Event 2027');
-      await expect(page.getByTestId('recommended-event-action-evt-native')).toContainText('Register in LFX');
-      await expect(page.getByTestId('recommended-event-action-evt-cvent')).toContainText('Register on Cvent');
+      await expect(page.getByTestId('recommended-event-action-evt-native').getByRole('button')).toHaveText('Register');
+      await expect(page.getByTestId('recommended-event-action-evt-cvent').getByRole('button', { name: 'Register (opens in a new tab)' })).toHaveText(
+        'Register'
+      );
       await expect(page.getByTestId('recommended-event-action-evt-other')).toContainText('View event');
 
       // Discover events opens the Foundation lens Events page, or the public events site when the persona cannot open that lens.
