@@ -68,6 +68,10 @@
       }
     </div>
 
+    @if (!row().hasLink) {
+      <p class="m-0 text-sm text-gray-600" data-testid="org-company-code-no-page">No register page for this event yet.</p>
+    }
+
     @if (canShare()) {
       <div class="mt-auto flex flex-wrap gap-3">
         @if (offersShare()) {
@@ -79,7 +83,7 @@
             data-testid="org-company-code-share"
             (onClick)="openShares()" />
         }
-        @if (row().hasLink) {
+        @if (row().hasLink && usesLeft() > 0) {
           <lfx-button
             label="Copy register link"
             size="small"
@@ -89,17 +93,15 @@
             [ariaLabel]="'Copy register link for ' + row().eventName"
             data-testid="org-company-code-copy"
             (onClick)="copyLink()" />
-          @if (usesLeft() > 0) {
-            <lfx-button
-              label="Register a colleague"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              [disabled]="!code()"
-              [ariaLabel]="'Register a colleague for ' + row().eventName"
-              data-testid="org-company-code-colleague"
-              (onClick)="registerColleague()" />
-          }
+          <lfx-button
+            label="Register a colleague"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="!code()"
+            [ariaLabel]="'Register a colleague for ' + row().eventName"
+            data-testid="org-company-code-colleague"
+            (onClick)="registerColleague()" />
         }
       </div>
     }

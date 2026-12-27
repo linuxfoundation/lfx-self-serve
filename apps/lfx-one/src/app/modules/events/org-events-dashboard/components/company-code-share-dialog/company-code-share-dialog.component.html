@@ -57,13 +57,33 @@
           (paste)="onPaste($event)"
           (blur)="commit(draft)" />
       </div>
-      <p id="company-code-share-hint" class="m-0 text-xs text-gray-600">
+      <p id="company-code-share-hint" class="m-0 break-words text-xs text-gray-600">
         @if (data.domains.length > 0) {
-          Only company addresses (&#64;{{ data.domains.join(', @') }}).
+          Only company addresses (&#64;{{ data.domains[0] }}{{ moreDomains > 0 ? ' and ' + moreDomains + ' more' : '' }}).
         } @else {
           Only company addresses.
         }
         Separate with commas or new lines.
+      </p>
+      @if (moreDomains > 0) {
+        <button
+          type="button"
+          class="self-start text-xs font-semibold text-blue-700 hover:text-blue-800"
+          [attr.aria-expanded]="showAllDomains()"
+          aria-controls="company-code-share-domains"
+          data-testid="company-code-share-domains-toggle"
+          (click)="toggleDomains()">
+          {{ showAllDomains() ? 'Show fewer' : 'Show all' }}
+        </button>
+      }
+      <p
+        id="company-code-share-domains"
+        class="m-0 max-h-32 overflow-y-auto break-words text-xs text-gray-600"
+        [class.hidden]="!showAllDomains()"
+        data-testid="company-code-share-domains">
+        @if (showAllDomains()) {
+          &#64;{{ data.domains.join(', @') }}
+        }
       </p>
       @for (line of refusedChips(); track line) {
         <p class="m-0 break-all text-xs text-red-700" role="alert">{{ line }}</p>

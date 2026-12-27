@@ -101,13 +101,32 @@ describe('OrgCompanyCodeCardComponent', () => {
     expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ canShare: false }) }));
   });
 
-  it('says "Used up" and hides Share and Register, keeping the link', async () => {
+  it('says "Used up" and hides Share, Copy register link and Register', async () => {
     const { find } = await render({ row: { ...ROW, used: 10 } });
 
     expect(find('org-company-code-uses')!.textContent!.trim()).toBe('Used up');
     expect(find('org-company-code-share')).toBeNull();
     expect(find('org-company-code-colleague')).toBeNull();
-    expect(find('org-company-code-copy')).not.toBeNull();
+    expect(find('org-company-code-copy')).toBeNull();
+  });
+
+  it('offers Share, Copy register link and Register a colleague on an active card', async () => {
+    const { find } = await render();
+
+    for (const testId of ['org-company-code-share', 'org-company-code-copy', 'org-company-code-colleague']) {
+      expect(find(testId)).not.toBeNull();
+    }
+  });
+
+  it('says an event without a register page has none, and offers no Share, Copy or Register', async () => {
+    const { find, dialog } = await render({ row: { ...ROW, hasLink: false }, shares: of({ shares: [share('a@example.com')] }) });
+
+    expect(find('org-company-code-no-page')!.textContent).toContain('No register page for this event yet.');
+    for (const testId of ['org-company-code-share', 'org-company-code-copy', 'org-company-code-colleague']) {
+      expect(find(testId)).toBeNull();
+    }
+    find('org-company-code-history')!.click();
+    expect(dialog.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ canShare: false }) }));
   });
 
   it('offers no sharing while the history route is not released', async () => {
