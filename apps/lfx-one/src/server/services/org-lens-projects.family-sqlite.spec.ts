@@ -69,6 +69,9 @@ const SCHEMA = `
     ACCOUNT_ID TEXT, PROJECT_SLUG TEXT, PARTICIPANT_ID TEXT, INVOLVEMENT_ROLE TEXT, PARTICIPANT_NAME TEXT,
     PARTICIPANT_AVATAR_URL TEXT, IS_INSIGHTS_SCOPE INTEGER, IS_CDP_TEAM_MEMBER INTEGER
   );
+  CREATE TABLE ORG_LENS_DEFAULT_WORKSPACE_PROJECTS (
+    ACCOUNT_ID TEXT, PROJECT_SLUG TEXT, PROJECT_NAME TEXT, ORG_PROJECT_RANK INTEGER, DEFAULT_WORKSPACE_RANK INTEGER
+  );
   CREATE TABLE ORG_MAINTAINER_ROLES (
     ACCOUNT_ID TEXT, INSIGHTS_PROJECT_SLUG TEXT, MEMBER_ID TEXT, MAINTAINER_NAME TEXT, ROLE_START_DATE TEXT, ROLE_END_DATE TEXT
   );
@@ -233,60 +236,27 @@ describe('Projects family roll-up reads run against SQLite (lfx-self-serve#5396)
   });
 });
 
-describe('Default workspace projects run against SQLite (lfx-self-serve-ops#2615)', () => {
-  const TOP_50 = PROJECTS.filter((project) => project.account === ACME && project.rank <= 50).map((project) => project.slug);
-
-  function addPerson(slug: string, role: PersonFixture['role'], { insights = true, team = false }: { insights?: boolean; team?: boolean } = {}): void {
+describe('Default workspace projects read from the dbt model (lfx-self-serve-ops#2615)', () => {
+  function addDefaultProject(accountId: string, slug: string, rank: number): void {
     database
-      .prepare('INSERT INTO ORG_LENS_PROJECT_PEOPLE VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(ACME, slug, `${slug}-${role}`, role, 'Person', null, Number(insights), Number(team));
-  }
-
-  function addProject(slug: string, rank: number): void {
-    database
-      .prepare('INSERT INTO ORG_LENS_PROJECTS (ACCOUNT_ID, PROJECT_SLUG, PROJECT_NAME, ORG_PROJECT_RANK) VALUES (?, ?, ?, ?)')
-      .run(ACME, slug, `Project ${slug}`, rank);
+      .prepare(
+        'INSERT INTO ORG_LENS_DEFAULT_WORKSPACE_PROJECTS (ACCOUNT_ID, PROJECT_SLUG, PROJECT_NAME, ORG_PROJECT_RANK, DEFAULT_WORKSPACE_RANK) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(accountId, slug, `Project ${slug}`, rank + 50, rank);
   }
 
   const defaultSlugs = async (accountId: string): Promise<string[]> => (await service.getEmployeeViewWorkspaces(accountId)).workspaces[0]!.projectSlugs;
 
-  it('adds a project below the top 50 that has a contributor, after the top 50', async () => {
-    addPerson('acme-52', 'contributor');
+  it('returns the account rows in default_workspace_rank order', async () => {
+    addDefaultProject(ACME, 'second', 2);
+    addDefaultProject(ACME, 'first', 1);
 
-    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, 'acme-52']);
+    expect(await defaultSlugs(ACME)).toEqual(['first', 'second']);
   });
 
-  it.each([
-    ['only participants', () => addPerson('acme-52', 'participant')],
-    ['only maintainers', () => addPerson('acme-52', 'maintainer')],
-    ['only team member contributors', () => addPerson('acme-52', 'contributor', { team: true })],
-    ['only contributors outside the Insights organization', () => addPerson('acme-52', 'contributor', { insights: false })],
-  ])('leaves out a project below the top 50 with %s', async (_case, arrange) => {
-    arrange();
+  it("does not return another account's rows", async () => {
+    addDefaultProject(LABS, 'labs-only', 1);
 
-    expect(await defaultSlugs(ACME)).toEqual(TOP_50);
-  });
-
-  it("does not add a project for another company's contributor", async () => {
-    addProject('labs-only', 60);
-
-    expect(await defaultSlugs(ACME)).toEqual(TOP_50);
-  });
-
-  it('counts contributors of all related organizations for a company without an Insights organization', async () => {
-    database.exec('UPDATE ORG_LENS_ACCOUNT_CONTEXT SET HAS_INSIGHTS_ORG = 0');
-    addPerson('acme-52', 'contributor', { insights: false });
-
-    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, 'acme-52']);
-  });
-
-  it('stops at 200 projects, keeping the top 50 and then the best-ranked contributor projects', async () => {
-    const extra = Array.from({ length: 160 }, (_, index) => `extra-${String(index).padStart(3, '0')}`);
-    extra.forEach((slug, index) => {
-      addProject(slug, 100 + index);
-      addPerson(slug, 'contributor');
-    });
-
-    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, ...extra.slice(0, 150)]);
+    expect(await defaultSlugs(ACME)).toEqual([]);
   });
 });

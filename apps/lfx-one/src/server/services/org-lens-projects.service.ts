@@ -10,7 +10,6 @@ import {
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
   ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
   HEALTH_SCORE_LABELS,
-  ORG_PROJECTS_DEFAULT_WORKSPACE_MAX_PROJECTS,
   ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE,
   ORG_PROJECTS_SEARCH_MAX_RESULTS,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
@@ -55,13 +54,7 @@ import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { latestOrgLensProjectsTimestamp, mapOrgLensProjectFoundation, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
-import {
-  groupAccountsByOrgScope,
-  orgLensAccountSetSignature,
-  orgScopeFlagPredicate,
-  readOrgLensFamilyOrgScopes,
-  resolveOrgScope,
-} from '../helpers/org-scope.helper';
+import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
@@ -1092,33 +1085,19 @@ export class OrgLensProjectsService {
   }
 
   /**
-   * The projects a default workspace starts with, by rank: the company's top projects, plus every project it has a
-   * contributor on (lfx-self-serve-ops#2615). The rank follows participants, so a project few employees write a lot of
-   * code for can sit far below the top. Contributors are counted as the page counts them by default.
+   * The projects a default workspace starts with, in display order (lfx-self-serve-ops#2615): the company's top
+   * projects by rank plus projects it has a contributor on, counted as the page counts them by default and capped.
+   * lf-dbt builds that list in platinum_lfx_one_org_lens_default_workspace_projects.
    */
   private async fetchDefaultProjectSlugs(accountId: string): Promise<string[]> {
-    const scope = await resolveOrgScope(this.snowflakeService, accountId, DEFAULT_ORG_SCOPE);
-    const { value } = await readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_lens_default_project_slugs', async (teamMembers) => {
-      const sql = `
-        SELECT PROJECT_SLUG
-        FROM ${this.projectsTable()}
-        WHERE ACCOUNT_ID = ?
-        QUALIFY ROW_NUMBER() OVER (ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
-          OR PROJECT_SLUG IN (
-            SELECT PROJECT_SLUG
-            FROM ${this.projectPeopleTable()}
-            WHERE ACCOUNT_ID = ?
-              AND INVOLVEMENT_ROLE = 'contributor'
-              ${orgScopeFlagPredicate(scope, 'IS_INSIGHTS_SCOPE')}
-              ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
-          )
-        ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
-        LIMIT ${ORG_PROJECTS_DEFAULT_WORKSPACE_MAX_PROJECTS}
-      `;
-      const result = await this.snowflakeService.execute<{ PROJECT_SLUG: string }>(sql, [accountId, accountId], orgTeamMembersQueryOptions(teamMembers));
-      return result.rows.map((row) => row.PROJECT_SLUG);
-    });
-    return value;
+    const sql = `
+      SELECT PROJECT_SLUG
+      FROM ${this.defaultWorkspaceProjectsTable()}
+      WHERE ACCOUNT_ID = ?
+      ORDER BY DEFAULT_WORKSPACE_RANK ASC
+    `;
+    const result = await this.snowflakeService.execute<{ PROJECT_SLUG: string }>(sql, [accountId]);
+    return result.rows.map((row) => row.PROJECT_SLUG);
   }
 
   private mapMemberServiceWorkspace(response: unknown, fallbackName: string, fallbackId?: string): Omit<OrgProjectsWorkspace, 'projectSlugs'> {
@@ -1277,6 +1256,10 @@ export class OrgLensProjectsService {
 
   private projectPeopleTable(): string {
     return `${this.lfxOnePlatinumSchema()}.ORG_LENS_PROJECT_PEOPLE`;
+  }
+
+  private defaultWorkspaceProjectsTable(): string {
+    return `${this.lfxOnePlatinumSchema()}.ORG_LENS_DEFAULT_WORKSPACE_PROJECTS`;
   }
 
   private maintainerRolesTable(): string {
