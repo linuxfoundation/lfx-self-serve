@@ -7,7 +7,7 @@ import {
   MKTG_OS_EMBED_DENIAL_REASONS,
   MKTG_OS_EMBED_DENIAL_SCREENS,
   MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
-  MKTG_OS_EMBED_TICKET_RATE_LIMIT_MAX,
+  MKTG_OS_EMBED_RATE_LIMIT_MAX,
   MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS,
 } from '../constants/mktg-os-embed.constants';
 import type { MktgOsEmbedAccessResponse } from '../interfaces/mktg-os-embed.interface';
@@ -43,7 +43,7 @@ import {
 describe('ticket-request throttle constant (L-a / L-c / H9)', () => {
   it('spaces browser ticket requests by 3,000 ms, matching the 20/min server ticket budget', () => {
     expect(MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS).toBe(3_000);
-    expect(MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS / MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS).toBe(MKTG_OS_EMBED_TICKET_RATE_LIMIT_MAX);
+    expect(MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS / MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS).toBe(MKTG_OS_EMBED_RATE_LIMIT_MAX);
   });
 });
 

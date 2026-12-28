@@ -7,7 +7,7 @@ import { PLATFORM_ID, signal, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Route, Router, Routes, UrlSegment } from '@angular/router';
 import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '@app/shared/providers/runtime-config.provider';
-import { MKTG_OS_EMBED_ACCESS_REFRESH_PARAM, MKTG_OS_EMBED_ACCESS_REQUEST_TIMEOUT_MS, MKTG_OS_EMBED_ROUTE_DATA_KEY } from '@lfx-one/shared/constants';
+import { MKTG_OS_EMBED_ACCESS_REQUEST_TIMEOUT_MS, MKTG_OS_EMBED_ROUTE_DATA_KEY } from '@lfx-one/shared/constants';
 import type { MktgOsEmbedAccessResponse } from '@lfx-one/shared/interfaces';
 import { mktgOsEmbedEnabledGuard } from '@shared/guards/mktg-os-embed-enabled.guard';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -38,7 +38,7 @@ describe('MktgOsEmbedAccessService', () => {
 
   /** Boot the service with `instances` as the deployment's runtime config. */
   function boot(instances: Record<string, string> = { aaif: ORIGIN }): MktgOsEmbedAccessService {
-    TestBed.inject(TransferState).set(RUNTIME_CONFIG_KEY, { ...DEFAULT_RUNTIME_CONFIG, mktgOsEmbedInstances: instances });
+    TestBed.inject(TransferState).set(RUNTIME_CONFIG_KEY, { ...DEFAULT_RUNTIME_CONFIG, mktgOsEmbedConfigured: Object.keys(instances).length > 0 });
     const service = TestBed.inject(MktgOsEmbedAccessService);
     TestBed.tick();
     return service;
@@ -237,14 +237,13 @@ describe('MktgOsEmbedAccessService', () => {
     http.expectNone(ACCESS_URL);
   });
 
-  it('asks the server to skip its kept answer on a live `refresh`, without sharing a plain request in flight', () => {
+  it('starts a fresh check after refusal without sharing a plain request in flight', () => {
     menuContext.set({ slug: 'aaif-labs' });
     const service = boot();
     const plain = http.expectOne((req) => req.url === ACCESS_URL);
-    expect(plain.request.params.has(MKTG_OS_EMBED_ACCESS_REFRESH_PARAM)).toBe(false);
 
     service.refresh('aaif-labs', true).subscribe();
-    const live = http.expectOne((req) => req.url === ACCESS_URL && req.params.get(MKTG_OS_EMBED_ACCESS_REFRESH_PARAM) === '1');
+    const live = http.expectOne((req) => req.url === ACCESS_URL);
     expect(live.request.params.get('project')).toBe('aaif-labs');
 
     plain.flush(SUB_PROJECT_ANSWER);

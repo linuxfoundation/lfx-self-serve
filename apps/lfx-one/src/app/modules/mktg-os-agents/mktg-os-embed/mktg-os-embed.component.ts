@@ -492,9 +492,8 @@ export class MktgOsEmbedComponent {
   }
 
   /**
-   * LFX One refused the frame a ticket. Its 403 never says why, so ask `/access` again (the refusal
-   * already dropped the answer the server kept) and draw the screen its answer calls for; nothing
-   * when the answer moves the page to another instance or the built-in kit.
+   * A 403 gives no reason. Check membership again and let the new answer determine whether
+   * to show a refusal, change instances or return to the built-in kit.
    */
   private onTicketRefused(slug: string, origin: string, failure: MktgOsEmbedTicketFailure): void {
     this.embedAccess

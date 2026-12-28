@@ -75,7 +75,7 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
-  private readonly embedConfigured = Object.keys(getRuntimeConfig(inject(TransferState)).mktgOsEmbedInstances ?? {}).length > 0;
+  private readonly embedConfigured = getRuntimeConfig(inject(TransferState)).mktgOsEmbedConfigured === true;
   private readonly mktgOsEmbedNav = this.embedConfigured ? inject(MktgOsEmbedNavService) : null;
   private readonly mktgOsEmbedAccess = this.embedConfigured ? inject(MktgOsEmbedAccessService) : null;
   private readonly analyticsService = inject(AnalyticsService);

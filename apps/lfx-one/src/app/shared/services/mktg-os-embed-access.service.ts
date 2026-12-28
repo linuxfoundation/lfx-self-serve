@@ -8,7 +8,6 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, NavigationStart, Router } from '@angular/router';
 import {
   MKTG_OS_AGENTS_ENABLED_FLAG,
-  MKTG_OS_EMBED_ACCESS_REFRESH_PARAM,
   MKTG_OS_EMBED_ACCESS_REQUEST_TIMEOUT_MS,
   MKTG_OS_EMBED_NO_INSTANCE_ACCESS,
   MKTG_OS_EMBED_ROUTE_DATA_KEY,
@@ -54,7 +53,7 @@ export class MktgOsEmbedAccessService {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly isEnabled = inject(FeatureFlagService).getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
-  private readonly hasInstances = Object.keys(getRuntimeConfig(inject(TransferState)).mktgOsEmbedInstances ?? {}).length > 0;
+  private readonly hasInstances = getRuntimeConfig(inject(TransferState)).mktgOsEmbedConfigured === true;
   private readonly baseUrl = '/api/mktg-os-embed';
 
   /** The server's answer per project slug (lower-cased). Only answers are kept, never a failure. */
@@ -117,8 +116,8 @@ export class MktgOsEmbedAccessService {
 
   /**
    * Ask the server again for a project even when it has answered, keeping that answer until the new
-   * one lands. `live` makes the server skip the membership it kept for a minute and ask the instance
-   * (`?refresh=1`), for when the frame was just refused a session.
+   * one lands. After a refused session, `live` starts a fresh check even if an ordinary request
+   * is still in flight. The server checks membership on every request.
    */
   public refresh(projectSlug: string, live = false): Observable<MktgOsEmbedAccessResponse | null> {
     return this.load(projectSlug, live);
@@ -181,7 +180,7 @@ export class MktgOsEmbedAccessService {
       return pending;
     }
 
-    const params: Record<string, string> = live ? { project: projectSlug, [MKTG_OS_EMBED_ACCESS_REFRESH_PARAM]: '1' } : { project: projectSlug };
+    const params = { project: projectSlug };
     const request = this.http.get<MktgOsEmbedAccessResponse>(`${this.baseUrl}/access`, { params }).pipe(
       // The guard holds a navigation on this, so a server that does not answer in time is a failure.
       timeout(MKTG_OS_EMBED_ACCESS_REQUEST_TIMEOUT_MS),

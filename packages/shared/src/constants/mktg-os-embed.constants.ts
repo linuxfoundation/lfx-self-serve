@@ -175,18 +175,17 @@ export const MKTG_OS_EMBED_ACCESS_REQUEST_TIMEOUT_MS = 6_000;
 
 /**
  * The shortest wait between two `ticket-request` messages the browser honours from the same frame
- * (3,000 ms = at most 20/min, matching `MKTG_OS_EMBED_TICKET_RATE_LIMIT_MAX`). Only one `/ticket`
+ * (3,000 ms = at most 20/min, matching `MKTG_OS_EMBED_RATE_LIMIT_MAX`). Only one `/ticket`
  * call runs at a time; a request arriving inside this interval is held in one pending slot and
- * served when the interval ends, so transient retries succeed without letting a looping frame
- * exhaust the per-minute `/ticket` budget.
+ * served when the interval ends. Multiple tabs share the server ticket budget.
  */
 export const MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS = 3_000;
 
 /** The window the per-person limits on `/api/mktg-os-embed` count in. */
 export const MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS = 60_000;
 
-/** Live access checks and sign-in ticket requests share this per-user, per-pod limit. */
-export const MKTG_OS_EMBED_TICKET_RATE_LIMIT_MAX = 20;
+/** Each endpoint has its own per-user, per-pod budget. */
+export const MKTG_OS_EMBED_RATE_LIMIT_MAX = 20;
 
 /** The answer for a project no instance serves, given without asking when there is nothing to ask. */
 export const MKTG_OS_EMBED_NO_INSTANCE_ACCESS = {
@@ -195,9 +194,6 @@ export const MKTG_OS_EMBED_NO_INSTANCE_ACCESS = {
   org: null,
   origin: null,
 } as const;
-
-/** Marks a request after a refused session. The server checks membership live for every request. */
-export const MKTG_OS_EMBED_ACCESS_REFRESH_PARAM = 'refresh';
 
 /**
  * Why an instance refused the session LFX One's ticket asked for, as the frame reports it in its

@@ -6,7 +6,7 @@ import { REQUEST } from '@angular/core';
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
 import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthContext, RuntimeConfig, ServerRequestContext, User } from '@lfx-one/shared/interfaces';
-import { parseMktgOsEmbedInstances } from '@lfx-one/shared/utils/mktg-os-embed.utils';
+import { parseMktgOsEmbedInstances } from '@lfx-one/shared/utils';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import express, { NextFunction, Request, Response } from 'express';
 import { attemptSilentLogin, auth, ConfigParams } from 'express-openid-connect';
@@ -577,7 +577,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
   const flags = await resolveSsrFlags(req, auth.authenticated ? auth.user : null);
 
   const runtimeConfig: RuntimeConfig = {
-    mktgOsEmbedInstances,
+    mktgOsEmbedConfigured,
     launchDarklyClientId: process.env['LD_CLIENT_ID'] || '',
     dataDogRumClientId: process.env['DD_RUM_CLIENT_ID'] || '',
     dataDogRumApplicationId: process.env['DD_RUM_APPLICATION_ID'] || '',
