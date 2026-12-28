@@ -60,6 +60,12 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   resolveRsvpFreshnessOccurrenceId: (meeting: { start_time?: string }) => String(Date.parse(meeting.start_time ?? '')),
   // The real unit-normalising comparison: a registrant row and the client can hold the same occurrence in seconds vs milliseconds.
   isSameOccurrenceId: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).isSameOccurrenceId,
+  occurrenceIdToMs: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).occurrenceIdToMs,
+  occurrenceIdToSeconds: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).occurrenceIdToSeconds,
+  // The real per-date guest rule, so the date's list and total are checked against what guest messages use (#7449).
+  isMeetingMessageGuestOfOccurrence: (
+    await vi.importActual<typeof import('@lfx-one/shared/utils/meeting-message.utils')>('@lfx-one/shared/utils/meeting-message.utils')
+  ).isMeetingMessageGuestOfOccurrence,
   // The real host projection, so the past host read's output is what the controller sends (#6979).
   toPastMeetingHosts: (await vi.importActual<typeof import('@lfx-one/shared/utils/past-meeting.utils')>('@lfx-one/shared/utils/past-meeting.utils'))
     .toPastMeetingHosts,
@@ -1240,6 +1246,49 @@ describe('MeetingService.getMeetingRegistrants', () => {
 
     await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('rsvp fetch down');
   });
+
+  // A guest invited to one date only belongs to that date's list, not to every date of the series (#7449).
+  describe.each([false, true])('scoped to a date, with includeRsvp %s', (includeRsvp) => {
+    const FIRST_DATE = '4070944800';
+    const SECOND_DATE = '4071031200';
+
+    const uidsFor = async (occurrenceId?: string) =>
+      (await service.getMeetingRegistrants(req, 'meeting-1', includeRsvp, occurrenceId)).map((registrant) => registrant.uid);
+
+    beforeEach(() => {
+      const scopedRecord = (id: string, scope: Record<string, string>) => {
+        const record = registrantRecord(id);
+        return { ...record, data: { ...record.data, ...scope } };
+      };
+      proxyRequest.mockImplementation(async (_req, _service, _path, _method, params) => ({
+        resources:
+          params?.type === 'v1_meeting_registrant'
+            ? [
+                registrantRecord('all-dates'),
+                scopedRecord('first-only', { occurrence: FIRST_DATE }),
+                scopedRecord('second-only', { occurrence_id: `${SECOND_DATE}000` }),
+              ]
+            : [],
+      }));
+    });
+
+    it('lists a single-date guest on their date only, and all-dates guests on every date', async () => {
+      await expect(uidsFor(FIRST_DATE)).resolves.toEqual(['all-dates', 'first-only']);
+      await expect(uidsFor(SECOND_DATE)).resolves.toEqual(['all-dates', 'second-only']);
+    });
+
+    it('matches a date in seconds with the same date in milliseconds', async () => {
+      await expect(uidsFor(`${FIRST_DATE}000`)).resolves.toEqual(['all-dates', 'first-only']);
+    });
+
+    it('lists only all-dates guests for an id that cannot be parsed', async () => {
+      await expect(uidsFor('not-a-date')).resolves.toEqual(['all-dates']);
+    });
+
+    it('returns every guest when no date is asked for', async () => {
+      await expect(uidsFor()).resolves.toEqual(['all-dates', 'first-only', 'second-only']);
+    });
+  });
 });
 
 describe('MeetingService.getRawMeetingRsvps', () => {
@@ -1761,6 +1810,95 @@ describe('MeetingService.getMeetingRegistrantCount', () => {
       undefined,
       { bearerToken: 'm2m-token' }
     );
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+
+  describe('for one date (#7449)', () => {
+    const DATE = '4070944800';
+    const REGISTRANT_QUERY = { type: 'v1_meeting_registrant', parent: 'meeting:meeting-1' };
+    const DATE_SCOPED_QUERY = { ...REGISTRANT_QUERY, date_field: 'occurrence', date_from: '1000-01-01' };
+    const THIS_DATE_QUERY = { ...REGISTRANT_QUERY, filters_or: [`occurrence:${DATE}`, `occurrence:${DATE}000`] };
+
+    type CountAnswer = number | Error;
+
+    // Answers each of the three counts on its own, so a test can fail one of them.
+    const answerCounts = (total: CountAnswer, dateScoped: CountAnswer, thisDate: CountAnswer): void => {
+      proxyRequest.mockImplementation(async (_req, _service, _path, _method, params) => {
+        let answer = total;
+        if (params.date_field) answer = dateScoped;
+        if (params.filters_or) answer = thisDate;
+        if (answer instanceof Error) throw answer;
+        return { count: answer, has_more: false };
+      });
+    };
+    const unsatisfiableFilter = () =>
+      Object.assign(new Error('Bad Request'), {
+        statusCode: 400,
+        errorBody: { message: 'filter field "occurrence" is not carried by any indexed v1_meeting_registrant document' },
+      });
+    const countFor = (occurrenceId: string) => new MeetingService().getMeetingRegistrantCount(req, 'meeting-1', 'm2m-token', occurrenceId);
+
+    it.each([DATE, `${DATE}000`])('drops other dates from the total with three counts and no row read, for %s', async (occurrenceId) => {
+      answerCounts(12, 5, 2);
+
+      await expect(countFor(occurrenceId)).resolves.toBe(9);
+
+      expect(proxyRequest.mock.calls.map((call) => call[2])).toEqual(Array(3).fill('/query/resources/count'));
+      expect(proxyRequest.mock.calls.map((call) => call[4])).toEqual([REGISTRANT_QUERY, DATE_SCOPED_QUERY, THIS_DATE_QUERY]);
+      expect(proxyRequest.mock.calls.every((call) => call[7]?.bearerToken === 'm2m-token')).toBe(true);
+    });
+
+    it('counts only all-dates guests for an id that cannot be parsed, without a query for it', async () => {
+      answerCounts(12, 5, 2);
+
+      await expect(countFor('not-a-date')).resolves.toBe(7);
+      expect(proxyRequest.mock.calls.map((call) => call[4])).toEqual([REGISTRANT_QUERY, DATE_SCOPED_QUERY]);
+    });
+
+    it('counts everyone when no indexed guest has an occurrence', async () => {
+      answerCounts(12, unsatisfiableFilter(), unsatisfiableFilter());
+
+      await expect(countFor(DATE)).resolves.toBe(12);
+    });
+
+    it.each<[string, [CountAnswer, CountAnswer, CountAnswer]]>([
+      ['total', [new Error('query service down'), 5, 2]],
+      ['date-scoped', [12, new Error('query service down'), 2]],
+      ['this-date', [12, 5, new Error('query service down')]],
+    ])('rejects instead of returning a wrong total when the %s count fails', async (_name, answers) => {
+      answerCounts(...answers);
+
+      await expect(countFor(DATE)).rejects.toThrow('query service down');
+    });
+
+    it('does not hide an unsatisfiable-filter answer to the unfiltered total', async () => {
+      answerCounts(unsatisfiableFilter(), 5, 2);
+
+      await expect(countFor(DATE)).rejects.toThrow('Bad Request');
+    });
+
+    it.each([DATE, '4071031200', '4071117600', 'not-a-date'])('equals the length of the guest list for %s', async (occurrenceId) => {
+      const rows = [
+        { uid: 'all-1' },
+        { uid: 'all-2' },
+        { uid: 'date-seconds', occurrence: DATE },
+        { uid: 'date-ms', occurrence: `${DATE}000` },
+        { uid: 'next-date', occurrence: '4071031200' },
+      ];
+      proxyRequest.mockImplementation(async (_req, _service, path, _method, params) => {
+        if (path === '/query/resources') return { resources: rows.map((data) => ({ id: `v1_meeting_registrant:${data.uid}`, data })) };
+        // How the query service evaluates the two occurrence filters.
+        const counted = rows.filter(({ occurrence }) => {
+          if (params.date_field) return !!occurrence && occurrence >= `${params.date_from}T00:00:00Z`;
+          return !params.filters_or || params.filters_or.includes(`occurrence:${occurrence}`);
+        });
+        return { count: counted.length, has_more: false };
+      });
+
+      const list = await new MeetingService().getMeetingRegistrants(req, 'meeting-1', false, occurrenceId);
+
+      await expect(countFor(occurrenceId)).resolves.toBe(list.length);
+    });
   });
 });
 

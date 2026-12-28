@@ -146,9 +146,22 @@ export class PublicMeetingController {
       // Only the join page opts into hosts, own RSVPs and timeline, and the meetings-list drawer into the hosts alone.
       // Other callers retain the pre-existing non-organizer invitee count without waiting for opt-in reads.
       const include = getPublicMeetingInclude(getStringQueryParam(req, 'include'));
+      // The date the viewer is on, so the invited total counts that date's guests (#7449). Empty reads as absent.
+      const occurrenceId = getStringQueryParam(req, 'occurrence_id') || undefined;
       const fullAccess = (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) || meeting.invited || !!meeting.organizer;
       const enrichment = fullAccess
-        ? resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, invitedResolution.registrants, include, !!meeting.invited)
+        ? resolveFullAccessExtras(
+            req,
+            this.meetingService,
+            meeting,
+            id,
+            m2mToken,
+            originalToken,
+            invitedResolution.registrants,
+            include,
+            !!meeting.invited,
+            occurrenceId
+          )
         : Promise.resolve({} as Partial<Meeting>);
 
       // Resolves the foundation project server-side (LFXV2-3266) so anonymous visitors get
@@ -250,7 +263,18 @@ export class PublicMeetingController {
           meeting.invited = true;
           Object.assign(
             meeting,
-            await resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, fallbackRegistrants, include, rosterInvited)
+            await resolveFullAccessExtras(
+              req,
+              this.meetingService,
+              meeting,
+              id,
+              m2mToken,
+              originalToken,
+              fallbackRegistrants,
+              include,
+              rosterInvited,
+              occurrenceId
+            )
           );
           res.json({
             meeting,

@@ -709,8 +709,30 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
 
     await controller.getMeetingById(req, res, next);
 
-    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', undefined);
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+  });
+
+  it("counts the requested date's guests when occurrence_id is sent (#7449)", async () => {
+    const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: '4070944800' };
+
+    await controller.getMeetingById(req, res, next);
+
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', '4070944800');
+    expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+  });
+
+  it.each([
+    ['an empty value', ''],
+    ['an array', ['4070944800', '4071031200']],
+  ])('counts the whole series when occurrence_id is %s', async (_name, occurrenceId) => {
+    const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: occurrenceId };
+
+    await controller.getMeetingById(req, res, next);
+
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', undefined);
   });
 
   it('preserves the default response for organizers without querying the count', async () => {
@@ -740,6 +762,7 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
     meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValue([{ uid: 'reg-self' }]);
     const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: '4070944800' };
 
     await controller.getMeetingById(req, res, next);
 
@@ -747,6 +770,7 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     const { meeting } = res.json.mock.calls[0][0];
     expect(meeting.invited).toBe(true);
     expect(meeting.registrant_count).toBe(12);
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', '4070944800');
   });
 
   it('marks an alias-row invitee invited through the verified-email fallback', async () => {

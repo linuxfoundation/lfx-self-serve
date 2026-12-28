@@ -4,6 +4,15 @@
 import { CreateMeetingRegistrantRequest, UpdateMeetingRegistrantRequest } from '@lfx-one/shared/interfaces';
 
 /**
+ * Query-service parameters selecting the registrants invited to one date only, whichever date it is.
+ *
+ * Series-wide rows carry no `occurrence` in the index, and the query service has no "field exists" filter.
+ * A date range on the field stands in for one: upstream compares strings, so every Unix timestamp starting
+ * with 1 sorts after `1000-01-01T00:00:00Z`, and a missing or empty value never matches.
+ */
+export const DATE_SCOPED_REGISTRANT_QUERY = { date_field: 'occurrence', date_from: '1000-01-01' } as const;
+
+/**
  * Registrant fields the outbound mapper never forwards, whatever their value is.
  *
  * Only `meeting_id` today: the meeting is addressed by the path, so ITX has no field to put it in.
