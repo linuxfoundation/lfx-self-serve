@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-22
+last_updated: 2026-12-28
 intercom_collection: Meetings
 ---
 
@@ -87,6 +87,8 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 ## Review the guest list
 
 In the meeting's details, organizers of an upcoming meeting, and guests who can see its guest list, see a summary of RSVPs, such as "6 of 10 attending · 60%", and the invited people's pictures. When the meeting doesn't collect RSVPs, the summary shows the invited total instead, and keeps showing it after you open **Guests**; select it to open the tab. The **Guests** tab loads the full list the first time you open it. Until then, the summary shows the invited total, or **View guests** if the total can't be loaded; select it to open the tab. The invited total updates within a moment after guests are added or removed. Switching between tabs keeps the list and its filters for the same date.
+
+For a recurring meeting, the guest list for a date shows the guests invited to all occurrences, plus anyone invited to that date only. Someone invited to a single date doesn't appear on the other dates.
 
 In the **Guests** tab:
 
