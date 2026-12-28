@@ -193,6 +193,7 @@ interface RegistrationHistoryRow {
   EVENT_REGISTRATION_TYPE: string | null;
   REGISTRATIONS: number | null;
   PRIOR_YEAR: number | null;
+  IS_NEW_EVENT: boolean | null;
 }
 
 interface SnapshotWeekRow {
@@ -229,6 +230,7 @@ interface ForecastCurveRow {
   FORECAST_LOW: number | null;
   FORECAST_HIGH: number | null;
   PRIOR_YEAR: number | null;
+  IS_NEW_EVENT: boolean | null;
 }
 
 /** Per-period columns (`IS_IN_PERIOD_<SUFFIX>`, `SCOPE_*_<SUFFIX>`) are read by name off the suffix map. */
@@ -441,7 +443,8 @@ export class HealthMetricsEventsService {
         cumulative_avg_predicted_registrations AS forecast_avg,
         cumulative_low_predicted_registrations AS forecast_low,
         cumulative_high_predicted_registrations AS forecast_high,
-        prior_event_cumulative_registrations AS prior_year
+        prior_event_cumulative_registrations AS prior_year,
+        is_new_event
       FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
       WHERE foundation_slug = ?
         AND is_all_projects = TRUE
@@ -458,7 +461,7 @@ export class HealthMetricsEventsService {
 
     if (result.rows.length === 0) return HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED;
 
-    return { eventId: query.eventId, formats: groupCurveRows(result.rows) };
+    return { eventId: query.eventId, formats: groupCurveRows(result.rows), isNewEvent: everyRowNew(result.rows) };
   }
 
   /**
@@ -472,7 +475,8 @@ export class HealthMetricsEventsService {
         h.days_to_event,
         NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type,
         MAX(h.cumulative_avg_predicted_registrations) AS registrations,
-        MAX(h.prior_event_cumulative_registrations) AS prior_year
+        MAX(h.prior_event_cumulative_registrations) AS prior_year,
+        BOOLAND_AGG(h.is_new_event) AS is_new_event
       FROM ${REGISTRATION_HISTORY_VIEW} h
       WHERE h.event_id = ?
         AND h.days_to_event BETWEEN ? AND 0
@@ -501,7 +505,7 @@ export class HealthMetricsEventsService {
 
     if (result.rows.length === 0) return HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED;
 
-    return { eventId: query.eventId, formats: groupHistoryRows(result.rows) };
+    return { eventId: query.eventId, formats: groupHistoryRows(result.rows), isNewEvent: everyRowNew(result.rows) };
   }
 
   /**
@@ -1787,6 +1791,11 @@ function groupCurveRows(rows: ForecastCurveRow[]): HealthMetricsEventsForecastCu
   const series = [...byFormat.values()];
   series.forEach(joinForecastToToday);
   return series;
+}
+
+/** An event is a first edition only when every format is, as the headline's `BOOLAND_AGG` reads it. */
+function everyRowNew(rows: { IS_NEW_EVENT: boolean | null }[]): boolean {
+  return rows.length > 0 && rows.every((row) => row.IS_NEW_EVENT === true);
 }
 
 /** A closed event has no forecast, so every day is measured. */

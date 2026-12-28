@@ -30,6 +30,7 @@ const EVENT: HealthMetricsOverviewEvent = {
   acceptedTalks: 0,
   totalProposals: 185,
   cfpStatus: 'Review Complete',
+  registrationRevenueUsd: null,
   ranges: [],
 };
 const HEADLINE = {
@@ -48,7 +49,7 @@ const HEADLINE = {
   city: null,
   isVirtual: false,
 };
-const CURVE = { eventId: 'e1', formats: [{ format: 'In Person', points: [] }] };
+const CURVE = { eventId: 'e1', formats: [{ format: 'In Person', points: [] }], isNewEvent: false };
 
 describe('OverviewEventDialogComponent', () => {
   // Every fixture event starts after this date, so each reads as upcoming unless a test moves the clock.

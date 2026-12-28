@@ -182,8 +182,8 @@ describe('buildHealthMetricsEventsForecastView', () => {
     const { metrics } = buildHealthMetricsEventsForecastView(event({ isNewEvent: true, goal: 0, forecastAvg: null, daysLeft: null }));
 
     expect(metrics.map((item) => item.value)).toEqual(['250', '—', '—', '—']);
-    expect(metrics[0].description).toBe('Same point last year: —');
-    expect(metrics[2].description).toBeUndefined();
+    expect(metrics[0].description).toBe('Same point last year: — · First edition');
+    expect(metrics[2].description).toBe('No forecast yet');
   });
 
   it('writes a shortfall as a note, with the gap in bold and the days left', () => {

@@ -488,6 +488,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       acceptedTalks: 0,
       totalProposals: 185,
       cfpStatus: 'Review Complete',
+      registrationRevenueUsd: null,
       ranges: [],
       ...overrides,
     };
@@ -1305,6 +1306,7 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     acceptedTalks: null,
     totalProposals: null,
     cfpStatus: null,
+    registrationRevenueUsd: null,
     ranges: [],
   };
   const headline = {
@@ -1500,6 +1502,26 @@ describe('buildHealthMetricsOverviewTrendView', () => {
       ['—', null],
     ]);
   });
+
+  it('names This year, Last year and the prediction in the legend while all three are drawn', () => {
+    expect(buildHealthMetricsOverviewTrendView(row, headline, series).legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: true });
+  });
+
+  it('shows a first edition "— · First edition" for last year, with no last-year line, gap or legend entry', () => {
+    const view = buildHealthMetricsOverviewTrendView(row, { ...headline, isNewEvent: true }, series);
+
+    expect([view.kpis[1].value, view.kpis[1].aside]).toEqual(['—', 'First edition']);
+    expect([view.lastYearPath, view.aheadPath, view.behindPath, view.navigator.lastYearPath]).toEqual(['', '', '', '']);
+    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true });
+  });
+
+  it('shows "— · No forecast yet" with no predicted line, range or legend entries when the event has no forecast', () => {
+    const view = buildHealthMetricsOverviewTrendView(row, { ...headline, forecastAvg: null, forecastHigh: null, forecastLow: null }, series);
+
+    expect([view.kpis[2].value, view.kpis[2].aside, view.kpis[2].range, view.kpis[2].tip]).toEqual(['—', 'No forecast yet', null, null]);
+    expect([view.predictedPath, view.bandPath, view.navigator.predictedPath]).toEqual(['', '', '']);
+    expect(view.legend.predicted).toBe(false);
+  });
 });
 
 describe('buildHealthMetricsOverviewPastTrendView', () => {
@@ -1517,6 +1539,7 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     acceptedTalks: null,
     totalProposals: null,
     cfpStatus: null,
+    registrationRevenueUsd: 59800,
     ranges: ['YTD'],
   };
   const point = (daysToEvent: number, actual: number, priorYear: number | null) => ({
@@ -1529,17 +1552,59 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
   });
   const inPerson = { format: 'In Person', points: [point(-120, 40, 30), point(-30, 300, 260), point(0, 480, 410)] };
   const virtual = { format: 'Virtual', points: [point(-30, 10, null), point(0, 30, 20)] };
-  const curve = { eventId: 'p1', formats: [inPerson, virtual] };
+  const curve = { eventId: 'p1', formats: [inPerson, virtual], isNewEvent: false };
 
-  it("reads the event's final count against last year's, which adds each format's last day", () => {
+  it("reads the registrations against the edition before's final count, which adds each format's last day, and the registration revenue", () => {
     const view = buildHealthMetricsOverviewPastTrendView(row, curve, inPerson);
 
-    expect(view.kpis.map((kpi) => [kpi.label, kpi.value])).toEqual([
-      ['Current', '512'],
-      ['Same point last year', '430'],
-      ['Final', '512'],
+    expect(view.kpis.map((kpi) => [kpi.label, kpi.value, kpi.aside, kpi.tone])).toEqual([
+      ['Registrations', '512', null, null],
+      ['vs 2025', '+19%', '430 in 2025', 'up'],
+      ['Registration revenue', '$59.8K', null, null],
     ]);
+    expect(view.legend).toEqual({ thisYear: '2026', lastYear: '2025', predicted: false });
     expect(view.todayPct).toBeNull();
+  });
+
+  it('carries the edition before under Registrations on a phone, where the change is hidden', () => {
+    const phone = (curveIn: typeof curve, rowIn = row) =>
+      buildHealthMetricsOverviewPastTrendView(rowIn, curveIn, inPerson).kpis.map((kpi) => [kpi.key, kpi.phoneSub, kpi.phoneHidden]);
+
+    expect(phone(curve)).toEqual([
+      ['registrations', '2025: 430', false],
+      ['vs-last-year', null, true],
+      ['registration-revenue', null, false],
+    ]);
+    expect(phone({ ...curve, isNewEvent: true })[0][1]).toBe('First edition');
+    expect(phone(curve, { ...row, startDate: null })[0][1]).toBe('Last year: 430');
+  });
+
+  it('reads a drop in red, and an unknown revenue or count as "—"', () => {
+    const view = buildHealthMetricsOverviewPastTrendView({ ...row, registrations: 300, registrationRevenueUsd: null }, curve, inPerson);
+
+    expect(view.kpis.map((kpi) => [kpi.value, kpi.tone])).toEqual([
+      ['300', null],
+      ['−30%', 'down'],
+      ['—', null],
+    ]);
+    const uncounted = buildHealthMetricsOverviewPastTrendView({ ...row, registrations: null }, curve, inPerson).kpis[1];
+    expect([uncounted.value, uncounted.aside, uncounted.tone]).toEqual(['—', null, null]);
+  });
+
+  it('shows a first edition "— · First edition" with no last-year line, gap or legend entry', () => {
+    const view = buildHealthMetricsOverviewPastTrendView(row, { ...curve, isNewEvent: true }, inPerson);
+
+    expect([view.kpis[1].label, view.kpis[1].value, view.kpis[1].aside, view.kpis[1].tone]).toEqual(['vs 2025', '—', 'First edition', null]);
+    expect([view.lastYearPath, view.aheadPath, view.behindPath, view.navigator.lastYearPath]).toEqual(['', '', '', '']);
+    expect(view.currentPath).not.toBe('');
+    expect(view.legend).toEqual({ thisYear: '2026', lastYear: null, predicted: false });
+  });
+
+  it('says "last year" when the event has no start date to name the editions by', () => {
+    const view = buildHealthMetricsOverviewPastTrendView({ ...row, startDate: null }, curve, inPerson);
+
+    expect([view.kpis[1].label, view.kpis[1].aside]).toEqual(['vs last year', '430 in last year']);
+    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: false });
   });
 
   it('draws the history and last year with no forecast or today line', () => {
@@ -1610,6 +1675,7 @@ describe('buildHealthMetricsOverviewEventDialogBadges', () => {
     acceptedTalks: null,
     totalProposals: null,
     cfpStatus: null,
+    registrationRevenueUsd: null,
     ranges: [],
   };
 

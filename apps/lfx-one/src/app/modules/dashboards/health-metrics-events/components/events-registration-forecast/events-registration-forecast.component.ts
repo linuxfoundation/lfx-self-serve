@@ -153,7 +153,15 @@ export class EventsRegistrationForecastComponent {
   // The registration trend takes the Overview event dialog's inputs.
   protected readonly trendEvent = computed<HealthMetricsEventTrendEvent | null>(() => {
     const event = this.selectedEvent();
-    return event ? { eventId: event.eventId, registrations: event.registrationsNow, registrationsGoal: event.goal } : null;
+    return event
+      ? {
+          eventId: event.eventId,
+          startDate: event.eventStartDate,
+          registrations: event.registrationsNow,
+          registrationsGoal: event.goal,
+          registrationRevenueUsd: null,
+        }
+      : null;
   });
   protected readonly trendReads = computed<HealthMetricsOverviewEventTrendReads>(() => ({ forecast: this.response(), curve: this.curve() }));
   protected readonly trendStatus = computed<HealthMetricsOverviewCardStatus>(() => {
