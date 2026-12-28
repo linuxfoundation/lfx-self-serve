@@ -635,6 +635,14 @@ export class MeetingService {
     );
   }
 
+  /** Cancels an occurrence and every later one; earlier dates stay on guests' calendars. Carries no reason. */
+  public cancelFollowingOccurrences(meetingId: string, occurrenceId: string): Observable<void> {
+    return this.http.delete<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}/following`).pipe(
+      take(1),
+      tap(() => this.evictMeetingDetail(meetingId))
+    );
+  }
+
   public updateOccurrence(meetingId: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Observable<void> {
     // An occurrence has no revision of its own: the meeting's ETag guards it.
     return this.http

@@ -67,8 +67,10 @@ import {
   UpdatePastMeetingSummaryRequest,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildEndSeriesBeforeOccurrenceRequest,
   buildRecurrenceNeverEndDate,
   getPastMeetingTranscriptUrl,
+  isFirstMeetingOccurrence,
   isMeetingAttendeeListShared,
   isMeetingMessageGuestOfOccurrence,
   isSameOccurrenceId,
@@ -867,6 +869,58 @@ export class MeetingService {
       undefined,
       note ? { note } : undefined
     );
+  }
+
+  /**
+   * Cancels an occurrence and every later one, keeping the earlier dates, by ending the series just before it.
+   * @description Upstream has no cancel-following action; it ends a series through the meeting write, so this
+   * resends the stored meeting with only its recurrence end changed (see `buildEndSeriesBeforeOccurrenceRequest`)
+   * and guests get the updated invitation for the shorter series. The meeting is read first and its ETag guards the
+   * write, so a change made in between is refused rather than overwritten. No reason can go along: that write
+   * carries none. From the first date this is a whole-series cancel, which is refused here; use `deleteMeeting`.
+   * @throws ServiceValidationError when the meeting does not recur or the date is the first of the series
+   * @throws ResourceNotFoundError when the meeting has no such occurrence
+   */
+  public async cancelFollowingOccurrences(req: Request, meetingUid: string, occurrenceId: string): Promise<void> {
+    const operation = 'cancel_following_occurrences';
+    logger.debug(req, operation, 'Cancelling an occurrence and every later one', { meeting_id: meetingUid, occurrence_id: occurrenceId });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<Meeting>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'GET'
+    );
+    const meeting = response.data;
+
+    if (!meeting.recurrence?.type) {
+      throw ServiceValidationError.forField('occurrenceId', 'Only a recurring meeting has following occurrences to cancel.', {
+        operation,
+        service: 'meeting_service',
+      });
+    }
+
+    const occurrence = (meeting.occurrences ?? []).find((candidate) => isSameOccurrenceId(candidate.occurrence_id, occurrenceId));
+    if (!occurrence) {
+      throw new ResourceNotFoundError('Meeting occurrence', occurrenceId, {
+        operation,
+        service: 'meeting_service',
+        path: `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      });
+    }
+
+    if (isFirstMeetingOccurrence(meeting, occurrence)) {
+      throw ServiceValidationError.forField(
+        'occurrenceId',
+        'This is the first date of the series, so cancelling it and the following dates cancels the whole series.',
+        {
+          operation,
+          service: 'meeting_service',
+        }
+      );
+    }
+
+    await this.updateMeeting(req, meetingUid, buildEndSeriesBeforeOccurrenceRequest(meeting, occurrence.start_time), this.readEtag(response.headers));
   }
 
   /**

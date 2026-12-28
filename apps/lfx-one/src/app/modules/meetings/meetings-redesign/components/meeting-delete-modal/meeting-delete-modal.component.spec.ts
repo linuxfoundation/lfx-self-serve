@@ -18,6 +18,15 @@ const OCCURRENCE = { occurrence_id: '2525245200', start_time: '2050-01-08T09:00:
 const ONE_OFF = { id: 'synthetic-meeting', title: 'Synthetic sync', recurrence: null, registrant_count: 3 } as unknown as Meeting;
 const SERIES = { ...ONE_OFF, recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 }, occurrences: [OCCURRENCE] } as unknown as Meeting;
 
+const FIRST_OCCURRENCE = {
+  occurrence_id: '2524640400',
+  start_time: '2050-01-01T09:00:00.000Z',
+  duration: 30,
+  title: 'Synthetic first date',
+} as MeetingOccurrence;
+/** A series that began on its first date, with a later one to pick. */
+const DATED_SERIES = { ...SERIES, start_time: FIRST_OCCURRENCE.start_time, occurrences: [FIRST_OCCURRENCE, OCCURRENCE] } as unknown as Meeting;
+
 const RSVP_SUMMARY: MeetingRsvpSummary = { invited: 1, yes: 0, maybe: 0, no: 0, no_response: 1 };
 
 const buildData = (meeting: Meeting, occurrence: MeetingOccurrence | null = null, rowOccurrence: MeetingOccurrence | null = null): MeetingDeleteDialogData => ({
@@ -31,13 +40,14 @@ describe('MeetingDeleteModalComponent', () => {
   let toastShow: ReturnType<typeof vi.fn>;
   let deleteMeeting: ReturnType<typeof vi.fn>;
   let cancelOccurrence: ReturnType<typeof vi.fn>;
+  let cancelFollowingOccurrences: ReturnType<typeof vi.fn>;
 
   const render = async (data: MeetingDeleteDialogData): Promise<void> => {
     TestBed.configureTestingModule({
       providers: [
         { provide: DIALOG_DATA, useValue: data },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close } },
-        { provide: MeetingService, useValue: { deleteMeeting, cancelOccurrence } },
+        { provide: MeetingService, useValue: { deleteMeeting, cancelOccurrence, cancelFollowingOccurrences } },
         { provide: UiToastService, useValue: { show: toastShow } },
       ],
     });
@@ -51,6 +61,10 @@ describe('MeetingDeleteModalComponent', () => {
     textarea.dispatchEvent(new Event('input'));
     await fixture.whenStable();
   };
+  const pickScope = async (scope: 'occurrence' | 'following' | 'all'): Promise<void> => {
+    (query(`meetings-home-delete-scope-${scope}`)?.querySelector('input') as HTMLInputElement).click();
+    await fixture.whenStable();
+  };
   const confirm = async (): Promise<void> => {
     query('meetings-home-delete-confirm')?.querySelector('button')?.click();
     await fixture.whenStable();
@@ -62,6 +76,7 @@ describe('MeetingDeleteModalComponent', () => {
     toastShow = vi.fn();
     deleteMeeting = vi.fn().mockReturnValue(of(undefined));
     cancelOccurrence = vi.fn().mockReturnValue(of(undefined));
+    cancelFollowingOccurrences = vi.fn().mockReturnValue(of(undefined));
   });
 
   describe('delete', () => {
@@ -75,7 +90,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined, undefined);
-      expect(close).toHaveBeenCalledWith({ withReason: false });
+      expect(close).toHaveBeenCalledWith({ withReason: false, scope: 'all' });
     });
 
     it("counts the guests from the row's invited total when the feed has no registrant counts", async () => {
@@ -174,7 +189,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(cancelOccurrence).toHaveBeenCalledWith('synthetic-meeting', OCCURRENCE.occurrence_id, 'Holiday');
-      expect(close).toHaveBeenCalledWith({ withReason: true });
+      expect(close).toHaveBeenCalledWith({ withReason: true, scope: 'occurrence' });
     });
 
     it('reads Canceling... while the cancel runs', async () => {
@@ -228,6 +243,121 @@ describe('MeetingDeleteModalComponent', () => {
 
       expect(toastShow).toHaveBeenCalledWith({ variant: 'error', position: 'bottom-center', message: 'Error', description });
       expect(close).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cancel scope of a recurring meeting', () => {
+    it('offers this occurrence, this and following occurrences and all occurrences, with the first chosen', async () => {
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+
+      const labels = ['occurrence', 'following', 'all'].map((scope) => query(`meetings-home-delete-scope-${scope}`)?.textContent?.trim());
+      expect(labels).toEqual(['This occurrence', 'This and following occurrences', 'All occurrences']);
+      expect((query('meetings-home-delete-scope-occurrence')?.querySelector('input') as HTMLInputElement).checked).toBe(true);
+      expect(query('meetings-home-delete-confirm')?.textContent).toContain('Cancel Occurrence');
+    });
+
+    it('asks for no scope when deleting a meeting or cancelling a date of a one-time meeting', async () => {
+      await render(buildData(SERIES));
+      expect(query('meetings-home-delete-scope-options')).toBeNull();
+
+      TestBed.resetTestingModule();
+      await render(buildData(ONE_OFF, OCCURRENCE));
+      expect(query('meetings-home-delete-scope-options')).toBeNull();
+    });
+
+    it('ends the series before a later date without sending a reason, and tells the list which dates went', async () => {
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await type('Ignored');
+      await pickScope('following');
+
+      expect(query('meetings-home-delete-reason')).toBeNull();
+      expect(query('meetings-home-delete-confirm')?.textContent).toContain('Cancel This and Following');
+      expect(query('meetings-home-delete-note')?.textContent).toContain('Guests keep the earlier dates');
+      await confirm();
+
+      expect(cancelFollowingOccurrences).toHaveBeenCalledWith('synthetic-meeting', OCCURRENCE.occurrence_id);
+      expect(cancelOccurrence).not.toHaveBeenCalled();
+      expect(deleteMeeting).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledWith({ withReason: false, scope: 'following', occurrenceIds: [OCCURRENCE.occurrence_id] });
+    });
+
+    it('deletes the whole series for all occurrences, with the reason', async () => {
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await pickScope('all');
+      await type('  Series over  ');
+
+      expect(query('meetings-home-delete-confirm')?.textContent).toContain('Cancel All Occurrences');
+      expect(query('meetings-home-delete-note')?.textContent).toContain('including dates that already took place');
+      await confirm();
+
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', 'Series over');
+      expect(cancelOccurrence).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledWith({ withReason: true, scope: 'all' });
+    });
+
+    it("treats this and following from the series' first date as a delete of the whole series, which takes a reason", async () => {
+      await render(buildData(DATED_SERIES, FIRST_OCCURRENCE));
+      await pickScope('following');
+
+      expect(query('meetings-home-delete-reason')).not.toBeNull();
+      expect(query('meetings-home-delete-confirm')?.textContent).toContain('Cancel All Occurrences');
+      await type('Never started');
+      await confirm();
+
+      expect(cancelFollowingOccurrences).not.toHaveBeenCalled();
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', 'Never started');
+      expect(close).toHaveBeenCalledWith({ withReason: true, scope: 'all' });
+    });
+
+    it('does not block this and following on a reason typed under another scope', async () => {
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await type('a'.repeat(4001));
+      await pickScope('following');
+
+      expect(query('meetings-home-delete-confirm')?.querySelector('button')?.disabled).toBe(false);
+    });
+
+    it('keeps the radios from changing while the request runs', async () => {
+      cancelFollowingOccurrences.mockReturnValue(new Subject<void>());
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await pickScope('following');
+      await confirm();
+
+      expect(query('meetings-home-delete-confirm')?.textContent).toContain('Canceling...');
+      expect((query('meetings-home-delete-scope-all')?.querySelector('input') as HTMLInputElement).disabled).toBe(true);
+    });
+
+    it.each([
+      [409, 'This meeting was changed while this was open — please refresh the page and try again.'],
+      [412, 'This meeting was changed while this was open — please refresh the page and try again.'],
+      [404, 'Meeting occurrence not found.'],
+      [403, 'You do not have permission to cancel these occurrences.'],
+      [500, 'Server error occurred while canceling occurrences.'],
+      [0, 'Network error. Please check your connection.'],
+      [502, 'Failed to cancel this and the following occurrences. Please try again.'],
+    ])('stays open for a retry after a %s on this and following', async (status, description) => {
+      cancelFollowingOccurrences.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await pickScope('following');
+      await confirm();
+
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'error', position: 'bottom-center', message: 'Error', description });
+      expect(close).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.busy()).toBe(false);
+    });
+
+    it('reports a failed all-occurrences cancel as a failed delete', async () => {
+      deleteMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+      await render(buildData(DATED_SERIES, OCCURRENCE));
+      await pickScope('all');
+      await confirm();
+
+      expect(toastShow).toHaveBeenCalledWith({
+        variant: 'error',
+        position: 'bottom-center',
+        message: 'Delete Failed',
+        description: 'You do not have permission to delete this meeting.',
+      });
     });
   });
 });

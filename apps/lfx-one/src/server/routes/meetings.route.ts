@@ -49,6 +49,9 @@ router.delete('/:uid', (req, res, next) => meetingController.deleteMeeting(req, 
 // DELETE /meetings/:uid/occurrences/:occurrenceId - cancel a meeting occurrence
 router.delete('/:uid/occurrences/:occurrenceId', (req, res, next) => meetingController.cancelOccurrence(req, res, next));
 
+// DELETE /meetings/:uid/occurrences/:occurrenceId/following - cancel an occurrence and every later one, keeping earlier dates
+router.delete('/:uid/occurrences/:occurrenceId/following', (req, res, next) => meetingController.cancelFollowingOccurrences(req, res, next));
+
 // PUT /meetings/:uid/occurrences/:occurrenceId - reschedule a single meeting occurrence
 router.put('/:uid/occurrences/:occurrenceId', (req, res, next) => meetingController.updateOccurrence(req, res, next));
 

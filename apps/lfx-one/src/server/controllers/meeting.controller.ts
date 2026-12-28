@@ -568,6 +568,52 @@ export class MeetingController {
   }
 
   /**
+   * DELETE /meetings/:uid/occurrences/:occurrenceId/following
+   *
+   * Cancels the occurrence and every later one by ending the series before it; earlier dates stay. Takes no
+   * body: the write that ends a series has nowhere to carry a reason.
+   */
+  public async cancelFollowingOccurrences(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid, occurrenceId } = req.params;
+    const startTime = logger.startOperation(req, 'cancel_following_occurrences', {
+      meeting_id: uid,
+      occurrence_id: occurrenceId,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'cancel_following_occurrences',
+          service: 'meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      if (!occurrenceId) {
+        return next(
+          ServiceValidationError.forField('occurrenceId', 'Occurrence ID is required', {
+            operation: 'cancel_following_occurrences',
+            service: 'meeting_controller',
+          })
+        );
+      }
+
+      await this.meetingService.cancelFollowingOccurrences(req, uid, occurrenceId);
+
+      logger.success(req, 'cancel_following_occurrences', startTime, {
+        meeting_id: uid,
+        occurrence_id: occurrenceId,
+        status_code: 204,
+      });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * PUT /meetings/:uid/occurrences/:occurrenceId
    *
    * Edits one occurrence of a recurring meeting: its start time and duration, and optionally its title
