@@ -816,9 +816,9 @@ describe('buildHealthMetricsOverviewEventMeta', () => {
 
 describe('buildHealthMetricsOverviewTrendMeta', () => {
   it.each([
-    [{ city: 'Yokohama', startDate: '2026-12-15' }, 'Yokohama · Starts Dec 15, 2026'],
-    [{ city: null, startDate: '2026-11-30' }, 'Starts Nov 30, 2026'],
-    [{ city: 'Napa', startDate: null }, 'Napa'],
+    [{ city: 'Yokohama', startDate: '2026-12-15', endDate: '2026-12-17' }, 'Yokohama · Starts Dec 15, 2026'],
+    [{ city: null, startDate: '2026-11-30', endDate: null }, 'Starts Nov 30, 2026'],
+    [{ city: 'Napa', startDate: null, endDate: null }, 'Napa'],
   ])('formats %o as %s', (event, expected) => {
     expect(buildHealthMetricsOverviewTrendMeta(event)).toBe(expected);
   });
