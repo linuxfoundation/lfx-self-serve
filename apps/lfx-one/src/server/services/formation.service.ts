@@ -8,14 +8,11 @@ import type {
   FormationItemMapContext,
   FormationItemStatus,
   FormationItemWriteState,
-  FormationLifecycle,
   FormationNextGateItem,
   FormationPeopleResponse,
   FormationPerson,
   FormationPersonMetadata,
   FormationQueueRow,
-  FormationsQueueResponse,
-  FormationSubStage,
   FormationUser,
   MyFormationItemRow,
   MyFormationSummary,
@@ -38,7 +35,6 @@ import {
   FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS,
   FORMATION_PEOPLE_METADATA_CACHE_MAX_ENTRIES,
   FORMATION_PEOPLE_METADATA_CACHE_TTL_MS,
-  FORMATION_QUEUE_SUB_STAGES,
   FORMATION_SYSTEM_ACTOR_USERNAME,
   NATS_CONFIG,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
@@ -48,7 +44,6 @@ import { NatsSubjects } from '@lfx-one/shared/enums';
 import { QueryServiceResponse } from '@lfx-one/shared/interfaces';
 import {
   buildFormationPeople,
-  deriveFormationEntityType,
   isAssignedItemOpen,
   isFormationLifecycleLive,
   isFormationStageGate,
@@ -75,7 +70,7 @@ import { fetchItemFormationActivity, FORMATION_ACTIVITY_PAGE_LIMIT } from '../he
 import { mapUpstreamFormationChecklist, mapUpstreamFormationItem, sectionTitlesFromChecklist } from '../helpers/formation-mapper.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
-import { collapseRootParentUid, resolveLfFoundationRootUid, resolveRootProjectUid } from '../helpers/root-project.helper';
+import { collapseRootParentUid, resolveRootProjectUid } from '../helpers/root-project.helper';
 import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
 import { stripAuthPrefix } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
@@ -85,10 +80,10 @@ import { NatsService } from './nats.service';
 import { ProjectService } from './project.service';
 
 /**
- * BFF service for the Formation Checklist section and Formations queue (GH-1958/GH-2267/GH-2576).
+ * BFF service for the Formation Checklist section and the formation-work read (GH-1958/GH-2267/GH-2576).
  * The three real write routes ({@link updateFormationItem}, {@link updateFormationItemAssignment},
  * {@link updateFormationItemStatus} — `PATCH .../items/{item_key}`, `POST .../assignment`,
- * `POST .../status`), the queue read {@link getFormationsQueue}, and
+ * `POST .../status`) and
  * {@link getProjectFormation}'s checklist read all call the real `lfx-v2-formation-service`
  * unconditionally. GH-2576 Phase 2 replaced the earlier speculative six-route/`awaiting_acceptance`
  * write model (complete/skip/request/accept/reject/reopen) with these three, matching the contract
@@ -551,12 +546,6 @@ export class FormationService {
     return { item: updated, etag, item_state };
   }
 
-  public async getFormationsQueue(req: Request, subStage?: FormationSubStage, search?: string, foundationUid?: string): Promise<FormationsQueueResponse> {
-    logger.debug(req, 'get_formations_queue', 'Fetching Formations queue', { subStage, search, foundationUid });
-
-    return this.getFormationsQueueLive(req, subStage, search, foundationUid);
-  }
-
   /**
    * GH-1956 Me lens: "My formations" = every live formation the caller holds a **direct project
    * grant** on, plus every one with at least one checklist item assigned to them (#2795). The
@@ -618,8 +607,7 @@ export class FormationService {
       // deliberately — `summarizeMyFormationItems` below needs those counts, so the upstream
       // `cel_filter` exclusion the Pending Actions contract documents isn't applied here.
       // failOnPartial: true — this result drives both `items` and every `formations` bucket count,
-      // so a silently-partial page would under-report both with no signal, the same reasoning
-      // `getFormationsQueueLive` already applies to its own paged read.
+      // so a silently-partial page would under-report both with no signal.
       rawItems = await fetchAllQueryResources<UpstreamFormationItemRow>(
         req,
         (pageToken) =>
@@ -722,12 +710,11 @@ export class FormationService {
       // Same client-side lifecycle backstop `liveItems` applies above (PR #2444 review) — without
       // it, a stale/mismatched non-live aggregate document that the upstream tag failed to
       // exclude could still join a live item row below and render as an active "My formation".
-      // `rootUid` is `null`, not resolved: `MyFormationSummary` never exposes `parent_uid`, so
-      // the ROOT-ancestry NATS lookup `normalizeQueueRow` otherwise does for the queue's own
-      // `parent_uid` field would be pure waste on this path (PR #2444 review).
+      // `parent_uid` is not ROOT-collapsed: `MyFormationSummary` never exposes it, so a ROOT
+      // lookup would be pure waste on this path (PR #2444 review).
       formationRows = rawFormationRows
         .filter((row) => isFormationLifecycleLive(normalizeFormationLifecycle(row.lifecycle)))
-        .map((row) => this.normalizeQueueRow(row, null));
+        .map((row) => this.normalizeQueueRow(row));
     }
 
     // #3066 — the Blocking column's next open gate per aggregate row, kicked off here so it overlaps
@@ -852,8 +839,7 @@ export class FormationService {
         // first.
         //
         // Not guaranteed, though: both of those filters read `lifecycle` alone, so a terminal
-        // stage still carrying a stale `live` passes them and arrives here — the queue pins that
-        // combination deliberately in `formation.service.spec.ts`. For such a row this gate is
+        // stage still carrying a stale `live` passes them and arrives here. For such a row this gate is
         // what drops it, so it is not dead code for Active/Archived.
         //
         // What this still catches is `Prospect`: `LifecycleForStage` returns no lifecycle for it
@@ -871,8 +857,7 @@ export class FormationService {
         if (!isFormationStageGate(aggregateRow.sub_stage_raw)) {
           continue;
         }
-        // The same Blocking rule the queue table applies (#3066) — one shared helper, so the two
-        // surfaces can't drift on fallback precedence.
+        // The shared Blocking rule (#3066), so fallback precedence lives in one place.
         const blocking = resolveFormationBlockingItem({
           next_gate_item: nextGates?.get(aggregateRow.formation_uid) ?? null,
           gates_cleared: aggregateRow.gates_cleared,
@@ -888,8 +873,7 @@ export class FormationService {
           sub_stage_raw: aggregateRow.sub_stage_raw,
           announcement_date: aggregateRow.announcement_date,
           ...summarizeMyFormationItems(assignedItems),
-          // Folds `skipped` in alongside `done` (PR #2444 review) — mirrors the queue's own
-          // `doneCount` convention: skipping is a resolved state
+          // Folds `skipped` in alongside `done` (PR #2444 review): skipping is a resolved state
           // for the checklist as a whole, so a fully-skipped formation reads "3 of 3", not "0 of 3".
           items_done: (aggregateRow.progress.done ?? 0) + (aggregateRow.progress.skipped ?? 0),
           items_total: itemsTotal,
@@ -950,228 +934,6 @@ export class FormationService {
   }
 
   /**
-   * Backs {@link getFormationsQueue}. The indexer's `formation` projection matches
-   * `FormationQueueRow`'s shape verbatim (GH-2267 plan gap 2) for every field except `sub_stage`:
-   * upstream publishes the full `ProjectStage` string (`"Formation - Engaged"`), not this repo's
-   * short {@link FormationSubStage} key, so that one field needs the `normalizeFormationSubStage`
-   * mapping below (GH-2366) — everything else is ROOT collapse and the subStage/search filters.
-   * `search` matches on `project_name`. Rows the caller can't read are simply absent from
-   * `/query/resources` (per-row enforcement upstream, on the relation each indexed formation document
-   * names), so no additional access filtering
-   * is needed here.
-   *
-   * `foundationUid`, when present, is sent as `parent: project:<uid>` — the documented query-service
-   * navigation filter over the projection's `parent_refs`. Since GH-2368 (formation-service
-   * v0.1.5, `a2126e516`) that array carries the row's whole ancestor chain, itself included, so
-   * the filter resolves a foundation's formations at any depth plus the foundation's own row —
-   * before v0.1.5 it matched the immediate parent only (GH-2367's direct-children scoping).
-   * `data.parent_uid` still carries exactly the direct parent, which is what the partition below
-   * reads. No foundation selected sends no `parent` key at all, returning every formation.
-   *
-   * GH-2378/GH-2699: the UI always sends a `foundationUid` on the default landing, and for LF
-   * staff `NavigationService.applyDefaultSelection`'s persona-priority pick lands on the LF
-   * umbrella foundation (`tlf`, resolved via `resolveLfFoundationRootUid` — *not* the hidden NATS
-   * ROOT sentinel `resolveRootProjectUid` resolves; see `LF_FOUNDATION_ROOT_SLUG`'s doc comment
-   * for why these are different projects). With `tlf` selected the queue is partitioned by direct
-   * parent (GH-2699, superseding GH-2367's root-scope-means-everything decision): `tlf` shows only
-   * its own formations — parentless rows plus its direct children — never rows that belong under
-   * another foundation. The query service can't express "no parent", and `parent: project:<tlf uid>`
-   * misses the parentless rows (they hang off the ROOT sentinel, outside tlf's subtree), so the
-   * tlf case fetches every formation with no `parent` filter and partitions post-fetch below, once
-   * `normalizeQueueRow`'s ROOT→null collapse has made "no parent" testable. GH-2368's ancestry
-   * chain landed upstream but doesn't retire this partition — it widens the non-tlf scope to a
-   * full subtree, while the LF bucket stays a BFF concern.
-   * `subStage`/`search` stay client-side below even though a server-side `sub_stage:` tag does exist
-   * upstream (indexer_publisher.go's `projectionTags()`): `buildQueueTilesFromRows` needs every
-   * sub_stage present in `normalizedRows` to count them, so pushing the filter into the query would
-   * break the tiles it's computed from. `search`'s `project_name` substring match has no upstream
-   * equivalent (only a `name` typeahead param) and stays client-side for the same pre-tile reason.
-   * failOnPartial: true — buildQueueTilesFromRows below is pure counting over rawRows, and a
-   * silently-partial page set would render wrong tile totals with no indication anything failed.
-   */
-  private async getFormationsQueueLive(req: Request, subStage?: FormationSubStage, search?: string, foundationUid?: string): Promise<FormationsQueueResponse> {
-    // Resolved up front (not after the query, as before GH-2378) so the tlf-scope comparison below
-    // can gate the `parent` param itself. Two independent NATS lookups, each process-wide TTL-cached
-    // (root-project.helper.ts), so both are cache hits on a warm cache; `rootUid` is still needed
-    // separately below for `collapseRootParentUid`'s ROOT→null parent collapse — that is unrelated
-    // to this scoping fix and must keep using the hidden NATS sentinel, not `tlf`.
-    const [rootUid, lfFoundationRootUid] = await Promise.all([resolveRootProjectUid(req, this.natsService), resolveLfFoundationRootUid(req, this.natsService)]);
-    // With the LF umbrella foundation (`tlf`) selected, drop the upstream `parent` filter and
-    // partition post-fetch instead — see the doc comment above (GH-2378/GH-2699). If
-    // `lfFoundationRootUid` couldn't be resolved (null), fall back to sending `parent` as given
-    // rather than guessing: for an ordinary foundation that is simply correct, and treating an
-    // unverified uid as tlf would apply the LF partition to a foundation that asked for its own
-    // subtree. The cost when the unresolved uid really was tlf: `parent: project:<tlf uid>` now
-    // matches tlf's whole ancestor-chain subtree (GH-2368), so the queue temporarily shows the
-    // wide pre-GH-2699 view — an auditor-only over-report on a transient NATS failure (a null is
-    // never cached), warned about below.
-    const isLfRootScope = Boolean(foundationUid && lfFoundationRootUid && foundationUid === lfFoundationRootUid);
-    const effectiveFoundationUid = foundationUid && !isLfRootScope ? foundationUid : undefined;
-    if (foundationUid && lfFoundationRootUid === null) {
-      // Can't tell whether `foundationUid` was `tlf` (the common case — LF staff land there via
-      // NavigationService's persona-priority default) — if it was, this request silently shows the
-      // wide pre-GH-2699 subtree view, with no other signal since `resolveLfFoundationRootUid`
-      // only logs the slug lookup, not this caller. Surfacing it here, not just there, makes a
-      // repeat diagnosable. This also fires for an ordinary (non-root) foundation during the same
-      // NATS outage, where the fallback is correct — the message below is phrased conditionally so
-      // it doesn't assert an over-report that may not be happening.
-      logger.warning(
-        req,
-        'get_formations_queue',
-        'LF foundation root uid unresolved — sending `parent` as given; if this foundation is the LF root, the queue shows its whole subtree instead of the GH-2699 partition',
-        {
-          foundationUid,
-        }
-      );
-    }
-    if (isLfRootScope && rootUid === null) {
-      // The partition below can only recognise "no parent" after `collapseRootParentUid` has
-      // collapsed the ROOT sentinel; without a resolved sentinel every parentless row keeps its
-      // raw sentinel parent_uid, fails both partition arms, and silently vanishes from the LF view
-      // and the tiles built from it. Same diagnosability argument as the unresolved-tlf warning
-      // above — the helper only logs the slug lookup, not this caller's consequence.
-      logger.warning(
-        req,
-        'get_formations_queue',
-        'ROOT sentinel uid unresolved under LF root scope — parentless formations are excluded from the LF partition',
-        {
-          foundationUid,
-        }
-      );
-    }
-    const rawRows = await fetchAllQueryResources<UpstreamFormationQueueRow>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<UpstreamFormationQueueRow>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'formation',
-          tags_all: ['lifecycle:live'],
-          ...(effectiveFoundationUid && { parent: `project:${effectiveFoundationUid}` }),
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: true }
-    );
-
-    // The projection's key set is confirmed (indexer_publisher.go's projectionData always emits all
-    // six FormationItemStatus keys) — these defaults guard against a malformed document only, not an
-    // open contract question, so a row missing one doesn't throw downstream (queue tiles,
-    // progress and blocked-title rendering).
-    const normalizedRows = rawRows.map((row) => this.normalizeQueueRow(row, rootUid));
-
-    // GH-2699: the tlf partition — LF's own formations are the rows with no parent (ROOT-collapsed
-    // to null just above) plus tlf's direct children; everything else renders under its own
-    // foundation's scope instead. Fail-safe: if the ROOT sentinel didn't resolve, a parentless row
-    // keeps its raw sentinel parent_uid and drops out of the LF view — an under-report, never a
-    // widened filter, matching `collapseRootParentUid`'s direction (warned above). DEBUG'd because
-    // this drop is large by design (~123 of 126 rows on GH-2699's prod data) and "why is my
-    // formation missing from the LF queue?" needs a trace, same rationale as the unmapped
-    // sub_stage log below.
-    const scopedRows = isLfRootScope ? normalizedRows.filter((row) => row.parent_uid === null || row.parent_uid === lfFoundationRootUid) : normalizedRows;
-    if (isLfRootScope) {
-      logger.debug(req, 'get_formations_queue', 'Partitioned to LF-own formations', {
-        fetched: normalizedRows.length,
-        kept: scopedRows.length,
-      });
-    }
-
-    // The queue is "formations between Prospect and Active", and the formation service already
-    // decides which those are: `lifecycle` is `live` while forming, `completed` on Active, and
-    // `frozen` on Archived or Disengaged (model.LifecycleForStage). Reading that instead of
-    // re-deriving from the stage is GH-2584's "apply it in one place" — the earlier stage
-    // deny-list named Active/Archived and so kept `Formation - Disengaged`, which is the bug.
-    //
-    // Repeating the query's `lifecycle:live` filter here is deliberate, not redundant. It is the
-    // only thing that still holds if `tags_all` is ever not honoured upstream: that failure
-    // returns a valid superset and raises no error, and the e2e suite mocks the query service, so
-    // nothing else in this repo would catch it. Same shape as getMyFormationWork above.
-    //
-    // Unrecognized stages stay visible either way — an unmapped `Formation - *` sub-stage is still
-    // `live`, so GH-2366's fail-open rule survives without naming any stage here. `gates_cleared`/
-    // `is_activating` rows likewise keep their `Formation - *` stage until the formation team
-    // flips the project Active, so "Ready to activate" rows survive by construction.
-    //
-    // One pass so the keep/drop decision lives in one place. The log below needs the rejected
-    // rows' lifecycle values, and collecting them with a separate inverse-predicate filter would
-    // be a second copy of this rule, free to drift from it (PR #2767 review).
-    const inFormationRows: FormationQueueRow[] = [];
-    const droppedLifecycles = new Set<FormationLifecycle | null>();
-    for (const row of scopedRows) {
-      if (isFormationLifecycleLive(row.lifecycle)) inFormationRows.push(row);
-      else droppedLifecycles.add(row.lifecycle);
-    }
-
-    // Normally zero, because `tags_all` already dropped these upstream — so a non-zero count is
-    // the backstop above earning its place, not routine filtering. WARN when it is every row:
-    // that is the tag being ignored outright, or `lifecycle` renamed/unpopulated, and it renders
-    // an empty queue that otherwise looks exactly like "nothing is forming right now" (PR #2767
-    // review). Counts only — a row that fails this check is the one we know least about.
-    const droppedNonLive = scopedRows.length - inFormationRows.length;
-    if (droppedNonLive > 0) {
-      const dropDetail = {
-        dropped: droppedNonLive,
-        of: scopedRows.length,
-        // Normalized, so this is `completed`/`frozen`/`null` — and `null` is the one that says
-        // the field itself went unreadable rather than the row having genuinely left formation.
-        lifecycles: [...droppedLifecycles],
-      };
-      if (droppedNonLive === scopedRows.length) {
-        logger.warning(req, 'get_formations_queue', 'Every row failed the lifecycle backstop — lifecycle:live may no longer be honoured upstream', dropDetail);
-      } else {
-        logger.debug(req, 'get_formations_queue', 'Dropped rows whose lifecycle is not live', dropDetail);
-      }
-    }
-
-    // What reaches this log has narrowed to one case: a formation still in progress whose
-    // `Formation - *` sub-stage has no queue-taxonomy equivalent (see normalizeFormationSubStage).
-    // `Active`/`Archived` (LFXV2-3386) and now `Formation - Disengaged` (GH-2584) are dropped
-    // above, so a non-zero count here means a new sub-stage has appeared upstream that the queue's
-    // tiles and stage filter cannot represent — which is why the count is kept after GH-2584
-    // removed the tile line that used to surface it.
-    //
-    // DEBUG, not WARN: the row is shown, not lost, and the queue is not wrong — it just can't
-    // label it. That is a taxonomy gap to notice while debugging "why is this row in no tile?"
-    // (GH-2366), not a data-quality fault worth waking anyone for.
-    const unmappedRows = inFormationRows.filter((row) => row.sub_stage === null);
-    if (unmappedRows.length > 0) {
-      logger.debug(req, 'get_formations_queue', 'Upstream sub_stage has no queue-taxonomy equivalent', {
-        unmapped_count: unmappedRows.length,
-        raw_sub_stages: unmappedRows.map((row) => row.sub_stage_raw),
-      });
-    }
-
-    let rows = inFormationRows;
-    if (subStage) {
-      rows = rows.filter((row) => row.sub_stage === subStage);
-    }
-    if (search && search.trim()) {
-      const term = search.trim().toLowerCase();
-      rows = rows.filter((row) => row.project_name.toLowerCase().includes(term));
-    }
-
-    // Tiles are counted over inFormationRows (pre subStage/search, post the post-Formation drop
-    // above — tiles and rows must agree on which projects are in the queue at all), not the
-    // filtered `rows` below, so they describe the whole queue rather than the filtered view. With
-    // a non-root foundation selected, inFormationRows is already narrowed to that foundation's
-    // rows by the `parent` query param above; with tlf selected it is narrowed by the GH-2699
-    // partition above — either way "the whole queue" correctly means "the whole queue within the
-    // selected foundation", and no separate foundation-aware tile computation is needed. Unscoped
-    // (no foundation_uid at all — the root-auditor API view) stays the global set.
-    const tiles = this.buildQueueTilesFromRows(inFormationRows);
-
-    // #3066 — the Blocking column's next open gate, read for the rows actually served (post
-    // filter/search), never for the tiles. A degraded read leaves every `next_gate_item` null and
-    // `resolveFormationBlockingItem` falls back to `blocked_item_titles`; the queue never fails on it.
-    const nextGates = await this.fetchNextGateItems(
-      req,
-      rows.map((row) => row.formation_uid)
-    );
-    if (nextGates) {
-      rows = rows.map((row) => ({ ...row, next_gate_item: nextGates.get(row.formation_uid) ?? null }));
-    }
-
-    return { tiles, rows };
-  }
-
-  /**
    * The next outstanding gate item per formation (#3066) — the first gating item not yet `done`, in
    * checklist order with open (non-skipped) gates preferred, via {@link selectNextFormationGateItem}. The `formation` projection carries
    * only per-status counts, so this reads the `formation_item` index: one request per
@@ -1183,13 +945,13 @@ export class FormationService {
    * OpenSearch and before the per-resource access check, so only open gates (≤4 of ~17 items per
    * formation) are access-checked and returned. Short or emptied raw pages are handled server-side
    * (`docs/query-service-contract.md` § CEL Filter), and `page_size` sits at the contract's 1000
-   * maximum so a whole-queue read walks a handful of raw pages, not dozens. Every formation asked
+   * maximum so a many-formation read walks a handful of raw pages, not dozens. Every formation asked
    * about gets an entry (`null` when no gate is open). Returns `null` — never throws — when any batch fails: a partial map would name
    * a later gate as "next" for a formation whose earlier items were simply not returned.
    */
   private async fetchNextGateItems(req: Request, formationUids: string[]): Promise<Map<string, FormationNextGateItem | null> | null> {
-    // One guard around the fetch *and* the selection: the documents are untrusted, and both callers
-    // rely on this never throwing — the Me lens even leaves the promise un-awaited on some early
+    // One guard around the fetch *and* the selection: the documents are untrusted, and the caller
+    // relies on this never throwing — it even leaves the promise un-awaited on some early
     // paths, so a rejection here would surface as an unhandled rejection.
     try {
       const uniqueUids = [...new Set(formationUids)];
@@ -1252,15 +1014,14 @@ export class FormationService {
   }
 
   /**
-   * Normalizes one raw `formation` indexed document onto {@link FormationQueueRow} — ROOT-collapse
-   * plus the `sub_stage`/`sub_stage_raw` split (GH-2366) and the defensive defaults the projection's
-   * optional fields need. Shared by {@link getFormationsQueueLive} and `getMyFormationWork`'s
-   * formations-aggregate query (GH-1956) — both read the same `type=formation` document shape.
+   * Normalizes one raw `formation` indexed document onto {@link FormationQueueRow}:
+   * the `sub_stage`/`sub_stage_raw` split (GH-2366) and the defensive defaults the projection's
+   * optional fields need. Used by `getMyFormationWork`'s formations-aggregate query (GH-1956).
    */
-  private normalizeQueueRow(row: UpstreamFormationQueueRow, rootUid: string | null): FormationQueueRow {
+  private normalizeQueueRow(row: UpstreamFormationQueueRow): FormationQueueRow {
     return {
       ...row,
-      parent_uid: collapseRootParentUid(row.parent_uid || null, rootUid) ?? null,
+      parent_uid: row.parent_uid || null,
       sub_stage: normalizeFormationSubStage(row.sub_stage),
       lifecycle: normalizeFormationLifecycle(row.lifecycle),
       // `?? ''` guards the same malformed-document case as the other defaults in this pass — the
@@ -1756,54 +1517,6 @@ export class FormationService {
       return error.statusCode === 400 ? new InvalidRequestError(message, code, options) : new ConflictError(message, code, options);
     }
     return error;
-  }
-
-  /**
-   * Tiles are computed from the full unfiltered
-   * `FormationQueueRow[]` (pre-ROOT-collapse, since `deriveFormationEntityType` only needs
-   * `is_foundation`/whether `parent_uid` is set, and collapsing null→null is a no-op either way) —
-   * tiles reflect the whole queue, not the filtered/searched view.
-   *
-   * `unmapped` (GH-2366) counts rows whose normalized `sub_stage` is `null` — an upstream stage
-   * with no {@link FormationSubStage} equivalent. Those rows are never dropped from `total`, so
-   * `total` can legitimately exceed `exploratory + engaged + on_hold`; `unmapped` is that gap made
-   * explicit rather than a silently-created extra key (the bug this replaces).
-   *
-   * `ready`/`blocked`/`blocked_items` are counted here, over this same unfiltered set, for the
-   * "Ready to activate" and "Blocked" tiles. The ready count used to be a client-side filter over
-   * the served rows — which are already narrowed by `sub_stage`/`search` — so that one tile
-   * disagreed with its three server-counted neighbours the moment a pill was active.
-   */
-  private buildQueueTilesFromRows(rows: FormationQueueRow[]): FormationsQueueResponse['tiles'] {
-    const bySubStage = Object.fromEntries(FORMATION_QUEUE_SUB_STAGES.map((stage) => [stage, 0])) as Record<FormationSubStage, number>;
-    let unmapped = 0;
-    let ready = 0;
-    let blocked = 0;
-    let blockedItems = 0;
-    for (const row of rows) {
-      if (row.gates_cleared) ready += 1;
-      const blockedCount = row.blocked_item_titles.length;
-      if (blockedCount > 0) {
-        blocked += 1;
-        blockedItems += blockedCount;
-      }
-      if (row.sub_stage === null) {
-        unmapped += 1;
-        continue;
-      }
-      bySubStage[row.sub_stage] = (bySubStage[row.sub_stage] ?? 0) + 1;
-    }
-
-    return {
-      ...bySubStage,
-      total: rows.length,
-      foundations: rows.filter((row) => deriveFormationEntityType(row) === 'foundation').length,
-      projects: rows.filter((row) => deriveFormationEntityType(row) !== 'foundation').length,
-      unmapped,
-      ready,
-      blocked,
-      blocked_items: blockedItems,
-    };
   }
 
   /**
