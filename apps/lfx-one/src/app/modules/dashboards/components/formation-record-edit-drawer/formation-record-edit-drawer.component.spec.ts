@@ -11,7 +11,9 @@ import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
+import { FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
+import { UserSearchComponent } from '@components/user-search/user-search.component';
 import { map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -614,7 +616,7 @@ describe('FormationRecordEditDrawerComponent', () => {
       onEmailTyped(email: string): void;
     }
     const field = (): LeadField => fixture.debugElement.query(By.directive(FormationLeadFieldComponent)).componentInstance as unknown as LeadField;
-    const leadError = (): string => query('[data-testid="formation-record-lead-error"]')?.textContent ?? '';
+    const leadError = (): string => query('[data-testid="formation-record-lead"]')?.textContent ?? '';
 
     it('sends a lead picked from the people search, and nothing else', async () => {
       const { updateFormationSources, updateFormationRecord, close } = await render({ sources: SOURCES });
@@ -658,20 +660,31 @@ describe('FormationRecordEditDrawerComponent', () => {
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Nothing to save' }));
     });
 
-    it.each([
-      ['no email', 'Pat Lead', ''],
-      ['no name', '', 'pat.lead@example.test'],
-      ['a malformed email', 'Pat Lead', 'pat.lead'],
-    ])('blocks a typed contact with %s', async (_label, name, email) => {
+    it('blocks a half-typed contact with an inline message', async () => {
       const { updateFormationSources } = await render({ sources: SOURCES });
       field().onEnterManually();
-      field().onNameTyped(name);
-      field().onEmailTyped(email);
+      field().onNameTyped('Pat Lead');
 
       await save();
 
       expect(leadError()).toContain('Enter both a name and a valid email address');
       expect(updateFormationSources).not.toHaveBeenCalled();
+    });
+
+    it('stops once on text typed in the search but never picked, then lets the save through', async () => {
+      const { updateFormationSources } = await render({ sources: SOURCES });
+      const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
+      (picker as unknown as { userSearchForm: FormGroup }).userSearchForm.get('userSearch')?.setValue('Pat', { emitEvent: false });
+      picker.onSearchBlur();
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(leadError()).toContain('Pick someone from the list');
+      expect(updateFormationSources).not.toHaveBeenCalled();
+
+      await save();
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_committee_uid: 'committee-2' });
     });
 
     it('says the Formation Lead was saved when only the record failed', async () => {

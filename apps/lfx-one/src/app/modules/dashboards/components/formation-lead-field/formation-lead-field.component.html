@@ -1,7 +1,8 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col items-start gap-[8px]" data-testid="formation-record-lead">
+<!-- Masked from Session Replay: the field holds a contact's name and email. -->
+<div class="flex flex-col items-start gap-[8px]" data-dd-privacy="mask" data-testid="formation-record-lead">
   @if (!manual()) {
     <label for="formation-record-lead-search" class="font-medium text-ui-neutral-900">Formation Lead</label>
     <lfx-user-search
@@ -13,6 +14,8 @@
       [showClear]="true"
       [disabled]="disabled()"
       inputId="formation-record-lead-search"
+      [describedBy]="error() ? 'formation-record-lead-error' : undefined"
+      [invalid]="!!error()"
       [placeholder]="placeholder"
       [unlinkedNote]="unlinkedNote"
       styleClass="w-full"
@@ -25,6 +28,9 @@
     <lfx-ui-button variant="tertiary" size="small" [disabled]="disabled()" (click)="onEnterManually()" data-testid="formation-record-lead-manual">
       Enter details manually
     </lfx-ui-button>
+    @if (error(); as message) {
+      <p id="formation-record-lead-error" class="text-ui-danger-700" role="alert" data-testid="formation-record-lead-error">{{ message }}</p>
+    }
   } @else {
     <lfx-ui-input
       class="w-full"
@@ -32,6 +38,7 @@
       [maxlength]="nameMaxLength"
       [disabled]="disabled()"
       [value]="manualName()"
+      [error]="nameError()"
       (valueChange)="onNameTyped($event)"
       data-testid="formation-record-lead-name" />
     <lfx-ui-input
@@ -41,13 +48,11 @@
       [maxlength]="emailMaxLength"
       [disabled]="disabled()"
       [value]="manualEmail()"
+      [error]="emailError()"
       (valueChange)="onEmailTyped($event)"
       data-testid="formation-record-lead-email" />
     <lfx-ui-button variant="tertiary" size="small" [disabled]="disabled()" (click)="onBackToSearch()" data-testid="formation-record-lead-back">
       Back to search
     </lfx-ui-button>
-  }
-  @if (error(); as message) {
-    <p class="text-ui-danger-700" role="alert" data-testid="formation-record-lead-error">{{ message }}</p>
   }
 </div>

@@ -44,6 +44,10 @@ export class FormationLeadFieldComponent {
     return lead ? formatUserLabel(lead.name, lead.email) : '';
   });
 
+  /** In manual entry the message sits on the field to fix: the name when it is blank, otherwise the email. */
+  protected readonly nameError: Signal<string> = computed(() => (this.lead()?.name.trim() ? '' : (this.error() ?? '')));
+  protected readonly emailError: Signal<string> = computed(() => (this.nameError() ? '' : (this.error() ?? '')));
+
   private readonly picker = viewChild(UserSearchComponent);
   private leadBeforeManual: FormationLeadContact | null = null;
 

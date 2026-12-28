@@ -104,7 +104,7 @@ export const FORMATION_RECORD_ERROR_MESSAGES = {
   generic: "Couldn't save. Try again.",
 } as const;
 
-/** Keys `PUT /api/formations/:projectUid/sources` accepts (#7190). An empty string clears a marker. */
+/** The marker keys of `PUT /api/formations/:projectUid/sources` (#7190); `formation_lead` is accepted and validated separately. An empty string clears a marker. */
 export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'formation_mailing_list_uid'] as const;
 
 /**

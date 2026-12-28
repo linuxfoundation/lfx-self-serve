@@ -236,8 +236,8 @@ export const getFormationCompanies = async (req: Request, res: Response, next: N
 };
 
 /**
- * `GET /formations/:projectUid/sources` (#7190) — the project's formation committee and mailing list markers plus the project's own
- * committees and mailing lists to pick from. Formation team only (with `writer_guard`), checked in the service before any upstream read.
+ * `GET /formations/:projectUid/sources` (#7190) — the project's formation committee and mailing list markers, the Formation Lead (#7827), and
+ * the project's own committees and mailing lists to pick from. Formation team only (with `writer_guard`), checked in the service before any upstream read.
  */
 export const getFormationSources = async (req: Request, res: Response, next: NextFunction) => {
   const { projectUid } = req.params;
@@ -257,8 +257,8 @@ export const getFormationSources = async (req: Request, res: Response, next: Nex
 };
 
 /**
- * `PUT /formations/:projectUid/sources` (#7190) — sets or clears the formation committee and mailing list markers in the project's
- * settings. Only the keys in the body change; the service guards and validates before any upstream read.
+ * `PUT /formations/:projectUid/sources` (#7190) — sets or clears the formation committee and mailing list markers and the Formation
+ * Lead (#7827) in the project's settings. Only the keys in the body change; the service guards and validates before any upstream read.
  */
 export const updateFormationSources = async (req: Request, res: Response, next: NextFunction) => {
   const { projectUid } = req.params;
