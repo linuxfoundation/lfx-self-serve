@@ -891,7 +891,7 @@ describe('OrgInvolvementService.getFamilyFoundationCoverage — a foundation cou
 
     const [first, second] = withOrgCache.mock.calls;
     expect(first[0]).toBe(ROLL_UP_KEY);
-    expect(first[1]).toMatch(/^coverage-family:v1:[0-9a-f]{16}$/);
+    expect(first[1]).toMatch(/^coverage-family:v2:[0-9a-f]{16}$/);
     expect(second[1]).not.toBe(first[1]);
   });
 

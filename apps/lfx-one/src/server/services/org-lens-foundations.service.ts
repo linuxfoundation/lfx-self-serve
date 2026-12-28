@@ -29,11 +29,12 @@ export class OrgLensFoundationsService {
   }
 
   public async getFoundationsAndProjects(accountId: string): Promise<OrgLensFoundationsAndProjectsResponse> {
-    // Serve but never cache incomplete maintainer data. v9 adds the TAC/TOC seat flag.
+    // Serve but never cache incomplete maintainer data. v10: influence levels count events only by a company email
+    // (lfx-self-serve#7848). v9 adds the TAC/TOC seat flag.
     let rolesMissing = false;
     return withOrgCache(
       accountId,
-      'foundations:v9',
+      'foundations:v10',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFoundationsAndProjects(accountId);

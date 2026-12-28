@@ -84,10 +84,11 @@ export class OrgLensProjectsService {
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS
   ): Promise<OrgLensProjectsResponse> {
     const scope = await resolveOrgScope(this.snowflakeService, accountId, orgScope);
+    // `v9`: the influence score counts events only by a company email (lfx-self-serve#7848).
     // `v8` bump: maintainers are now the account's maintainer roles on the project (lfx-self-serve#4482), not the
     // current-tenure people of ORG_LENS_PROJECT_PEOPLE, so a `v7` entry must miss. The served scope and the team
     // members pick end the key.
-    const cacheKey = `projects:v8:${this.paramSignature([orgName, ...(slugs ?? ['__top__'])])}:${scope}:${teamMembers}`;
+    const cacheKey = `projects:v9:${this.paramSignature([orgName, ...(slugs ?? ['__top__'])])}:${scope}:${teamMembers}`;
     // Set by the fetcher below, read by `storable` immediately after it resolves. A flag rather
     // than a field on the response because it must never reach the browser or the stored value —
     // it describes this one fetch, not the page.
@@ -141,7 +142,7 @@ export class OrgLensProjectsService {
     let incomplete = false;
     const response = await withOrgCompactCache(
       scope.rollUpKey,
-      `projects-family:v1:${teamMembers}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
+      `projects-family:v2:${teamMembers}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFamilyProjects(accounts, new Set(insightsAccounts), teamMembers, organizationOf);

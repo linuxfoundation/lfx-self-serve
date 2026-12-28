@@ -191,6 +191,7 @@ export class OrgLensMembershipsService {
    * Unknown org/foundation pairs return an empty envelope, never a 404.
    */
   public async getFoundationProjects(accountId: string, foundationId: string): Promise<OrgMembershipProjectsResponse> {
+    // `v6`: influence levels count events only by a company email (lfx-self-serve#7848).
     // `v5`: per-project LF maintainer roles overlap the last 2 years, the Org Lens default range (lfx-self-serve#4694), and
     // leave CDP team members out (lfx-self-serve#4685). (`v3`: a null MAINTAINER_ROLES means "roles unavailable", not
     // "no roles"; `v2`: per-project maintainers became LF maintainer roles over the past 365 days, lfx-self-serve#4482.)
@@ -199,7 +200,7 @@ export class OrgLensMembershipsService {
     let rolesMissing = false;
     const rows = await withOrgCache(
       accountId,
-      `memberships-projects:v5:${foundationId}`,
+      `memberships-projects:v6:${foundationId}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFoundationProjectRows(accountId, foundationId);
