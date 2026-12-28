@@ -1813,6 +1813,12 @@ describe('MeetingService.getMeetingRegistrantCount', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects an incomplete whole-series count', async () => {
+    proxyRequest.mockResolvedValue({ count: 12, has_more: true });
+
+    await expect(new MeetingService().getMeetingRegistrantCount(req, 'meeting-1', 'm2m-token')).rejects.toThrow('has_more');
+  });
+
   describe('for one date (#7449)', () => {
     const DATE = '4070944800';
     const REGISTRANT_QUERY = { type: 'v1_meeting_registrant', parent: 'meeting:meeting-1' };
@@ -1869,6 +1875,16 @@ describe('MeetingService.getMeetingRegistrantCount', () => {
       answerCounts(...answers);
 
       await expect(countFor(DATE)).rejects.toThrow('query service down');
+    });
+
+    it.each<[string, (params: Record<string, unknown>) => boolean]>([
+      ['total', (params) => !params['date_field'] && !params['filters_or']],
+      ['date-scoped', (params) => !!params['date_field']],
+      ['this-date', (params) => !!params['filters_or']],
+    ])('rejects when the %s count is incomplete', async (_name, isIncomplete) => {
+      proxyRequest.mockImplementation(async (_req, _service, _path, _method, params) => ({ count: 5, has_more: isIncomplete(params) }));
+
+      await expect(countFor(DATE)).rejects.toThrow('has_more');
     });
 
     it('does not hide an unsatisfiable-filter answer to the unfiltered total', async () => {

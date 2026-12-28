@@ -1144,11 +1144,11 @@ export class MeetingService {
    * With `occurrenceId` (seconds or ms), counts that date's guests, matching the length of
    * `getMeetingRegistrants` for the same date (#7449). The query service cannot select "no occurrence",
    * so the total is every guest, minus those invited to one date only, plus those invited to this date.
-   * Any failed count rejects rather than returning a wrong total.
+   * Any failed or incomplete (`has_more`) count rejects rather than returning a wrong total.
    */
   public async getMeetingRegistrantCount(req: Request, meetingUid: string, m2mToken: string, occurrenceId?: string): Promise<number> {
     const countRegistrants = async (scope: Record<string, string | string[]> = {}): Promise<number> => {
-      const { count } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+      const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
         req,
         'LFX_V2_SERVICE',
         '/query/resources/count',
@@ -1158,6 +1158,9 @@ export class MeetingService {
         undefined,
         { bearerToken: m2mToken }
       );
+      if (has_more) {
+        throw new Error('Registrant count is incomplete (has_more)');
+      }
       return count;
     };
 

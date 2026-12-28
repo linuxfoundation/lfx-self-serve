@@ -8,7 +8,9 @@ import { CreateMeetingRegistrantRequest, UpdateMeetingRegistrantRequest } from '
  *
  * Series-wide rows carry no `occurrence` in the index, and the query service has no "field exists" filter.
  * A date range on the field stands in for one: upstream compares strings, so every Unix timestamp starting
- * with 1 sorts after `1000-01-01T00:00:00Z`, and a missing or empty value never matches.
+ * with 1 sorts after `1000-01-01T00:00:00Z`, and a missing or empty value never matches. This relies on `data`
+ * being mapped as `flat_object`, which has no numeric operations (lfx-v2-query-service
+ * `docs/query-service-contract.md`). Recheck this filter if that mapping changes; #7843 tracks a supported one.
  */
 export const DATE_SCOPED_REGISTRANT_QUERY = { date_field: 'occurrence', date_from: '1000-01-01' } as const;
 
