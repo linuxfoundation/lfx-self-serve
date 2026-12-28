@@ -310,6 +310,8 @@ describe('EventsRegistrationForecastComponent', () => {
     });
 
     expect(text('events-registration-forecast-upcoming-heading')).toBe('All upcoming events');
+    // Beside the heading, so screen readers name the heading by its title alone.
+    expect(query('events-registration-forecast-upcoming-heading')?.contains(query('events-registration-forecast-upcoming-tip'))).toBe(false);
     expect(query('events-registration-forecast-upcoming-tip')?.getAttribute('aria-label')).toBe(
       'Events that haven’t ended yet and are open for registrations, this year and, when included, next year.\n\n(Source: Salesforce)'
     );

@@ -189,7 +189,10 @@ export const HEALTH_METRICS_EVENTS_FORECAST_PACES = {
   none: { fillClass: 'bg-gray-400', label: 'No forecast' },
 } as const;
 
-/** The tooltip on the forecast card's upcoming list title; the "when included" is the Events tab's next-year toggle. */
+/**
+ * The tooltip beside the forecast card's upcoming list title. Its "when included" refers to the Events tab's planned
+ * next-year toggle (#7693); until then next year's events are always listed.
+ */
 export const HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP =
   'Events that haven’t ended yet and are open for registrations, this year and, when included, next year.\n\n(Source: Salesforce)';
 
