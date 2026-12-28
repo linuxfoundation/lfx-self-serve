@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { TagComponent } from '@components/tag/tag.component';
 import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY } from '@lfx-one/shared/constants';
@@ -10,6 +10,7 @@ import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey } f
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { SkeletonModule } from 'primeng/skeleton';
+import { TooltipModule } from 'primeng/tooltip';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, retry, switchMap, throwError } from 'rxjs';
 
 import { FormationCardComponent } from '../formation-card/formation-card.component';
@@ -24,12 +25,14 @@ import { FormationStageStripComponent } from '../../../formations/components/for
  */
 @Component({
   selector: 'lfx-formation-status-block',
-  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent, SkeletonModule],
+  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent, SkeletonModule, TooltipModule],
   templateUrl: './formation-status-block.component.html',
 })
 export class FormationStatusBlockComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly formationService = inject(FormationService);
+  /** The embedded card owns the edit drawer and its writes; the heading's edit button only opens it. */
+  private readonly formationCard = viewChild<FormationCardComponent>('formationCard');
 
   /** Formation-team membership: shows the companies section. */
   public readonly isFormationTeam = input<boolean>(false);
@@ -112,6 +115,10 @@ export class FormationStatusBlockComponent {
     const summary = this.summary();
     return summary ? summary.formation_lead_name || FORMATION_PIPELINE_COPY.notSet : null;
   });
+
+  protected onEditDetails(): void {
+    this.formationCard()?.onEdit();
+  }
 
   protected onLeadSaved(saved: FormationLeadSaved): void {
     this.savedLead.set(saved);
