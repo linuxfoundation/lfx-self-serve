@@ -726,6 +726,18 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(TestBed.inject(MeetingService).getMeetingRegistrants).toHaveBeenCalledWith('meeting-1', false, undefined, true, undefined, true, false);
   });
 
+  it('fetches the guests of the date the host shows, again when it changes while open (#7450)', async () => {
+    const { fixture } = await mount({ fetched: of([]), meeting: RECURRING_MEETING, occurrence: OCCURRENCE });
+    const fetch = vi.mocked(TestBed.inject(MeetingService).getMeetingRegistrants);
+    expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000']);
+
+    fixture.componentRef.setInput('occurrence', { ...OCCURRENCE, occurrence_id: '1894096800' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000', '1894096800']);
+  });
+
   it('is hidden when the drawer fetch failed, since the list may be incomplete', async () => {
     const { button } = await mount({ fetched: throwError(() => new Error('upstream down')) });
 
@@ -1213,15 +1225,25 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(button()).not.toBeNull();
   });
 
-  it.each(['all', 'occurrence'])('retains a successful %s invite across date switches without changing its scope', async (scope) => {
+  it.each([
+    ['all', 1],
+    ['occurrence', 0],
+  ] as const)('keeps a successful %s invite on its own dates across date switches', async (scope, listedOnNextDate) => {
     const { fixture, button } = await mount({ meeting: RECURRING_MEETING, occurrence: OCCURRENCE });
     fixture.componentInstance.inviteScopeForm.setValue({ scope });
     fixture.componentInstance.onAddSelf();
-    fixture.componentRef.setInput('occurrence', { ...OCCURRENCE, occurrence_id: '1894096800' });
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const show = async (occurrence: MeetingOccurrence): Promise<void> => {
+      fixture.componentRef.setInput('occurrence', occurrence);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
 
+    await show({ ...OCCURRENCE, occurrence_id: '1894096800' });
+    expect(fixture.componentInstance.registrants()).toHaveLength(listedOnNextDate);
+    expect(button()).toBeNull();
+
+    await show(OCCURRENCE);
     expect(fixture.componentInstance.registrants()).toHaveLength(1);
     expect(fixture.componentInstance.registrants()[0]).toMatchObject({
       email: SELF_GUEST.email,

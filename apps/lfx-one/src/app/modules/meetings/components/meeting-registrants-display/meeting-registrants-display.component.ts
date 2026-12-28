@@ -60,6 +60,7 @@ import {
   getPastMeetingResourceId,
   isMeetingInviteResponsesEnabled,
   isMeetingGuestViewer,
+  isMeetingMessageGuestOfOccurrence,
   isMeetingSelfGuestListed,
   markFormControlsAsTouched,
   resolveMeetingBaseCount,
@@ -186,6 +187,8 @@ export class MeetingRegistrantsDisplayComponent {
   );
   private readonly internalRegistrants: Signal<MeetingRegistrant[]> = this.initRegistrantsList();
   public readonly pastMeetingParticipants: Signal<EnrichedPastMeetingParticipant[]> = this.initPastMeetingParticipantsList();
+  /** The loaded list and the saved adds it does not show yet, whichever dates those are for. */
+  private readonly roster: Signal<{ list: MeetingRegistrant[]; pending: MeetingRegistrant[] }> = this.initRoster();
   public readonly registrants: Signal<MeetingRegistrant[]> = this.initRegistrants();
   // Each guest's host-toggle accessible name, by uid, so the template reads a lookup instead of building a string per render.
   protected readonly hostToggleLabels: Signal<Map<string, string>> = this.initHostToggleLabels();
@@ -468,6 +471,8 @@ export class MeetingRegistrantsDisplayComponent {
       }
       // Externally-managed: parent owns the registrants list, no internal fetch needed.
       if (this.externallyManaged()) return;
+      // Another date has its own guests, so a date change while the list is open loads it again (#7450).
+      this.occurrence();
       this.internalLoading.set(true);
       this.refresh$.next(true);
     });
@@ -934,12 +939,12 @@ export class MeetingRegistrantsDisplayComponent {
             switchMap(() => {
               this.internalLoading.set(true);
               this.internalLoadFailed.set(false);
-              // Resolve RSVPs against the occurrence the card / drawer is representing, so a
+              // List the guests of the occurrence the host shows (#7450), and resolve RSVPs against it, so a
               // per-occurrence `single` RSVP doesn't shadow the series-wide `all` RSVP on
-              // unrelated occurrences. Falls back to newest RSVP when no occurrence is
-              // available (non-recurring meetings). See LFXV2-2864.
+              // unrelated occurrences. Falls back to the current or next occurrence when the host shows none,
+              // and to the newest RSVP for non-recurring meetings. See LFXV2-2864.
               const meeting = this.meeting() as Meeting;
-              const occurrenceId = resolveRsvpOccurrenceId(meeting);
+              const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.occurrence() });
               // Use access-controlled endpoint for meeting join page, regular endpoint for organizer views.
               // The organizer branch asks for committee enrichment because the group filter compares
               // `registrant.committee_uid` against `meeting.committees[].uid` (v2) — unenriched, the field
@@ -1047,7 +1052,7 @@ export class MeetingRegistrantsDisplayComponent {
     );
   }
 
-  private initRegistrants(): Signal<MeetingRegistrant[]> {
+  private initRoster(): Signal<{ list: MeetingRegistrant[]; pending: MeetingRegistrant[] }> {
     return computed(() => {
       const deletedUids = new Set([...this.deletedRegistrantUids(), ...this.confirmedRemovedRegistrantIds()]);
       let list: MeetingRegistrant[];
@@ -1064,7 +1069,16 @@ export class MeetingRegistrantsDisplayComponent {
       // Real UIDs match exactly; UID-less hints reconcile only to the same email and invitation scope.
       const optimistic = this.optimisticRegistrants().filter((row) => !deletedUids.has(row.uid));
       const confirmed = this.unacknowledgedConfirmedRegistrants().filter((row) => !deletedUids.has(row.uid));
-      const pending = filterUnindexedMeetingRegistrants([...optimistic, ...filterUnindexedMeetingRegistrants(confirmed, optimistic)], list);
+      return { list, pending: filterUnindexedMeetingRegistrants([...optimistic, ...filterUnindexedMeetingRegistrants(confirmed, optimistic)], list) };
+    });
+  }
+
+  private initRegistrants(): Signal<MeetingRegistrant[]> {
+    return computed(() => {
+      const { list, pending: allPending } = this.roster();
+      // An add to another date waits for that date (#7450).
+      const occurrenceId = this.occurrence()?.occurrence_id;
+      const pending = allPending.filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId));
       const merged = pending.length ? ([...pending, ...list].sort((a, b) => compareMeetingPeopleByHostThenName(a, b)) as MeetingRegistrant[]) : list;
 
       const overrides = this.hostOverrides();
@@ -1215,7 +1229,8 @@ export class MeetingRegistrantsDisplayComponent {
         return false;
       }
 
-      return !isMeetingSelfGuestListed(self, this.registrants());
+      // Eligibility is meeting-wide, so an add to another date counts too (#7450).
+      return !isMeetingSelfGuestListed(self, [...this.registrants(), ...this.roster().pending]);
     });
   }
 

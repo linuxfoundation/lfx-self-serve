@@ -164,7 +164,7 @@ describe('MeetingDetailsContext', () => {
       publicMeeting$ = respondWith({ ...SHARED, title: 'Public copy', registrant_count: 6, roster_hosts: [HOST], can_view_guests: true });
       const context = create(buildRow(SHARED));
 
-      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts', null);
       expect(context.meeting().registrant_count).toBe(6);
       expect(context.meeting().roster_hosts).toEqual([HOST]);
       // Only the guest facts come from it; the signed-in detail keeps the rest.
@@ -195,7 +195,7 @@ describe('MeetingDetailsContext', () => {
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 3, roster_hosts: [HOST], can_view_guests: true });
       const context = create(buildRow({ ...SHARED, registrant_count: 2 }));
 
-      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts', null);
       expect(context.meeting().roster_hosts).toEqual([HOST]);
       expect(context.meeting().can_view_guests).toBe(true);
     });
@@ -223,7 +223,7 @@ describe('MeetingDetailsContext', () => {
       context.markRegistered();
       vi.advanceTimersByTime(0);
       expect(publicMeeting).toHaveBeenCalledTimes(1);
-      expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts');
+      expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts', null);
       expect(context.meeting().registrant_count).toBe(6);
 
       vi.advanceTimersByTime(1000);
@@ -304,7 +304,7 @@ describe('MeetingDetailsContext', () => {
         context[trigger]();
         vi.advanceTimersByTime(0);
         expect(publicMeeting).toHaveBeenCalledTimes(2);
-        expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts');
+        expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts', null);
         expect(context.meeting().registrant_count).toBe(4);
 
         vi.advanceTimersByTime(1000);
@@ -351,7 +351,7 @@ describe('MeetingDetailsContext', () => {
       expect(context.meeting().registrant_count).toBe(4);
 
       vi.advanceTimersByTime(1);
-      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts', null);
       expect(context.meeting().registrant_count).toBe(5);
       vi.advanceTimersByTime(5000);
       expect(publicMeeting).toHaveBeenCalledTimes(1);
@@ -636,6 +636,146 @@ describe('MeetingDetailsContext', () => {
       expect(publicMeeting).toHaveBeenCalledTimes(1);
       expect(context.tab()).toBe('agenda');
       expect(context.guestsRequested()).toBe(false);
+    });
+  });
+
+  describe('invited total per date (#7450)', () => {
+    const HOST = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example', avatar_url: null };
+    const FIRST = { occurrence_id: '2524640400', title: '', start_time: START, duration: 30 } as MeetingOccurrence;
+    const SERIES = { ...MEETING, recurrence: { type: 2, repeat_interval: 1 }, show_meeting_attendees: true, visibility: 'private' } as Meeting;
+    const seriesRow = (meeting: Meeting = SERIES): MeetingHomeRow => ({ ...buildRow(meeting), occurrence: FIRST, occurrenceId: FIRST.occurrence_id });
+    const answer = (facts: Partial<Meeting>): PublicMeetingResponse => ({
+      meeting: { ...SERIES, can_view_guests: true, ...facts } as Meeting,
+      project: {} as PublicMeetingResponse['project'],
+      full_access: true,
+      can_join: false,
+    });
+    /** Shows a date and lets its read start. */
+    const show = (context: MeetingDetailsContext, occurrence: MeetingOccurrence): void => {
+      context.occurrence.set(occurrence);
+      TestBed.tick();
+    };
+
+    it('reads the new date, hiding the old total behind the loading state and keeping the hosts until it lands', () => {
+      publicMeeting$ = of(answer({ registrant_count: 6, roster_hosts: [HOST] }));
+      const context = create(seriesRow());
+      expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts', FIRST.occurrence_id);
+      expect(context.meeting().registrant_count).toBe(6);
+
+      const next$ = new Subject<PublicMeetingResponse>();
+      publicMeeting.mockReturnValue(next$);
+      context.occurrence.set(NEXT);
+      // Before the read starts, neither the old number nor "View guests" shows.
+      expect(context.meeting().registrant_count).toBeUndefined();
+      expect(context.guestTotalLoading()).toBe(true);
+      TestBed.tick();
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+      expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts', NEXT.occurrence_id);
+      expect(context.guestTotalLoading()).toBe(true);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.canViewGuests()).toBe(true);
+
+      next$.next(answer({ registrant_count: 5 }));
+      expect(context.meeting().registrant_count).toBe(5);
+      expect(context.guestTotalLoading()).toBe(false);
+      expect(registrants).not.toHaveBeenCalled();
+    });
+
+    it('ignores a slow response for the date left behind', () => {
+      const first$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = first$;
+      const context = create(seriesRow());
+      publicMeeting.mockReturnValue(of(answer({ registrant_count: 5 })));
+
+      show(context, NEXT);
+      first$.next(answer({ registrant_count: 6 }));
+
+      expect(first$.observed).toBe(false);
+      expect(context.meeting().registrant_count).toBe(5);
+    });
+
+    it('ends loading with no total when the new date cannot be read', () => {
+      publicMeeting$ = of(answer({ registrant_count: 6 }));
+      const context = create(seriesRow());
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      show(context, NEXT);
+
+      expect(context.meeting().registrant_count).toBeUndefined();
+      expect(context.guestTotalLoading()).toBe(false);
+      expect(registrants).not.toHaveBeenCalled();
+    });
+
+    it("uses a page's own total for its date only, again on return", () => {
+      const context = create(seriesRow({ ...SERIES, registrant_count: 6, can_view_guests: true }));
+      expect(publicMeeting).not.toHaveBeenCalled();
+      expect(context.meeting().registrant_count).toBe(6);
+
+      publicMeeting.mockReturnValue(of(answer({ registrant_count: 5 })));
+      show(context, NEXT);
+      expect(context.meeting().registrant_count).toBe(5);
+
+      publicMeeting.mockReturnValue(new Subject<PublicMeetingResponse>());
+      show(context, FIRST);
+      expect(context.meeting().registrant_count).toBe(6);
+      expect(context.guestTotalLoading()).toBe(false);
+    });
+
+    it("does not show a recurring list row's own count, which may cover the whole series", () => {
+      publicMeeting$ = new Subject<PublicMeetingResponse>();
+      const context = create(seriesRow({ ...SERIES, registrant_count: 9 }));
+
+      expect(context.meeting().registrant_count).toBeUndefined();
+      expect(context.guestTotalLoading()).toBe(true);
+    });
+
+    it('reads the shown date again after a guest change', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = of(answer({ registrant_count: 6 }));
+      const context = create(seriesRow());
+      show(context, NEXT);
+      publicMeeting.mockClear();
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+
+      expect(publicMeeting.mock.calls.map((call) => call[3])).toEqual([NEXT.occurrence_id, NEXT.occurrence_id]);
+      expect(registrants).not.toHaveBeenCalled();
+    });
+
+    it('reads nothing for an ended date, and shows no total or loading for it', () => {
+      const context = create(seriesRow({ ...SERIES, registrant_count: 6, can_view_guests: true }));
+
+      context.occurrence.set({ ...FIRST, occurrence_id: '2522221200', start_time: '2049-12-04T09:00:00.000Z' });
+      expect(context.state()).toBe('ended');
+      expect(context.guestTotalLoading()).toBe(false);
+      TestBed.tick();
+
+      expect(publicMeeting).not.toHaveBeenCalled();
+      expect(context.meeting().registrant_count).toBeUndefined();
+      expect(context.guestTotalLoading()).toBe(false);
+    });
+
+    it('never dates or repeats the read of a one-time meeting', () => {
+      publicMeeting$ = of(answer({ recurrence: null, registrant_count: 3 }));
+      const context = create({ ...seriesRow({ ...SERIES, recurrence: null }) });
+      show(context, NEXT);
+
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts', null);
+      expect(context.meeting().registrant_count).toBe(3);
+    });
+
+    it('drops the total on another date for a signed-out visitor, with no endless loading', () => {
+      authenticated.set(false);
+      const context = create(seriesRow({ ...SERIES, registrant_count: 6, can_view_guests: true }));
+      expect(context.meeting().registrant_count).toBe(6);
+
+      show(context, NEXT);
+
+      expect(publicMeeting).not.toHaveBeenCalled();
+      expect(context.meeting().registrant_count).toBeUndefined();
+      expect(context.guestTotalLoading()).toBe(false);
     });
   });
 

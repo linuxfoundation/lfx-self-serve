@@ -3184,6 +3184,35 @@ describe('MeetingJoinComponent', () => {
         expect(fetchedOccurrences()).toEqual(['occurrence-a']);
       });
 
+      it("shows the new date's own total, without a count pending on the date left behind (#7450)", async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.onRegistrantsRefreshRequested(1);
+        await settle();
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(1);
+        getPublicMeeting.mockReturnValue(of({ meeting: { ...fixture.componentInstance.meeting(), registrant_count: 4 }, project: buildProject() }));
+
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(0);
+        expect(total(fixture)).toBe(4);
+        expect(fetchedOccurrences()).toEqual([]);
+      });
+
+      it('drops a pending count before the new date loads its list, so the two sizes are never compared (#7450)', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onRegistrantsRefreshRequested(1);
+        await settle();
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(1);
+
+        getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(2)));
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(0);
+        expect(total(fixture)).toBe(2);
+      });
+
       it('still loads the new date while the guest list is open', async () => {
         const fixture = await renderSeries();
         fixture.componentInstance.openRegistrants();

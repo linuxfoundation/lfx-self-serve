@@ -525,10 +525,16 @@ export class MeetingService {
    * The password gates private/restricted meetings server-side; it travels in a request header so
    * it never appears in the request URL (which Datadog RUM records with trackResources).
    * An `include` opts into the join page's or the drawer's extra fields (#6978).
+   * An `occurrenceId` makes the invited total that date's; without one it covers the whole series (#7450).
    */
-  public getPublicMeeting(id: string, password: string | null, include: PublicMeetingInclude | null = null): Observable<PublicMeetingResponse> {
+  public getPublicMeeting(
+    id: string,
+    password: string | null,
+    include: PublicMeetingInclude | null = null,
+    occurrenceId: string | null = null
+  ): Observable<PublicMeetingResponse> {
     const headers = password ? new HttpHeaders({ [MEETING_PASSWORD_HEADER]: password }) : undefined;
-    const params = include ? { include } : undefined;
+    const params = include || occurrenceId ? { ...(include ? { include } : {}), ...(occurrenceId ? { occurrence_id: occurrenceId } : {}) } : undefined;
 
     return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers, params }).pipe(
       catchError((error) => {
