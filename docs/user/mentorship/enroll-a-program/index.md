@@ -26,7 +26,7 @@ Describe the program and the project it belongs to. This is what candidates read
 
 | Field                                    | Required | Notes                                                                                    |
 | ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
-| **Program Name**                         | Yes      | 3–100 characters. Must not already be taken                                              |
+| **Program Name**                         | Yes      | 3–255 characters. Must not already be taken or contain a web address                     |
 | **Linux Foundation Open Source Project** | Yes      | Picked from the project list                                                             |
 | **Technologies**                         | Yes      | Add at least one with **Add Technology**. Up to 100 entries of up to 300 characters each |
 | **Program Description**                  | Yes      | Rich text, up to 3,000 characters of plain text                                          |

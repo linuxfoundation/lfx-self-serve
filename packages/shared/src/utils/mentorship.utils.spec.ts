@@ -382,7 +382,7 @@ describe('getMentorshipEnrollStepErrors', () => {
     form.name = 'Go';
     form.repositoryUrl = 'not-a-url';
 
-    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 100');
+    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 255');
     expect(getMentorshipEnrollStepErrors('details', form).repositoryUrl).toBe('The link must be a valid URL.');
   });
 

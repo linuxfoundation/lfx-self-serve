@@ -12,7 +12,7 @@ export const MENTORSHIP_ENROLL_STEP_LABELS: Record<MentorshipEnrollStep, string>
 };
 
 export const MENTORSHIP_ENROLL_NAME_MIN = 3;
-export const MENTORSHIP_ENROLL_NAME_MAX = 100;
+export const MENTORSHIP_ENROLL_NAME_MAX = 255;
 export const MENTORSHIP_ENROLL_DESCRIPTION_MAX = 3000;
 /**
  * Upper bound on the raw rich-text HTML handed to `mentorshipDescriptionLength`, checked before
