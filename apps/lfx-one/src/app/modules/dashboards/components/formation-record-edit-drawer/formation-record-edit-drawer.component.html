@@ -40,7 +40,7 @@
     }
 
     @if (!sourcesLoading() && !sourcesLoadFailed()) {
-      <lfx-formation-lead-field [(lead)]="formationLead" [disabled]="saving()" [error]="leadError()" />
+      <lfx-formation-lead-field [(lead)]="formationLead" [disabled]="saving()" [error]="leadError()" (modeChanged)="leadError.set(null)" />
     }
 
     <lfx-ui-select label="Legal entity type" [(value)]="legalEntityType" data-testid="formation-record-legal-entity-type">

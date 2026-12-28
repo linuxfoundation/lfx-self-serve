@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, input, model, Signal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, model, output, Signal, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup } from '@angular/forms';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
 import {
@@ -29,6 +29,8 @@ export class FormationLeadFieldComponent {
   public readonly lead = model<FormationLeadContact | null>(null);
   public readonly disabled = input<boolean>(false);
   public readonly error = input<string | null>(null);
+  /** The user moved between the search and manual entry, so a message about the other one no longer applies. */
+  public readonly modeChanged = output<void>();
 
   protected readonly manual = signal(false);
   protected readonly manualName = signal('');
@@ -70,6 +72,7 @@ export class FormationLeadFieldComponent {
     this.manualName.set(lead?.name ?? '');
     this.manualEmail.set(lead?.email ?? '');
     this.manual.set(true);
+    this.modeChanged.emit();
   }
 
   /** Back to the search; a half-typed contact is dropped in favour of the lead shown before. */
@@ -79,6 +82,7 @@ export class FormationLeadFieldComponent {
       this.lead.set(this.leadBeforeManual);
     }
     this.manual.set(false);
+    this.modeChanged.emit();
   }
 
   protected onNameTyped(name: string): void {

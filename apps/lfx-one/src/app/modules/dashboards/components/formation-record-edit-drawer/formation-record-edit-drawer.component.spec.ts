@@ -683,6 +683,10 @@ describe('FormationRecordEditDrawerComponent', () => {
       expect(leadError()).toContain('Pick someone from the list');
       expect(updateFormationSources).not.toHaveBeenCalled();
 
+      picker.onManualEntry.emit();
+      fixture.detectChanges();
+      expect(leadError()).not.toContain('Pick someone from the list');
+
       await save();
       expect(updateFormationSources).toHaveBeenCalledWith({ formation_committee_uid: 'committee-2' });
     });
