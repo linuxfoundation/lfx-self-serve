@@ -29,6 +29,12 @@ export const DEFAULT_ORG_PROJECTS_WORKSPACES: ReadonlyArray<OrgProjectsWorkspace
 
 export const DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT = 50;
 
+/**
+ * Most projects a derived default workspace holds: the top {@link DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT} plus the
+ * projects the company has contributors on. The page sends every slug in its request URL, so the list must stay bounded.
+ */
+export const ORG_PROJECTS_DEFAULT_WORKSPACE_MAX_PROJECTS = 200;
+
 /** Tooltip on the Contributors column header (HTML): team members are left out by default (lfx-self-serve-ops#1246). */
 export const ORG_PROJECTS_CONTRIBUTORS_TOOLTIP =
   'Our <strong>Contributors</strong> are our employees who have contributed code to this project. Team members are excluded by default; choose Include team members under More filters to count them.';

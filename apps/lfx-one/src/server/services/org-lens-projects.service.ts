@@ -10,6 +10,7 @@ import {
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
   ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
   HEALTH_SCORE_LABELS,
+  ORG_PROJECTS_DEFAULT_WORKSPACE_MAX_PROJECTS,
   ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE,
   ORG_PROJECTS_SEARCH_MAX_RESULTS,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
@@ -54,7 +55,13 @@ import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { latestOrgLensProjectsTimestamp, mapOrgLensProjectFoundation, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
-import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
+import {
+  groupAccountsByOrgScope,
+  orgLensAccountSetSignature,
+  orgScopeFlagPredicate,
+  readOrgLensFamilyOrgScopes,
+  resolveOrgScope,
+} from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
@@ -261,7 +268,7 @@ export class OrgLensProjectsService {
    *
    * A read-only caller still sees the company's default list: with no workspace record, it gets the derived
    * read-only default of {@link getEmployeeViewWorkspaces}; with a default workspace record that holds no
-   * projects, that record's slugs are derived the same way (the company's top projects by rank). Nothing is
+   * projects, that record's slugs are derived the same way (see {@link fetchDefaultProjectSlugs}). Nothing is
    * written. Custom workspaces keep their own, possibly empty, slugs.
    */
   public async getWorkspaces(req: Request, accountId: string, canEdit: boolean): Promise<OrgProjectsWorkspacesResponse> {
@@ -1058,16 +1065,34 @@ export class OrgLensProjectsService {
     return workspace.id === DEFAULT_ORG_PROJECTS_WORKSPACE_ID || workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME;
   }
 
+  /**
+   * The projects a default workspace starts with, by rank: the company's top projects, plus every project it has a
+   * contributor on (lfx-self-serve-ops#2615). The rank follows participants, so a project few employees write a lot of
+   * code for can sit far below the top. Contributors are counted as the page counts them by default.
+   */
   private async fetchDefaultProjectSlugs(accountId: string): Promise<string[]> {
-    const sql = `
-      SELECT PROJECT_SLUG
-      FROM ${this.projectsTable()}
-      WHERE ACCOUNT_ID = ?
-      ORDER BY ORG_PROJECT_RANK ASC
-      LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
-    `;
-    const result = await this.snowflakeService.execute<{ PROJECT_SLUG: string }>(sql, [accountId]);
-    return result.rows.map((row) => row.PROJECT_SLUG);
+    const scope = await resolveOrgScope(this.snowflakeService, accountId, DEFAULT_ORG_SCOPE);
+    const { value } = await readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_lens_default_project_slugs', async (teamMembers) => {
+      const sql = `
+        SELECT PROJECT_SLUG
+        FROM ${this.projectsTable()}
+        WHERE ACCOUNT_ID = ?
+        QUALIFY ROW_NUMBER() OVER (ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
+          OR PROJECT_SLUG IN (
+            SELECT PROJECT_SLUG
+            FROM ${this.projectPeopleTable()}
+            WHERE ACCOUNT_ID = ?
+              AND INVOLVEMENT_ROLE = 'contributor'
+              ${orgScopeFlagPredicate(scope, 'IS_INSIGHTS_SCOPE')}
+              ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
+          )
+        ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
+        LIMIT ${ORG_PROJECTS_DEFAULT_WORKSPACE_MAX_PROJECTS}
+      `;
+      const result = await this.snowflakeService.execute<{ PROJECT_SLUG: string }>(sql, [accountId, accountId], orgTeamMembersQueryOptions(teamMembers));
+      return result.rows.map((row) => row.PROJECT_SLUG);
+    });
+    return value;
   }
 
   private mapMemberServiceWorkspace(response: unknown, fallbackName: string, fallbackId?: string): Omit<OrgProjectsWorkspace, 'projectSlugs'> {

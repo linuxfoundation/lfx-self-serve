@@ -45,7 +45,7 @@ function toSqlite(sql: string): string {
     .replaceAll('ANALYTICS.PLATINUM_LFX_ONE.', '')
     .replace(
       /SELECT([\s\S]*?)FROM (\S+)\s+WHERE ([\s\S]*?)QUALIFY (ROW_NUMBER\(\) OVER \([^)]*\)) <= (\d+)/,
-      'SELECT * FROM (SELECT$1, ORG_PROJECT_RANK, $4 AS rn FROM $2 WHERE $3) WHERE rn <= $5'
+      'SELECT * FROM (SELECT$1, PROJECT_NAME, ORG_PROJECT_RANK, $4 AS rn FROM $2 WHERE $3) WHERE rn <= $5'
     )
     .replaceAll('DATEADD(day, 0 - ?, CURRENT_DATE())', "date('now', (0 - ?) || ' days')")
     .replaceAll('CURRENT_DATE()', "date('now')");
@@ -230,5 +230,63 @@ describe('Projects family roll-up reads run against SQLite (lfx-self-serve#5396)
       expect(narrowed.organizations).toHaveLength(2);
       expect(narrowed.dataUpdatedAt).toBe(single.dataUpdatedAt);
     }
+  });
+});
+
+describe('Default workspace projects run against SQLite (lfx-self-serve-ops#2615)', () => {
+  const TOP_50 = PROJECTS.filter((project) => project.account === ACME && project.rank <= 50).map((project) => project.slug);
+
+  function addPerson(slug: string, role: PersonFixture['role'], { insights = true, team = false }: { insights?: boolean; team?: boolean } = {}): void {
+    database
+      .prepare('INSERT INTO ORG_LENS_PROJECT_PEOPLE VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(ACME, slug, `${slug}-${role}`, role, 'Person', null, Number(insights), Number(team));
+  }
+
+  function addProject(slug: string, rank: number): void {
+    database
+      .prepare('INSERT INTO ORG_LENS_PROJECTS (ACCOUNT_ID, PROJECT_SLUG, PROJECT_NAME, ORG_PROJECT_RANK) VALUES (?, ?, ?, ?)')
+      .run(ACME, slug, `Project ${slug}`, rank);
+  }
+
+  const defaultSlugs = async (accountId: string): Promise<string[]> => (await service.getEmployeeViewWorkspaces(accountId)).workspaces[0]!.projectSlugs;
+
+  it('adds a project below the top 50 that has a contributor, after the top 50', async () => {
+    addPerson('acme-52', 'contributor');
+
+    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, 'acme-52']);
+  });
+
+  it.each([
+    ['only participants', () => addPerson('acme-52', 'participant')],
+    ['only maintainers', () => addPerson('acme-52', 'maintainer')],
+    ['only team member contributors', () => addPerson('acme-52', 'contributor', { team: true })],
+    ['only contributors outside the Insights organization', () => addPerson('acme-52', 'contributor', { insights: false })],
+  ])('leaves out a project below the top 50 with %s', async (_case, arrange) => {
+    arrange();
+
+    expect(await defaultSlugs(ACME)).toEqual(TOP_50);
+  });
+
+  it("does not add a project for another company's contributor", async () => {
+    addProject('labs-only', 60);
+
+    expect(await defaultSlugs(ACME)).toEqual(TOP_50);
+  });
+
+  it('counts contributors of all related organizations for a company without an Insights organization', async () => {
+    database.exec('UPDATE ORG_LENS_ACCOUNT_CONTEXT SET HAS_INSIGHTS_ORG = 0');
+    addPerson('acme-52', 'contributor', { insights: false });
+
+    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, 'acme-52']);
+  });
+
+  it('stops at 200 projects, keeping the top 50 and then the best-ranked contributor projects', async () => {
+    const extra = Array.from({ length: 160 }, (_, index) => `extra-${String(index).padStart(3, '0')}`);
+    extra.forEach((slug, index) => {
+      addProject(slug, 100 + index);
+      addPerson(slug, 'contributor');
+    });
+
+    expect(await defaultSlugs(ACME)).toEqual([...TOP_50, ...extra.slice(0, 150)]);
   });
 });

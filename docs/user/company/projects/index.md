@@ -137,7 +137,7 @@ For a company family, the Projects page lists up to 50 of each company's own pro
 
 For a company family, the table lists each company's rows separately:
 
-- Each company lists up to 50 of its projects, those with the most participating employees first: the projects its **All Projects with Activities** workspace starts with. Projects a company added to or hid from its workspaces do not change this list.
+- Each company lists up to 50 of its projects, those with the most participating employees first. Projects a company added to or hid from its workspaces do not change this list.
 - A project that two of the family's companies are involved in has a row for each company.
 - A **Company** column, after **Project**, names each row's company. Select **Company** to sort by company name, A to Z first. The **Company** column is shown only for a company family.
 - The table has no **Participants** column, and rows have no actions menu.
@@ -172,7 +172,7 @@ If some of the family's companies are left out, a notice under the page heading 
 
 A workspace is a named list of projects that the Projects table shows. Workspaces are shared: everyone who can open the company sees the same ones, and a change made by one person appears for everyone.
 
-**All Projects with Activities** is the workspace every company starts with. It is filled with up to 50 of the company's projects, those with the most participating employees first. It cannot be deleted.
+**All Projects with Activities** is the workspace every company starts with. It is filled with the company's 50 projects with the most participating employees, plus every other project the company has contributors on, up to 200 projects in total. Once filled, it is a saved list: projects the company starts contributing to later are not added to it automatically. It cannot be deleted.
 
 When the company has no recorded activity, the table says **No projects with activity yet** and **Projects will appear here once this company has activity in the catalog.** Someone who is not one of the company's Admins can also see this before any Admin has opened Projects, because an Admin's first visit is what fills **All Projects with Activities**.
 
