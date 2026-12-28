@@ -1,0 +1,54 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Full-bleed: the negative margins cancel the layout's own padding (px-5 md:px-8 py-6) and the
+     frame takes the whole viewport height, so the embedded app meets the navbar with no card edge
+     around it and the page itself never scrolls. The server render draws nothing here: the route
+     guard only decides in the browser whether this page or the built-in kit is the one shown. -->
+<div class="relative -mx-5 -my-6 flex h-screen flex-col overflow-hidden md:-mx-8" data-testid="mktg-os-embed-page">
+  @if (isBrowser && screen(); as denied) {
+    <!-- A refusal takes the frame's place; announced when it appears. -->
+    <div class="flex h-full items-center justify-center px-5 md:px-8" role="status" aria-live="polite" data-testid="mktg-os-embed-denied">
+      <div class="w-full max-w-xl">
+        <lfx-empty-state [icon]="denied.icon" [title]="denied.title" [subtitle]="denied.message" data-testid="mktg-os-embed-denied-screen">
+          @if (denied.action === 'retry') {
+            <lfx-button
+              label="Try again"
+              icon="fa-light fa-arrow-rotate-right"
+              severity="primary"
+              size="small"
+              [loading]="retrying()"
+              [disabled]="retrying()"
+              (onClick)="retry()"
+              data-testid="mktg-os-embed-denied-retry"></lfx-button>
+          }
+        </lfx-empty-state>
+      </div>
+    </div>
+  } @else if (isBrowser && frameUrl(); as url) {
+    @for (attempt of [frameAttempt()]; track 'attempt-' + attempt) {
+      <iframe
+        #frame
+        class="h-full w-full border-0"
+        [src]="url"
+        [title]="'Marketing OS for ' + projectName()"
+        allow="clipboard-write; microphone"
+        referrerpolicy="strict-origin"
+        data-testid="mktg-os-embed-frame"></iframe>
+    }
+
+    <!-- A banner over the frame, not in place of it: a load that is only slow still finishes and clears it. -->
+    <div class="pointer-events-none absolute inset-x-0 top-4 flex justify-center px-4" role="status">
+      @if (frameTimedOut()) {
+        <div
+          class="pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 shadow-md"
+          data-testid="mktg-os-embed-timeout">
+          <span>Marketing OS didn't respond.</span>
+          <lfx-button label="Reload" size="small" (onClick)="reloadFrame()" data-testid="mktg-os-embed-reload" />
+        </div>
+      }
+    </div>
+  } @else if (isBrowser) {
+    <div class="flex h-full items-center justify-center text-sm text-gray-500" data-testid="mktg-os-embed-empty">Select a project to open Marketing OS.</div>
+  }
+</div>

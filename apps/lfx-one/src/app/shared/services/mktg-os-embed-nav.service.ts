@@ -1,0 +1,90 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { afterNextRender, computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { MKTG_OS_EMBED_NAV_STORAGE_PREFIX } from '@lfx-one/shared/constants';
+import type { MktgOsEmbedNavNode } from '@lfx-one/shared/interfaces';
+import { parseMktgOsEmbedNav } from '@lfx-one/shared/utils';
+
+import { UserService } from './user.service';
+
+/**
+ * The embedded Marketing OS app's navigation, per instance and project, as it last reported it.
+ *
+ * The embed page (`MktgOsEmbedComponent`) writes it from the app's `nav` messages; the sidebar reads
+ * it to draw the Marketing OS section. It is remembered in this browser, per signed-in person and
+ * per project, so the section stays put on every other page (Votes, Meetings) and across a reload,
+ * with the embedded app closed. It is also kept per instance: the links are addresses inside one
+ * instance, so a project that moves to an instance of its own starts with nothing rather than with
+ * links into the instance it left.
+ *
+ * This holds what to draw, never whether to draw it. The sidebar decides that from the feature flag
+ * and the person's access before it reads anything here, so a remembered list cannot show the
+ * section to somebody who may not see it. A different person on the same browser reads a different
+ * key and so starts with nothing.
+ */
+@Injectable({
+  providedIn: 'root',
+})
+export class MktgOsEmbedNavService {
+  private readonly userService = inject(UserService);
+
+  /** Instance and project (`navKey`) to navigation. Filled from storage after the first render, then kept by `report`. */
+  private readonly navByProject = signal<Record<string, MktgOsEmbedNavNode[]>>({});
+  private readonly storageKey: Signal<string | null> = computed(() => {
+    const username = this.userService.viewerUsername();
+    return username ? `${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}${username}` : null;
+  });
+
+  public constructor() {
+    // After the first render, never during it: the server has no storage, so reading it while the
+    // sidebar hydrates would draw a section the server-rendered page does not have.
+    afterNextRender(() => this.navByProject.set(this.readStored()));
+  }
+
+  /** The navigation an instance last reported for a project; empty when it has never reported for it here. */
+  public itemsFor(projectSlug: string | undefined, instanceOrigin: string): MktgOsEmbedNavNode[] {
+    return (projectSlug && instanceOrigin && this.navByProject()[navKey(instanceOrigin, projectSlug)]) || [];
+  }
+
+  /** Record what an instance reported for a project, and remember it in this browser. */
+  public report(projectSlug: string, instanceOrigin: string, items: MktgOsEmbedNavNode[]): void {
+    const next = { ...this.navByProject(), [navKey(instanceOrigin, projectSlug)]: items };
+    this.navByProject.set(next);
+
+    const key = this.storageKey();
+    if (!key) {
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Storage full or refused: the section still shows for this visit, it just is not remembered.
+    }
+  }
+
+  private readStored(): Record<string, MktgOsEmbedNavNode[]> {
+    const key = this.storageKey();
+    if (!key) {
+      return {};
+    }
+
+    try {
+      const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? '{}');
+      if (typeof stored !== 'object' || stored === null) {
+        return {};
+      }
+
+      // Stored text is re-checked like a posted message: it sat in the browser where anything could edit it.
+      return Object.fromEntries(Object.entries(stored).map(([key, items]) => [key, parseMktgOsEmbedNav(items)]));
+    } catch {
+      return {};
+    }
+  }
+}
+
+/** One instance's navigation for one project. An origin holds no space, so the two parts cannot run together. */
+function navKey(instanceOrigin: string, projectSlug: string): string {
+  return `${instanceOrigin} ${projectSlug}`;
+}

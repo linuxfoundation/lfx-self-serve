@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { computed, inject, Injectable, Signal, signal, TransferState } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AKRITES_ENABLED_FLAG,
@@ -22,6 +22,10 @@ import {
   MENTORSHIP_PROJECT_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_TITLE,
   MKTG_OS_AGENTS_ENABLED_FLAG,
+  MKTG_OS_EMBED_BOT_ICONS,
+  MKTG_OS_EMBED_BOT_ICON,
+  MKTG_OS_EMBED_GROUP_ICON_FALLBACK,
+  MKTG_OS_EMBED_GROUP_ICONS,
   MKTG_OS_AGENTS_LABEL,
   ORG_EASYCLA_PATH,
   CF_ORG_DONATIONS_FLAG,
@@ -34,8 +38,11 @@ import {
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
-import { CdpCompanyNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
-import { isFormationStageGate } from '@lfx-one/shared/utils';
+import { CdpCompanyNavItem, CdpSectionKey, MktgOsEmbedNavNode, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { getRuntimeConfig } from '../providers/runtime-config.provider';
+import { MktgOsEmbedAccessService } from '@services/mktg-os-embed-access.service';
+import { MktgOsEmbedNavService } from '@services/mktg-os-embed-nav.service';
+import { isFormationStageGate, mktgOsEmbedPageIcon } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -68,6 +75,9 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly embedConfigured = Object.keys(getRuntimeConfig(inject(TransferState)).mktgOsEmbedInstances ?? {}).length > 0;
+  private readonly mktgOsEmbedNav = this.embedConfigured ? inject(MktgOsEmbedNavService) : null;
+  private readonly mktgOsEmbedAccess = this.embedConfigured ? inject(MktgOsEmbedAccessService) : null;
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly userService = inject(UserService);
@@ -246,7 +256,7 @@ export class SidebarNavService {
         // implemented; pre-existing gaps in those gates are tracked separately.
         // Mktg OS agents is dark-launched: when its flag is on, the entry is inserted between
         // Documents (last of projectLensItems) and the Governance section in the project sidebar.
-        const mktgOsItems = this.isMktgOsAgentsEnabled() ? [this.mktgOsAgentsNavItem] : [];
+        const mktgOsItems = this.mktgOsNavItems(this.mktgOsAgentsNavItem);
         // Initiatives (#347) follows canWrite — CF lists a project's initiatives to its writers only. So does Mentorship
         // Programs (lfx-mentorship#398), right after it and dark-launched behind `mentorship-enabled`: the gateway lists a
         // project's programs on `mentorship_program_creator`, which its writers hold.
@@ -701,7 +711,7 @@ export class SidebarNavService {
       }
 
       if (this.isMktgOsAgentsEnabled()) {
-        items.push(this.foundationMktgOsAgentsNavItem);
+        items.push(...this.mktgOsNavItems(this.foundationMktgOsAgentsNavItem));
       }
 
       items.push({
@@ -785,7 +795,7 @@ export class SidebarNavService {
     // Governance insertion point never runs. Still surface Marketing OS when the flag is on —
     // `/foundation/mktg-os-agents` is already routed and guarded for this lens.
     if (this.isMktgOsAgentsEnabled() && !this.hasFullFoundationAccess()) {
-      items.push(this.foundationMktgOsAgentsNavItem);
+      items.push(...this.mktgOsNavItems(this.foundationMktgOsAgentsNavItem));
     }
 
     // A root `auditor` FGA grant reaches this lens without any of hasFullFoundationAccess's grants
@@ -1336,5 +1346,57 @@ export class SidebarNavService {
     if (sectionIndex === -1) return [...items, ...extra];
     const section = items[sectionIndex];
     return items.map((item, index) => (index === sectionIndex ? { ...section, items: [...(section.items ?? []), ...extra] } : item));
+  }
+
+  private mktgOsNavItems(link: SidebarMenuItem): SidebarMenuItem[] {
+    if (!this.isMktgOsAgentsEnabled()) {
+      return [];
+    }
+
+    if (!this.mktgOsEmbedAccess || !this.mktgOsEmbedNav) return [link];
+
+    // Not answered yet: nothing is drawn on a guess. An instance serves the project and the person
+    // is not a member there: nothing either. The built-in Marketing kit (no instance, or the server
+    // could not say) has no membership to ask for.
+    const access = this.mktgOsEmbedAccess.menuAccess();
+    if (access === null || (access.origin !== null && !access.member)) {
+      return [];
+    }
+
+    const basePath = link.routerLink;
+    const slug = this.projectContextService.menuContext()?.slug;
+    const nodes = this.mktgOsEmbedNav.itemsFor(slug, access.origin ?? '');
+    if (!basePath || nodes.length === 0) {
+      return [link];
+    }
+
+    return [
+      {
+        label: link.label,
+        isSection: true,
+        expanded: true,
+        testId: 'sidebar-mktg-os-section',
+        items: nodes.map((node) => this.mktgOsEmbedItem(basePath, node)),
+      },
+    ];
+  }
+
+  private mktgOsEmbedItem(basePath: string, node: MktgOsEmbedNavNode): SidebarMenuItem {
+    const testId = `sidebar-mktg-os-${node.kind}-${node.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    if (node.kind === 'group') {
+      return {
+        label: node.label,
+        icon: MKTG_OS_EMBED_GROUP_ICONS[node.label] ?? MKTG_OS_EMBED_GROUP_ICON_FALLBACK,
+        isGroup: true,
+        expanded: !node.collapsed,
+        testId,
+        items: node.items.map((item) => this.mktgOsEmbedItem(basePath, item)),
+      };
+    }
+
+    const icon = node.kind === 'bot' ? (MKTG_OS_EMBED_BOT_ICONS[node.path] ?? MKTG_OS_EMBED_BOT_ICON) : mktgOsEmbedPageIcon(node.path);
+    // The embedded app's home is the Marketing OS route itself, with nothing after it.
+    const routerLink = node.path === '/' ? basePath : `${basePath}${node.path}`;
+    return { label: node.label, icon, routerLink, badge: node.badge, testId, ...(node.matchSubpaths ? { activeOnSubpaths: true } : {}) };
   }
 }
