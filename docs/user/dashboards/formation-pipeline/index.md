@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 intercom_collection: Dashboards
 ---
 
@@ -38,7 +38,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the stage and legal entity there. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
+Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the formation details there: stage, Formation Lead and legal entity. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
 
 While a project is in formation, anyone who can open the project sees this dashboard, including from a Pipeline link or an old formation link. That is true even if you do not have the **Projects** lens: the page lists that project's meetings (without the **View all** link), and the menu stays as it was. Once the project leaves formation, you see your usual dashboard again.
 
@@ -83,9 +83,15 @@ The Linux Foundation is left off the list, and LF staff are not counted.
 
 LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section itself is read-only; to choose the markers, see below.
 
+### Set the Formation Lead
+
+Formation team members who can edit the project set the Formation Lead from the project dashboard. In the **Project in formation** block, select **Edit formation details**. Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
+
+The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. You can't change the Formation Lead, the committee or the mailing list while impersonating another user.
+
 ### Choose the committee and mailing list to read
 
-Formation team members who can edit the project set the markers from the project dashboard. In the **Project in formation** block, select **Edit formation stage and legal entity** and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save** to apply the markers together with any stage or legal entity change. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
+Formation team members who can edit the project set the markers from the project dashboard. In the **Project in formation** block, select **Edit formation details** and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save** to apply the markers together with any other change in the drawer. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
 
 The companies table reads the markers from the project's search index, so it can take a short while after you save before it shows the new source. Reload the page to see it.
 
