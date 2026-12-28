@@ -3,9 +3,10 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  FORMATION_LEAD_EMAIL_REGEX,
   FORMATION_RECORD_CONFIRM_STAGES,
   FORMATION_RECORD_DATE_PATTERN,
   FORMATION_RECORD_DISSOLUTION_DATE_REQUIRED_CODE,
@@ -14,6 +15,7 @@ import {
   FORMATION_RECORD_SELECTABLE_STAGES,
   FORMATION_SOURCES_ERROR_MESSAGES,
   FORMATION_TEAM_REQUIRED_CODE,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   INVALID_FORMATION_SOURCE_CODE,
   PROJECT_FORMATION_STAGE_LABELS,
   PROJECT_LEGAL_ENTITY_TYPES,
@@ -21,10 +23,12 @@ import {
 import { ProjectStage } from '@lfx-one/shared/enums';
 import { getFormationStageDisplayLabel } from '@lfx-one/shared/utils';
 import type {
+  FormationLeadContact,
   FormationRecordEditDrawerData,
   FormationRecordValues,
   FormationSourceOption,
   FormationSourcePickerOption,
+  FormationSourcesPart,
   FormationWriteError,
   FormationWriteOutcome,
   Project,
@@ -41,12 +45,14 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { MessageService } from 'primeng/api';
 import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of, Subscription } from 'rxjs';
 
+import { FormationLeadFieldComponent } from '../formation-lead-field/formation-lead-field.component';
+
 /**
- * Edit panel for a project's stage and legal entity (#5134), opened from the Formation sidebar card through `UiDrawerService`
+ * Edit panel for a project's formation details (#5134): stage, Formation Lead (#7827) and legal entity, opened from the Formation sidebar card through `UiDrawerService`
  * (`docs/architecture/frontend/drawer-pattern.md`: new drawers use the uikit drawer so focus entry/return, the dialog name and
- * Escape are handled). For the formation team it also sets the project's formation committee and formation mailing list (#7190).
- * Those markers live in project settings, a different upstream resource from the record, so they are loaded and written separately:
- * the record and the markers are sent together and each reports its own outcome. The record is read once when the drawer opens;
+ * Escape are handled). For the formation team it also sets the Formation Lead and the project's formation committee and
+ * formation mailing list (#7190). Those values live in project settings, a different upstream resource from the record, so they are loaded and written separately:
+ * the record and the settings values are sent together and each reports its own outcome. The record is read once when the drawer opens;
  * only the fields the user actually changed are sent (the BFF merges them onto the stored record). Both writes are owned by the card
  * (`data.save` and `data.saveSources`) so they complete even if this drawer is dismissed mid-request; the drawer only reports the
  * outcomes. Moving to Active, Archived or Formation - Disengaged asks for a confirmation first —
@@ -54,7 +60,7 @@ import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of, Su
  */
 @Component({
   selector: 'lfx-formation-record-edit-drawer',
-  imports: [UiDrawerComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent],
+  imports: [UiDrawerComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent, FormationLeadFieldComponent],
   templateUrl: './formation-record-edit-drawer.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -85,6 +91,12 @@ export class FormationRecordEditDrawerComponent {
   private unshownFailure = false;
   protected readonly sourcesLoadFailedMessage = FORMATION_SOURCES_ERROR_MESSAGES.loadFailed;
   private readonly sourcesBaseline = signal<UpdateFormationSourcesRequest>({});
+
+  /** The Formation Lead as edited, and as stored. It is read and written with the markers, in one settings write. */
+  protected readonly formationLead = signal<FormationLeadContact | null>(null);
+  protected readonly leadError = signal<string | null>(null);
+  private readonly leadBaseline = signal<FormationLeadContact | null>(null);
+  private readonly leadField = viewChild(FormationLeadFieldComponent);
 
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
@@ -146,12 +158,25 @@ export class FormationRecordEditDrawerComponent {
     if (this.saving() || this.loading()) return;
     this.errorMessage.set(null);
     this.dissolutionDateError.set(null);
+    this.leadError.set(null);
+
+    // Text typed in the lead search but never picked would otherwise be dropped without a word.
+    if (this.leadField()?.consumeDiscardedText()) {
+      this.leadError.set(FORMATION_SOURCES_ERROR_MESSAGES.unselectedLead);
+      return;
+    }
 
     const changes = this.collectChanges();
     const sourceChanges = this.collectSourceChanges();
     const hasRecordChanges = Object.keys(changes).length > 0;
     if (!hasRecordChanges && Object.keys(sourceChanges).length === 0) {
       this.messageService.add({ severity: 'info', summary: 'Nothing to save', detail: 'No changes were made.' });
+      return;
+    }
+
+    const lead = sourceChanges.formation_lead;
+    if (lead && 'email' in lead && (!lead.name || !FORMATION_LEAD_EMAIL_REGEX.test(lead.email))) {
+      this.leadError.set(FORMATION_SOURCES_ERROR_MESSAGES.invalidLead);
       return;
     }
 
@@ -194,6 +219,8 @@ export class FormationRecordEditDrawerComponent {
   private submit(changes: UpdateFormationRecordRequest, sourceChanges: UpdateFormationSourcesRequest): void {
     this.saving.set(true);
     const sent = this.currentSourceValues();
+    const sentLead = this.currentLead();
+    const part = this.sourcesPart(sourceChanges);
     const sentRecord = this.currentValues();
     // UI-only subscription: tearing the drawer down stops listening, not the writes (the card owns those).
     forkJoin([
@@ -220,17 +247,20 @@ export class FormationRecordEditDrawerComponent {
         }
         this.confirmingStage.set(null);
         if (record?.ok) this.baseline.set(sentRecord);
-        if (sources?.ok) this.sourcesBaseline.set(sent);
+        if (sources?.ok) {
+          this.sourcesBaseline.set(sent);
+          this.leadBaseline.set(sentLead);
+        }
         // A conflict on either write wins, so "Reload latest" is offered even when the other write failed for another reason.
         const conflictError = failures.map((outcome) => outcome.error).find((error) => error?.status === 409);
         const error: FormationWriteError = conflictError ?? failures[0].error ?? { status: 0 };
         this.conflict.set(!!conflictError);
         if (record?.ok && sources && !sources.ok) {
-          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly} ${this.messageForError(error, true)}`);
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly[part]} ${this.messageForError(error, part)}`);
         } else if (sources?.ok && record && !record.ok) {
-          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly} ${this.messageForError(error)}`);
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly[part]} ${this.messageForError(error)}`);
         } else {
-          this.errorMessage.set(this.messageForError(error, !record && !!sources));
+          this.errorMessage.set(this.messageForError(error, !record && sources ? part : null));
         }
       });
   }
@@ -274,12 +304,14 @@ export class FormationRecordEditDrawerComponent {
           this.sourcesBaseline.set(stored);
           this.formationCommitteeUid.set(stored.formation_committee_uid ?? '');
           this.formationMailingListUid.set(stored.formation_mailing_list_uid ?? '');
+          this.leadBaseline.set(response.formation_lead);
+          this.formationLead.set(response.formation_lead);
         },
         error: () => this.sourcesLoadFailed.set(true),
       });
   }
 
-  /** Only the markers whose value differs from what was loaded; `''` clears. Nothing is sent while the options failed to load. */
+  /** Only the markers and lead that differ from what was loaded; `''` and `{}` clear. Nothing is sent while the settings failed to load. */
   private collectSourceChanges(): UpdateFormationSourcesRequest {
     if (this.sourcesLoading() || this.sourcesLoadFailed()) {
       return {};
@@ -293,7 +325,23 @@ export class FormationRecordEditDrawerComponent {
     if (current.formation_mailing_list_uid !== (baseline.formation_mailing_list_uid ?? '')) {
       changes.formation_mailing_list_uid = current.formation_mailing_list_uid;
     }
+    const lead = this.currentLead();
+    const storedLead = this.leadBaseline();
+    if (lead?.name !== storedLead?.name?.trim() || lead?.email !== storedLead?.email?.trim()) {
+      changes.formation_lead = lead ?? {};
+    }
     return changes;
+  }
+
+  /** The edited lead as it would be sent: trimmed name and email, or `null` for none. */
+  private currentLead(): FormationLeadContact | null {
+    const lead = this.formationLead();
+    return lead ? { name: this.normalize(lead.name), email: this.normalize(lead.email) } : null;
+  }
+
+  private sourcesPart(changes: UpdateFormationSourcesRequest): FormationSourcesPart {
+    if (!('formation_lead' in changes)) return 'markers';
+    return Object.keys(changes).length > 1 ? 'both' : 'lead';
   }
 
   private currentSourceValues(): UpdateFormationSourcesRequest {
@@ -375,10 +423,13 @@ export class FormationRecordEditDrawerComponent {
     return (value ?? '').trim();
   }
 
-  private messageForError(error: FormationWriteError, markersOnly = false): string {
+  private messageForError(error: FormationWriteError, part: FormationSourcesPart | null = null): string {
     const code = (error.error as { code?: string } | null)?.code;
-    if (error.status === 403 && markersOnly && code === FORMATION_TEAM_REQUIRED_CODE) {
-      return FORMATION_SOURCES_ERROR_MESSAGES.notFormationTeam;
+    if (error.status === 403 && part && code === FORMATION_TEAM_REQUIRED_CODE) {
+      return FORMATION_SOURCES_ERROR_MESSAGES.notFormationTeam[part];
+    }
+    if (error.status === 403 && code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+      return FORMATION_SOURCES_ERROR_MESSAGES.impersonating;
     }
     if (error.status === 403) {
       return code === FORMATION_TEAM_REQUIRED_CODE ? FORMATION_RECORD_ERROR_MESSAGES.notFormationTeam : FORMATION_RECORD_ERROR_MESSAGES.notWriter;

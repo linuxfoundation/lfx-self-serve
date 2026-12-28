@@ -848,7 +848,7 @@ export interface MyFormationWorkResponse {
 
 /** Data handed to the formation record edit drawer through `UiDrawerService` (#5134). */
 export interface FormationRecordEditDrawerData {
-  /** The project whose stage and legal entity are edited. */
+  /** The project whose formation details are edited. */
   projectUid: string;
   /**
    * Sends the changes. The card owns the write — the request, cache eviction, toasts and host refreshes all run
@@ -857,7 +857,7 @@ export interface FormationRecordEditDrawerData {
    */
   save: (changes: UpdateFormationRecordRequest) => Observable<void>;
   /**
-   * Sends changes to the formation committee and mailing list markers (#7190). Owned by the card like `save`, so it also runs to
+   * Sends changes to the settings values: the formation committee and mailing list markers (#7190) and the Formation Lead (#7827). Owned by the card like `save`, so it also runs to
    * completion if the drawer is dismissed. The two writes target different upstream resources and are sent together, never one after the
    * other, so dismissing the drawer between them cannot drop the second.
    */

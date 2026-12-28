@@ -20,10 +20,15 @@
         @if (showLaunch()) {
           <div class="flex flex-col gap-1" data-testid="formation-status-block-launch">
             <dt class="text-gray-500">Expected launch</dt>
-            <dd class="m-0 flex items-center gap-2">
-              <span>{{ launch().dateLabel }}</span>
+            <dd class="m-0 flex flex-col gap-0.5">
+              <span [class]="launch().soon || launch().overdue ? 'text-amber-700' : ''">{{ launch().dateLabel }}</span>
               @if (launch().relativeLabel) {
-                <span class="text-gray-500">{{ launch().relativeLabel }}</span>
+                <span
+                  class="text-xs"
+                  [class]="launch().soon || launch().overdue ? 'text-amber-700' : 'text-gray-500'"
+                  data-testid="formation-status-block-launch-relative">
+                  {{ launch().relativeLabel }}
+                </span>
               }
             </dd>
           </div>
@@ -44,7 +49,12 @@
     }
     <lfx-formation-stage-strip [stage]="stage()" />
     @if (isCurrentProject()) {
-      <lfx-formation-card [actionsOnly]="true" [canEditRecord]="canEditRecord()" class="empty:hidden" data-testid="formation-status-block-actions" />
+      <lfx-formation-card
+        [actionsOnly]="true"
+        [canEditRecord]="canEditRecord()"
+        (formationLeadSaved)="onLeadSaved($event)"
+        class="empty:hidden"
+        data-testid="formation-status-block-actions" />
     }
   </div>
   @if (isFormationTeam() && isCurrentProject() && projectUid(); as uid) {
