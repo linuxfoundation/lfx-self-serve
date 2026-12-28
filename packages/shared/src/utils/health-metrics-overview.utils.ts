@@ -599,16 +599,20 @@ export function buildHealthMetricsOverviewScrollFadeMask(fadeTop: boolean, fadeB
 /**
  * One upcoming event's registration trend: its headline figures and the chart on a 600×220 canvas spanning the last
  * 180 days before the event. Either input may be missing, which leaves its parts out. A started event shows its
- * registrations against the goal, and its chart has no forecast and no Today marker.
+ * registrations against the goal, and its chart has no forecast and no Today marker. Whether it is a first edition is
+ * the headline's, or the curve's (`curveIsNew`) when the headline is missing.
  */
 export function buildHealthMetricsOverviewTrendView(
   row: HealthMetricsEventTrendEvent,
   headline: HealthMetricsEventsForecastEvent | null,
   series: HealthMetricsEventsForecastCurveSeries | null,
   window: HealthMetricsOverviewTrendWindow | null = null,
-  phase: HealthMetricsEventPhase = 'upcoming'
+  phase: HealthMetricsEventPhase = 'upcoming',
+  curveIsNew = false
 ): HealthMetricsOverviewTrendView {
   const goal = headline?.goal ?? row.registrationsGoal;
+  // A first edition has no last year to compare with, so its figures are never read as 0 or a gain.
+  const first = headline ? headline.isNewEvent : curveIsNew;
   if (phase !== 'upcoming') {
     const current = headline?.registrationsNow ?? row.registrations;
     const progress = formatHealthMetricsEventGoalProgress(current, goal);
@@ -618,14 +622,12 @@ export function buildHealthMetricsOverviewTrendView(
         trendKpi('goal', 'Goal', formatCount(hasHealthMetricsEventsGoal(goal) ? goal : null)),
         { ...trendKpi('goal-progress', 'Goal progress', progress ?? '—'), aside: progress === null ? null : 'of goal' },
       ],
-      ...withLegend(buildTrendChart(series, goal, window, true, false, headline?.isNewEvent === true), 'This year', 'Last year'),
+      ...withLegend(buildTrendChart(series, goal, window, true, false, first), 'This year', 'Last year'),
     };
   }
 
   const high = headline?.forecastHigh ?? null;
   const low = headline?.forecastLow ?? null;
-  // A first edition has no last year to compare with, so its figures are never read as 0 or a gain.
-  const first = headline?.isNewEvent === true;
   const noForecast = headline !== null && headline.forecastAvg === null;
 
   return {
@@ -809,20 +811,20 @@ function trendKpi(key: string, label: string, value: string): HealthMetricsOverv
 
 /**
  * "vs 2025": the past event's registrations against the edition before's final count, as "+12%" in green or "−8%" in
- * red with "1,200 in 2025" beside it. A first edition reads "— · First edition", and a missing or zero count "—".
+ * red with "1,200 in 2025" beside it ("1,200 last year" with no start year), or "0%" when it rounds to nothing. A first
+ * edition reads "— · First edition", and a missing or zero count "—".
  */
 function pastChangeKpi(registrations: number | null, lastYear: number | null, first: boolean, before: string): HealthMetricsOverviewTrendKpiView {
   const kpi = trendKpi('vs-last-year', `vs ${before}`, NOT_AVAILABLE);
   if (first) return { ...kpi, aside: 'First edition' };
   if (registrations === null || lastYear === null || lastYear <= 0) return kpi;
 
+  const aside = before === 'last year' ? `${formatCount(lastYear)} last year` : `${formatCount(lastYear)} in ${before}`;
   const change = Math.round(((registrations - lastYear) / lastYear) * 100);
-  return {
-    ...kpi,
-    value: `${change >= 0 ? '+' : '−'}${Math.abs(change)}%`,
-    aside: `${formatCount(lastYear)} in ${before}`,
-    tone: change >= 0 ? 'up' : 'down',
-  };
+  // A change that rounds to nothing reads "0%" in the default ink, never a green "+0%" for a small drop.
+  if (change === 0) return { ...kpi, value: '0%', aside };
+
+  return { ...kpi, value: `${change > 0 ? '+' : '−'}${Math.abs(change)}%`, aside, tone: change > 0 ? 'up' : 'down' };
 }
 
 /** "last year" as it opens a line ("Last year: 430"); a year reads the same. */

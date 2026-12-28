@@ -1515,6 +1515,13 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true });
   });
 
+  it("takes a first edition from the curve when the event's headline is missing", () => {
+    const view = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', true);
+
+    expect([view.lastYearPath, view.legend.lastYear]).toEqual(['', null]);
+    expect(buildHealthMetricsOverviewTrendView(row, headline, series, null, 'upcoming', true).legend.lastYear).toBe('Last year');
+  });
+
   it('shows "— · No forecast yet" with no predicted line, range or legend entries when the event has no forecast', () => {
     const view = buildHealthMetricsOverviewTrendView(row, { ...headline, forecastAvg: null, forecastHigh: null, forecastLow: null }, series);
 
@@ -1579,6 +1586,13 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     expect(phone(curve, { ...row, startDate: null })[0][1]).toBe('Last year: 430');
   });
 
+  it('reads a change that rounds to nothing as "0%" in the default ink, never a green "+0%"', () => {
+    const flat = (registrations: number) => buildHealthMetricsOverviewPastTrendView({ ...row, registrations }, curve, inPerson).kpis[1];
+
+    expect([flat(430).value, flat(430).tone]).toEqual(['0%', null]);
+    expect([flat(429).value, flat(429).tone, flat(429).aside]).toEqual(['0%', null, '430 in 2025']);
+  });
+
   it('reads a drop in red, and an unknown revenue or count as "—"', () => {
     const view = buildHealthMetricsOverviewPastTrendView({ ...row, registrations: 300, registrationRevenueUsd: null }, curve, inPerson);
 
@@ -1603,7 +1617,7 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
   it('says "last year" when the event has no start date to name the editions by', () => {
     const view = buildHealthMetricsOverviewPastTrendView({ ...row, startDate: null }, curve, inPerson);
 
-    expect([view.kpis[1].label, view.kpis[1].aside]).toEqual(['vs last year', '430 in last year']);
+    expect([view.kpis[1].label, view.kpis[1].aside]).toEqual(['vs last year', '430 last year']);
     expect(view.legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: false });
   });
 

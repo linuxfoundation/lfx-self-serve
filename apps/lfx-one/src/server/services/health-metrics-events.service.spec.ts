@@ -268,7 +268,7 @@ describe('HealthMetricsEventsService.getRegistrationForecastCurve', () => {
 
   it('reads the event as a first edition only when every format is one', async () => {
     const read = async (flags: (boolean | null)[]) => {
-      execute.mockResolvedValueOnce({ rows: flags.map((IS_NEW_EVENT, index) => curveRow({ EVENT_REGISTRATION_TYPE: `F${index}`, IS_NEW_EVENT })) });
+      execute.mockResolvedValueOnce({ rows: flags.map((isNew, index) => curveRow({ EVENT_REGISTRATION_TYPE: `F${index}`, IS_NEW_EVENT: isNew })) });
       return (await new HealthMetricsEventsService().getRegistrationForecastCurve(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent;
     };
 

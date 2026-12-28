@@ -93,7 +93,7 @@ export class HealthMetricsEventTrendComponent {
     if (this.isPast()) return buildHealthMetricsOverviewPastTrendView(this.event(), reads?.curve ?? null, this.series(), this.zoom());
 
     const headline = reads?.forecast?.events.find((candidate) => candidate.eventId === this.event().eventId) ?? null;
-    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase());
+    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase(), reads?.curve.isNewEvent === true);
   });
   /** "Reset view" shows only once the reader has moved the span off the best fit. */
   protected readonly custom = computed(() => {
