@@ -11,6 +11,9 @@ import type { OrgPeopleSource } from '../interfaces/org-people.internal.interfac
 /** Caption phrase for the company-email count every Events surface shows: only registrations or speaker records made with a company email count. */
 export const ORG_EVENTS_COMPANY_EMAIL_CAPTION_PHRASE = 'Counts only registrations and speaker records made with a company email.';
 
+/** Same rule beside a number that counts attendees only, never speakers. */
+export const ORG_EVENTS_COMPANY_EMAIL_REGISTRATIONS_NOTE = 'Counts only registrations made with a company email.';
+
 /** "Count" options, default first. */
 export const ORG_EVENTS_PARTICIPATION_OPTIONS: readonly OrgEventsParticipationOption[] = [
   { label: 'All', value: 'all' },

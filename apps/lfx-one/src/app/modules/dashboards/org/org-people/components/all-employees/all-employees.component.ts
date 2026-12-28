@@ -46,6 +46,7 @@ import { readOrgTeamMembers } from '@shared/utils/org-team-members-url.util';
 
 import {
   CDP_COMPANY_OFF_BY_DESIGN_REASON,
+  DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
   DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
   DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT,
@@ -70,6 +71,8 @@ import {
   ORG_CODE_MEASURE_OPTIONS,
   ORG_CODE_METRIC_UNIT,
   ORG_EVENTS_ALL_COMPANIES_LABEL,
+  ORG_EVENTS_COMPANY_EMAIL_REGISTRATIONS_NOTE,
+  ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE,
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
   ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_LENS_DEFAULT_TIME_RANGE,
@@ -191,6 +194,7 @@ export class AllEmployeesComponent {
   protected readonly cdpUnavailableReason = CDP_COMPANY_OFF_BY_DESIGN_REASON;
   protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
   protected readonly rollUpCountNote = ORG_PEOPLE_ROLL_UP_COUNT_NOTE;
+  protected readonly eventAttendeesNote = `${ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE[DEFAULT_ORG_EVENTS_PARTICIPATION]} ${ORG_EVENTS_COMPANY_EMAIL_REGISTRATIONS_NOTE}`;
 
   // Spread to a mutable array so PrimeNG's mutable [options] input type accepts it without an unsafe cast.
   protected readonly employmentOptions: OrgAllEmployeeEmploymentOption[] = [...ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS];
