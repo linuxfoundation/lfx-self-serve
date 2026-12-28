@@ -179,7 +179,8 @@
       @if (codeCells(); as cells) {
         <td [attr.data-testid]="'org-event-code-' + event.rowKey">
           @if (cells.get(event.eventId); as cell) {
-            <div class="flex flex-col gap-1">
+            <!-- relative keeps the screen-reader status inside the table's scroll area. -->
+            <div class="relative flex flex-col gap-1">
               <div class="flex items-center gap-2">
                 @if (cell.chip; as chip) {
                   <span
