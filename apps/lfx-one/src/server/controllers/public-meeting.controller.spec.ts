@@ -2432,3 +2432,102 @@ describe('PublicMeetingController.postMeetingJoinUrl identity while impersonatin
     expect(meetingSvc.getMeetingJoinUrl).toHaveBeenCalledWith(req, MEETING_ID, 'operator-invite@acme-motors.example');
   });
 });
+
+describe('PublicMeetingController Confidential project disclosure (#7834)', () => {
+  let controller: PublicMeetingController;
+
+  const CONFIDENTIAL = 'Formation - Confidential';
+  const endpoints = [
+    { name: 'live', call: (c: PublicMeetingController, req: any, res: any, next: any) => c.getMeetingById(req, res, next) },
+    { name: 'past', call: (c: PublicMeetingController, req: any, res: any, next: any) => c.getPublicPastMeetingById(req, res, next) },
+  ];
+
+  const projects = (project: Record<string, unknown>, parent: Record<string, unknown> = {}) => {
+    projectSvc.getProjectById.mockImplementation(async (_req: any, uid: string) => (uid === 'parent' ? buildParentProject(parent) : buildProject(project)));
+  };
+  // Grants are per project, and the check must run as the caller, never as the application.
+  const grants = (...uids: string[]) => {
+    checkSingleAccessMock.mockImplementation(
+      async (_req: any, check: any, options: any) => check.access === 'auditor_guard' && options?.bearerToken === 'user-token' && uids.includes(check.id)
+    );
+  };
+  const projectAccessChecks = () => checkSingleAccessMock.mock.calls.filter(([, check]) => check.resource === 'project' && check.access === 'auditor_guard');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new PublicMeetingController();
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    getEffectiveEmailMock.mockReturnValue('user@example.com');
+    getEffectiveUsernameMock.mockReturnValue('user');
+    meetingSvc.getMeetingRegistrants.mockResolvedValue([]);
+    meetingSvc.getMeetingHostKey.mockResolvedValue(null);
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([]);
+    addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+    checkPastMeetingAccessMock.mockResolvedValue(true);
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, meetings: any[]) => meetings);
+    const named = () => ({ project_name: 'Proj', project_slug: 'proj', committees: [{ uid: 'committee-1', name: 'Proj TSC' }] });
+    meetingSvc.getMeetingById.mockResolvedValue(buildMeeting(named() as Partial<Meeting>));
+    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting(named() as Partial<PastMeeting>));
+    grants();
+  });
+
+  describe.each(endpoints)('$name meeting', ({ call }) => {
+    const run = async (authenticated: boolean, hasUserToken = true) => {
+      const { req, res, next } = buildReqRes(authenticated, hasUserToken);
+      await call(controller, req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      return res.json.mock.calls[0][0];
+    };
+
+    it.each([
+      ['an anonymous visitor', false, true],
+      ['a signed-in caller with no grant', true, true],
+      ['a signed-in caller with no user token', true, false],
+    ])('does not name a Confidential project to %s', async (_label, authenticated, hasUserToken) => {
+      projects({ stage: CONFIDENTIAL });
+
+      const payload = await run(authenticated, hasUserToken);
+
+      expect(payload.project).toBeNull();
+      expect(payload.meeting.project_name).toBeUndefined();
+      expect(payload.meeting.project_slug).toBeUndefined();
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1' }]);
+    });
+
+    it('names a Confidential project to a caller with a grant on it', async () => {
+      projects({ stage: CONFIDENTIAL });
+      grants(PROJECT_UID);
+
+      const payload = await run(true);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', slug: 'proj', logo_url: 'logo' });
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1', name: 'Proj TSC' }]);
+    });
+
+    it('drops a Confidential parent the caller has no grant on', async () => {
+      projects({ stage: 'Active' }, { stage: CONFIDENTIAL });
+
+      const payload = await run(true);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', parent: null });
+    });
+
+    it('keeps a Confidential parent for a caller with a grant on it', async () => {
+      projects({ stage: 'Active' }, { stage: CONFIDENTIAL });
+      grants('parent');
+
+      const payload = await run(true);
+
+      expect(payload.project.parent).toEqual({ uid: 'parent', name: 'Foundation', slug: 'foundation' });
+    });
+
+    it('leaves other stages unchanged, with no extra access check', async () => {
+      projects({ stage: 'Active' }, { stage: 'Active' });
+
+      const payload = await run(false);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', parent: { name: 'Foundation' } });
+      expect(projectAccessChecks()).toHaveLength(0);
+    });
+  });
+});

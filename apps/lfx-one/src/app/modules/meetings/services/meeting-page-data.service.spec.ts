@@ -18,7 +18,7 @@ import { MeetingPageDataService } from './meeting-page-data.service';
 @Component({ selector: 'lfx-test-meeting-page-host', template: '', providers: [MeetingPageDataService] })
 class TestHostComponent {
   public readonly data = inject(MeetingPageDataService);
-  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject }) | undefined> = this.data.load();
+  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject | null }) | undefined> = this.data.load();
 }
 
 const project = { uid: 'p1', name: 'Project', slug: 'project' } as PublicMeetingProject;
@@ -380,6 +380,17 @@ describe('MeetingPageDataService', () => {
     TestBed.tick();
 
     expect(trackPage).toHaveBeenCalledWith({ foundation: 'project', foundation_name: 'Project' });
+  });
+
+  it('counts a meeting whose project is withheld, without foundation or project', async () => {
+    getPublicMeeting.mockReturnValue(of({ meeting: { id: '123' }, project: null, full_access: true, can_join: false }));
+    analyticsReady.set(true);
+    const host = await create();
+    host.data.trackPageview();
+    TestBed.tick();
+
+    expect(trackPage).toHaveBeenCalledTimes(1);
+    expect(trackPage).toHaveBeenCalledWith({});
   });
 
   it('drops a pageview still waiting for analytics when a newer one replaces it', async () => {
