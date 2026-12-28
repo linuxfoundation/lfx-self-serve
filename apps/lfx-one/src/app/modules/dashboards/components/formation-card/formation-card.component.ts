@@ -107,9 +107,9 @@ export class FormationCardComponent {
   public readonly formation = input<FormationCardRecord | null>(null);
 
   /**
-   * Whether to offer the stage / legal-entity edit panel (#5134) — the project's `writer` flag
-   * and formation-team membership, both resolved by the host. Only the foundation formation page
-   * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
+   * Whether to offer the edit button (#5134) — the project's `writer` flag and formation-team membership, both resolved by the host. The
+   * project dashboard's rail card passes it (the Disengaged case, where the status block is not shown). Ignored in `actionsOnly` mode,
+   * where the status block gates its own heading button.
    */
   public readonly canEditRecord = input<boolean>(false);
   /**
