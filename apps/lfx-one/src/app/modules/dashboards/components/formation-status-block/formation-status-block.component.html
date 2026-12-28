@@ -4,7 +4,21 @@
 <section class="flex flex-col gap-6" data-testid="formation-status-block">
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-3">
-      <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
+      <div class="flex items-center gap-1">
+        <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
+        @if (canEditRecord() && isCurrentProject()) {
+          <button
+            type="button"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            aria-label="Edit formation details"
+            data-testid="formation-card-edit-button"
+            pTooltip="Edit formation details"
+            tooltipPosition="top"
+            (click)="onEditDetails()">
+            <i class="fa-light fa-pencil text-xs" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
       <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-status-block-stage" />
     </div>
     @if (summaryFailed()) {
@@ -50,8 +64,8 @@
     <lfx-formation-stage-strip [stage]="stage()" />
     @if (isCurrentProject()) {
       <lfx-formation-card
+        #formationCard
         [actionsOnly]="true"
-        [canEditRecord]="canEditRecord()"
         (formationLeadSaved)="onLeadSaved($event)"
         class="empty:hidden"
         data-testid="formation-status-block-actions" />

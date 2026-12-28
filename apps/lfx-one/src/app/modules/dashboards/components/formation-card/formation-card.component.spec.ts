@@ -197,10 +197,10 @@ describe('FormationCardComponent', () => {
       fixture.detectChanges();
     }
 
-    it('formation team (writer and auditor): edit and the admin-tool link, nothing else', async () => {
+    it('formation team (writer and auditor): the admin-tool link only, since the block offers the edit in its heading', async () => {
       await renderActions(true, true);
 
-      expect(edit()).not.toBeNull();
+      expect(edit()).toBeNull();
       expect(actions()).not.toBeNull();
       expect(text()).not.toContain('Slug');
       expect(fixture.nativeElement.querySelector('h2')).toBeNull();
@@ -348,13 +348,13 @@ describe('FormationCardComponent', () => {
         expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
       });
 
-      it('renders only the edit action, with no heading, slug or read-only copy, in actionsOnly mode', async () => {
+      it('renders no edit button, heading, slug or read-only copy in actionsOnly mode', async () => {
         await renderWithInput(formation());
         fixture.componentRef.setInput('canEditRecord', true);
         fixture.componentRef.setInput('actionsOnly', true);
         fixture.detectChanges();
 
-        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
+        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).toBeNull();
         expect(fixture.nativeElement.querySelector('h2')).toBeNull();
         expect(fixture.nativeElement.textContent).not.toContain('Slug');
       });
