@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LF_FOUNDATION_ROOT_SLUG, ROOT_PROJECT_SLUG, ROOT_PROJECT_UID_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { ROOT_PROJECT_SLUG, ROOT_PROJECT_UID_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { NatsSubjects } from '@lfx-one/shared/enums';
 import { Request } from 'express';
 
@@ -20,7 +20,7 @@ const projectUidCache = new Map<string, { uid: string | null; expiresAt: number 
 
 /**
  * Test-only escape hatch for the module-level cache above. Without this, the cache leaks across
- * `it()` blocks in any spec exercising `resolveRootProjectUid`/`resolveLfFoundationRootUid`
+ * `it()` blocks in any spec exercising `resolveRootProjectUid`
  * (directly or via `PersonaDetectionService`/`FormationService`): one test's successful resolution
  * silently answers a later test that expects a fresh NATS lookup (e.g. one asserting fail-closed
  * behavior on an empty/erroring response), since the cached value wins before the mock is ever
@@ -60,24 +60,12 @@ async function resolveProjectUidBySlug(req: Request, natsService: NatsService, s
  * "could not resolve, leave the value as-is", never as "no parent". A `null` is never cached, so a
  * transient NATS glitch doesn't disable ROOT resolution for the full TTL.
  *
- * This is the hidden NATS sentinel, distinct from `resolveLfFoundationRootUid` (the `tlf` umbrella
- * foundation the UI actually seeds as the default scope) — see `LF_FOUNDATION_ROOT_SLUG`'s doc
- * comment. Used for persona detection's root-writer bypass checks and the formation BFF's
- * ROOT → `null` parent collapse.
+ * This is the hidden NATS sentinel, distinct from the `tlf` umbrella foundation the UI actually
+ * seeds as the default scope — see `LF_FOUNDATION_ROOT_SLUG`'s doc comment. Used for persona
+ * detection's root-writer bypass checks and the formation BFF's ROOT → `null` parent collapse.
  */
 export async function resolveRootProjectUid(req: Request, natsService: NatsService): Promise<string | null> {
   return resolveProjectUidBySlug(req, natsService, ROOT_PROJECT_SLUG, 'resolve_root_project_uid');
-}
-
-/**
- * Resolves the LF umbrella foundation (`LF_FOUNDATION_ROOT_SLUG`, slug `tlf`) to its uid, caching
- * the result the same way `resolveRootProjectUid` does. This is the uid the UI actually seeds as
- * the default `foundation_uid` on unscoped landing (e.g. `/foundation/formations`), and is what
- * "root scope" means for aggregation purposes elsewhere in the codebase (`isUmbrella` checks in
- * `project.service.ts`) — do not substitute `resolveRootProjectUid`'s hidden NATS sentinel here.
- */
-export async function resolveLfFoundationRootUid(req: Request, natsService: NatsService): Promise<string | null> {
-  return resolveProjectUidBySlug(req, natsService, LF_FOUNDATION_ROOT_SLUG, 'resolve_lf_foundation_root_uid');
 }
 
 /**
