@@ -204,23 +204,29 @@ export class OrgLensEventsService {
   }
 
   /** GET /api/orgs/:accountId/lens/events/foundations — foundations that have events under the picked scope. */
-  public async getOrgEventFoundations(req: Request, accountId: string, filters: Pick<OrgEventsFilters, 'scope'>): Promise<OrgEventFoundationsResponse> {
+  public async getOrgEventFoundations(
+    req: Request,
+    accountId: string,
+    filters: Pick<OrgEventsFilters, 'scope' | 'codeEventIds'>
+  ): Promise<OrgEventFoundationsResponse> {
     try {
-      const footprintFilter = filters.scope === 'activity' ? `AND oe.${orgEventsFootprintColumn()} = TRUE` : '';
+      const scopeFilter = activityFilter(filters.scope, orgEventsFootprintColumn(), filters.codeEventIds ?? []);
       const sql = `
         SELECT DISTINCT oe.FOUNDATION_ID, oe.FOUNDATION_NAME
         FROM ${this.table('ORG_EVENTS')} oe
         WHERE oe.${this.keyColumn()} = ?
           AND oe.FOUNDATION_ID IS NOT NULL
           AND oe.FOUNDATION_NAME IS NOT NULL
-          ${footprintFilter}
+          ${scopeFilter.sql}
         ORDER BY oe.FOUNDATION_NAME ASC
       `;
       const rows = await withOrgCache(
         accountId,
-        this.cacheKey(`events-foundations:v3:${paramSignature([filters.scope])}`),
+        this.cacheKey(`events-foundations:v4:${paramSignature([filters.scope, (filters.codeEventIds ?? []).join(',')])}`),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-        async () => (await this.snowflakeService.execute<EventAttendeeFoundationOptionRow>(sql, [accountId], this.queryOptions(['ORG_EVENTS']))).rows,
+        async () =>
+          (await this.snowflakeService.execute<EventAttendeeFoundationOptionRow>(sql, [accountId, ...scopeFilter.binds], this.queryOptions(['ORG_EVENTS'])))
+            .rows,
         isObjectRowArray
       );
       return { data: distinctFoundationOptions(rows).map((row) => ({ id: row.FOUNDATION_ID, name: row.FOUNDATION_NAME })) };

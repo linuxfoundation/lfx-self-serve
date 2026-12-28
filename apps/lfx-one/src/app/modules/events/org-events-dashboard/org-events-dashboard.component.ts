@@ -164,6 +164,9 @@ export class OrgEventsDashboardComponent {
   public readonly upcomingLoadFailed = signal(false);
   public readonly pastLoadFailed = signal(false);
   private readonly retryCount = signal(0);
+  // The events list's own total per tab: a page past its end answers 0.
+  private readonly upcomingListTotal = signal(0);
+  private readonly pastListTotal = signal(0);
   public readonly onlyCodeEvents = signal(false);
   private readonly servedOrganizations = signal<{ accountId: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
 
@@ -261,6 +264,7 @@ export class OrgEventsDashboardComponent {
   public readonly canClearFilters = computed(
     () =>
       this.searchTerm() !== '' ||
+      this.showOnlyCodes() ||
       this.selectedStatus() !== null ||
       this.timeRange() !== ORG_LENS_DEFAULT_TIME_RANGE ||
       this.foundation() !== '' ||
@@ -292,6 +296,7 @@ export class OrgEventsDashboardComponent {
     sortOrder: this.upcomingSortOrder,
     loading: this.upcomingEventsLoading,
     loadFailed: this.upcomingLoadFailed,
+    listTotal: this.upcomingListTotal,
     isPast: false,
   });
   public readonly pastEvents: Signal<OrgEventsResponse> = this.initEventsPipeline({
@@ -301,6 +306,7 @@ export class OrgEventsDashboardComponent {
     sortOrder: this.pastSortOrder,
     loading: this.pastEventsLoading,
     loadFailed: this.pastLoadFailed,
+    listTotal: this.pastListTotal,
     isPast: true,
   });
   public readonly upcomingRows = computed(() => this.withCodeRows(this.upcomingEvents(), false));
@@ -392,6 +398,7 @@ export class OrgEventsDashboardComponent {
   /** Every filter back to its default; the URL-backed ones reset through one URL write and the pickers follow it, `tab` is kept. */
   public clearFilters(): void {
     this.searchTerm.set('');
+    this.onlyCodeEvents.set(false);
     // The navigation below drops ?status=, and the address subscription then clears the picker, so no status-only navigation races it.
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -475,12 +482,17 @@ export class OrgEventsDashboardComponent {
 
   /** A coded event the list does not hold at all still has its row, on the last page of its tab (#7832). */
   private withCodeRows(response: OrgEventsResponse, isPast: boolean): OrgEventsResponse {
-    const isLastPage = response.offset + response.data.length >= response.total;
-    // A failed read is empty, not the last page: its error and Retry must stay on screen.
+    // A failed read is empty, not the end of the list: its error and Retry must stay on screen.
     const failed = isPast ? this.pastLoadFailed() : this.upcomingLoadFailed();
-    if (failed || !isLastPage || this.foundation() || this.effectiveStatus()) return response;
-    const rows = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data, this.timeRange());
-    return rows.length > 0 ? { ...response, data: [...response.data, ...rows] } : response;
+    if (failed || this.foundation() || this.effectiveStatus()) return response;
+    const extra = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data, this.timeRange());
+    if (extra.length === 0) return response;
+    // They follow the list's own rows, a page at a time, so none falls outside a page or repeats.
+    const { offset, pageSize, data } = response;
+    const listTotal = response.total > 0 || offset === 0 ? response.total : (isPast ? this.pastListTotal : this.upcomingListTotal)();
+    const from = Math.max(0, offset - listTotal);
+    const rows = offset + data.length >= listTotal ? extra.slice(from, from + pageSize - data.length) : [];
+    return { ...response, data: [...data, ...rows], total: listTotal + extra.length };
   }
 
   // === Private initializers ===
@@ -530,14 +542,18 @@ export class OrgEventsDashboardComponent {
       computed(() => {
         const accountId = this.contentVisible() ? this.companyKey() : null;
         const retry = this.retryCount();
-        return accountId ? { accountId, eventScope: this.effectiveScope(), retry } : null;
+        return accountId ? { accountId, eventScope: this.effectiveScope(), codeEvents: this.codes.eventIds(), retry } : null;
       })
-    ).pipe(distinctUntilChanged((a, b) => a?.accountId === b?.accountId && a?.eventScope === b?.eventScope && a?.retry === b?.retry));
+    ).pipe(
+      distinctUntilChanged(
+        (a, b) => a?.accountId === b?.accountId && a?.eventScope === b?.eventScope && a?.codeEvents === b?.codeEvents && a?.retry === b?.retry
+      )
+    );
     return toSignal(
       query$.pipe(
         filter((query): query is NonNullable<typeof query> => query !== null),
-        switchMap(({ accountId, eventScope }) =>
-          this.eventsService.getOrgEventFoundations(accountId, { eventScope }).pipe(
+        switchMap(({ accountId, eventScope, codeEvents }) =>
+          this.eventsService.getOrgEventFoundations(accountId, { eventScope, ...(codeEvents.length > 0 ? { codeEvents } : {}) }).pipe(
             catchError((error: unknown) => {
               console.error('Failed to load the event foundations', error);
               return of(null);
@@ -557,9 +573,10 @@ export class OrgEventsDashboardComponent {
     sortOrder: Signal<'ASC' | 'DESC'>;
     loading: WritableSignal<boolean>;
     loadFailed: WritableSignal<boolean>;
+    listTotal: WritableSignal<number>;
     isPast: boolean;
   }): Signal<OrgEventsResponse> {
-    const { tab, page, sortField, sortOrder, loading, loadFailed, isPast } = opts;
+    const { tab, page, sortField, sortOrder, loading, loadFailed, listTotal, isPast } = opts;
     return toSignal(
       toObservable(
         computed(() => {
@@ -602,6 +619,9 @@ export class OrgEventsDashboardComponent {
             return of({ ...EMPTY_ORG_EVENTS_RESPONSE, pageSize: params.pageSize, offset: params.offset });
           }
           return this.eventsService.getOrgEvents(accountId, { ...params, isPast }).pipe(
+            tap((response) => {
+              if (response.total > 0 || response.offset === 0) listTotal.set(response.total);
+            }),
             catchError((error: unknown) => {
               console.error(`Failed to load ${tab} events`, error);
               loadFailed.set(true);

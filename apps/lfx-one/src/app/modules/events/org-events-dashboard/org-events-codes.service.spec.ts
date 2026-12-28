@@ -8,7 +8,7 @@ import { ORG_COMPANY_CODE_COPY_FAILED_MESSAGE, ORG_COMPANY_CODE_UNAVAILABLE_MESS
 import { EventsService } from '@services/events.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgEventsCodesService } from './org-events-codes.service';
@@ -168,5 +168,27 @@ describe('OrgEventsCodesService', () => {
     await pending;
 
     expect(cell()).toBeUndefined();
+  });
+
+  it('forgets a share count outage when the company is left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { service, orgUid } = await connect({ summary$: throwError(() => new HttpErrorResponse({ status: 503 })) });
+
+    orgUid.set(null);
+    TestBed.tick();
+
+    expect(service.loadFailed()).toBe(false);
+  });
+
+  it('drops the share counts of a read a retry has replaced', async () => {
+    const first = new Subject<unknown>();
+    const { service, events } = await connect({ summary$: first });
+    events.getOrgEventShareSummary.mockReturnValue(of({ sharingAvailable: true, events: [{ eventUid: 'event-two', sharedCount: 2 }] }));
+
+    service.reload();
+    TestBed.tick();
+    first.next({ sharingAvailable: true, events: [] });
+
+    expect(service.eventSharedCounts().get('event-two')).toBe(2);
   });
 });

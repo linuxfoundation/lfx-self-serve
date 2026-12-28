@@ -310,7 +310,10 @@ export class EventsService {
     return this.http.get<OrgEventsSummary>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/summary`, { params: this.orgEventsFilterParams(params) });
   }
 
-  public getOrgEventFoundations(accountId: string, params: Pick<GetOrgEventsParams, 'eventScope'> = {}): Observable<OrgEventFoundationsResponse> {
+  public getOrgEventFoundations(
+    accountId: string,
+    params: Pick<GetOrgEventsParams, 'eventScope' | 'codeEvents'> = {}
+  ): Observable<OrgEventFoundationsResponse> {
     return this.http.get<OrgEventFoundationsResponse>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/foundations`, {
       params: this.orgEventsFilterParams(params),
     });

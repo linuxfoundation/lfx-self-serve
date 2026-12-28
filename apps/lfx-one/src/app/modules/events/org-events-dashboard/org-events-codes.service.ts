@@ -75,6 +75,10 @@ export class OrgEventsCodesService {
   /** Drops the answers still in flight for the company left. */
   private readonly reset$ = new Subject<void>();
   private readonly reload$ = new Subject<void>();
+  /** Drops the answers of the reads an earlier list started. */
+  private readonly rest$ = new Subject<void>();
+  /** The latest read of each history, so an older answer does not replace a newer one. */
+  private readonly historyReads = new Map<string, number>();
 
   public readonly loadFailed = computed(() => this.state().status === 'error' || this.summaryFailed());
   public readonly canShare = computed(() => {
@@ -272,6 +276,7 @@ export class OrgEventsCodesService {
   /** What follows the list: the share counts, each shared code's history and which coded events the list holds. */
   private readRest(codes: OrgCompanyCodeViewRow[]): void {
     const orgUid = this.orgUid!;
+    this.rest$.next();
     this.summaryFailed.set(false);
     this.eventsService
       .getOrgEventShareSummary(orgUid)
@@ -285,6 +290,7 @@ export class OrgEventsCodesService {
           return of(ORG_EVENT_NO_SHARE_SUMMARY);
         }),
         takeUntil(this.reset$),
+        takeUntil(this.rest$),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((summary) => this.summary.set(summary));
@@ -317,6 +323,7 @@ export class OrgEventsCodesService {
           return of(null);
         }),
         takeUntil(this.reset$),
+        takeUntil(this.rest$),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((pages) => this.listedIds.set(pages && new Set(pages.flatMap((page) => page.data.map((event) => event.eventId)))));
@@ -328,10 +335,15 @@ export class OrgEventsCodesService {
     const history$ = key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)
       ? this.eventsService.getOrgEventShares(orgUid, key.slice(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX.length))
       : this.eventsService.getOrgCompanyCodeShares(orgUid, key);
+    const read = (this.historyReads.get(key) ?? 0) + 1;
+    this.historyReads.set(key, read);
+    const isLatest = () => this.historyReads.get(key) === read;
     history$.pipe(takeUntil(this.reset$), takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (list) => this.histories.update((all) => new Map(all).set(key, list.shares)),
+      next: (list) => {
+        if (isLatest()) this.histories.update((all) => new Map(all).set(key, list.shares));
+      },
       error: (error: HttpErrorResponse) => {
-        if (error.status === 404 && !key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)) {
+        if ((error.status === 404 || error.status === 501) && !key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)) {
           this.unshareable.update((all) => new Set(all).add(key));
           return;
         }
@@ -479,6 +491,7 @@ export class OrgEventsCodesService {
     this.orgUid = orgUid;
     this.state.set({ status: 'hidden' });
     this.summary.set(ORG_EVENT_NO_SHARE_SUMMARY);
+    this.summaryFailed.set(false);
     this.histories.set(new Map());
     this.unshareable.set(new Set());
     this.listedIds.set(null);

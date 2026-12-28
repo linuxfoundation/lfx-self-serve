@@ -7,6 +7,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import {
+  DEFAULT_EVENTS_PAGE_SIZE,
   EMPTY_ORG_EVENTS_RESPONSE,
   ORG_EVENTS_PARTICIPATION_UPCOMING_NOTE,
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
@@ -644,6 +645,27 @@ describe('OrgEventsDashboardComponent company codes (#7832)', () => {
 
     expect(find('org-event-name-elsewhere')?.textContent).toContain('Unlisted Con');
     expect(find('org-event-code-chip-elsewhere')).not.toBeNull();
+  });
+
+  it('keeps a row drawn from a code inside the pages of the list', async () => {
+    const unlisted = { ...CODE, eventUid: 'elsewhere', eventName: 'Unlisted Con' };
+    const full = Array.from({ length: DEFAULT_EVENTS_PAGE_SIZE }, (_, index) => ({ ...OTHER, eventId: `full-${index}` }));
+    const { find } = await render(null, { codes: [unlisted], upcoming: full });
+
+    // The first page is full, so the row is on the next one, and the paginator counts it.
+    expect(find('org-event-name-elsewhere')).toBeNull();
+    expect(find('org-events-panel-upcoming')?.textContent).toContain('Showing 1 to 10 of 11');
+  });
+
+  it('clears the codes-only filter with the other filters', async () => {
+    const { fixture, find, settle } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER] });
+    find('org-events-code-filter')!.click();
+    await settle();
+
+    (fixture.componentInstance as any).clearFilters();
+    await settle();
+
+    expect((fixture.componentInstance as any).onlyCodeEvents()).toBe(false);
   });
 
   it('shares an event without a code, then updates the row without a reload', async () => {

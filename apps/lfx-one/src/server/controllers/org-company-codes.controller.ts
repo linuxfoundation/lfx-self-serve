@@ -25,6 +25,7 @@ import { requireCompanyCodesOffered } from '../middleware/require-company-codes-
 import { AccessCheckService } from '../services/access-check.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+import { EventUidResolver } from '../services/event-uid-resolver.service';
 import { OrgCompanyCodesService } from '../services/org-company-codes.service';
 import { OrgLensEventsService } from '../services/org-lens-events.service';
 import { isImpersonating } from '../utils/auth-helper';
@@ -41,7 +42,8 @@ export class OrgCompanyCodesController {
     > = new OrgCompanyCodesService(),
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
     private readonly access: Pick<AccessCheckService, 'checkSingleAccessStrict'> = new AccessCheckService(),
-    private readonly orgEvents: Pick<OrgLensEventsService, 'getRegisterSlug'> = new OrgLensEventsService()
+    private readonly orgEvents: Pick<OrgLensEventsService, 'getRegisterSlug'> = new OrgLensEventsService(),
+    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver()
   ) {}
 
   public requireOffered(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -168,12 +170,20 @@ export class OrgCompanyCodesController {
       if (!event) {
         throw new ResourceNotFoundError('Event', eventId, { operation, service: EVENT_COMPANY_CODES_OPERATION });
       }
-      const result = await this.service.shareEvent(req, orgUid, eventId, idempotencyKey, body, event.slug);
+      const slug = await this.ownSlug(req, event.slug, eventId);
+      const result = await this.service.shareEvent(req, orgUid, eventId, idempotencyKey, body, slug);
       res.json(result);
       logger.success(req, operation, startTime, { org_uid: orgUid, event_id: eventId, sent: result.sent.length, refused: result.refused.length });
     } catch (error) {
       this.fail(req, res, next, error, operation, (status) => ORG_EVENT_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
     }
+  }
+
+  /** A page slug is sent only when it opens this event: a reused one names another edition, and the event ID works too. */
+  private async ownSlug(req: Request, slug: string | undefined, eventId: string): Promise<string | undefined> {
+    if (!slug) return undefined;
+    const resolution = await this.resolver.resolveDetailed(req, slug);
+    return resolution.kind === 'found' && resolution.value.eventUid === eventId ? slug : undefined;
   }
 
   private eventIds(req: Request, operation: string): { orgUid: string; eventId: string } {

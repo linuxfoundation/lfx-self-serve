@@ -207,7 +207,7 @@ export class CompanyCodeShareDialogComponent {
         this.loadingHistory.set(false);
       },
       error: (error: HttpErrorResponse) => {
-        this.unavailable.set(error.status === 404);
+        this.unavailable.set(error.status === 404 || error.status === 501);
         this.loadingHistory.set(false);
       },
     });

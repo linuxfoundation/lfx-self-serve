@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/org-company-codes.service', () => ({ OrgCompanyCodesService: class {} }));
 vi.mock('../services/org-lens-events.service', () => ({ OrgLensEventsService: class {} }));
+vi.mock('../services/event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('../services/access-check.service', () => ({ AccessCheckService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({}) } }));
 vi.mock('../helpers/org-lens-edit-access.helper', () => ({ resolveOrgLensEdit: vi.fn() }));
@@ -29,7 +30,8 @@ const service = {
   shareEvent: vi.fn(),
 };
 const events = { getRegisterSlug: vi.fn() };
-const controller = new OrgCompanyCodesController(service, { isFlagEnabled: vi.fn() }, { checkSingleAccessStrict: vi.fn() }, events);
+const resolver = { resolveDetailed: vi.fn() };
+const controller = new OrgCompanyCodesController(service, { isFlagEnabled: vi.fn() }, { checkSingleAccessStrict: vi.fn() }, events, resolver);
 
 function call(body: unknown = { emails: ['dana@acme.example'] }, params: Record<string, string> = { orgUid: ORG, eventId: 'evt-1' }, key = KEY) {
   const req = { params, body, get: () => key } as never;
@@ -41,6 +43,7 @@ describe('OrgCompanyCodesController event shares (#7832)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     events.getRegisterSlug.mockResolvedValue({ slug: 'acme-summit' });
+    resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt-1' } });
     service.shareEvent.mockResolvedValue({ sent: ['dana@acme.example'], refused: [] });
   });
 
@@ -49,6 +52,16 @@ describe('OrgCompanyCodesController event shares (#7832)', () => {
     await controller.shareEvent(req, res as never, next);
     expect(service.shareEvent).toHaveBeenCalledWith(req, ORG, 'evt-1', KEY, { emails: ['dana@acme.example'], message: 'hi' }, 'acme-summit');
     expect(JSON.stringify(vi.mocked(logger.success).mock.calls.map((args) => args.slice(1)))).not.toContain('dana@');
+  });
+
+  it.each([
+    ['now names another edition', { kind: 'found', value: { eventUid: 'evt-2' } }],
+    ['resolves to nothing', { kind: 'none' }],
+  ])('leaves out a page slug that %s, so the link uses the event ID', async (_name, resolution) => {
+    resolver.resolveDetailed.mockResolvedValue(resolution);
+    const { req, res, next } = call();
+    await controller.shareEvent(req, res as never, next);
+    expect(service.shareEvent.mock.calls[0][5]).toBeUndefined();
   });
 
   it("refuses an event that is not the company's", async () => {
