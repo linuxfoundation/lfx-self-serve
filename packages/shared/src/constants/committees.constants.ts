@@ -875,6 +875,7 @@ export const CATEGORY_BEHAVIORAL_CLASS: Record<string, GroupBehavioralClass> = {
   // ── other (catch-all) ──
   Other: 'other',
   Committee: 'other',
+  'Formation Group': 'other',
 };
 
 export const BEHAVIORAL_CLASS_CONFIG: Record<GroupBehavioralClass, BehavioralClassDisplayConfig> = {

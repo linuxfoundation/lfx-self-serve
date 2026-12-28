@@ -81,7 +81,7 @@ describe('Formation Group type', () => {
     expect(getCommitteeCategorySeverity('Formation Group')).toBe('success');
   });
 
-  it('is not offered to maintainers', () => {
+  it('is left out of the restricted maintainer list', () => {
     expect(FILTERED_COMMITTEE_CATEGORIES.map((category) => category.value)).not.toContain('Formation Group');
   });
 });
