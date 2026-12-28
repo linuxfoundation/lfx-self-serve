@@ -275,6 +275,26 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
       expect(q('formation-companies-error')).toBeNull();
       expect(q('formation-companies-partial')?.textContent).toContain('2 members');
       expect(q('formation-companies-retry')?.getAttribute('aria-disabled')).toBe('false');
+      expect(q('formation-companies-partial')?.textContent).toContain('Could not refresh');
+    });
+
+    it('moves focus to the heading only when it was on the Retry button', async () => {
+      const complete = async (focus: () => HTMLElement): Promise<Element | null> => {
+        await render(of(respond(ROWS, 2)));
+        document.body.appendChild(fixture.nativeElement);
+        const response = new Subject<FormationCompaniesResponse>();
+        getFormationCompanies.mockReturnValue(response);
+        await retry();
+        focus().focus();
+        response.next(respond(ROWS));
+        fixture.detectChanges();
+        const active = document.activeElement;
+        fixture.nativeElement.remove();
+        return active;
+      };
+
+      expect((await complete(() => q('formation-companies-retry')!))?.id).toBe('formation-companies-heading');
+      expect((await complete(() => q('formation-companies-export')!))?.getAttribute('data-testid')).toBe('formation-companies-export');
     });
   });
 });

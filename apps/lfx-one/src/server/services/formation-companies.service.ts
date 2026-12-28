@@ -566,7 +566,7 @@ export class FormationCompaniesService {
       FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY
     );
     if (failed > 0 || skipped > 0) {
-      logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not run; those people are not counted', {
+      logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not finish; people with no profile employer may not be counted', {
         domain_count: domains.length,
         failed_count: failed,
         skipped_count: skipped,

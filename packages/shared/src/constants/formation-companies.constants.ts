@@ -9,7 +9,7 @@ export const FORMATION_COMPANIES_MEETING_WINDOW = 6;
 /** Concurrent upstream reads per request: committees, mailing lists, past-meeting participants, profile employers and their accounts. */
 export const FORMATION_COMPANIES_FETCH_CONCURRENCY = 3;
 
-/** Concurrent email domain lookups per request (#7820). Higher than the other reads: each is one small read, and there is one per distinct domain. */
+/** Concurrent email domain lookups per request (#7820). Higher than the other reads: there is one per distinct domain, each a CDP read plus, on a match, an account read. */
 export const FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY = 6;
 
 export const FORMATION_COMPANY_SOURCES: readonly FormationCompanySource[] = ['committee', 'meetings', 'mailing_list', 'profile', 'email_domain'];

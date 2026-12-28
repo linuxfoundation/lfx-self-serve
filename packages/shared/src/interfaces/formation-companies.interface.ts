@@ -43,7 +43,7 @@ export interface FormationCompaniesResponse {
   meetings_window: number;
   /** True when a lookup was skipped or cut by a budget or timeout, so the list is not final (#7820). */
   partial: boolean;
-  /** People whose company lookup was skipped or cut; 0 when the list is complete. A count only. */
+  /** People whose company lookup was skipped or cut by a budget or timeout; 0 when none was. A lookup that fails for another reason is not counted. */
   unmatched_members: number;
 }
 

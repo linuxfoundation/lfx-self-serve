@@ -26,6 +26,7 @@
         @if (unmatched() > 0) {
           <span class="text-sm text-gray-700">Still finding companies for {{ unmatched() }} {{ unmatched() === 1 ? 'member' : 'members' }} </span>
           <button
+            #retryButton
             type="button"
             class="flex items-center gap-2 text-sm font-medium text-blue-600 hover:underline cursor-pointer aria-disabled:opacity-60 aria-disabled:cursor-default"
             [attr.aria-disabled]="retrying()"
@@ -34,6 +35,9 @@
             <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retrying()" aria-hidden="true"></i>
             <span>Retry</span>
           </button>
+          @if (retryFailed()) {
+            <span class="text-sm text-red-700">Could not refresh. Try again.</span>
+          }
         }
       </div>
 

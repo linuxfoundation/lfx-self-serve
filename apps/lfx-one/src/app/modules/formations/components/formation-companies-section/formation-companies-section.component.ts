@@ -24,7 +24,7 @@ import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import type { TablePageEvent } from 'primeng/table';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, debounceTime, distinctUntilChanged, exhaustMap, filter, finalize, map, merge, of, startWith, Subject, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, exhaustMap, filter, finalize, map, merge, of, startWith, Subject, switchMap, tap } from 'rxjs';
 
 /**
  * "Companies involved in this project" (#5477): one row per company found in the project's committees, last past meetings
@@ -71,6 +71,8 @@ export class FormationCompaniesSectionComponent {
 
   private readonly retry$ = new Subject<void>();
   protected readonly retrying = signal(false);
+  protected readonly retryFailed = signal(false);
+  private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
   private readonly state: Signal<FormationCompaniesState> = toSignal(
@@ -164,15 +166,22 @@ export class FormationCompaniesSectionComponent {
   /** A retry keeps the list on screen while it runs, and keeps it if it fails; only a 403 takes it away. */
   private refetch(uid: string) {
     this.retrying.set(true);
+    this.retryFailed.set(false);
     return this.formationService.getFormationCompanies(uid).pipe(
       map((data): FormationCompaniesState => ({ status: 'ready', data })),
-      catchError((error: unknown) => of(this.toFailedState(error))),
-      filter((state) => state.status !== 'error'),
-      // The Retry button goes away with a complete list, so focus moves to the heading rather than to the page body.
-      map((state) => {
-        if (state.status === 'ready' && !state.data.partial) this.heading()?.nativeElement.focus();
-        return state;
+      catchError((error: unknown) => {
+        // The status only: the error can carry the request and response.
+        console.error('Formation companies retry failed', error instanceof HttpErrorResponse ? error.status : 'unknown');
+        return of(this.toFailedState(error));
       }),
+      tap((state) => {
+        if (state.status === 'error') this.retryFailed.set(true);
+        // The Retry button goes away with a complete list, so focus on it moves to the heading; focus elsewhere is left alone.
+        if (state.status === 'ready' && !state.data.partial && this.retryButton()?.nativeElement.contains(document.activeElement)) {
+          this.heading()?.nativeElement.focus();
+        }
+      }),
+      filter((state) => state.status !== 'error'),
       finalize(() => this.retrying.set(false))
     );
   }
