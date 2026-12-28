@@ -38,7 +38,7 @@ describe('EventServiceEventsService', () => {
       ['another status', { PROJECT_NAME: 'Acme', EVENT_STATUS: 'Cancelled' }],
     ])('lists a served event whose warehouse row is under %s', async (_name, row) => {
       proxy.proxyRequest.mockResolvedValue({ events: [served('Uid1')] });
-      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'Uid1', EVENT_URL: null, ...row }] });
+      warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'Uid1', EVENT_URL: 'https://events.linuxfoundation.org/uid1/', ...row }] });
       await expect(service.foundationRows(req, 'acme', { projectNames: ['Acme'], sortOrder: 'ASC' })).resolves.toHaveLength(1);
     });
 

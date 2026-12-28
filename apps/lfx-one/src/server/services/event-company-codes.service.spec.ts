@@ -204,6 +204,11 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest.mock.calls.at(-1)?.[5]).toMatchObject({ event_slug: 'evt 1', event_name: 'Acme Summit' });
     });
 
+    it('answers 404 when the event service does not list it for this foundation', async () => {
+      await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+      expect(proxy.proxyRequest).not.toHaveBeenCalled();
+    });
+
     it('issues nothing for one its row says is over, when the event service has no dates', async () => {
       warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt 1', EVENT_IS_PAST: true }] });
       events.find.mockResolvedValue({ event_uid: 'evt 1' });

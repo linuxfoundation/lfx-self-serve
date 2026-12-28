@@ -25,6 +25,7 @@ class StubFormationCardComponent {
   public readonly actionsOnly = input<boolean>(false);
   public readonly canEditRecord = input<boolean>(false);
   public readonly formationLeadSaved = output<FormationLeadSaved>();
+  public readonly onEdit = vi.fn();
 }
 
 describe('FormationStatusBlockComponent (#7083)', () => {
@@ -160,20 +161,26 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
   });
 
-  it('embeds the card as actions only for everyone, and offers the edit right to the formation team alone', async () => {
+  it('embeds the card as actions only for everyone, and offers the heading edit button to the formation team alone', async () => {
     const card = (): StubFormationCardComponent => fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance;
+    const edit = (): HTMLElement | null => q('formation-card-edit-button');
 
     await render({ team: true, canEdit: true });
     expect(card().actionsOnly()).toBe(true);
-    expect(card().canEditRecord()).toBe(true);
+    // A native button, so it is in the tab order and answers Enter and Space.
+    expect(edit()?.tagName).toBe('BUTTON');
+    expect(edit()?.getAttribute('aria-label')).toBe('Edit formation details');
+    expect(edit()?.querySelector('i')?.classList).toContain('fa-pencil');
+    edit()!.click();
+    expect(card().onEdit).toHaveBeenCalledTimes(1);
 
     // An auditor or writer outside the team keeps the card (its admin-tool link) but never the edit.
     await render({ team: false, canEdit: true });
     expect(card().actionsOnly()).toBe(true);
-    expect(card().canEditRecord()).toBe(false);
+    expect(edit()).toBeNull();
 
     await render({ team: true, canEdit: false });
-    expect(card().canEditRecord()).toBe(false);
+    expect(edit()).toBeNull();
   });
 
   it('reserves the Formation Lead slot with a skeleton while the summary loads, for viewers who can read it', async () => {
@@ -261,10 +268,12 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     const project = signal({ uid: 'uid-first', slug: 'first', name: 'First', stage: 'Formation - Engaged' });
     await render({ team: true, canEdit: true, contextUid, project });
     expect(q('formation-status-block-actions')).not.toBeNull();
+    expect(q('formation-card-edit-button')).not.toBeNull();
 
     contextUid.set('uid-second');
     fixture.detectChanges();
     expect(q('formation-status-block-actions')).toBeNull();
+    expect(q('formation-card-edit-button')).toBeNull();
     expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
 
     project.set({ uid: 'uid-second', slug: 'second', name: 'Second', stage: 'Formation - Engaged' });

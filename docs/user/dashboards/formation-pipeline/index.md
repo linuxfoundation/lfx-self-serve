@@ -85,13 +85,13 @@ LF membership shows **Member** when it is known and a dash otherwise. A dash mea
 
 ### Set the Formation Lead
 
-Formation team members who can edit the project set the Formation Lead from the project dashboard. In the **Project in formation** block, select **Edit formation details**. Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
+Formation team members who can edit the project set the Formation Lead from the project dashboard. Next to the **Project in formation** heading, select the pencil icon (**Edit formation details**). Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
 
 The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. You can't change the Formation Lead, the committee or the mailing list while impersonating another user.
 
 ### Choose the committee and mailing list to read
 
-Formation team members who can edit the project set the markers from the project dashboard. In the **Project in formation** block, select **Edit formation details** and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save changes** to apply the markers together with any other change in the drawer. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
+Formation team members who can edit the project set the markers from the project dashboard. Next to the **Project in formation** heading, select the pencil icon (**Edit formation details**) and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save changes** to apply the markers together with any other change in the drawer. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
 
 The companies table reads the markers from the project's search index, so it can take a short while after you save before it shows the new source. Reload the page to see it.
 

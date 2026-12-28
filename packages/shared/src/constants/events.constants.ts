@@ -120,6 +120,9 @@ export const FOUNDATION_EVENT_TYPE_OPTIONS: FilterOption[] = [
 
 export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference', 'Project Event']);
 
+/** The warehouse `EVENT_STATUS` values the foundation events list shows. */
+export const FOUNDATION_EVENTS_LISTED_STATUSES: readonly string[] = ['Planned', 'Pending', 'Completed', 'Active'];
+
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
 
