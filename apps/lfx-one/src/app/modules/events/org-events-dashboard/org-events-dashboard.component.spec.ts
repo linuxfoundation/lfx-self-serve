@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -37,7 +37,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
+import { OrgEventsCodesService } from './org-events-codes.service';
 import { OrgEventsDashboardComponent } from './org-events-dashboard.component';
+
+/** The dashboard's state with no template, for tests that read no DOM (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-org-events-dashboard-state', template: '', providers: [OrgEventsCodesService, DialogService] })
+class OrgEventsDashboardStateComponent extends OrgEventsDashboardComponent {}
 
 const ROLL_UP_KEY = 'family-0010000000ROOTAAA';
 const ROLL_UP_ORGANIZATIONS = [
@@ -88,6 +93,7 @@ async function render(
     upcoming = [] as OrgEvent[],
     past = [] as OrgEvent[],
     sharingAvailable = true,
+    host = OrgEventsDashboardComponent as Type<OrgEventsDashboardComponent>,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
@@ -126,7 +132,7 @@ async function render(
   };
 
   await TestBed.configureTestingModule({
-    imports: [OrgEventsDashboardComponent],
+    imports: [host],
     providers: [
       provideNoopAnimations(),
       provideRouter([]),
@@ -156,7 +162,7 @@ async function render(
     ],
   }).compileComponents();
 
-  const fixture = TestBed.createComponent(OrgEventsDashboardComponent);
+  const fixture = TestBed.createComponent(host);
   fixture.detectChanges();
   await fixture.whenStable();
   // The events pipeline starts one macrotask later (debounceTime(0) batches the filter signals into a single read).
@@ -729,7 +735,7 @@ describe('OrgEventsDashboardComponent company switch (#7837)', () => {
   };
 
   it.each(['upcoming', 'past'] as const)('goes back to page 1 of both tabs, read on the %s tab', async (tab) => {
-    const { component, eventsService, selectedAccount, settle } = await render(null, { query: { tab } });
+    const { component, eventsService, selectedAccount, settle } = await render(null, { query: { tab }, host: OrgEventsDashboardStateComponent });
     eventsService.getOrgEvents.mockImplementation((accountId: string, params?: GetOrgEventsParams) => of(paged(accountId === 'acc-1' ? 25 : 3, params)));
     component.onUpcomingPageChange(PAGE_TWO);
     component.onPastPageChange(PAGE_TWO);
