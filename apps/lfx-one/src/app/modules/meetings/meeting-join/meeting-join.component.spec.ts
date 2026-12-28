@@ -3184,6 +3184,60 @@ describe('MeetingJoinComponent', () => {
         expect(fetchedOccurrences()).toEqual(['occurrence-a']);
       });
 
+      it("shows the new date's own total, without a count pending on the date left behind (#7450)", async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.onRegistrantsRefreshRequested(1);
+        await settle();
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(1);
+        getPublicMeeting.mockReturnValue(of({ meeting: { ...fixture.componentInstance.meeting(), registrant_count: 4 }, project: buildProject() }));
+
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(0);
+        expect(total(fixture)).toBe(4);
+        expect(fetchedOccurrences()).toEqual([]);
+      });
+
+      it('drops a pending count before the new date loads its list, so the two sizes are never compared (#7450)', async () => {
+        const fixture = await renderSeries();
+        fixture.componentInstance.openRegistrants();
+        await settle();
+        fixture.componentInstance.onRegistrantsRefreshRequested(1);
+        await settle();
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(1);
+
+        getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(2)));
+        await showDate(OCCURRENCE_B);
+
+        expect(fixture.componentInstance.additionalRegistrantsCount()).toBe(0);
+        expect(total(fixture)).toBe(2);
+      });
+
+      it.each([true, false])(
+        'offers Add myself on a date whose list omits the viewer only when they have no invitation, invited: %s (#7450)',
+        async (invited) => {
+          vi.mocked(TestBed.inject(UserService).getMeetingSelfGuest).mockReturnValue(
+            of({
+              email: 'me@example.com',
+              first_name: 'Pat',
+              last_name: 'Doe',
+              job_title: null,
+              org_name: null,
+              username: 'me',
+              avatar_url: null,
+              matchEmails: ['me@example.com'],
+            })
+          );
+          const fixture = await renderOrganizer({ invited, occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+          fixture.componentInstance.openRegistrants();
+          await settle();
+
+          expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+          expect(document.querySelector('[data-testid="add-registrant-toggle"]')).not.toBeNull();
+          expect(document.querySelector('[data-testid="registrant-display-add-self"]') !== null).toBe(!invited);
+        }
+      );
+
       it('still loads the new date while the guest list is open', async () => {
         const fixture = await renderSeries();
         fixture.componentInstance.openRegistrants();

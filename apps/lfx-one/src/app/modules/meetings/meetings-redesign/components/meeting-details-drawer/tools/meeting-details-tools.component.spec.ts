@@ -332,7 +332,7 @@ describe('MeetingDetailsToolsComponent', () => {
 
       guestTotalLoading.set(true);
       canViewGuests.set(false);
-      await render({ registrant_count: 7 });
+      await render();
       vi.advanceTimersByTime(100);
       await settle();
       expect(text('meeting-details-guests-summary-status')).toBe('');
@@ -538,6 +538,33 @@ describe('MeetingDetailsToolsComponent', () => {
         fixture.destroy();
         await renderGuest({ show_meeting_attendees: false, registrant_count: 0 });
         expect(find('meeting-details-guests-summary')).toBeNull();
+      });
+
+      it.each([
+        ['the new total', 3],
+        ['nothing after a failed read', undefined],
+      ])("keeps its place with a placeholder while another date's total loads, then shows %s (#7450)", async (_outcome, total) => {
+        guestTotalLoading.set(true);
+        await renderGuest({ show_meeting_attendees: false });
+        // The first total has nothing to stand in for yet.
+        expect(find('meeting-details-guests-summary-loading')).toBeNull();
+
+        meeting.update((current) => ({ ...current, registrant_count: 5 }));
+        guestTotalLoading.set(false);
+        await settle();
+        expect(text('meeting-details-guests-summary')).toBe('5 invited');
+
+        meeting.update((current) => ({ ...current, registrant_count: undefined }));
+        guestTotalLoading.set(true);
+        await settle();
+        expect(find('meeting-details-guests-summary-loading')).not.toBeNull();
+        expect(find('meeting-details-guests-summary')).toBeNull();
+
+        meeting.update((current) => ({ ...current, registrant_count: total }));
+        guestTotalLoading.set(false);
+        await settle();
+        expect(find('meeting-details-guests-summary-loading')).toBeNull();
+        expect(text('meeting-details-guests-summary')).toBe(total === undefined ? '' : `${total} invited`);
       });
 
       it('shows nothing to a viewer who is not invited', async () => {

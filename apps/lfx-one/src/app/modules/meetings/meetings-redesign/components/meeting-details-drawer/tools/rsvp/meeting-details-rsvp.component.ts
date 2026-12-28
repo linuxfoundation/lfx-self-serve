@@ -49,10 +49,8 @@ export class MeetingDetailsRsvpComponent {
   );
   /** After Guests opens, the count the tab shows, else the server total, as the tab badge and join page count (#7473). */
   protected readonly openedTotal: Signal<number | null> = computed(() => this.context.guestCount() ?? this.context.meeting().registrant_count ?? null);
-  /** The placeholder stands in for the invited total until Guests opens (#7451). */
-  protected readonly totalLoading: Signal<boolean> = computed(
-    () => !this.context.guestsRequested() && this.context.canViewGuests() && this.context.guestTotalLoading()
-  );
+  /** The placeholder stands in for the invited total until Guests opens (#7451), also for an invitee who sees only that total (#7450). */
+  protected readonly totalLoading: Signal<boolean> = computed(() => !this.context.guestsRequested() && this.context.guestTotalLoading());
   /** Whether the status region names the loading total; turns true a moment after the placeholder shows. */
   protected readonly announceTotalLoading: Signal<boolean> = this.initAnnounceTotalLoading();
   /** The divider above the card's content, never left alone when nothing follows it. */

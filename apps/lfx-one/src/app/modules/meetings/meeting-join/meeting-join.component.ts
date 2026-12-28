@@ -684,6 +684,15 @@ export class MeetingJoinComponent implements OnInit {
         this.rosterCountBeforeAdd.set(null);
       });
 
+    // The guest-add pad belongs to the date the guest was added on, and its baseline to that date's list. Subscribed before
+    // `initializeRegistrants`, so the new date's load never reconciles against them (#7450).
+    toObservable(computed(() => this.currentOccurrence()?.occurrence_id))
+      .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.optimisticAdditional.set(0);
+        this.rosterCountBeforeAdd.set(null);
+      });
+
     this.primaryRecordingUrl = this.initializePrimaryRecordingUrl();
     this.pastMeetingTranscript = this.initializePastMeetingTranscript();
     this.transcriptUrl = computed(() => getPastMeetingTranscriptUrl(this.pastMeetingTranscript()));

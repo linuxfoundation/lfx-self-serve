@@ -726,6 +726,18 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(TestBed.inject(MeetingService).getMeetingRegistrants).toHaveBeenCalledWith('meeting-1', false, undefined, true, undefined, true, false);
   });
 
+  it('fetches the guests of the date the host shows, again when it changes while open (#7450)', async () => {
+    const { fixture } = await mount({ fetched: of([]), meeting: RECURRING_MEETING, occurrence: OCCURRENCE });
+    const fetch = vi.mocked(TestBed.inject(MeetingService).getMeetingRegistrants);
+    expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000']);
+
+    fixture.componentRef.setInput('occurrence', { ...OCCURRENCE, occurrence_id: '1894096800' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000', '1894096800']);
+  });
+
   it('is hidden when the drawer fetch failed, since the list may be incomplete', async () => {
     const { button } = await mount({ fetched: throwError(() => new Error('upstream down')) });
 
@@ -1213,15 +1225,25 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(button()).not.toBeNull();
   });
 
-  it.each(['all', 'occurrence'])('retains a successful %s invite across date switches without changing its scope', async (scope) => {
+  it.each([
+    ['all', 1],
+    ['occurrence', 0],
+  ] as const)('keeps a successful %s invite on its own dates across date switches', async (scope, listedOnNextDate) => {
     const { fixture, button } = await mount({ meeting: RECURRING_MEETING, occurrence: OCCURRENCE });
     fixture.componentInstance.inviteScopeForm.setValue({ scope });
     fixture.componentInstance.onAddSelf();
-    fixture.componentRef.setInput('occurrence', { ...OCCURRENCE, occurrence_id: '1894096800' });
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const show = async (occurrence: MeetingOccurrence): Promise<void> => {
+      fixture.componentRef.setInput('occurrence', occurrence);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
 
+    await show({ ...OCCURRENCE, occurrence_id: '1894096800' });
+    expect(fixture.componentInstance.registrants()).toHaveLength(listedOnNextDate);
+    expect(button()).toBeNull();
+
+    await show(OCCURRENCE);
     expect(fixture.componentInstance.registrants()).toHaveLength(1);
     expect(fixture.componentInstance.registrants()[0]).toMatchObject({
       email: SELF_GUEST.email,
@@ -1356,6 +1378,55 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(fixture.componentInstance.registrants().map((row) => row.uid)).toEqual(remaining ? ['other-self'] : []);
+  });
+
+  describe('removing yourself from one date of a recurring meeting (#7450)', () => {
+    const NEXT_DATE = { ...OCCURRENCE, occurrence_id: '1894096800' };
+    const onDate = (uid: string, occurrenceId: string): MeetingRegistrant => ({ ...listed(SELF_GUEST.email), uid, occurrence_id: occurrenceId });
+    const dateA = onDate('self-date-a', OCCURRENCE.occurrence_id);
+    const dateB = onDate('self-date-b', NEXT_DATE.occurrence_id);
+
+    /** Shows date A's list, as the server scopes it, and removes the viewer's row with the given answer to the complete read. */
+    const removeDateA = async (complete$: Observable<MeetingRegistrant[]>) => {
+      const { fixture } = await mount({ registrants: [dateA], meeting: RECURRING_MEETING, occurrence: OCCURRENCE });
+      const service = vi.mocked(TestBed.inject(MeetingService));
+      service.getMeetingRegistrants.mockReturnValue(complete$);
+      const selfRemoved = vi.fn();
+      fixture.componentInstance.selfRemoved.subscribe(selfRemoved);
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      fixture.componentInstance.onRequestRemoveGuest(dateA);
+      confirm.mock.calls[0][0].accept?.();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return { fixture, service, selfRemoved };
+    };
+
+    it('reports the registration for another date, which that date still lists', async () => {
+      const { fixture, service, selfRemoved } = await removeDateA(of([dateA, dateB, listed('someone@vendor-corp.example')]));
+
+      expect(service.getMeetingRegistrants).toHaveBeenCalledExactlyOnceWith('meeting-1', false, undefined, true);
+      expect(selfRemoved).toHaveBeenCalledExactlyOnceWith({
+        meeting_id: 'meeting-1',
+        removed_registrant_ids: ['self-date-a'],
+        remaining_registrant_ids: ['self-date-b'],
+      });
+
+      fixture.componentRef.setInput('occurrence', NEXT_DATE);
+      fixture.componentRef.setInput('initialRegistrants', [dateB]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.componentInstance.registrants().map((row) => row.uid)).toEqual(['self-date-b']);
+    });
+
+    it('removes nothing when the complete list cannot be read', async () => {
+      const { fixture, service, selfRemoved } = await removeDateA(throwError(() => new Error('upstream down')));
+
+      expect(service.deleteMeetingRegistrants).not.toHaveBeenCalled();
+      expect(selfRemoved).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.deleting()).toBe(false);
+      expect(fixture.componentInstance.registrants()).toEqual([dateA]);
+      expect(TestBed.inject(MessageService).add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    });
   });
 
   it('does not report a self-removal when the backend delete fails', async () => {
