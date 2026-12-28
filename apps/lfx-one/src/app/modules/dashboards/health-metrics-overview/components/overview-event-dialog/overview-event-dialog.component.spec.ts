@@ -10,7 +10,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OverviewEventDialogComponent } from './overview-event-dialog.component';
 
@@ -36,6 +36,7 @@ const HEADLINE = {
   eventId: 'e1',
   eventName: 'Acme Summit',
   eventStartDate: '2026-12-08',
+  eventEndDate: '2026-12-10',
   forecastAvg: 620,
   forecastLow: 560,
   forecastHigh: 680,
@@ -50,6 +51,13 @@ const HEADLINE = {
 const CURVE = { eventId: 'e1', formats: [{ format: 'In Person', points: [] }] };
 
 describe('OverviewEventDialogComponent', () => {
+  // Every fixture event starts after this date, so each reads as upcoming unless a test moves the clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+
   let fixture: ComponentFixture<OverviewEventDialogComponent>;
   let close: ReturnType<typeof vi.fn>;
   let history: ReturnType<typeof vi.fn>;
@@ -120,6 +128,23 @@ describe('OverviewEventDialogComponent', () => {
     expect(history).toHaveBeenCalledWith({ foundationSlug: 'acme', eventId: 'e1' });
     expect(query('overview-event-dialog-goal')?.textContent?.trim()).toBe('No registration goal');
     expect(query('overview-event-dialog-days')?.textContent?.trim()).toBe('Event held');
+  });
+
+  it.each([
+    ['its start day', new Date(2026, 11, 8), 'Happening now'],
+    ['its last day', new Date(2026, 11, 10), 'Last day today'],
+  ])('shows a started event on %s its dates, its phase badge and its registrations against the goal', async (_day, today, badge) => {
+    vi.setSystemTime(today);
+    await render();
+
+    expect(query('overview-event-dialog-meta')?.textContent?.trim()).toBe('Springfield · Dec 8–10, 2026');
+    expect(query('overview-event-dialog-days')?.textContent?.trim()).toBe(badge);
+    expect(query('overview-event-dialog-days')?.className).toContain('bg-ui-accent-100');
+    expect(query('overview-event-dialog-days')?.querySelector('i')?.className).toContain('fa-circle-dot');
+    expect(query('overview-trend-kpi-current')?.textContent).toContain('Current registrations');
+    expect(query('overview-trend-kpi-goal-progress-value')?.textContent?.trim()).toBe('33%');
+    expect(query('overview-trend-kpi-goal-progress-aside')?.textContent?.trim()).toBe('of goal');
+    expect(query('overview-trend-kpi-predicted')).toBeNull();
   });
 
   it('opens on the trend and reads the snapshot only once its tab is chosen, keeping it when switching back', async () => {

@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventForecastStatus, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
+import {
+  hasHealthMetricsEventsGoal,
+  resolveHealthMetricsEventForecastStatus,
+  resolveHealthMetricsEventGoalProgress,
+  resolveHealthMetricsEventGoalStatus,
+  resolveHealthMetricsEventPhase,
+  resolveHealthMetricsEventPhaseStatus,
+} from './health-metrics-event-status.utils';
 
 describe('hasHealthMetricsEventsGoal', () => {
   it('treats only a positive goal as set', () => {
@@ -42,5 +49,58 @@ describe('resolveHealthMetricsEventGoalStatus', () => {
 
   it.each([null, 0, -5])('reads a goal of %s as no goal', (goal) => {
     expect(resolveHealthMetricsEventGoalStatus(10, goal)).toBeNull();
+  });
+});
+
+describe('resolveHealthMetricsEventPhase', () => {
+  // A three-day event, Nov 4–6.
+  it.each([
+    ['the day before it starts', '2026-11-03', 'upcoming'],
+    ['its start day', '2026-11-04', 'in-progress'],
+    ['a middle day', '2026-11-05', 'in-progress'],
+    ['its end day', '2026-11-06', 'last-day'],
+    ['the day after, before the data closes it', '2026-11-07', 'in-progress'],
+  ] as const)('reads %s as %s', (_case, today, expected) => {
+    expect(resolveHealthMetricsEventPhase('2026-11-04', '2026-11-06', today)).toBe(expected);
+  });
+
+  it('reads a one-day event, or one with no end date, as on its last day on its start day', () => {
+    expect(resolveHealthMetricsEventPhase('2026-11-04', '2026-11-04', '2026-11-04')).toBe('last-day');
+    expect(resolveHealthMetricsEventPhase('2026-11-04', null, '2026-11-04')).toBe('last-day');
+  });
+
+  it('reads an event with no start date as upcoming', () => {
+    expect(resolveHealthMetricsEventPhase(null, '2026-11-06', '2026-11-05')).toBe('upcoming');
+  });
+});
+
+describe('resolveHealthMetricsEventPhaseStatus', () => {
+  it('reads an upcoming event by its forecast, not its registrations', () => {
+    expect(resolveHealthMetricsEventPhaseStatus('upcoming', 1000, 1200, 800, 950)).toBe('action');
+    expect(resolveHealthMetricsEventPhaseStatus('upcoming', 1000, 10, null, null)).toBe('none');
+  });
+
+  it.each(['in-progress', 'last-day'] as const)('reads a %s event by its registrations against the goal, ignoring the forecast', (phase) => {
+    expect(resolveHealthMetricsEventPhaseStatus(phase, 1000, 1000, 500, 600)).toBe('onTrack');
+    expect(resolveHealthMetricsEventPhaseStatus(phase, 1000, 850, 2000, 2400)).toBe('atRisk');
+    expect(resolveHealthMetricsEventPhaseStatus(phase, 1000, 849, null, null)).toBe('action');
+  });
+
+  it('gives a started event no status with no goal or no count', () => {
+    expect(resolveHealthMetricsEventPhaseStatus('in-progress', null, 900, 900, 1000)).toBeNull();
+    expect(resolveHealthMetricsEventPhaseStatus('in-progress', 1000, null, 900, 1000)).toBeNull();
+  });
+});
+
+describe('resolveHealthMetricsEventGoalProgress', () => {
+  it('rounds the share of the goal to a whole percent and does not cap it', () => {
+    expect(resolveHealthMetricsEventGoalProgress(845, 1000)).toBe(85);
+    expect(resolveHealthMetricsEventGoalProgress(1124, 1000)).toBe(112);
+  });
+
+  it('is null with no goal or no count', () => {
+    expect(resolveHealthMetricsEventGoalProgress(845, null)).toBeNull();
+    expect(resolveHealthMetricsEventGoalProgress(845, 0)).toBeNull();
+    expect(resolveHealthMetricsEventGoalProgress(null, 1000)).toBeNull();
   });
 });

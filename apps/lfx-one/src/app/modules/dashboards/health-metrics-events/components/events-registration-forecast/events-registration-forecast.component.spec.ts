@@ -8,7 +8,7 @@ import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 
@@ -27,6 +27,7 @@ function event(overrides: Partial<HealthMetricsEventsForecastEvent> = {}): Healt
     eventId: 'evt-1',
     eventName: 'Open Source Summit',
     eventStartDate: '2026-11-04',
+    eventEndDate: '2026-11-06',
     forecastAvg: 500,
     forecastLow: 400,
     forecastHigh: 600,
@@ -58,6 +59,13 @@ function curve(overrides: Partial<HealthMetricsEventsForecastCurve> = {}): Healt
 }
 
 describe('EventsRegistrationForecastComponent', () => {
+  // Every fixture event starts after this date, so each reads as upcoming unless a test moves the clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+
   let fixture: ComponentFixture<EventsRegistrationForecastComponent>;
   let getEventsRegistrationForecast: ReturnType<typeof vi.fn>;
   let getEventsRegistrationForecastCurve: ReturnType<typeof vi.fn>;
@@ -209,6 +217,28 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(query('events-registration-forecast-trend')).toBeNull();
     expect(text('events-registration-forecast-trend-empty')).toBe('There is no registration curve for this event yet.');
     expect(getEventsRegistrationForecastCurve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its start day', new Date(2026, 10, 4), 'Happening now'],
+    ['its last day', new Date(2026, 10, 6), 'Last day today'],
+  ])('shows a started event on %s its registrations against the goal, with no forecast, and still reads its curve', async (_day, today, caption) => {
+    vi.setSystemTime(today);
+    await render({ events: [event({ registrationsNow: 400, goal: 1000, forecastAvg: null, forecastHigh: null, forecastLow: null })] });
+
+    const metrics = text('events-registration-forecast-metrics');
+    expect(metrics).toContain('Current registrations');
+    expect(metrics).toContain(caption);
+    expect(metrics).toContain('Goal progress');
+    expect(metrics).toContain('40%');
+    expect(metrics).not.toContain('Predicted');
+    expect(metrics).not.toContain('Days left');
+    expect(text('events-registration-forecast-verdict')).toContain('Needs action:');
+    expect(text('events-registration-forecast-verdict')).toContain('At 40% of the 1,000 goal with the event under way.');
+    expect(getEventsRegistrationForecastCurve).toHaveBeenCalledWith({ foundationSlug: 'acme', eventId: 'evt-1' });
+    expect(query('events-registration-forecast-trend')).not.toBeNull();
+    expect(text('events-registration-forecast-pace-evt-1')).toBe('Action required');
+    expect(notes.at(-1)).toBe('1 will miss goal');
   });
 
   it('reports the miss count for the sub-nav note and settles once the list lands', async () => {

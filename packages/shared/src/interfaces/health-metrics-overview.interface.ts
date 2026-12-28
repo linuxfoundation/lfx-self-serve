@@ -683,6 +683,8 @@ export interface HealthMetricsOverviewTrendKpiView {
   range: { high: string; low: string } | null;
   /** A question-mark tooltip after the label; `null` without one. */
   tip: string | null;
+  /** Muted words after the value, such as "of goal" after a goal progress; `null` without any. */
+  aside: string | null;
 }
 
 /** An axis tick: its label and where it sits, as a percentage of the plot. */

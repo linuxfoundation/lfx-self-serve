@@ -21,6 +21,7 @@ function forecastEvent(overrides: Partial<HealthMetricsEventsForecastEvent> = {}
     eventId: 'evt-1',
     eventName: 'AGNTCon + MCPCon North America 2027',
     eventStartDate: '2027-04-28',
+    eventEndDate: '2027-04-30',
     forecastAvg: 4356,
     forecastLow: 3920,
     forecastHigh: 4792,

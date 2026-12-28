@@ -28,6 +28,7 @@ const HEADLINE = {
   eventId: 'e1',
   eventName: 'Acme Summit',
   eventStartDate: '2026-12-08',
+  eventEndDate: '2026-12-10',
   forecastAvg: 620,
   forecastLow: 560,
   forecastHigh: 680,

@@ -20,7 +20,9 @@ import {
   buildHealthMetricsEventsForecastRowViews,
   buildHealthMetricsEventsForecastView,
   healthMetricsRowSortValue,
+  resolveHealthMetricsEventPhase,
   sortHealthMetricsRows,
+  toLocalDateOnlyString,
 } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -37,6 +39,7 @@ import { HealthMetricsProgressCellComponent } from '../../../components/health-m
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsEventsForecast,
   HealthMetricsEventsForecastCurve,
   HealthMetricsEventsForecastCurveQuery,
@@ -92,6 +95,9 @@ export class EventsRegistrationForecastComponent {
   /** Fires as a read starts, so the L2 shell knows this section's height is about to move again. */
   public readonly reading = output<void>();
 
+  /** The reader's own date, which tells a started event from one to come. */
+  private readonly today = toLocalDateOnlyString(new Date());
+
   /** The event a deep link named, which stands until the reader picks another. */
   private readonly linkedEventId = this.route.snapshot.queryParamMap.get(HEALTH_METRICS_EVENTS_QUERY_PARAMS.forecastEvent);
 
@@ -115,13 +121,21 @@ export class EventsRegistrationForecastComponent {
     const wanted = this.pickedEventId() ?? this.linkedEventId;
     return events.find((event) => event.eventId === wanted) ?? events[0] ?? null;
   });
+  /** A started event shows its registrations against the goal in place of the forecast. */
+  protected readonly phase = computed<HealthMetricsEventPhase>(() => {
+    const event = this.selectedEvent();
+    return event ? resolveHealthMetricsEventPhase(event.eventStartDate, event.eventEndDate, this.today) : 'upcoming';
+  });
   protected readonly view = computed<HealthMetricsEventsForecastView | null>(() => {
     const event = this.selectedEvent();
-    return event ? buildHealthMetricsEventsForecastView(event) : null;
+    return event ? buildHealthMetricsEventsForecastView(event, this.phase()) : null;
   });
 
-  /** With no forecast, Predicted reads "—" and the chart shows its empty message, so no curve is read. */
-  protected readonly noForecast = computed(() => this.selectedEvent()?.forecastAvg === null);
+  /**
+   * With no forecast, Predicted reads "—" and the chart shows its empty message, so no curve is read. A started event
+   * draws no forecast, so it still reads its curve.
+   */
+  protected readonly noForecast = computed(() => this.phase() === 'upcoming' && this.selectedEvent()?.forecastAvg === null);
 
   protected readonly curveQuery: Signal<HealthMetricsEventsForecastCurveQuery> = computed(() => ({
     foundationSlug: this.query().foundationSlug,
@@ -142,9 +156,9 @@ export class EventsRegistrationForecastComponent {
 
   protected readonly sorting = injectHealthMetricsTableSort(HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS, HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT);
   protected readonly rowViews: Signal<HealthMetricsEventsForecastRowView[]> = computed(() =>
-    sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events), this.sorting.order(), healthMetricsRowSortValue)
+    sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events, this.today), this.sorting.order(), healthMetricsRowSortValue)
   );
-  protected readonly legend = computed(() => buildHealthMetricsEventsForecastLegend(this.response().events));
+  protected readonly legend = computed(() => buildHealthMetricsEventsForecastLegend(this.response().events, this.today));
 
   private readonly picker = computed<HealthMetricsEventsForecastPicker>(() => {
     const showing = !this.closedPeriod() && !this.loading() && !this.loadFailed();
@@ -197,7 +211,7 @@ export class EventsRegistrationForecastComponent {
             }),
             tap((response) => {
               this.loading.set(!foundationSeen);
-              this.countsChange.emit(this.loadFailed() ? '' : buildHealthMetricsEventsForecastNote(response.events));
+              this.countsChange.emit(this.loadFailed() ? '' : buildHealthMetricsEventsForecastNote(response.events, this.today));
               // Held until a foundation is seen, so an unread section cannot release the shell's deep link.
               if (foundationSeen) this.settled.emit(closed ? null : !this.loadFailed() && response.events.length === 0);
             })

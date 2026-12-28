@@ -6,6 +6,7 @@ import { lfxColors } from './colors.constants';
 import { HEALTH_METRICS_COUNTRY_NAME_EXTRAS } from './health-metrics-world-map.constants';
 import { HEALTH_METRICS_L2_EMPTY_SOURCES } from './health-metrics-l2.constants';
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsEventStatus,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlanceSortKey,
@@ -156,6 +157,12 @@ export const HEALTH_METRICS_EVENTS_QUERY_PARAMS = {
  * goal), at or above `nearMiss` at risk (just missed), below that action required (missed).
  */
 export const HEALTH_METRICS_EVENT_GOAL_SHARES = { reached: 1, nearMiss: 0.85 } as const;
+
+/** A started event's badge and caption: "Happening now", or "Last day today" on its last day. */
+export const HEALTH_METRICS_EVENT_PHASE_LABELS: Readonly<Record<Exclude<HealthMetricsEventPhase, 'upcoming'>, string>> = {
+  'in-progress': 'Happening now',
+  'last-day': 'Last day today',
+};
 
 /** The shared event status under the forecast card's own status names. */
 export const HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsForecastStatus>> = {

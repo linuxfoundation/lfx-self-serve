@@ -9,7 +9,9 @@ import {
   buildHealthMetricsOverviewEventDialogBadges,
   buildHealthMetricsOverviewScrollFadeMask,
   buildHealthMetricsOverviewTrendMeta,
+  resolveHealthMetricsEventPhase,
   slugify,
+  toLocalDateOnlyString,
 } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -27,6 +29,7 @@ import { HealthMetricsTruncationTipDirective } from '../../../components/health-
 import { OverviewEventSnapshotComponent } from '../overview-event-snapshot/overview-event-snapshot.component';
 
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsOverviewCardStatus,
   HealthMetricsOverviewEventDialogBadgesView,
   HealthMetricsOverviewEventDialogData,
@@ -36,8 +39,8 @@ import type {
 } from '@lfx-one/shared/interfaces';
 
 /**
- * The event dialog the Overview Events card opens, through `DialogService`: the event's name, goal and days left over
- * two tabs, Registration trend and Snapshot, and a Download PNG of the tab on show. Closing it discards the tab,
+ * The event dialog the Overview Events card opens, through `DialogService`: the event's name, goal and days left (or
+ * that it is happening now) over two tabs, Registration trend and Snapshot, and a Download PNG of the tab on show. Closing it discards the tab,
  * the chart's state and the Snapshot period with it.
  */
 @Component({
@@ -70,7 +73,11 @@ export class OverviewEventDialogComponent {
   protected readonly event = this.dialogConfig.data!.event;
   protected readonly isPast = this.dialogConfig.data!.isPast;
   protected readonly headingId = OverviewEventDialogComponent.headingId;
-  protected readonly meta = buildHealthMetricsOverviewTrendMeta(this.event);
+  /** Whether the event has started, on the reader's own date; a past event never reads its phase. */
+  protected readonly phase: HealthMetricsEventPhase = this.isPast
+    ? 'upcoming'
+    : resolveHealthMetricsEventPhase(this.event.startDate, this.event.endDate, toLocalDateOnlyString(new Date()));
+  protected readonly meta = buildHealthMetricsOverviewTrendMeta(this.event, this.phase);
   protected readonly tabs: UiTabItem[] = HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS.map((tab) => ({ ...tab }));
   protected readonly tab = signal<HealthMetricsOverviewEventDialogTab>(this.dialogConfig.data!.tab);
   /** Latches once Snapshot shows, so going back to it does not read it again. */
@@ -93,7 +100,7 @@ export class OverviewEventDialogComponent {
   protected readonly reads = this.initReads();
   protected readonly badges = computed<HealthMetricsOverviewEventDialogBadgesView>(() => {
     const headline = this.reads()?.forecast?.events.find((candidate) => candidate.eventId === this.event.eventId) ?? null;
-    return buildHealthMetricsOverviewEventDialogBadges(this.event, this.isPast, headline);
+    return buildHealthMetricsOverviewEventDialogBadges(this.event, this.isPast, headline, this.phase);
   });
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
