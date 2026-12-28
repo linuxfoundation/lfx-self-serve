@@ -886,6 +886,29 @@ export class OrgLensProjectsService {
     return slugs;
   }
 
+  /**
+   * Stores a derived default list. A list longer than one bulk-add request is stored in several writes, and a default
+   * that holds any project is never seeded again, so a failure between them would leave it short for good. The add is
+   * idempotent: retry it once when only part of the list was stored. If the retry fails too, the stored part is the
+   * best-ranked projects.
+   */
+  private async seedDefaultProjects(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
+    try {
+      return await this.bulkAddProjects(req, accountId, workspaceId, slugs);
+    } catch (error: unknown) {
+      if (!(error instanceof MicroserviceError) || error.code !== 'WORKSPACE_PROJECTS_ADD_PARTIAL') {
+        throw error;
+      }
+      logger.warning(req, 'seed_org_projects_default_workspace', 'Default workspace was only partly stored; retrying once', {
+        org_uid: accountId,
+        workspace_id: workspaceId,
+        project_count: slugs.length,
+        err: error,
+      });
+      return this.bulkAddProjects(req, accountId, workspaceId, slugs);
+    }
+  }
+
   private async bootstrapDefaultWorkspace(req: Request, accountId: string): Promise<OrgProjectsWorkspace> {
     const projectSlugs = await this.fetchDefaultProjectSlugs(accountId);
     try {
@@ -893,7 +916,7 @@ export class OrgLensProjectsService {
       if (!projectSlugs.length) {
         return workspace;
       }
-      return this.bulkAddProjects(req, accountId, workspace.id, projectSlugs);
+      return this.seedDefaultProjects(req, accountId, workspace.id, projectSlugs);
     } catch (error: unknown) {
       logger.warning(req, 'bootstrap_org_projects_workspace', 'Workspace bootstrap write failed', {
         org_uid: accountId,
@@ -908,7 +931,7 @@ export class OrgLensProjectsService {
         if (existing.length > 0 || !projectSlugs.length) {
           return { ...defaultWorkspace, projectSlugs: existing };
         }
-        return this.bulkAddProjects(req, accountId, defaultWorkspace.id, projectSlugs);
+        return this.seedDefaultProjects(req, accountId, defaultWorkspace.id, projectSlugs);
       }
       throw error;
     }
@@ -971,7 +994,7 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: memberSlugs };
       }
 
-      const updated = await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
+      const updated = await this.seedDefaultProjects(req, accountId, workspace.id, seedSlugs);
       return { ...workspace, name: updated.name || workspace.name, projectSlugs: updated.projectSlugs };
     } catch (error: unknown) {
       logger.warning(
@@ -1005,8 +1028,8 @@ export class OrgLensProjectsService {
    * (its workspace ids are UUIDs): the real default is created and seeded here, and its id is returned.
    *
    * Unlike loading, a failed warehouse read or seed write is not swallowed: the edit would then store only its own
-   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
-   * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
+   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is
+   * {@link seedDefaultProjects}; there is no single-slug membership probe, whose write would outlive a failed seed.
    */
   private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<{ workspaceId: string; projectSlugs: string[] }> {
     const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
@@ -1028,7 +1051,7 @@ export class OrgLensProjectsService {
     if ((await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: true })).length === 0) {
       const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
       if (seedSlugs.length > 0) {
-        seededSlugs = (await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs)).projectSlugs;
+        seededSlugs = (await this.seedDefaultProjects(req, accountId, workspace.id, seedSlugs)).projectSlugs;
       }
     }
     return { workspaceId: workspace.id, projectSlugs: seededSlugs };
