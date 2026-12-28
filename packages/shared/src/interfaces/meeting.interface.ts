@@ -396,8 +396,10 @@ export interface Meeting {
   invited_via_committee?: boolean;
   /**
    * Total registrant count. Public meeting detail sets it for non-organizer invitees by default, and for
-   * organizers and invitees with `include=join_page`, from the count-only query so the join page can show
-   * how many are invited without loading the guest list. Unset when the count query fails.
+   * organizers and invitees with `include=join_page` or `include=guest_facts`, from count-only queries so the
+   * page can show how many are invited without loading the guest list. When the request names an `occurrence_id`,
+   * it is that date's total instead: guests invited to every date plus those invited to that date alone (#7449).
+   * Unset when a count query fails.
    */
   registrant_count?: number;
   /**

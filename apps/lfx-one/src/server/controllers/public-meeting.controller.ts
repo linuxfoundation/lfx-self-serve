@@ -146,8 +146,8 @@ export class PublicMeetingController {
       // Only the join page opts into hosts, own RSVPs and timeline, and the meetings-list drawer into the hosts alone.
       // Other callers retain the pre-existing non-organizer invitee count without waiting for opt-in reads.
       const include = getPublicMeetingInclude(getStringQueryParam(req, 'include'));
-      // The date the viewer is on, so the invited total counts that date's guests (#7449). Empty reads as absent.
-      const occurrenceId = getStringQueryParam(req, 'occurrence_id') || undefined;
+      // The date the viewer is on, so the invited total counts that date's guests (#7449). Blank reads as absent.
+      const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
       const fullAccess = (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) || meeting.invited || !!meeting.organizer;
       const enrichment = fullAccess
         ? resolveFullAccessExtras(

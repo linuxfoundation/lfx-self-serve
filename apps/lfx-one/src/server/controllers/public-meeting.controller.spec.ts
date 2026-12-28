@@ -725,6 +725,7 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
 
   it.each([
     ['an empty value', ''],
+    ['only whitespace', ' '],
     ['an array', ['4070944800', '4071031200']],
   ])('counts the whole series when occurrence_id is %s', async (_name, occurrenceId) => {
     const { req, res, next } = buildReqRes(true);
