@@ -10,6 +10,7 @@ import {
   NOT_PROJECT_WRITER_CODE,
 } from '@lfx-one/shared/constants';
 import type {
+  FormationLeadContact,
   FormationSourceMarkers,
   FormationSourceOption,
   FormationSourcesResponse,
@@ -31,8 +32,9 @@ import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /**
- * Which committee and mailing list the formation team marked as a project's formation ones (#7190). The markers live in the project's
- * settings (`formation_committee_uid`, `formation_mailing_list_uid`); the formation companies table reads them (#7044).
+ * The formation values kept in the project's settings: which committee and mailing list the formation team marked as a project's
+ * formation ones (#7190, `formation_committee_uid`, `formation_mailing_list_uid`; the formation companies table reads them, #7044)
+ * and the Formation Lead (#7827, `formation_lead`).
  *
  * Both calls are formation team only, and the write also needs `writer_guard` on the project, the same pair the formation record edit
  * (#5134) requires, checked before any upstream read. A picked committee or list must be one of the project's own.
@@ -58,7 +60,7 @@ export class FormationSourcesService {
     return { ...this.markersOf(settings), committees, mailing_lists: mailingLists };
   }
 
-  /** `PUT /api/formations/:projectUid/sources`. Reads the stored settings, changes only the markers in the body, writes the whole document back. */
+  /** `PUT /api/formations/:projectUid/sources`. Reads the stored settings, changes only the keys in the body, writes the whole document back. */
   public async updateSources(req: Request, projectUid: string, body: unknown): Promise<FormationSourceMarkers> {
     const operation = 'update_formation_sources';
     const edits = validateFormationSourcesBody(body);
@@ -89,7 +91,17 @@ export class FormationSourcesService {
     return {
       formation_committee_uid: settings?.formation_committee_uid?.trim() || null,
       formation_mailing_list_uid: settings?.formation_mailing_list_uid?.trim() || null,
+      formation_lead: this.leadOf(settings?.formation_lead),
     };
+  }
+
+  /** A lead with neither name nor email is not set. */
+  private leadOf(lead: Partial<FormationLeadContact> | null | undefined): FormationLeadContact | null {
+    const name = lead?.name?.trim() ?? '';
+    const email = lead?.email?.trim() ?? '';
+    if (!name && !email) return null;
+    const avatar = lead?.avatar?.trim();
+    return { name, email, ...(avatar && { avatar }) };
   }
 
   private async assertFormationTeamWriter(req: Request, projectUid: string, operation: string): Promise<void> {

@@ -10,9 +10,11 @@ import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE, FORM
 import type {
   FormationCardRecord,
   FormationCardView,
+  FormationLeadSaved,
   FormationRecordEditDrawerData,
   UpdateFormationRecordRequest,
   UpdateFormationSourcesRequest,
+  FormationSourceMarkers,
 } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, getFormationSubStageLabel } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
@@ -118,6 +120,8 @@ export class FormationCardComponent {
   public readonly actionsOnly = input<boolean>(false);
   /** Emitted after a successful save so the host re-reads the project and the card re-renders the new stage. */
   public readonly recordSaved = output<void>();
+  /** Emitted after the Formation Lead was saved or cleared, so the status block can show it before the search index catches up. */
+  public readonly formationLeadSaved = output<FormationLeadSaved>();
 
   protected readonly view: Signal<FormationCardView | null> = this.initView();
   /**
@@ -206,21 +210,24 @@ export class FormationCardComponent {
   }
 
   /**
-   * The formation committee and mailing list markers (#7190) live in the project's settings, a different upstream resource from the record,
+   * The Formation Lead (#7827) and the formation committee and mailing list markers (#7190) live in the project's settings, a different upstream resource from the record,
    * so this is its own write. It is sent together with {@link saveRecord} when both changed, and has the same detached outcome handling.
    */
   private saveSources(projectUid: string, changes: UpdateFormationSourcesRequest, isDismissing: () => boolean): Observable<void> {
-    return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, () => {
+    return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, (saved: FormationSourceMarkers) => {
       this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_SOURCES_SUCCESS_MESSAGE });
+      if ('formation_lead' in changes && !this.destroyed && this.projectUid() === projectUid) {
+        this.formationLeadSaved.emit({ projectUid, lead: saved.formation_lead });
+      }
     });
   }
 
   /** Runs one write detached from the drawer and replays its outcome (a next/complete, or the HTTP error) to whoever is still listening. */
-  private runDetached(request$: Observable<unknown>, isDismissing: () => boolean, onSuccess: () => void): Observable<void> {
+  private runDetached<T>(request$: Observable<T>, isDismissing: () => boolean, onSuccess: (result: T) => void): Observable<void> {
     const outcome = new ReplaySubject<void>(1);
     request$.subscribe({
-      next: () => {
-        onSuccess();
+      next: (result) => {
+        onSuccess(result);
         outcome.next();
         outcome.complete();
       },

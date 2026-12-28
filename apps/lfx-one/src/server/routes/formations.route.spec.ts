@@ -31,9 +31,11 @@ const updateFormationItemAssignment = vi.fn();
 const updateFormationItem = vi.fn();
 const getProjectFormation = vi.fn();
 const getFormationsQueue = vi.fn();
+const updateSources = vi.fn();
+const isImpersonating = vi.fn(() => false);
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
-vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
+vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
     assertFormationMutable,
@@ -59,7 +61,7 @@ vi.mock('../helpers/validation.helper', () => ({
   validateFoundationUidParameter: vi.fn(() => true),
 }));
 vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations: vi.fn() } }));
-vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
+vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn(), isImpersonating: () => isImpersonating() }));
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { checkRootAuditor: vi.fn(async () => true), checkRootWriter: vi.fn(async () => false) },
 }));
@@ -158,5 +160,31 @@ describe('formations router — requireLiveFormation gate (GH-2328)', () => {
     expect(res.status).not.toBe(409);
     expect(assertFormationMutable).not.toHaveBeenCalled();
     expect(getFormationItemDetail).toHaveBeenCalled();
+  });
+});
+
+describe('formations router — settings write while impersonating (#7827)', () => {
+  const put = () =>
+    fetch(`${baseUrl}/api/formations/project:test-1/sources`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formation_lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } }),
+    });
+
+  it('refuses with 403 before the service is called', async () => {
+    isImpersonating.mockReturnValueOnce(true);
+
+    const res = await put();
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');
+    expect(updateSources).not.toHaveBeenCalled();
+  });
+
+  it('reaches the service otherwise', async () => {
+    updateSources.mockResolvedValue({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
+
+    expect((await put()).status).toBe(200);
+    expect(updateSources).toHaveBeenCalledOnce();
   });
 });
