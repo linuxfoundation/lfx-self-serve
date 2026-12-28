@@ -25,6 +25,8 @@ Switch to the **Foundation** or **Project** lens that should own the group. **Cr
 
 Choose the type that best describes the group, such as Technical Steering Committee, Working Group, Special Interest Group, or Other. The list depends on your role; maintainers see a shorter list than executive directors (for example, Board and Maintainers aren't offered). The type organizes and identifies the group within the project. You can change it later in [Group Settings](../group-settings/). The step bar labels this step **Category**.
 
+Choose **Formation Group** for a group that organizes people during a project's formation, before launch. Maintainers don't see this type.
+
 Choose **Newsletter** for a group that receives a newsletter. A newsletter can only be sent to a group of this type, and its members are the recipients. See [Newsletters](../../mailing-lists/newsletters/).
 
 ### Step 2: Basic Information

@@ -120,7 +120,7 @@ describe('GroupComposerComponent', () => {
   });
 
   it('lists every group type and filters them by search', async () => {
-    expect(query('group-composer-type-list')?.querySelectorAll('lfx-ui-choicebox').length).toBe(21);
+    expect(query('group-composer-type-list')?.querySelectorAll('lfx-ui-choicebox').length).toBe(22);
 
     const search = query('group-composer-type-search')?.querySelector('input') as HTMLInputElement;
     search.value = 'cve';

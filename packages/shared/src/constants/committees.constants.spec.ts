@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { MEMBER_FORM_VOTING_STATUSES, SLACK_INCOMING_WEBHOOK_URL_PATTERN } from './committees.constants';
+import { getCommitteeCategorySeverity } from './tag.constants';
+import { FILTERED_COMMITTEE_CATEGORIES, GROUP_TYPE_OPTIONS, MEMBER_FORM_VOTING_STATUSES, SLACK_INCOMING_WEBHOOK_URL_PATTERN } from './committees.constants';
 
 /**
  * Tests the real, imported constant — not a hand-copied regex literal in a test's own mock, the
@@ -62,5 +63,25 @@ describe('MEMBER_FORM_VOTING_STATUSES', () => {
 
   it('excludes the legacy None status the committee service rejects on voting-enabled committees (LFXV2-2075)', () => {
     expect(MEMBER_FORM_VOTING_STATUSES.some(({ value }) => value === CommitteeMemberVotingStatus.NONE)).toBe(false);
+  });
+});
+
+describe('Formation Group type', () => {
+  it('is offered in Create Group with its description, icon and tone', () => {
+    expect(GROUP_TYPE_OPTIONS.find((option) => option.value === 'Formation Group')).toMatchObject({
+      label: 'Formation Group',
+      description: 'Organizes people during a project’s formation, before launch',
+      icon: 'fa-light fa-seedling',
+      checkedIcon: 'fa-solid fa-seedling',
+      tone: 'success',
+    });
+  });
+
+  it('has its own badge colour', () => {
+    expect(getCommitteeCategorySeverity('Formation Group')).toBe('success');
+  });
+
+  it('is not offered to maintainers', () => {
+    expect(FILTERED_COMMITTEE_CATEGORIES.map((category) => category.value)).not.toContain('Formation Group');
   });
 });

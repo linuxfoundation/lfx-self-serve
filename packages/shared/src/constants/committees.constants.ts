@@ -133,6 +133,12 @@ export const COMMITTEE_CATEGORY_CONFIGS: Record<string, CommitteeCategoryInfo> =
     examples: 'Budget committee, finance review board, funding allocation',
     color: lfxColors.emerald[500],
   },
+  'Formation Group': {
+    icon: 'fa-light fa-seedling',
+    description: 'Organizes people during a project’s formation, before launch',
+    examples: 'Founding members, launch planning, project formation',
+    color: lfxColors.emerald[500],
+  },
   'Government Advisory Council': {
     icon: 'fa-light fa-landmark',
     description: 'Advises on government relations and public sector engagement',
@@ -237,6 +243,7 @@ export const COMMITTEE_CATEGORIES = [
   { label: 'Committers', value: 'Committers' },
   { label: 'Expert Group', value: 'Expert Group' },
   { label: 'Finance Committee', value: 'Finance Committee' },
+  { label: 'Formation Group', value: 'Formation Group' },
   { label: 'Government Advisory Council', value: 'Government Advisory Council' },
   { label: 'Legal Committee', value: 'Legal Committee' },
   { label: 'Maintainers', value: 'Maintainers' },
