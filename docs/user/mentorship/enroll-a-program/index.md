@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, enroll, program, logo, terms, prerequisites, review]
 last_generated: 2026-10-26
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 intercom_collection: Mentorship
 ---
 
@@ -26,7 +26,7 @@ Describe the program and the project it belongs to. This is what candidates read
 
 | Field                                    | Required | Notes                                                                                    |
 | ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
-| **Program Name**                         | Yes      | 3–255 characters. Must not already be taken or contain a web address                     |
+| **Program Name**                         | Yes      | 3–255 characters. Must not already be taken, or contain `https://` or `www.`             |
 | **Linux Foundation Open Source Project** | Yes      | Picked from the project list                                                             |
 | **Technologies**                         | Yes      | Add at least one with **Add Technology**. Up to 100 entries of up to 300 characters each |
 | **Program Description**                  | Yes      | Rich text, up to 3,000 characters of plain text                                          |
@@ -85,6 +85,7 @@ You see **Program submitted for review.** The program sits at **Pending Review**
 | "Something on the form is not complete or invalid."              | Correct the highlighted fields before continuing.                                         |
 | "Choose whether this program pays a stipend."                    | Answer **Yes** or **No** under **This program pays a stipend** on Program Setup.          |
 | "This program name is taken."                                    | Another program uses that name. Choose a different one.                                   |
+| "Program name cannot contain a web address"                      | Remove the part with `https://` or `www.` from the name.                                  |
 | "Invalid CII Project ID"                                         | Check the number, or clear the field. The CII Project ID is optional.                     |
 | "Couldn't load that program. You can still enroll from scratch." | The import failed; the form is left as it was.                                            |
 | "Program logo is not the right file type."                       | Use JPG or PNG. SVG is not accepted.                                                      |
