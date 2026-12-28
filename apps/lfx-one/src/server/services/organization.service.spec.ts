@@ -361,7 +361,10 @@ describe('OrganizationService.findOrganizationByEmailDomain', () => {
     vi.useFakeTimers();
     findOrganizationByDomain.mockReturnValueOnce(new Promise(() => undefined));
 
-    const lookup = expect(service.findOrganizationByEmailDomain(req, 'slow.example')).rejects.toThrow(/3000ms/);
+    const lookup = expect(service.findOrganizationByEmailDomain(req, 'slow.example')).rejects.toMatchObject({
+      name: 'TimeoutError',
+      message: expect.stringMatching(/3000ms/),
+    });
     await vi.advanceTimersByTimeAsync(3000);
     await lookup;
   });

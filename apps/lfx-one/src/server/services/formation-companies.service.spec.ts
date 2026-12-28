@@ -1418,6 +1418,47 @@ describe('FormationCompaniesService', () => {
       expect(findOrganizationByEmailDomain.mock.calls.map((call) => call[1])).toEqual(['email-only.example', 'with-account.example']);
     });
 
+    it('does not wait for a domain nobody needs once the profiles name the employers, and starts no more of them', async () => {
+      const usernames = Array.from({ length: 10 }, (_, index) => `user-${index}`);
+      setUpstream({
+        committeeMembers: usernames.map((username, index) => ({ username, email: `a@company-${index}.example` })),
+        profiles: Object.fromEntries(usernames.map((username) => [username, [{ organization: 'Vendor Corp' }]])),
+      });
+      findOrganizationByEmailDomain.mockImplementation(() => new Promise(() => undefined));
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result).toMatchObject({ partial: false, unmatched_members: 0 });
+      expect(findOrganizationByEmailDomain).toHaveBeenCalledTimes(FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY);
+    });
+
+    it('counts one account once, however many addresses its records carry', async () => {
+      setUpstream({
+        committeeMembers: [
+          { username: 'user-one', email: 'a@acme-motors.example' },
+          { username: 'user-one', email: 'b@vendor-corp.example' },
+          { username: 'user-one' },
+        ],
+      });
+      getWorkExperiencesForKnownUser.mockRejectedValue(timeoutError());
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result.unmatched_members).toBe(1);
+    });
+
+    it('never fails the list on an error with a numeric code', async () => {
+      const failure = Object.assign(new Error('warehouse fault'), { code: 390100 });
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }, { username: 'user-one' }],
+        profiles: { 'user-one': [{ organization: 'Vendor Corp', organizationId: 'cdp-9' }] },
+      });
+      findOrganizationByEmailDomain.mockRejectedValue(failure);
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(failure);
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ partial: false });
+    });
+
     it('runs at most the domain concurrency at once', async () => {
       let running = 0;
       let peak = 0;

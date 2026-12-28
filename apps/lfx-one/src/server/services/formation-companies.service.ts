@@ -259,13 +259,11 @@ export class FormationCompaniesService {
     });
   }
 
-  /**
-   * Whether a failed lookup ran out of time rather than being refused. The timeouts surface as different error types (an aborted
-   * fetch, a deadline wrapper, a stalled token request), so the time it took counts too.
-   */
-  private isLookupTimeout(error: unknown, startedAt: number): boolean {
-    const { name, code } = (error ?? {}) as { name?: string; code?: string };
-    return name === 'TimeoutError' || name === 'AbortError' || !!code?.endsWith('_TIMEOUT') || Date.now() - startedAt >= CDP_LOOKUP_TIMEOUT_MS;
+  /** Whether a failed lookup ran out of time rather than being refused: an aborted or expired request, or a deadline wrapper's code. */
+  private isLookupTimeout(error: unknown): boolean {
+    const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+    // A warehouse or DOM error can carry a numeric code, and this runs inside a catch.
+    return name === 'TimeoutError' || name === 'AbortError' || (typeof code === 'string' && code.endsWith('_TIMEOUT'));
   }
 
   /**
@@ -357,10 +355,20 @@ export class FormationCompaniesService {
     const domains = Array.from(
       new Set([...domainsOf(unnamed.filter((person) => !usernameOf(person))), ...domainsOf(unnamed.filter((person) => !!usernameOf(person)))])
     );
-    const [profiles, lookups] = await Promise.all([
-      this.timed(timings, 'profile_ms', this.lookupProfileEmployers(req, usernames, timings)),
-      this.timed(timings, 'domain_ms', this.lookupDomains(req, domains)),
-    ]);
+    const profileLookup = this.timed(timings, 'profile_ms', this.lookupProfileEmployers(req, usernames, timings));
+    // The domains of the people no profile names an employer for, known once the profiles are read.
+    const needed = profileLookup.then(
+      ({ employers }) =>
+        new Set(
+          domainsOf(
+            unnamed.filter((person) => {
+              const username = usernameOf(person);
+              return !username || !employers.has(username);
+            })
+          )
+        )
+    );
+    const [profiles, lookups] = await Promise.all([profileLookup, this.timed(timings, 'domain_ms', this.lookupDomains(req, domains, needed))]);
 
     const unmatched = new Set<string>();
     const byDomain = new Map<string, FormationCompanyPerson[]>();
@@ -370,7 +378,7 @@ export class FormationCompaniesService {
       const domain = employer ? null : this.toCompanyDomain(person.email);
       // Told apart by email or username, so one person on several sources counts once. Neither leaves this method.
       if ((username && profiles.cut.has(username)) || (domain && lookups.cut.has(domain))) {
-        unmatched.add(person.email || `username:${username}`);
+        unmatched.add(username ? `username:${username}` : person.email);
       }
       if (employer) {
         // Dropped before the row keys, as a domain match to LF is: LF people are not counted (#7810).
@@ -412,7 +420,6 @@ export class FormationCompaniesService {
         return;
       }
       let expired = false;
-      const startedAt = Date.now();
       try {
         const { employer } = await withCdpProfileEmployerCache(
           username,
@@ -432,7 +439,7 @@ export class FormationCompaniesService {
         } else {
           failed += 1;
         }
-        if (expired || this.isLookupTimeout(error, startedAt)) cut.add(username);
+        if (expired || this.isLookupTimeout(error)) cut.add(username);
       }
     });
     if (failed > 0 || skipped > 0) {
@@ -499,7 +506,11 @@ export class FormationCompaniesService {
       const employer = currentProfileEmployer(await this.cdpService.getWorkExperiencesForKnownUser(req, username, { quiet: true, signal }));
       return { employer: employer ? { name: employer.organization.trim(), organizationId: employer.organizationId } : null };
     };
-    return withLookupDeadline(read(), CDP_LOOKUP_TIMEOUT_MS, {
+    // However a client wraps the abort, a read the signal cancelled is a timeout.
+    const bounded = read().catch((error: unknown) => {
+      throw signal.aborted ? signal.reason : error;
+    });
+    return withLookupDeadline(bounded, CDP_LOOKUP_TIMEOUT_MS, {
       subject: 'Profile employer lookup',
       timeoutCode: 'FORMATION_PROFILE_LOOKUP_TIMEOUT',
       failureCode: 'FORMATION_PROFILE_LOOKUP_FAILED',
@@ -533,45 +544,53 @@ export class FormationCompaniesService {
   }
 
   /**
-   * The company behind each domain, one lookup per distinct domain. Lookups stop starting once the request's budget is spent, and a
-   * failed one leaves its domain out: neither ever fails the list. Only counts are logged.
+   * The company behind each domain, one lookup per distinct domain. Lookups start before `needed` is known; once it is, no
+   * unneeded one is started or waited for (one already running finishes on its own and is cached). Lookups also stop starting once
+   * the request's budget is spent, and a failed one leaves its domain out: neither ever fails the list. Only counts are logged.
    */
-  private async lookupDomains(req: Request, domains: string[]): Promise<FormationDomainLookupResult> {
+  private async lookupDomains(req: Request, domains: string[], needed: Promise<ReadonlySet<string>>): Promise<FormationDomainLookupResult> {
     const companies = new Map<string, FormationInferredCompany>();
     const cut = new Set<string>();
     const deadline = Date.now() + FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS;
+    let wanted: ReadonlySet<string> | null = null;
     let failed = 0;
     let skipped = 0;
-    await this.mapWithConcurrency(
-      domains,
-      async (domain) => {
-        if (Date.now() >= deadline) {
-          skipped += 1;
-          cut.add(domain);
-          return;
+
+    const settle = new Map<string, () => void>();
+    const settled = new Map(domains.map((domain) => [domain, new Promise<void>((resolve) => settle.set(domain, resolve))]));
+    const lookUp = async (domain: string): Promise<void> => {
+      if (wanted && !wanted.has(domain)) return;
+      if (Date.now() >= deadline) {
+        skipped += 1;
+        cut.add(domain);
+        return;
+      }
+      try {
+        const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
+        if (!organization) return;
+        const { company, accountCut } = await this.toInferredCompany(req, domain, organization);
+        if (company) companies.set(domain, company);
+        if (accountCut) cut.add(domain);
+      } catch (error) {
+        // The error can quote the upstream response, so only the count is logged.
+        failed += 1;
+        if (this.isLookupTimeout(error)) cut.add(domain);
+      }
+    };
+    void this.mapWithConcurrency(domains, (domain) => lookUp(domain).finally(() => settle.get(domain)?.()), FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY).then(
+      () => {
+        if (failed > 0 || skipped > 0) {
+          logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not finish; people with no profile employer may not be counted', {
+            domain_count: domains.length,
+            failed_count: failed,
+            skipped_count: skipped,
+          });
         }
-        const startedAt = Date.now();
-        try {
-          const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
-          if (!organization) return;
-          const { company, accountCut } = await this.toInferredCompany(req, domain, organization);
-          if (company) companies.set(domain, company);
-          if (accountCut) cut.add(domain);
-        } catch (error) {
-          // The error can quote the upstream response, so only the count is logged.
-          failed += 1;
-          if (this.isLookupTimeout(error, startedAt)) cut.add(domain);
-        }
-      },
-      FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY
+      }
     );
-    if (failed > 0 || skipped > 0) {
-      logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not finish; people with no profile employer may not be counted', {
-        domain_count: domains.length,
-        failed_count: failed,
-        skipped_count: skipped,
-      });
-    }
+
+    wanted = await needed;
+    await Promise.all(Array.from(wanted, (domain) => settled.get(domain)));
     return { companies, cut };
   }
 
@@ -595,7 +614,6 @@ export class FormationCompaniesService {
 
   /** The account behind a CDP company, when the warehouse lists one; a miss or a failed read leaves the company name-only. */
   private async findAccount(req: Request, cdpOrgId: string): Promise<FormationAccountRead> {
-    const startedAt = Date.now();
     try {
       // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
       const account = await withLookupDeadline(
@@ -612,7 +630,7 @@ export class FormationCompaniesService {
       return { account, cut: false };
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });
-      return { account: null, cut: this.isLookupTimeout(error, startedAt) };
+      return { account: null, cut: this.isLookupTimeout(error) };
     }
   }
 

@@ -1093,7 +1093,11 @@ export class OrganizationService {
    */
   private withCdpTimeout<T>(lookup: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`CDP lookup exceeded ${CDP_LOOKUP_TIMEOUT_MS}ms budget`)), CDP_LOOKUP_TIMEOUT_MS);
+      const timer = setTimeout(
+        // Named, so a caller can tell a lookup that ran out of time from one that was refused.
+        () => reject(Object.assign(new Error(`CDP lookup exceeded ${CDP_LOOKUP_TIMEOUT_MS}ms budget`), { name: 'TimeoutError' })),
+        CDP_LOOKUP_TIMEOUT_MS
+      );
       lookup.then(
         (value) => {
           clearTimeout(timer);

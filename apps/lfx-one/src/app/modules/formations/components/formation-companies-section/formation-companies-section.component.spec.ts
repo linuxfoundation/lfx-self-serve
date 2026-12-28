@@ -241,6 +241,23 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
       expect(q('formation-companies-retry')).toBeNull();
     });
 
+    it('has the status region in place while loading, so the message is announced', async () => {
+      await render(new Subject<FormationCompaniesResponse>());
+
+      expect(q('formation-companies-loading')).not.toBeNull();
+      expect(q('formation-companies-partial')?.getAttribute('role')).toBe('status');
+    });
+
+    it('goes back to the first page after a Retry', async () => {
+      await render(of(respond(ROWS, 2)));
+      fixture.componentInstance['first'].set(10);
+      getFormationCompanies.mockReturnValue(of(respond(ROWS)));
+
+      await retry();
+
+      expect(fixture.componentInstance['first']()).toBe(0);
+    });
+
     it('refetches on Retry and clears the message when the list is complete', async () => {
       await render(of(respond(ROWS.slice(0, 1), 2)));
       getFormationCompanies.mockReturnValue(of(respond(ROWS)));

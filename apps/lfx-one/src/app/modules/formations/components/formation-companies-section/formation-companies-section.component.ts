@@ -176,6 +176,8 @@ export class FormationCompaniesSectionComponent {
       }),
       tap((state) => {
         if (state.status === 'error') this.retryFailed.set(true);
+        // The refreshed list can be a different length, so an old page offset may point past its end.
+        if (state.status === 'ready') this.first.set(0);
         // The Retry button goes away with a complete list, so focus on it moves to the heading; focus elsewhere is left alone.
         if (state.status === 'ready' && !state.data.partial && this.retryButton()?.nativeElement.contains(document.activeElement)) {
           this.heading()?.nativeElement.focus();
