@@ -476,7 +476,7 @@ export class HealthMetricsEventsService {
         NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type,
         MAX(h.cumulative_avg_predicted_registrations) AS registrations,
         MAX(h.prior_event_cumulative_registrations) AS prior_year,
-        BOOLAND_AGG(h.is_new_event) AS is_new_event
+        BOOLAND_AGG(COALESCE(h.is_new_event, FALSE)) AS is_new_event
       FROM ${REGISTRATION_HISTORY_VIEW} h
       WHERE h.event_id = ?
         AND h.days_to_event BETWEEN ? AND 0

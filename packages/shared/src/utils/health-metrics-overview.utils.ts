@@ -628,7 +628,8 @@ export function buildHealthMetricsOverviewTrendView(
 
   const high = headline?.forecastHigh ?? null;
   const low = headline?.forecastLow ?? null;
-  const noForecast = headline !== null && headline.forecastAvg === null;
+  // Without a headline, the curve's own predicted days (not a measured day it starts from) say whether there is a forecast.
+  const noForecast = headline ? headline.forecastAvg === null : !series?.points.some((point) => point.actual === null && point.forecastAvg !== null);
 
   return {
     kpis: [
@@ -661,10 +662,11 @@ export function buildHealthMetricsOverviewPastTrendView(
   window: HealthMetricsOverviewTrendWindow | null = null
 ): HealthMetricsOverviewTrendView {
   const first = curve?.isNewEvent === true;
-  const lastYearFinals = (curve?.formats ?? [])
-    .map((format) => [...format.points].reverse().find((point) => point.priorYear !== null)?.priorYear ?? null)
-    .filter((value): value is number => value !== null);
-  const lastYear = first || !lastYearFinals.length ? null : lastYearFinals.reduce((sum, value) => sum + value, 0);
+  // The edition before's final count is every format's count on the event day; one missing reads "—", never a gain
+  // against a partial total.
+  const lastYearFinals = (curve?.formats ?? []).map((format) => format.points.find((point) => point.daysToEvent === 0)?.priorYear ?? null);
+  const complete = lastYearFinals.length > 0 && lastYearFinals.every((value) => value !== null);
+  const lastYear = first || !complete ? null : lastYearFinals.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const year = editionYear(row.startDate);
   const before = year === null ? 'last year' : String(year - 1);
 
@@ -849,7 +851,11 @@ function withLegend(
 ): Omit<HealthMetricsOverviewTrendView, 'kpis'> {
   return {
     ...chart,
-    legend: { thisYear, lastYear: chart.navigator.lastYearPath ? lastYear : null, predicted: chart.navigator.predictedPath !== '' },
+    legend: {
+      thisYear: chart.navigator.currentPath ? thisYear : null,
+      lastYear: chart.navigator.lastYearPath ? lastYear : null,
+      predicted: chart.navigator.predictedPath !== '',
+    },
   };
 }
 

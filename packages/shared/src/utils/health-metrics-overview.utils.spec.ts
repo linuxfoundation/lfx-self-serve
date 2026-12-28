@@ -1399,6 +1399,8 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     expect(view.bandPath.endsWith(' Z')).toBe(true);
     expect(view.navigator.predictedPath).not.toBe('');
     expect(view.todayX).toBeNull();
+    // No line of this year's is drawn, so the legend does not name one.
+    expect(view.legend).toEqual({ thisYear: null, lastYear: null, predicted: true });
   });
 
   it('draws every line to the edges of a span that falls between two reads, and scales to them there', () => {
@@ -1515,6 +1517,15 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true });
   });
 
+  it("reads the forecast from the curve's predicted days when the event's headline is missing", () => {
+    const measuredOnly = { format: 'In Person', points: [point(-90, 200, null, 180), point(-46, 330, null, 300)] };
+
+    const without = buildHealthMetricsOverviewTrendView(row, null, measuredOnly);
+    expect([without.kpis[2].value, without.kpis[2].aside, without.kpis[2].tip, without.legend.predicted]).toEqual(['—', 'No forecast yet', null, false]);
+    const withPrediction = buildHealthMetricsOverviewTrendView(row, null, series);
+    expect([withPrediction.kpis[2].aside, withPrediction.legend.predicted]).toEqual([null, true]);
+  });
+
   it("takes a first edition from the curve when the event's headline is missing", () => {
     const view = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', true);
 
@@ -1584,6 +1595,21 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     ]);
     expect(phone({ ...curve, isNewEvent: true })[0][1]).toBe('First edition');
     expect(phone(curve, { ...row, startDate: null })[0][1]).toBe('Last year: 430');
+  });
+
+  it('reads "—", never a gain, when a format has no count for the edition before on the event day', () => {
+    const partial = (formats: (typeof inPerson)[]) => buildHealthMetricsOverviewPastTrendView(row, { ...curve, formats }, inPerson).kpis;
+    const noVirtualPrior = { ...virtual, points: [point(-30, 10, null), point(0, 30, null)] };
+    const stopsEarly = { ...inPerson, points: [point(-120, 40, 30), point(-30, 300, 260), point(0, 480, null)] };
+
+    for (const formats of [
+      [inPerson, noVirtualPrior],
+      [stopsEarly, virtual],
+    ]) {
+      const [registrations, change] = partial(formats);
+      expect([change.value, change.aside, change.tone]).toEqual(['—', null, null]);
+      expect(registrations.phoneSub).toBe('2025: —');
+    }
   });
 
   it('reads a change that rounds to nothing as "0%" in the default ink, never a green "+0%"', () => {

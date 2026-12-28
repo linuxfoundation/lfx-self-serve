@@ -703,8 +703,8 @@ export interface HealthMetricsOverviewTrendKpiView {
 
 /** The chart legend: this year's line, last year's (`null` when none is drawn), and whether a forecast is drawn. */
 export interface HealthMetricsOverviewTrendLegendView {
-  /** "This year", or the edition year (e.g. "2026") for a past event. */
-  thisYear: string;
+  /** "This year", or the edition year (e.g. "2026") for a past event; `null` with no line of this year's drawn. */
+  thisYear: string | null;
   /** "Last year", or the edition year before (e.g. "2025") for a past event; `null` with no last-year line. */
   lastYear: string | null;
   /** The Predicted and Predicted range entries, shown only when a forecast is drawn. */

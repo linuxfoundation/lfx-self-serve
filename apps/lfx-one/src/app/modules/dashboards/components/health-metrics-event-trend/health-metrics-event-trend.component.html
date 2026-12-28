@@ -297,10 +297,12 @@
               class="flex min-w-0 flex-wrap items-center justify-center gap-x-[16px] gap-y-[6px] max-[640px]:justify-start max-[640px]:gap-x-[8px] max-[640px]:gap-y-[4px]"
               aria-hidden="true"
               data-testid="overview-trend-legend">
-              <span
-                class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
-                ><span class="h-[3px] w-[14px] rounded-full bg-blue-500 max-[640px]:w-[8px]"></span>{{ view().legend.thisYear }}</span
-              >
+              @if (view().legend.thisYear; as thisYear) {
+                <span
+                  class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
+                  ><span class="h-[3px] w-[14px] rounded-full bg-blue-500 max-[640px]:w-[8px]"></span>{{ thisYear }}</span
+                >
+              }
               <!-- The legend names only the lines drawn: no last year for a first edition, no Predicted without a forecast. -->
               @if (view().legend.lastYear; as lastYear) {
                 <span

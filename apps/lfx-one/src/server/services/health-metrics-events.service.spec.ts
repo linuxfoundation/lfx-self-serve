@@ -332,7 +332,8 @@ describe('HealthMetricsEventsService.getRegistrationHistory', () => {
     // Blank or padded formats fold into one series rather than splitting the curve.
     expect(sql).toContain("NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type");
     expect(sql).toContain("GROUP BY NULLIF(TRIM(h.event_registration_type), ''), h.days_to_event");
-    expect(sql).toContain('BOOLAND_AGG(h.is_new_event) AS is_new_event');
+    // An unknown flag reads as not new, so a null never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(h.is_new_event, FALSE)) AS is_new_event');
   });
 
   it('reads a past event as a first edition only when every format and day is one', async () => {
