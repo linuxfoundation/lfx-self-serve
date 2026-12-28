@@ -20,6 +20,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { catchError, distinctUntilChanged, filter, map, of, retry, switchMap, tap, throwError, timer } from 'rxjs';
 
 import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
+import { browserSessionStorage } from '../my-events-dashboard/utils/pending-travel-fund-application.util';
 import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
 import { EventWorkspaceCompanyCodesComponent } from './components/event-workspace-company-codes/event-workspace-company-codes.component';
 import { EventWorkspacePacingComponent } from './components/event-workspace-pacing/event-workspace-pacing.component';
@@ -115,7 +116,8 @@ export class EventWorkspacePageComponent {
         }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
-            // Once, and only for a server or network failure: any other answer would be the same again.
+            // Once, and only for a server or network failure. Narrower than `retryTransientHttpError` on purpose: a 408 or
+            // 429 is not retried here (#7825).
             retry({
               count: 1,
               delay: (error: HttpErrorResponse) => (error.status === 0 || error.status >= 500 ? timer(TRANSIENT_RETRY_DELAY_MS) : throwError(() => error)),
@@ -124,6 +126,8 @@ export class EventWorkspacePageComponent {
               console.error('Event workspace could not be read', error.status);
               // An expired session is not an unavailable workspace; the page stays loading while the browser leaves.
               if (error.status === 401 && this.signInAgain()) return of(null);
+              // Any other answer but 401 got past the session, so a later expiry may send to sign in again.
+              if (error.status !== 401 && error.status !== 0) this.forgetSignInAttempt();
               // Not any 404: with the workspace flag off the page stays off, whatever company codes would answer.
               this.notListed.set(error.status === 404 && error.error?.code === EVENT_WORKSPACE_NOT_LISTED_CODE);
               this.status.set('unavailable');
@@ -135,22 +139,10 @@ export class EventWorkspacePageComponent {
       )
       .subscribe((workspace) => {
         if (!workspace) return;
-        this.document.defaultView?.sessionStorage.removeItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY);
+        this.forgetSignInAttempt();
         this.workspace.set(workspace);
         this.status.set('ready');
       });
-  }
-
-  /**
-   * Leaves for sign-in and back. Once per page address: `/login` returns a session it still holds straight here, so a
-   * second 401 would loop. False when that already happened.
-   */
-  private signInAgain(): boolean {
-    const view = this.document.defaultView;
-    if (!view || view.sessionStorage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY) === this.router.url) return false;
-    view.sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, this.router.url);
-    view.location.assign(`/login?returnTo=${encodeURIComponent(this.router.url)}`);
-    return true;
   }
 
   protected onCodesDetails(event: EventServiceEventSummary): void {
@@ -160,5 +152,21 @@ export class EventWorkspacePageComponent {
   /** A failed re-read, after a code was issued, hides only the panel: the page does not turn into "unavailable". */
   protected onCodesOffer(offer: EventCompanyCodesOffer): void {
     this.codesOffer.update((current) => (current === 'unlisted' ? current : offer));
+  }
+
+  private forgetSignInAttempt(): void {
+    browserSessionStorage()?.removeItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY);
+  }
+
+  /**
+   * Leaves for sign-in and back. Once per page address: `/login` returns a session it still holds straight here, so a
+   * second 401 would loop. False when that already happened, or when blocked site storage cannot remember it.
+   */
+  private signInAgain(): boolean {
+    const storage = browserSessionStorage();
+    if (!storage || storage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY) === this.router.url) return false;
+    storage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, this.router.url);
+    this.document.defaultView?.location.assign(`/login?returnTo=${encodeURIComponent(this.router.url)}`);
+    return true;
   }
 }

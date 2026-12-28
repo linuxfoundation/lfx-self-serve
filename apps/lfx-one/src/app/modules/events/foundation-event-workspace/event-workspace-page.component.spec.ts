@@ -398,9 +398,13 @@ describe('EventWorkspacePageComponent failed reads (#7825)', () => {
     expect(page.view()).toBe('unavailable');
   });
 
-  it('may send to sign in again once a read has succeeded', async () => {
+  it.each([
+    ['succeeds', () => upcoming()],
+    ['answers 403', () => failure(403)],
+    ['answers 404', () => failure(404)],
+  ])('may send to sign in again once a read %s', async (_when, answer) => {
     sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, '/');
-    await open(upcoming());
+    await open(answer());
 
     expect(sessionStorage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY)).toBeNull();
   });
