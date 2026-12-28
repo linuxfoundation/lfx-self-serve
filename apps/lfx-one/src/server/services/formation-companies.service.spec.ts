@@ -1375,6 +1375,19 @@ describe('FormationCompaniesService', () => {
       expect(result.rows).toHaveLength(2);
     });
 
+    it('is partial when an account read joins a warehouse query that then times out', async () => {
+      setUpstream({
+        committeeMembers: [{ username: 'user-one' }],
+        profiles: { 'user-one': [{ organization: 'Vendor Corp', organizationId: 'cdp-9' }] },
+      });
+      // The shape the warehouse service gives its own timeout; a joined query can deliver it before this read's deadline.
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(
+        Object.assign(new Error('Snowflake query execution failed: Snowflake query timed out after 3000ms'), { code: 'SNOWFLAKE_QUERY_ERROR' })
+      );
+
+      await expect(service.getCompanies(req, 'p1')).resolves.toMatchObject({ partial: true, unmatched_members: 1 });
+    });
+
     it('is not partial when only a domain nobody needs was cut', async () => {
       setUpstream({
         committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],

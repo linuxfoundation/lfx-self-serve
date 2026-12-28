@@ -259,9 +259,12 @@ export class FormationCompaniesService {
     });
   }
 
-  /** Whether a failed lookup ran out of time rather than being refused: an aborted or expired request, or a deadline wrapper's code. */
+  /** Whether a failed lookup ran out of time rather than being refused: an aborted or expired request, or a timeout's code or message. */
   private isLookupTimeout(error: unknown): boolean {
-    const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+    const { name, code, message } = (error ?? {}) as { name?: unknown; code?: unknown; message?: unknown };
+    // The warehouse service wraps its timeout under its general query code. Identical queries share one execution, so an account
+    // read can receive another read's timeout before its own deadline.
+    if (code === 'SNOWFLAKE_QUERY_ERROR') return typeof message === 'string' && message.includes('Snowflake query timed out');
     // A warehouse or DOM error can carry a numeric code, and this runs inside a catch.
     return name === 'TimeoutError' || name === 'AbortError' || (typeof code === 'string' && code.endsWith('_TIMEOUT'));
   }
