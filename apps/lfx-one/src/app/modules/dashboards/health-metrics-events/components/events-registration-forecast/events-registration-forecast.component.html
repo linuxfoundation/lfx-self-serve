@@ -38,9 +38,13 @@
 
     <!-- The legend sits on the title line, top right, and wraps under the title on a narrow card. -->
     <div class="mt-[4px] flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px]">
-      <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500" data-testid="events-registration-forecast-upcoming-heading">
-        All upcoming events
-      </h3>
+      <!-- The tip sits beside the heading, not in it, so the heading's name stays its title alone. -->
+      <div class="inline-flex items-center gap-[6px]">
+        <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500" data-testid="events-registration-forecast-upcoming-heading">
+          All upcoming events
+        </h3>
+        <lfx-health-metrics-info-tip [text]="upcomingTip" testId="events-registration-forecast-upcoming-tip" />
+      </div>
       @if (legend().length) {
         <div class="flex flex-wrap items-center gap-x-[12px] gap-y-[4px]" data-testid="events-registration-forecast-legend">
           @for (item of legend(); track item.key) {
