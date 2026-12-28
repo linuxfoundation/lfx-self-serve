@@ -269,6 +269,8 @@ export interface HealthMetricsEventsAtAGlance {
   periods: HealthMetricsEventsAtAGlancePeriod[];
   /** Events from today to the end of the current year; the view does not split it by period. */
   upcomingEvents: number | null;
+  /** Every event that hasn't ended, in any year, as the Overview's upcoming list shows them. */
+  upcomingEventsAnyYear: number | null;
   /** `false` only when the foundation has never held an event, has none still to come and has no event revenue recorded. */
   hasEvents: boolean;
 }

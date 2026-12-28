@@ -26,7 +26,7 @@ import { HealthMetricsEventsComponent } from './health-metrics-events.component'
 
 import type { HealthMetricsEventsAtAGlance, HealthMetricsEventsAtAGlanceStatus, HealthMetricsEventsForecastPicker } from '@lfx-one/shared/interfaces';
 
-const GLANCE: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: 4, hasEvents: true };
+const GLANCE: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: 4, upcomingEventsAnyYear: 4, hasEvents: true };
 
 /** Stands in for the at-a-glance section, whose projection its own spec covers; the test reads its inputs. */
 @Component({ selector: 'lfx-events-at-a-glance', template: '<div data-testid="events-kpi-stub"></div>' })

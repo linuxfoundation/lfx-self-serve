@@ -493,6 +493,8 @@ export interface HealthMetricsOverviewEventRowView {
   meta: string;
   /** Past events read their history, upcoming ones their forecast. */
   isPast: boolean;
+  /** The badge after the name: "Next year" for an event that starts next calendar year, the year itself for a later one, else `null`. */
+  yearBadge: string | null;
   registrations: HealthMetricsOverviewEventRegistrationsView;
   talks: HealthMetricsOverviewEventTalksView;
   /** Raw counts for sorting; `null` is unmeasured, and `acceptedTalks` is `null` when the cell shows a note, not a count. */
@@ -508,6 +510,7 @@ export interface HealthMetricsOverviewEventsTotalView {
   value: string;
   delta: HealthMetricsOverviewDelta | null;
   pastLabel: string;
+  /** Every upcoming event, in any year, with how many fall after this year, e.g. "10 (includes 6 next year)". */
   upcomingLabel: string;
   pastPct: number;
   upcomingPct: number;

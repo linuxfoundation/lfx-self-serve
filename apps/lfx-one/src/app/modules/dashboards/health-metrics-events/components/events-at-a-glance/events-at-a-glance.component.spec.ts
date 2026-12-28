@@ -34,6 +34,7 @@ function glance(overrides: Partial<HealthMetricsEventsAtAGlance> = {}): HealthMe
   return {
     periods: [period(), period({ range: 'COMPLETED_YEAR_2', registrations: 8000, changes: null })],
     upcomingEvents: 3,
+    upcomingEventsAnyYear: 3,
     hasEvents: true,
     ...overrides,
   };

@@ -38,6 +38,7 @@ const GLANCE: HealthMetricsEventsAtAGlance = {
     changes: { registrations: null, attendees: null, organizations: null, speakers: null, countries: null, events: -0.24, showUpRatePts: null },
   })),
   upcomingEvents: 4,
+  upcomingEventsAnyYear: 4,
   hasEvents: true,
 };
 const SPONSORSHIP: HealthMetricsEventsSponsorship = {
@@ -94,7 +95,7 @@ describe('OverviewEventsCardComponent', () => {
   let fixture: ComponentFixture<OverviewEventsCardComponent>;
   let open: ReturnType<typeof vi.fn>;
 
-  async function render(failSponsorship = false, events: HealthMetricsOverviewEvents = EVENTS): Promise<void> {
+  async function render(failSponsorship = false, events: HealthMetricsOverviewEvents = EVENTS, glance: HealthMetricsEventsAtAGlance = GLANCE): Promise<void> {
     open = vi.fn().mockReturnValue({});
     await TestBed.configureTestingModule({
       imports: [OverviewEventsCardComponent],
@@ -104,7 +105,7 @@ describe('OverviewEventsCardComponent', () => {
         {
           provide: AnalyticsService,
           useValue: {
-            getEventsAtAGlance: vi.fn().mockReturnValue(of(GLANCE)),
+            getEventsAtAGlance: vi.fn().mockReturnValue(of(glance)),
             getEventsSponsorship: vi.fn().mockReturnValue(failSponsorship ? throwError(() => new Error('down')) : of(SPONSORSHIP)),
             getOverviewEvents: vi.fn().mockReturnValue(of(events)),
           },
@@ -145,6 +146,19 @@ describe('OverviewEventsCardComponent', () => {
     expect(query('overview-events-split')?.children).toHaveLength(2);
     expect(text('overview-events-sponsorship-goal')).toBe('Goal $3.5M');
     expect(text('overview-events-sponsorship-progress')).toBe('86% reached · $500K to goal');
+  });
+
+  it("counts next year's upcoming events beside this year's, and badges them after the name, leaving Total events to this year", async () => {
+    // The clock is pinned to Oct 1, 2026, so 2027 is next year.
+    const upcoming = [event('this'), event('next', { startDate: '2027-03-10', endDate: '2027-03-12' }), event('after', { startDate: '2028-05-01', endDate: '2028-05-02' })];
+    await render(false, { ...EVENTS, upcoming }, { ...GLANCE, upcomingEventsAnyYear: 6 });
+
+    expect(text('overview-events-upcoming-count')).toBe('Upcoming 6 (includes 2 next year)');
+    expect(text('overview-events-total-value')).toBe('15');
+    expect(query('overview-events-row-this-year')).toBeNull();
+    expect(text('overview-events-row-next-year')).toBe('Next year');
+    expect(text('overview-events-row-after-year')).toBe('2028');
+    expect(query('overview-events-row-next-year')?.className).toContain('flex-none');
   });
 
   it('heads its table with the grey header band, its rows padded to match', async () => {
