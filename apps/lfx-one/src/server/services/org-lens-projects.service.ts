@@ -888,8 +888,9 @@ export class OrgLensProjectsService {
 
   /**
    * Stores a derived default list. A list longer than one bulk-add request is stored in several writes, and a default
-   * that holds any project is never seeded again, so a failure between them would leave it short for good. The add is
-   * idempotent: retry it once when only part of the list was stored. If the retry fails too, the stored part is the
+   * that holds any project is never seeded again, so a failure between them would leave it short for good. Retry once
+   * when only part of the list was stored, with only the projects not stored yet: sending a stored one again would
+   * restore it if another request removed it in the meantime. If the retry fails too, the stored part is the
    * best-ranked projects.
    */
   private async seedDefaultProjects(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
@@ -905,7 +906,9 @@ export class OrgLensProjectsService {
         project_count: slugs.length,
         err: error,
       });
-      return this.bulkAddProjects(req, accountId, workspaceId, slugs);
+      const stored = new Set((error.errorBody.partialSlugs as string[]).map((slug) => slug.trim().toLowerCase()));
+      const missing = slugs.filter((slug) => !stored.has(slug.trim().toLowerCase()));
+      return this.bulkAddProjects(req, accountId, workspaceId, missing);
     }
   }
 

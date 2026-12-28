@@ -172,7 +172,7 @@ If some of the family's companies are left out, a notice under the page heading 
 
 A workspace is a named list of projects that the Projects table shows. Workspaces are shared: everyone who can open the company sees the same ones, and a change made by one person appears for everyone.
 
-**All Projects with Activities** is the workspace every company starts with. It is filled with the company's 50 projects with the most participating employees, plus every other project the company has contributors on, up to 200 projects in total. Once filled, it is a saved list: projects the company starts contributing to later are not added to it automatically. It cannot be deleted.
+**All Projects with Activities** is the workspace every company starts with. It is filled with the company's 50 projects with the most participating employees, plus every other project the company has contributors on, up to 200 projects in total. Once an Admin's visit has filled it, it is a saved list: projects the company starts contributing to later are not added to it automatically. In the all employee view, the list is worked out again from the company's activity, so those projects can appear there. It cannot be deleted.
 
 When the company has no recorded activity, the table says **No projects with activity yet** and **Projects will appear here once this company has activity in the catalog.** Someone who is not one of the company's Admins can also see this before any Admin has opened Projects, because an Admin's first visit is what fills **All Projects with Activities**.
 

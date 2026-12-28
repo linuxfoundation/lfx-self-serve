@@ -792,13 +792,16 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
     const derived = Array.from({ length: 150 }, (_, index) => `project-${index}`);
 
     /** Fails the given bulk-add requests, counted from 1, and passes everything else to the store. */
-    function failBulkAdds(...failing: number[]): void {
+    function failBulkAdds(failing: number | number[], onFailure?: () => void): void {
       const store = proxyRequest.getMockImplementation()!;
       let bulkAdds = 0;
       proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
         if (String(args[2]).endsWith('/projects/bulk')) {
           bulkAdds += 1;
-          if (failing.includes(bulkAdds)) throw new Error('member-service down');
+          if ([failing].flat().includes(bulkAdds)) {
+            onFailure?.();
+            throw new Error('member-service down');
+          }
         }
         return store(...args);
       });
@@ -837,14 +840,22 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
       expect(response.workspaces[0]?.projectSlugs).toEqual(derived);
     });
 
+    it('does not restore a project another request removed before the retry', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      failBulkAdds(2, () => stored.splice(stored.indexOf('project-7'), 1));
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived.filter((slug) => slug !== 'project-7'), 'cilium']);
+    });
+
     it('does not run the edit when the retry fails too', async () => {
       const stored: string[] = [];
       mockWorkspaceStore(stored);
-      failBulkAdds(2, 4);
+      failBulkAdds([2, 3]);
 
-      await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toMatchObject({
-        code: 'WORKSPACE_PROJECTS_ADD_PARTIAL',
-      });
+      await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('member-service down');
 
       expect(stored).toEqual(derived.slice(0, 100));
     });
