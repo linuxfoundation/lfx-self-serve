@@ -6,6 +6,7 @@ import {
   EVENT_SERVICE_EVENTS_PATH,
   EVENT_SERVICE_REGISTRATION_SERVICE,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
+  FOUNDATION_EVENTS_LISTED_STATUSES,
 } from '@lfx-one/shared/constants';
 import type {
   EventServiceEventDetails,
@@ -24,9 +25,6 @@ import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
 import { SnowflakeService } from './snowflake.service';
-
-/** The statuses the warehouse events list shows. */
-const LISTED_STATUSES = ['Planned', 'Pending', 'Completed', 'Active'];
 
 /**
  * What the event service itself says about events (#7626), with the signed-in person's token. Every read is an extra to a
@@ -141,7 +139,7 @@ export class EventServiceEventsService {
     `,
       [...ids, ...slugs]
     );
-    const shown = rows.filter((row) => projectNames.includes(row.PROJECT_NAME ?? '') && LISTED_STATUSES.includes(row.EVENT_STATUS ?? ''));
+    const shown = rows.filter((row) => projectNames.includes(row.PROJECT_NAME ?? '') && FOUNDATION_EVENTS_LISTED_STATUSES.includes(row.EVENT_STATUS ?? ''));
     const listedIds = new Set(shown.map((row) => row.EVENT_ID));
     const today = new Date().toISOString().slice(0, 10);
     return events.filter((event) => {
@@ -149,7 +147,13 @@ export class EventServiceEventsService {
       // A row that ended before this event starts is an earlier edition; without a start date, only a row still ahead counts.
       const from = toEventServiceSummary(event.details)?.startDate ?? today;
       const keys = [event.event_uid, ...(event.keys ?? [])].map((key) => key.toLowerCase());
-      return !rows.some((row) => keys.includes(extractEventSlugFromUrl(row.EVENT_URL)?.toLowerCase() ?? '') && (!row.LAST_DAY || row.LAST_DAY >= from));
+      // The event's own row is judged by ID above; here only another event's row can stand for it.
+      return !rows.some(
+        (row) =>
+          row.EVENT_ID !== event.event_uid &&
+          keys.includes(extractEventSlugFromUrl(row.EVENT_URL)?.toLowerCase() ?? '') &&
+          (!row.LAST_DAY || row.LAST_DAY >= from)
+      );
     });
   }
 
