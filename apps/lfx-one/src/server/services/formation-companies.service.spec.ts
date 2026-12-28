@@ -6,10 +6,12 @@ import '@angular/compiler';
 import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
+  FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY,
   FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_LF_ACCOUNT_ID,
   FORMATION_TEAM_REQUIRED_CODE,
+  VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1081,7 +1083,6 @@ describe('FormationCompaniesService', () => {
 
       expect(rows).toEqual([expect.objectContaining({ key: `account:${ACCT_1}`, name: 'Vendor Corp', found_in: ['committee', 'profile'] })]);
       expect(counts.companies).toBe(1);
-      expect(findOrganizationByEmailDomain).not.toHaveBeenCalled();
       expect(getWorkExperiencesForKnownUser).toHaveBeenCalledWith(req, 'user-one', { quiet: true, signal: expect.any(AbortSignal) });
     });
 
@@ -1288,6 +1289,173 @@ describe('FormationCompaniesService', () => {
 
       const logged = Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((call: unknown[]) => JSON.stringify(call.slice(1))));
       expect(JSON.stringify(result) + logged.join()).not.toMatch(/@|user-(one|two)/);
+    });
+  });
+
+  describe('partial results (#7820)', () => {
+    const emails = (count: number) => Array.from({ length: count }, (_, index) => ({ email: `a@company-${index}.example` }));
+    const timeoutError = () => new DOMException('The operation timed out', 'TimeoutError');
+
+    it('is not partial when every lookup finishes, including a miss', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }, { email: 'a@unknown.example' }, { username: 'user-one' }],
+        domains: { 'acme-motors.example': { id: 'cdp-1', name: 'Acme Motors' } },
+      });
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result.partial).toBe(false);
+      expect(result.unmatched_members).toBe(0);
+    });
+
+    it('counts each person whose domain lookup the budget skipped, once across sources', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      const members = emails(10);
+      setUpstream({ committeeMembers: members, listMembers: members });
+      findOrganizationByEmailDomain.mockImplementation(async () => {
+        now.mockReturnValue(FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS);
+        return null;
+      });
+
+      const result = await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(result.partial).toBe(true);
+      expect(result.unmatched_members).toBe(10 - findOrganizationByEmailDomain.mock.calls.length);
+    });
+
+    it('is partial when a domain lookup times out, but not when it fails for another reason', async () => {
+      setUpstream({ committeeMembers: emails(2) });
+      findOrganizationByEmailDomain.mockRejectedValueOnce(timeoutError()).mockRejectedValueOnce(new Error('CDP rejected the request'));
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result).toMatchObject({ partial: true, unmatched_members: 1 });
+    });
+
+    it('is partial when a profile read times out, even though the email domain found a company', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        domains: { 'acme-motors.example': { id: 'cdp-1', name: 'Acme Motors' } },
+      });
+      getWorkExperiencesForKnownUser.mockRejectedValue(timeoutError());
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result).toMatchObject({ partial: true, unmatched_members: 1 });
+      expect(result.rows.map((row) => row.name)).toEqual(['Acme Motors']);
+    });
+
+    it('is partial for the people whose profile reads the budget skipped', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      setUpstream({ committeeMembers: Array.from({ length: 10 }, (_, index) => ({ username: `user-${index}` })) });
+      getWorkExperiencesForKnownUser.mockImplementation(async () => {
+        now.mockReturnValue(FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS);
+        return [];
+      });
+
+      const result = await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(result.unmatched_members).toBe(10 - getWorkExperiencesForKnownUser.mock.calls.length);
+      expect(result.partial).toBe(true);
+    });
+
+    it('is partial when an account lookup times out, for a domain company and a profile employer', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example' }, { username: 'user-one' }],
+        domains: { 'acme-motors.example': { id: 'cdp-1', name: 'Acme Motors' } },
+        profiles: { 'user-one': [{ organization: 'Vendor Corp', organizationId: 'cdp-9' }] },
+      });
+      getOrgLensAccountContextByCdevOrgId.mockRejectedValue(timeoutError());
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result).toMatchObject({ partial: true, unmatched_members: 2 });
+      expect(result.rows).toHaveLength(2);
+    });
+
+    it('is not partial when only a domain nobody needs was cut', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        profiles: { 'user-one': [{ organization: 'Vendor Corp' }] },
+      });
+      findOrganizationByEmailDomain.mockRejectedValue(timeoutError());
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(result).toMatchObject({ partial: false, unmatched_members: 0 });
+      expect(result.rows.map((row) => row.name)).toEqual(['Vendor Corp']);
+    });
+
+    it('starts domain lookups without waiting for profile reads, and keeps profile ahead of email domain', async () => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      setUpstream({
+        committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }],
+        domains: { 'acme-motors.example': { id: 'cdp-1', name: 'Acme Motors' } },
+      });
+      getWorkExperiencesForKnownUser.mockImplementation(async () => {
+        await held;
+        return [{ organization: 'Vendor Corp', startDate: 'Jan 2024' }];
+      });
+
+      const pending = service.getCompanies(req, 'p1');
+      await vi.waitFor(() => expect(findOrganizationByEmailDomain).toHaveBeenCalled());
+      release();
+      const { rows } = await pending;
+
+      expect(rows.map((row) => row.name)).toEqual(['Vendor Corp']);
+    });
+
+    it('looks up the domains only email can resolve before the speculative ones', async () => {
+      setUpstream({
+        committeeMembers: [{ email: 'a@with-account.example', username: 'user-one' }, { email: 'a@email-only.example' }],
+      });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(findOrganizationByEmailDomain.mock.calls.map((call) => call[1])).toEqual(['email-only.example', 'with-account.example']);
+    });
+
+    it('runs at most the domain concurrency at once', async () => {
+      let running = 0;
+      let peak = 0;
+      setUpstream({ committeeMembers: emails(20) });
+      findOrganizationByEmailDomain.mockImplementation(async () => {
+        peak = Math.max(peak, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        running -= 1;
+        return null;
+      });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(peak).toBe(FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY);
+    });
+
+    it('logs phase durations and counts, and no identifier', async () => {
+      setUpstream({ committeeMembers: [{ email: 'a@acme-motors.example', username: 'user-one' }] });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(logger.info).toHaveBeenCalledWith(req, 'get_formation_companies', expect.any(String), {
+        markers_ms: expect.any(Number),
+        committee_ms: expect.any(Number),
+        mailing_list_ms: expect.any(Number),
+        meetings_ms: expect.any(Number),
+        profile_ms: expect.any(Number),
+        profile_account_ms: expect.any(Number),
+        domain_ms: expect.any(Number),
+        membership_ms: expect.any(Number),
+        total_ms: expect.any(Number),
+        company_count: 0,
+        unmatched_members: 0,
+      });
+    });
+
+    it('keeps a domain answer longer than a person answer', () => {
+      expect(VALKEY_CACHE.CDP_ORG_DOMAIN_TTL_SECONDS).toBeGreaterThan(VALKEY_CACHE.CDP_PROFILE_EMPLOYER_TTL_SECONDS);
     });
   });
 });

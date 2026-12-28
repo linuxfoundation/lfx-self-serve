@@ -340,6 +340,23 @@ describe('OrganizationService.findOrganizationByEmailDomain', () => {
     expect(accept({ organization: { id: 'cdp-1', name: 'Acme Corp' } })).toBe(true);
   });
 
+  it('reuses a domain answer across requests and never stores a failure', async () => {
+    const store = new Map<string, unknown>();
+    const readThrough = async (key: string, fetcher: () => Promise<unknown>) => {
+      if (!store.has(key)) store.set(key, await fetcher());
+      return store.get(key);
+    };
+    withCdpOrgDomainCache.mockImplementationOnce(readThrough).mockImplementationOnce(readThrough).mockImplementationOnce(readThrough);
+    findOrganizationByDomain.mockRejectedValueOnce(new Error('CDP unavailable')).mockResolvedValueOnce({ id: 'cdp-1', name: 'Acme Corp', logo: '' });
+
+    await expect(service.findOrganizationByEmailDomain(req, 'acme-corp.example')).rejects.toThrow('CDP unavailable');
+    expect(store.size).toBe(0);
+    await expect(service.findOrganizationByEmailDomain(req, 'acme-corp.example')).resolves.toMatchObject({ id: 'cdp-1' });
+    await expect(new OrganizationService().findOrganizationByEmailDomain(req, 'acme-corp.example')).resolves.toMatchObject({ id: 'cdp-1' });
+
+    expect(findOrganizationByDomain).toHaveBeenCalledTimes(2);
+  });
+
   it('gives up on a lookup that exceeds the CDP timeout', async () => {
     vi.useFakeTimers();
     findOrganizationByDomain.mockReturnValueOnce(new Promise(() => undefined));

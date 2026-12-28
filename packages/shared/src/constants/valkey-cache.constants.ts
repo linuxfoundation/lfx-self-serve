@@ -72,7 +72,7 @@ export const VALKEY_CACHE = {
   CDP_ORG_DOMAIN_NAMESPACE: 'cdp-org-domain:v1',
 
   /** Freshness window for a CDP company-by-domain answer (1 hour). */
-  CDP_ORG_DOMAIN_TTL_SECONDS: 3600,
+  CDP_ORG_DOMAIN_TTL_SECONDS: 86400,
 
   /** Domain + schema-version segment for a person's current profile employer (#7800): one entry per username (hashed), "none" included. */
   CDP_PROFILE_EMPLOYER_NAMESPACE: 'cdp-profile-employer:v1',

@@ -4,6 +4,7 @@
 import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
+  FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY,
   FORMATION_COMPANIES_FETCH_CONCURRENCY,
   FORMATION_COMPANIES_MAX_MEETING_PAGES,
   FORMATION_COMPANIES_MEETING_WINDOW,
@@ -17,12 +18,17 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   CdpOrganization,
+  FormationAccountRead,
   FormationCompaniesResponse,
+  FormationCompaniesTimings,
   FormationCompanyAccumulator,
   FormationCompanyPerson,
   FormationCompanyRow,
+  FormationDomainCompany,
+  FormationDomainLookupResult,
   FormationInferredCompany,
   FormationProfileEmployerEntry,
+  FormationProfileLookupResult,
   GroupsIOMailingList,
   OrgLensAccountContextResponse,
   PastMeeting,
@@ -72,6 +78,8 @@ import { withCdpProfileEmployerCache } from './valkey.service';
  * The Linux Foundation is left off (#7810): its account and its staff's addresses are kept out of the rows and counts. A record
  * that only names it is recognised by the account's own name, so it can still show when that read fails.
  *
+ * A lookup skipped or cut by a budget or timeout marks the response partial, with how many people it left unmatched (#7820).
+ *
  * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
  * inferred company, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
  * exact normalized name; nothing fuzzier is attempted, so differently spelled names stay separate rows.
@@ -98,24 +106,37 @@ export class FormationCompaniesService {
       });
     }
 
+    const startedAt = Date.now();
+    const timings: FormationCompaniesTimings = {
+      markers_ms: 0,
+      committee_ms: 0,
+      mailing_list_ms: 0,
+      meetings_ms: 0,
+      profile_ms: 0,
+      profile_account_ms: 0,
+      domain_ms: 0,
+      membership_ms: 0,
+    };
+
     // The meeting read does not use the markers, so it starts now rather than after the settings read. The no-op catch only marks an early
     // rejection as handled while the settings read is pending; the Promise.all below still receives and throws it.
-    const meetingPromise = this.collectMeetingPeople(req, projectUid);
+    const meetingPromise = this.timed(timings, 'meetings_ms', this.collectMeetingPeople(req, projectUid));
     meetingPromise.catch(() => undefined);
-    const markers = await this.fetchFormationMarkers(req, projectUid);
+    const markers = await this.timed(timings, 'markers_ms', this.fetchFormationMarkers(req, projectUid));
     const [committeePeople, listPeople, meetingResult] = await Promise.all([
-      this.collectCommitteePeople(req, projectUid, markers.committeeUid),
-      this.collectMailingListPeople(req, projectUid, markers.mailingListUid),
+      this.timed(timings, 'committee_ms', this.collectCommitteePeople(req, projectUid, markers.committeeUid)),
+      this.timed(timings, 'mailing_list_ms', this.collectMailingListPeople(req, projectUid, markers.mailingListUid)),
       meetingPromise,
     ]);
     const found = [...committeePeople, ...listPeople, ...meetingResult.attendees];
     // Before assignment, so LF people are never looked up: LF staff addresses, and anyone on an LF record that names no company.
     const lfEmails = new Set(found.filter((person) => person.accountId === FORMATION_LF_ACCOUNT_ID && person.email).map((person) => person.email));
-    const people = await this.assignCompanies(
+    const { people, unmatched } = await this.assignCompanies(
       req,
       found.filter(
         (person) => !this.isLfStaffAddress(person.email) && (!!person.name || (person.accountId !== FORMATION_LF_ACCOUNT_ID && !lfEmails.has(person.email)))
-      )
+      ),
+      timings
     );
 
     const keyOf = this.buildKeyResolver(people);
@@ -188,10 +209,11 @@ export class FormationCompaniesService {
     // A name-only mention of LF has no account id, so the LF account's own name is read to recognise it: its own read, so a
     // failure there cannot blank the other companies' membership.
     const hasNameOnlyRow = Array.from(rows.values()).some((row) => !row.accountId);
-    const [membership, lfAccount] = await Promise.all([
-      this.resolveMembership(req, accountIds),
-      this.resolveMembership(req, hasNameOnlyRow ? [FORMATION_LF_ACCOUNT_ID] : []),
-    ]);
+    const [membership, lfAccount] = await this.timed(
+      timings,
+      'membership_ms',
+      Promise.all([this.resolveMembership(req, accountIds), this.resolveMembership(req, hasNameOnlyRow ? [FORMATION_LF_ACCOUNT_ID] : [])])
+    );
     const lfName = lfAccount.get(FORMATION_LF_ACCOUNT_ID)?.name;
     if (lfName) {
       rows.delete(`name:${normalizeCompanyName(lfName)}`);
@@ -214,8 +236,36 @@ export class FormationCompaniesService {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    logger.debug(req, operation, 'Built formation companies', { company_count: result.length, meetings_window: meetingResult.windowSize });
-    return { rows: result, counts: countFormationCompanies(result), meetings_window: meetingResult.windowSize };
+    // Info, so the phase durations are in production logs. Durations and counts only.
+    logger.info(req, operation, 'Built formation companies', {
+      ...timings,
+      total_ms: Date.now() - startedAt,
+      company_count: result.length,
+      unmatched_members: unmatched,
+    });
+    return {
+      rows: result,
+      counts: countFormationCompanies(result),
+      meetings_window: meetingResult.windowSize,
+      partial: unmatched > 0,
+      unmatched_members: unmatched,
+    };
+  }
+
+  private timed<T>(timings: FormationCompaniesTimings, phase: keyof FormationCompaniesTimings, work: Promise<T>): Promise<T> {
+    const startedAt = Date.now();
+    return work.finally(() => {
+      timings[phase] = Date.now() - startedAt;
+    });
+  }
+
+  /**
+   * Whether a failed lookup ran out of time rather than being refused. The timeouts surface as different error types (an aborted
+   * fetch, a deadline wrapper, a stalled token request), so the time it took counts too.
+   */
+  private isLookupTimeout(error: unknown, startedAt: number): boolean {
+    const { name, code } = (error ?? {}) as { name?: string; code?: string };
+    return name === 'TimeoutError' || name === 'AbortError' || !!code?.endsWith('_TIMEOUT') || Date.now() - startedAt >= CDP_LOOKUP_TIMEOUT_MS;
   }
 
   /**
@@ -258,8 +308,13 @@ export class FormationCompaniesService {
    * Gives every person a company, or drops them. A record's own company always wins. A person with none on one record but one on
    * another (same email) counts under that one, or not at all when their records disagree. Everyone else counts under their
    * profile's current employer, then under their email domain; free-mail, relay and unusable addresses stay uncounted.
+   * `unmatched` counts the people a skipped or timed-out lookup left without their final company.
    */
-  private async assignCompanies(req: Request, people: FormationCompanyPerson[]): Promise<FormationCompanyPerson[]> {
+  private async assignCompanies(
+    req: Request,
+    people: FormationCompanyPerson[],
+    timings: FormationCompaniesTimings
+  ): Promise<{ people: FormationCompanyPerson[]; unmatched: number }> {
     const recordedByEmail = new Map<string, FormationCompanyPerson[]>();
     for (const person of people) {
       if (!person.name || !person.email) continue;
@@ -293,18 +348,35 @@ export class FormationCompaniesService {
       if (person.email && person.username && !usernameByEmail.has(person.email)) usernameByEmail.set(person.email, person.username);
     }
     const usernameOf = (person: FormationCompanyPerson): string | undefined => usernameByEmail.get(person.email) ?? person.username;
-    const employers = await this.lookupProfileEmployers(req, Array.from(new Set(unnamed.map(usernameOf).filter((username): username is string => !!username))));
+    const usernames = Array.from(new Set(unnamed.map(usernameOf).filter((username): username is string => !!username)));
 
+    // Both phases run at once (#7820), so domains are looked up before it is known whose profile will name an employer. The
+    // domains of people with no account go first, so the others cannot spend the budget they depend on.
+    const domainsOf = (group: FormationCompanyPerson[]): string[] =>
+      group.map((person) => this.toCompanyDomain(person.email)).filter((domain): domain is string => !!domain);
+    const domains = Array.from(
+      new Set([...domainsOf(unnamed.filter((person) => !usernameOf(person))), ...domainsOf(unnamed.filter((person) => !!usernameOf(person)))])
+    );
+    const [profiles, lookups] = await Promise.all([
+      this.timed(timings, 'profile_ms', this.lookupProfileEmployers(req, usernames, timings)),
+      this.timed(timings, 'domain_ms', this.lookupDomains(req, domains)),
+    ]);
+
+    const unmatched = new Set<string>();
     const byDomain = new Map<string, FormationCompanyPerson[]>();
     for (const person of unnamed) {
       const username = usernameOf(person);
-      const employer = username ? employers.get(username) : undefined;
+      const employer = username ? profiles.employers.get(username) : undefined;
+      const domain = employer ? null : this.toCompanyDomain(person.email);
+      // Told apart by email or username, so one person on several sources counts once. Neither leaves this method.
+      if ((username && profiles.cut.has(username)) || (domain && lookups.cut.has(domain))) {
+        unmatched.add(person.email || `username:${username}`);
+      }
       if (employer) {
         // Dropped before the row keys, as a domain match to LF is: LF people are not counted (#7810).
         if (employer.accountId !== FORMATION_LF_ACCOUNT_ID) assigned.push({ ...person, ...employer, inferred: 'profile' });
         continue;
       }
-      const domain = this.toCompanyDomain(person.email);
       if (!domain) continue;
       const waiting = byDomain.get(domain);
       if (waiting) {
@@ -314,13 +386,12 @@ export class FormationCompaniesService {
       }
     }
 
-    const companies = await this.lookupDomains(req, Array.from(byDomain.keys()));
     // In the order the people were read, not the order the lookups finished, so a row is always named the same way.
     for (const [domain, waiting] of byDomain) {
-      const company = companies.get(domain);
+      const company = lookups.companies.get(domain);
       if (company) assigned.push(...waiting.map((person) => ({ ...person, ...company, inferred: 'email_domain' as const })));
     }
-    return assigned;
+    return { people: assigned, unmatched: unmatched.size };
   }
 
   /**
@@ -328,7 +399,8 @@ export class FormationCompaniesService {
    * budget is spent, and a failed one leaves that person to the email domain. Answers are cached, so a reload gets further.
    * No username or email address is logged.
    */
-  private async lookupProfileEmployers(req: Request, usernames: string[]): Promise<Map<string, FormationInferredCompany>> {
+  private async lookupProfileEmployers(req: Request, usernames: string[], timings: FormationCompaniesTimings): Promise<FormationProfileLookupResult> {
+    const cut = new Set<string>();
     const employers = new Map<string, NonNullable<FormationProfileEmployerEntry['employer']>>();
     const deadline = Date.now() + FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS;
     let failed = 0;
@@ -336,9 +408,11 @@ export class FormationCompaniesService {
     await this.mapWithConcurrency(usernames, async (username) => {
       if (Date.now() >= deadline) {
         skipped += 1;
+        cut.add(username);
         return;
       }
       let expired = false;
+      const startedAt = Date.now();
       try {
         const { employer } = await withCdpProfileEmployerCache(
           username,
@@ -351,13 +425,14 @@ export class FormationCompaniesService {
           FormationCompaniesService.isProfileEmployerEntry
         );
         if (employer) employers.set(username, employer);
-      } catch {
+      } catch (error) {
         // The error can quote the upstream response, so only the count is logged.
         if (expired) {
           skipped += 1;
         } else {
           failed += 1;
         }
+        if (expired || this.isLookupTimeout(error, startedAt)) cut.add(username);
       }
     });
     if (failed > 0 || skipped > 0) {
@@ -371,16 +446,22 @@ export class FormationCompaniesService {
     // Accounts come after every profile is read, once per company, so a slow warehouse cannot spend the profile budget. This
     // phase has a budget of its own; a company not reached is keyed by name.
     const accounts = new Map<string, OrgLensAccountContextResponse | null>();
+    const cutOrgIds = new Set<string>();
+    const accountsStartedAt = Date.now();
     const accountDeadline = Date.now() + FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS;
     const orgIds = new Set(Array.from(employers.values(), (employer) => employer.organizationId).filter((id): id is string => !!id));
     let unread = 0;
     await this.mapWithConcurrency(Array.from(orgIds), async (orgId) => {
       if (Date.now() >= accountDeadline) {
         unread += 1;
+        cutOrgIds.add(orgId);
         return;
       }
-      accounts.set(orgId, await this.findAccount(req, orgId));
+      const read = await this.findAccount(req, orgId);
+      accounts.set(orgId, read.account);
+      if (read.cut) cutOrgIds.add(orgId);
     });
+    timings.profile_account_ms = Date.now() - accountsStartedAt;
     if (unread > 0) {
       logger.warning(req, 'get_formation_companies', 'Some account lookups for profile employers did not run; keyed by name', {
         company_count: orgIds.size,
@@ -390,12 +471,13 @@ export class FormationCompaniesService {
 
     const result = new Map<string, FormationInferredCompany>();
     for (const [username, employer] of employers) {
+      if (cutOrgIds.has(employer.organizationId ?? '')) cut.add(username);
       const accountId = accounts.get(employer.organizationId ?? '')?.accountId;
       // A "no account" record is not a company, so that person is left to their email domain (#7810).
       if (isPlaceholderCompany(employer.name, accountId)) continue;
       result.set(username, { name: employer.name, accountId: this.toAccountId(accountId), domainOnly: false });
     }
-    return result;
+    return { employers: result, cut };
   }
 
   private static isProfileEmployerEntry(value: unknown): boolean {
@@ -454,27 +536,35 @@ export class FormationCompaniesService {
    * The company behind each domain, one lookup per distinct domain. Lookups stop starting once the request's budget is spent, and a
    * failed one leaves its domain out: neither ever fails the list. Only counts are logged.
    */
-  private async lookupDomains(req: Request, domains: string[]): Promise<Map<string, FormationInferredCompany>> {
-    const result = new Map<string, FormationInferredCompany>();
+  private async lookupDomains(req: Request, domains: string[]): Promise<FormationDomainLookupResult> {
+    const companies = new Map<string, FormationInferredCompany>();
+    const cut = new Set<string>();
     const deadline = Date.now() + FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS;
     let failed = 0;
     let skipped = 0;
-    await this.mapWithConcurrency(domains, async (domain) => {
-      if (Date.now() >= deadline) {
-        skipped += 1;
-        return;
-      }
-      try {
-        const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
-        const company = organization ? await this.toInferredCompany(req, domain, organization) : null;
-        if (company) {
-          result.set(domain, company);
+    await this.mapWithConcurrency(
+      domains,
+      async (domain) => {
+        if (Date.now() >= deadline) {
+          skipped += 1;
+          cut.add(domain);
+          return;
         }
-      } catch {
-        // The error can quote the upstream response, so only the count is logged.
-        failed += 1;
-      }
-    });
+        const startedAt = Date.now();
+        try {
+          const organization = await this.organizationService.findOrganizationByEmailDomain(req, domain);
+          if (!organization) return;
+          const { company, accountCut } = await this.toInferredCompany(req, domain, organization);
+          if (company) companies.set(domain, company);
+          if (accountCut) cut.add(domain);
+        } catch (error) {
+          // The error can quote the upstream response, so only the count is logged.
+          failed += 1;
+          if (this.isLookupTimeout(error, startedAt)) cut.add(domain);
+        }
+      },
+      FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY
+    );
     if (failed > 0 || skipped > 0) {
       logger.warning(req, 'get_formation_companies', 'Some email domain lookups did not run; those people are not counted', {
         domain_count: domains.length,
@@ -482,7 +572,7 @@ export class FormationCompaniesService {
         skipped_count: skipped,
       });
     }
-    return result;
+    return { companies, cut };
   }
 
   /**
@@ -490,33 +580,39 @@ export class FormationCompaniesService {
    * Null for a "no account" placeholder, which is not a company, and for LF's account: dropped here, before the row keys
    * could move its people onto a same-named record of another account.
    */
-  private async toInferredCompany(req: Request, domain: string, organization: CdpOrganization): Promise<FormationInferredCompany | null> {
-    const account = await this.findAccount(req, organization.id);
+  private async toInferredCompany(req: Request, domain: string, organization: CdpOrganization): Promise<FormationDomainCompany> {
+    const { account, cut: accountCut } = await this.findAccount(req, organization.id);
     const cdpName = organization.name?.trim() ?? '';
     if (isPlaceholderCompany(cdpName, account?.accountId) || isLfAccountId(account?.accountId)) {
-      return null;
+      return { company: null, accountCut };
     }
     const domains = [domain, normalizeDomain(organization.domain)];
     const readable = [cdpName, account?.accountName?.trim() ?? ''].find(
       (name) => !!name && !isPlaceholderCompany(name, null) && !domains.includes(normalizeDomain(name) ?? name)
     );
-    return { name: readable ?? domain, accountId: this.toAccountId(account?.accountId), domainOnly: !readable };
+    return { company: { name: readable ?? domain, accountId: this.toAccountId(account?.accountId), domainOnly: !readable }, accountCut };
   }
 
   /** The account behind a CDP company, when the warehouse lists one; a miss or a failed read leaves the company name-only. */
-  private async findAccount(req: Request, cdpOrgId: string): Promise<OrgLensAccountContextResponse | null> {
+  private async findAccount(req: Request, cdpOrgId: string): Promise<FormationAccountRead> {
+    const startedAt = Date.now();
     try {
       // Optional enrichment inside the lookup loop, so a slow warehouse cannot hold the list past the lookup budget by its own timeout.
-      return await withLookupDeadline(this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS), CDP_LOOKUP_TIMEOUT_MS, {
-        subject: 'Account lookup',
-        timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
-        failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
-        operation: 'get_formation_companies',
-        service: 'formation_companies',
-      });
+      const account = await withLookupDeadline(
+        this.organizationService.getOrgLensAccountContextByCdevOrgId(cdpOrgId, CDP_LOOKUP_TIMEOUT_MS),
+        CDP_LOOKUP_TIMEOUT_MS,
+        {
+          subject: 'Account lookup',
+          timeoutCode: 'FORMATION_ACCOUNT_LOOKUP_TIMEOUT',
+          failureCode: 'FORMATION_ACCOUNT_LOOKUP_FAILED',
+          operation: 'get_formation_companies',
+          service: 'formation_companies',
+        }
+      );
+      return { account, cut: false };
     } catch (error) {
       logger.warning(req, 'get_formation_companies', 'Account lookup for an inferred company failed; keyed by name', { err: error });
-      return null;
+      return { account: null, cut: this.isLookupTimeout(error, startedAt) };
     }
   }
 
@@ -707,7 +803,11 @@ export class FormationCompaniesService {
   }
 
   /** Cursor-driven worker pool, so a project with many committees, lists or meetings cannot fan out unbounded upstream reads. */
-  private async mapWithConcurrency<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  private async mapWithConcurrency<T, R>(
+    items: readonly T[],
+    fn: (item: T) => Promise<R>,
+    concurrency: number = FORMATION_COMPANIES_FETCH_CONCURRENCY
+  ): Promise<R[]> {
     const results: R[] = new Array(items.length);
     let cursor = 0;
     const worker = async (): Promise<void> => {
@@ -716,7 +816,7 @@ export class FormationCompaniesService {
         results[index] = await fn(items[index]);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(FORMATION_COMPANIES_FETCH_CONCURRENCY, items.length) }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
     return results;
   }
 }
