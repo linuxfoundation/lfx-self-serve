@@ -30,9 +30,10 @@ import { EventsListComponent } from './components/events-list/events-list.compon
 import { MyCompanyCodesComponent } from './components/my-company-codes/my-company-codes.component';
 import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
-import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
+import { githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
+import { browserSessionStorage } from '@shared/utils/browser-storage.util';
 
 @Component({
   selector: 'lfx-my-events-dashboard',
