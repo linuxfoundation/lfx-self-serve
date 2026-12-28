@@ -35,19 +35,6 @@ export type FormationSubStage = 'exploratory' | 'engaged' | 'on_hold';
 /** Upstream's `dsl.Enum("live", "completed", "frozen")` (`cmd/formation-api/design/design.go`, `lfx-v2-formation-service`), read via `normalizeFormationLifecycle` (GH-2328). See {@link UpstreamFormationChecklist.lifecycle} for the trust boundary and the deliberate contrast with `sections[].key`'s tolerant typing. */
 export type FormationLifecycle = 'live' | 'completed' | 'frozen';
 
-/**
- * What kind of record is in formation — drives the queue's Type column and indentation. Derived,
- * never stored: compute with {@link deriveFormationEntityType} (`formation.utils.ts`) from
- * {@link Formation.is_foundation} and {@link Formation.parent_uid}, don't add a stored field for
- * it (GH-2163 §1, confirmed on #1957 8 Sep — "nothing stored, and we can derive").
- *
- * Outstanding: the derivation is only correct if a top-level project's `parent_uid` reaches the
- * client as `null` rather than the real (hidden, per-environment) root project's UID — see that
- * field's doc comment. Nothing in this repo performs that normalization yet; it lands with the
- * BFF's queue-wiring work, not here.
- */
-export type FormationEntityType = 'foundation' | 'child_project' | 'project';
-
 /** A plain user reference — not an Epic 2 "formation lead" record (#1992), which doesn't exist in Epic 1. */
 export interface FormationUser {
   username: string;
@@ -57,9 +44,9 @@ export interface FormationUser {
 export interface Formation {
   /**
    * Absent on the checklist read (`GET /formations/{project_uid}` doesn't echo the formation's own
-   * uid today — raised upstream on #1957/GH-2267 as a one-line additive fix) — present on the queue
+   * uid today — raised upstream on #1957/GH-2267 as a one-line additive fix) — present on the indexed
    * projection ({@link FormationQueueRow.formation_uid}, copied here on that read path). Nothing in
-   * this repo cross-references a checklist-read `Formation` against a queue-read one by uid today,
+   * this repo cross-references a checklist-read `Formation` against an index-read one by uid today,
    * so the absence is safe to leave as-is until the upstream field lands.
    */
   uid?: string;
@@ -67,36 +54,23 @@ export interface Formation {
   parent_project_uid: string;
   parent_project_slug: string;
   parent_project_name: string;
-  /** Present only when {@link deriveFormationEntityType} resolves `child_project` — the foundation/project this formation nests under, for the queue's indented display. */
+  /** The foundation/project this formation nests under, for a child project only. */
   parent_formation_name?: string;
   /** Derivation input (#1957, GH-2163 §1) — whether {@link Formation.parent_project_uid}'s project is a foundation. Mirrors the upstream project's `is_foundation`. */
   is_foundation: boolean;
   /**
-   * Derivation input (#1957, GH-2163 §1) — the UID of {@link Formation.parent_project_uid}'s
-   * project's OWN parent (one level further up than `parent_project_uid` itself). Upstream, a
-   * project's `parent_uid` is required and non-empty — even a top-level project is parented to
-   * the hidden `ROOT` project (`lfx-v2-project-service` `scripts/root-project-setup`), whose UID
-   * is a fresh, per-environment UUID that is resolved only server-side (this repo's
-   * `persona-detection.service.ts` NATS `PROJECT_SLUG_TO_UID` lookup) and never reaches the
-   * client. This field must therefore be `null` here rather than that UID — the producer (the
-   * BFF, when it wires the real service) collapses a `ROOT`-parented project's `parent_uid` to
-   * `null` before this payload is built. This repo already has the ROOT-collapse precedent, just
-   * shaped slightly differently: `resolveParentProject` in `public-meeting.controller.ts`
-   * (LFXV2-3266) nulls out a project's *resolved parent object* — `parent?.slug ===
-   * ROOT_PROJECT_SLUG ? null : parent` — surfaced as `PublicMeetingProject.parent`, rather than
-   * collapsing a raw `parent_uid` string the way this field does; `deriveFormationEntityType`
-   * (`formation.utils.ts`) also treats an un-collapsed empty string the same as `null`, since an
-   * omitted/blank value is a more likely producer slip than a real ROOT UUID. Nothing in this
-   * repo performs the `parent_uid`-collapse normalization yet — nothing here derives
-   * `FormationEntityType` from a raw upstream value either. If a caller ever observes a real UID
-   * (not `null`/empty) on a top-level project, that normalization is missing or broken, and every
-   * foundation-tier formation would silently misderive as `child_project`.
+   * The UID of {@link Formation.parent_project_uid}'s project's OWN parent (one level further up
+   * than `parent_project_uid` itself). Upstream, a project's `parent_uid` is required and
+   * non-empty — even a top-level project is parented to the hidden `ROOT` project
+   * (`lfx-v2-project-service` `scripts/root-project-setup`), whose UID is a per-environment UUID
+   * resolved only server-side. The BFF collapses a `ROOT`-parented project's `parent_uid` to
+   * `null` (`collapseRootParentUid`) before this payload is built, so it never reaches the client.
    */
   parent_uid: string | null;
   template_uid: string;
   template_version: number;
   /**
-   * Normalized via the same {@link normalizeFormationSubStage} the formations queue uses (GH-2328),
+   * Normalized via the same {@link normalizeFormationSubStage} the My Formations read uses (GH-2328),
    * from the NATS project record's own `stage` — the checklist read's upstream payload
    * (`UpstreamFormationChecklist`) carries no stage field of its own. `null` when the project's
    * `ProjectStage` has no queue-taxonomy equivalent: the 5-value Formation taxonomy's
@@ -536,56 +510,15 @@ export interface FormationChecklistResponse {
 }
 
 /**
- * The queue's server-side counts — the four stat tiles and the per-`sub_stage` filter-pill
- * counts. Every count here is taken over the same pre-filter set (`total`'s), never over the rows a
- * stage pill or search has narrowed, so the strip can't disagree with itself once a filter is
- * active. `foundations` and `projects` name the {@link FormationEntityType} derived taxonomy —
- * `projects` counts both `child_project` and `project` rows (i.e. every non-foundation), so a plain
- * top-level project isn't dropped from the breakdown while still counting toward `total`. Named
- * `projects`, not `child_projects`, because the taxonomy now deliberately distinguishes a plain
- * top-level `project` from a `child_project` and this aggregate deliberately includes both.
- */
-export type FormationQueueTiles = Record<FormationSubStage, number> & {
-  total: number;
-  foundations: number;
-  projects: number;
-  /**
-   * Rows whose every gating item is done (`gates_cleared`) — the "Ready to activate" tile. Counted
-   * here rather than client-side over the served rows, which are already filtered: that was how the
-   * tile used to read "0" the moment an Engaged pill hid the one ready Exploratory row.
-   */
-  ready: number;
-  /** Rows with at least one item in `blocked` status (`blocked_item_titles.length > 0`) — the "Blocked" tile. */
-  blocked: number;
-  /** Sum of `blocked_item_titles.length` across every row — the "Blocked" tile's "N blocked items" sub-line. */
-  blocked_items: number;
-  /**
-   * Rows whose upstream `sub_stage` has no {@link FormationSubStage} equivalent (GH-2366) —
-   * `"Formation - Confidential"` or any other unrecognized value. `"Active"` and
-   * `"Formation - Disengaged"` no longer reach this count: since GH-2584 the queue lists only
-   * formations still in progress, and both have left. Included in `total` but in none of the three
-   * sub-stage counts, so `total` can legitimately exceed `exploratory + engaged + on_hold`; that
-   * gap is this count. See {@link FormationQueueRow.sub_stage}.
-   *
-   * Nothing renders this — GH-2584 removed the tile line that did, because "outside formation
-   * stages" described no row once the queue had excluded everything outside. It is kept because a
-   * non-zero value means a new `Formation - *` sub-stage has appeared upstream that the tiles and
-   * the stage filter cannot represent, which the BFF logs at DEBUG (`formation.service.ts`).
-   */
-  unmapped: number;
-};
-
-/**
- * One queue row as the BFF serves it — **not** the `formation` indexed document verbatim, and not
+ * One `formation` index row as the BFF normalizes it — **not** the indexed document verbatim, and not
  * a subset of {@link Formation}. The raw indexer shape is {@link UpstreamFormationQueueRow}
  * (`internal/infrastructure/nats/indexer_publisher.go`'s hand-written allowlist); this type is what
- * `getFormationsQueueLive` (`formation.service.ts`) produces after normalizing `sub_stage` via
+ * `normalizeQueueRow` (`formation.service.ts`) produces after normalizing `sub_stage` via
  * `normalizeFormationSubStage` (GH-2366) — see {@link sub_stage} / {@link sub_stage_raw}. The
  * indexer doesn't publish `template_uid`/`template_version`/`created_at`/`updated_at`/
  * `gating_items_open`/`gating_items_total` (#1957/GH-2267 gap 2, raised upstream), so this is a
  * deliberately separate shape rather than `Partial<Formation>` or an extension of it.
- * `gates_cleared` replaces the checklist read's open/total pair — the queue's gating column reads
- * off `gates_cleared` + `progress`, not `gating_items_open`/`gating_items_total`.
+ * `gates_cleared` replaces the checklist read's open/total pair.
  */
 export interface FormationQueueRow {
   formation_uid: string;
@@ -593,18 +526,12 @@ export interface FormationQueueRow {
   project_name: string;
   project_slug: string;
   is_foundation: boolean;
-  /** Same ROOT-collapse contract as {@link Formation.parent_uid} — `null` for a top-level project. */
+  /** The projection's direct parent, not ROOT-collapsed (unlike {@link Formation.parent_uid}); `null` when the document omits it. */
   parent_uid: string | null;
   /**
    * Normalized via `normalizeFormationSubStage` (GH-2366) from the upstream projection's full
    * `ProjectStage` string — see {@link sub_stage_raw} for that original value. `null` when the
    * upstream stage has no {@link FormationSubStage} equivalent (e.g. `"Formation - Confidential"`).
-   *
-   * An unmapped row still appears in the queue, rendered verbatim, but in none of the three stage
-   * tiles/filters — see {@link FormationQueueTiles.unmapped}. Being unmapped is never itself a
-   * reason to drop a row: since GH-2584 presence is decided by the formation service's published
-   * lifecycle, which is why `"Active"` and `"Formation - Disengaged"` are no longer examples here
-   * despite also normalizing to `null` — they are gone before this field is consulted.
    */
   sub_stage: FormationSubStage | null;
   /** The upstream projection's `sub_stage` value verbatim, before normalization — the only honest thing to render for a row whose {@link sub_stage} is `null` (GH-2366). */
@@ -612,19 +539,8 @@ export interface FormationQueueRow {
   /**
    * Normalized via {@link normalizeFormationLifecycle} from the projection's own `lifecycle`
    * tag — `live` while forming, `completed` on Active, `frozen` on Archived or Disengaged
-   * (`model.LifecycleForStage`). Since GH-2584 this decides queue membership, so it is always
-   * `'live'` on a served row: `getFormationsQueueLive` filters on it after normalizing, and
-   * fails closed, dropping anything that did not match a known {@link FormationLifecycle}.
-   *
-   * Typed as the union rather than the raw string deliberately: it was a bare `string` until
-   * PR #2767, and an off-taxonomy value is a silently dropped row now that presence turns on
-   * this field, not the cosmetic slip it was before.
-   *
-   * That alone would not have caught the `'formation'` value the queue fixtures carried, which
-   * is what prompted the change — `apps/lfx-one/tsconfig.json` includes the `src` tree only, so
-   * nothing under `e2e` is typechecked and a fixture can still hold any string. The union
-   * constrains the served contract and every consumer under `src`; the fixtures need that
-   * tsconfig gap closed, which is left to its own change.
+   * (`model.LifecycleForStage`). Only `'live'` rows are used; anything that does not match a known
+   * {@link FormationLifecycle} normalizes to `null` and is dropped (fail-closed).
    */
   lifecycle: FormationLifecycle | null;
   /** Every gating item done — the projection's own boolean, not derived client-side (unlike {@link Formation.is_activating}, which is #1957-computed on the checklist read but not yet mirrored into the indexed document). */
@@ -659,7 +575,7 @@ export interface FormationQueueRow {
  * `/query/resources` response payload's item shape. Identical to {@link FormationQueueRow} except
  * `sub_stage` is the upstream's own full `ProjectStage` string rather than the normalized
  * {@link FormationSubStage}, and there is no separate `sub_stage_raw` (this *is* the raw value).
- * Server-only: `getFormationsQueueLive` (`formation.service.ts`) is the sole consumer, mapping this
+ * Server-only: `formation.service.ts` maps this
  * onto `FormationQueueRow` via `normalizeFormationSubStage` before anything else in the repo sees it.
  */
 export type UpstreamFormationQueueRow = Omit<FormationQueueRow, 'sub_stage' | 'sub_stage_raw' | 'lifecycle' | 'next_gate_item'> & {
@@ -667,12 +583,6 @@ export type UpstreamFormationQueueRow = Omit<FormationQueueRow, 'sub_stage' | 's
   /** The projection's `lifecycle` verbatim — untrusted, so a bare string here and a {@link FormationLifecycle} only after `normalizeQueueRow`. */
   lifecycle: string;
 };
-
-/** Response body for `GET /api/formations`. */
-export interface FormationsQueueResponse {
-  tiles: FormationQueueTiles;
-  rows: FormationQueueRow[];
-}
 
 /**
  * Raw item shape from `GET /formations/{project_uid}` / a mutation response — one entry of

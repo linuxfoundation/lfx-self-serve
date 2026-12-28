@@ -30,7 +30,6 @@ const updateFormationItemStatus = vi.fn();
 const updateFormationItemAssignment = vi.fn();
 const updateFormationItem = vi.fn();
 const getProjectFormation = vi.fn();
-const getFormationsQueue = vi.fn();
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
@@ -42,21 +41,19 @@ vi.mock('../services/formation.service', () => ({
     updateFormationItemAssignment,
     updateFormationItem,
     getProjectFormation,
-    getFormationsQueue,
   },
 }));
 
 // `@lfx-one/shared/*` path aliases aren't wired into the server-side vitest config — mocked
 // wholesale, matching formation.controller.spec.ts's precedent. `validateUidParameter` /
-// `validateItemKeyParameter` / `validateFoundationUidParameter` always accept: every path segment
+// `validateItemKeyParameter` always accept: every path segment
 // below is a real, well-formed string, so their own validation is out of scope for this
 // router-level gate test.
-vi.mock('@lfx-one/shared/constants', () => ({ FORMATION_QUEUE_SUB_STAGES: ['exploratory', 'engaged', 'on_hold'] }));
+vi.mock('@lfx-one/shared/constants', () => ({}));
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('../helpers/validation.helper', () => ({
   validateUidParameter: vi.fn(() => true),
   validateItemKeyParameter: vi.fn(() => true),
-  validateFoundationUidParameter: vi.fn(() => true),
 }));
 vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations: vi.fn() } }));
 vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));

@@ -10,15 +10,9 @@ import type {
   FormationTemplateSection,
   UpstreamFormationItemRow,
 } from '../interfaces/formation.interface';
-import type { FormationProgressSegment, FormationReadinessSummary } from '../interfaces/formation-checklist.interface';
-import { FORMATION_ITEM_SEGMENT_COLORS, FORMATION_ITEM_STATUS_LABELS, FORMATION_PROGRESS_SEGMENT_RANK } from '../constants/formation.constants';
+import type { FormationReadinessSummary } from '../interfaces/formation-checklist.interface';
 import { FORMATION_TEMPLATE } from '../constants/formation-template.constants';
 import { parseIsoDateAsUtcMidnight } from './date-time.utils';
-
-/** Every status in `FORMATION_PROGRESS_SEGMENT_RANK` order — derived once from the exhaustiveness-checked map so the two can't drift. */
-const PROGRESS_SEGMENT_STATUSES: FormationItemStatus[] = (Object.keys(FORMATION_PROGRESS_SEGMENT_RANK) as FormationItemStatus[]).sort(
-  (a, b) => FORMATION_PROGRESS_SEGMENT_RANK[a] - FORMATION_PROGRESS_SEGMENT_RANK[b]
-);
 
 const EMPTY_COUNTS: Record<FormationItemStatus, number> = {
   not_started: 0,
@@ -123,13 +117,12 @@ export function isFormationTemplateItemKey(key: string): boolean {
 }
 
 /**
- * The one item a formation row's "Blocking" cell names (#3066) — the single rule both the queue
- * table and My Formations apply. A gates-cleared row names nothing (the cell reads "Formation to
- * set Active"): `gates_cleared` is the formation service's own readiness summary, and it publishes
- * that projection before the item batch, so a stale open item document must not outrank it. Next,
- * the outstanding gate; otherwise the first `blocked` title stands in. That fallback covers a
- * degraded item read and the item index lagging the projection, so the cell never goes blank while
- * the Blocked tile still counts a blocker.
+ * The one item a formation row's "Blocking" cell names (#3066). A gates-cleared row names nothing
+ * (the cell reads "Formation to set Active"): `gates_cleared` is the formation service's own
+ * readiness summary, and it publishes that projection before the item batch, so a stale open item
+ * document must not outrank it. Next, the outstanding gate; otherwise the first `blocked` title
+ * stands in. That fallback covers a degraded item read and the item index lagging the projection, so
+ * the cell never goes blank while the projection still reports a blocker.
  */
 export function resolveFormationBlockingItem(
   row: Pick<FormationQueueRow, 'next_gate_item' | 'gates_cleared' | 'blocked_item_titles'>
@@ -168,44 +161,6 @@ export function getFormationCalendarDayOffset(date: Date): number {
   const now = new Date();
   const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   return Math.round((dateUtcMidnight - todayUtcMidnight) / 86_400_000);
-}
-
-/** Every `progress` bucket summed — the "M" of the queue's "N of M", and the denominator of `buildFormationProgressSegments`. */
-export function sumFormationProgress(progress: FormationQueueRow['progress']): number {
-  return Object.values(progress).reduce((sum: number, count) => sum + (count ?? 0), 0);
-}
-
-/**
- * The queue row's per-status progress bar — one width-weighted segment per non-zero bucket, in
- * `FORMATION_PROGRESS_SEGMENT_RANK` order, coloured by `FORMATION_ITEM_SEGMENT_COLORS` (the same
- * fills the readiness strip uses, so a blocked item reads red on both surfaces). Empty for a
- * `0 of 0` row so the template can render a bare track instead of dividing by zero.
- */
-export function buildFormationProgressSegments(progress: FormationQueueRow['progress']): FormationProgressSegment[] {
-  const total = sumFormationProgress(progress);
-  if (total === 0) return [];
-  return PROGRESS_SEGMENT_STATUSES.flatMap((status): FormationProgressSegment[] => {
-    const count = progress[status] ?? 0;
-    if (count === 0) return [];
-    return [{ status, count, widthPercent: (count / total) * 100, colorClass: FORMATION_ITEM_SEGMENT_COLORS[status] }];
-  });
-}
-
-/**
- * The progress bar's accessible name and tooltip — "17 items · 3 done · 1 skipped · 1 in progress
- * · 2 blocked · 10 not started", every bucket literal and zero buckets omitted, so a screen-reader
- * user gets the same breakdown the coloured segments encode. Deliberately does not fold `skipped`
- * into `done` the way the visible "N of M" does: the visible count answers "is anything left to
- * do?", this one lists what each item's status actually is.
- */
-export function formatFormationProgressSummary(progress: FormationQueueRow['progress']): string {
-  const total = sumFormationProgress(progress);
-  if (total === 0) return 'No checklist items';
-  const parts = PROGRESS_SEGMENT_STATUSES.flatMap((status) => {
-    const count = progress[status] ?? 0;
-    return count > 0 ? [`${count} ${FORMATION_ITEM_STATUS_LABELS[status].toLowerCase()}`] : [];
-  });
-  return [`${total} ${total === 1 ? 'item' : 'items'}`, ...parts].join(' · ');
 }
 
 /**

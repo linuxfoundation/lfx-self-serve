@@ -14,7 +14,6 @@ import {
   BEHAVIORAL_CLASS_CONFIG,
   DELTA_DIRECTION_TEXT_CLASS,
   DOCS_ANCHOR_SCROLL_OFFSET_PX,
-  FORMATION_ITEM_SEGMENT_COLORS,
   FORMATION_ITEM_STATUS_GLYPHS,
   FORMATION_ITEM_STATUS_TILE_CLASSES,
   GOOGLE_STATUS_TONE_CLASSES,
@@ -187,8 +186,6 @@ export default {
     ...Object.values(GROUP_DOCUMENT_ICON_CLASS),
     // Org Lens Training & Certifications stat strip icon tints (ORG_TRAINING_STAT_TILES in @lfx-one/shared, not scanned here)
     ...ORG_TRAINING_STAT_TILES.flatMap((tile) => tile.iconClass.split(' ')),
-    // Formation readiness strip — per-segment fill colors (FORMATION_ITEM_SEGMENT_COLORS in @lfx-one/shared, not scanned here)
-    ...Object.values(FORMATION_ITEM_SEGMENT_COLORS),
     // Formation item drawer — header status tile tint and glyph color per status
     // (FORMATION_ITEM_STATUS_TILE_CLASSES / FORMATION_ITEM_STATUS_GLYPHS in @lfx-one/shared, not scanned here)
     ...Object.values(FORMATION_ITEM_STATUS_GLYPHS).flatMap((glyph) => glyph.colorClass.split(' ')),

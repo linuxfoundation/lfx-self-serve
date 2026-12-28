@@ -189,13 +189,12 @@ export function sectionTitlesFromChecklist(raw: UpstreamFormationChecklist): Map
  *
  * `formation.uid`/`created_at`/`updated_at` are left `undefined` — all three are optional
  * specifically because the checklist read doesn't return them (see their doc comments on
- * `Formation`); synthesizing a fake `uid` here would disagree with the queue read's real
+ * `Formation`); synthesizing a fake `uid` here would disagree with the indexed projection's real
  * `formation_uid` for the same project.
  *
  * `is_foundation` is computed via the shared `computeIsFoundation` classifier rather than derived
- * from `!ctx.parentUid` — foundation status and hierarchy depth are independent axes (see
- * `deriveFormationEntityType`, which branches on both `is_foundation` and `parent_uid`
- * separately): a top-level project with no parent is not necessarily a foundation, and a foundation
+ * from `!ctx.parentUid` — foundation status and hierarchy depth are independent axes
+ * so a top-level project with no parent is not necessarily a foundation, and a foundation
  * can in principle sit under a collapsed ROOT parent. `computeIsFoundation` is the same
  * non-hierarchy-based classifier already used elsewhere in this codebase
  * (`packages/shared/src/utils/project.utils.ts`).
@@ -204,9 +203,9 @@ export function sectionTitlesFromChecklist(raw: UpstreamFormationChecklist): Map
  * items, straight off `mapUpstreamFormationItem` — mapping is synchronous and never drops one),
  * matching upstream's own gate accounting (`lfx-v2-formation-service`'s
  * `internal/service/progress.go#gateSummaryFromItems`): only `status === 'done'` clears a gate, a
- * skipped gating item is still outstanding. The live queue's `gates_cleared` field is sourced
+ * skipped gating item is still outstanding. The `gates_cleared` field on the indexed projection is sourced
  * verbatim from that same upstream projection, so this must match its semantics exactly to avoid
- * disagreeing with the queue screen for any project with a skipped gating item — the same
+ * disagreeing with My Formations for any project with a skipped gating item — the same
  * cross-screen-mismatch bug class as the earlier `announcement_date` incident. `is_activating` is
  * taken from `raw.is_activating` verbatim rather than re-derived — see
  * {@link Formation.is_activating}'s doc comment for the upstream formula.
@@ -237,7 +236,7 @@ export function mapUpstreamFormationChecklist(
     template_version: raw.template_version,
     // `sub_stage` has no upstream field of its own on this read — `UpstreamFormationChecklist`
     // carries no stage at all — so this normalizes the NATS project record's own `stage` through
-    // the same shared helper the formations queue uses (`getFormationsQueueLive`,
+    // the same shared helper the My Formations read uses (`normalizeQueueRow`,
     // `formation.service.ts`), so the two screens can't disagree on the mapping (GH-2328).
     sub_stage: normalizeFormationSubStage(ctx.project.stage),
     sub_stage_raw: ctx.project.stage ?? '',

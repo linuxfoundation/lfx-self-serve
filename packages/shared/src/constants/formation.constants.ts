@@ -187,15 +187,6 @@ export const FORMATION_OWNER_TEAM_LABELS = {
  */
 export const FORMATION_GATING_ICON_TOOLTIP = 'Required for Active — must be done before the project can go Active';
 
-/** `FormationReadinessStripComponent`'s per-segment fill color, keyed by item status. Not `done` must never read green. */
-export const FORMATION_ITEM_SEGMENT_COLORS = {
-  done: 'bg-emerald-600',
-  in_progress: 'bg-amber-500',
-  blocked: 'bg-red-500',
-  not_started: 'bg-gray-200',
-  skipped: 'bg-gray-400',
-} as const satisfies Record<FormationItemStatus, string>;
-
 /**
  * `FormationItemDrawerComponent`'s header status glyph — the icon inside the tinted round tile
  * ({@link FORMATION_ITEM_STATUS_TILE_CLASSES}) and its text color. Until #2818 this also led every
@@ -272,22 +263,6 @@ export const FORMATION_PROGRESS_RING_SIZE_CLASSES = {
  * arithmetic, not information. The `<time>` element's `title` always carries the exact timestamp.
  */
 export const FORMATION_ACTIVITY_RELATIVE_TIME_WINDOW_MS = 7 * 86_400_000;
-
-/**
- * The progress-bar segment order (`buildFormationProgressSegments`) as a
- * rank per status — resolved work first, open work last, so the bar reads left to right as "how
- * far along". A rank map rather than an ordered array so it is exhaustiveness-checked like its
- * siblings: a status added to {@link FormationItemStatus} fails the build here instead of silently
- * producing a bar whose widths sum below 100% and a summary whose buckets don't add up to its own
- * item count. Only non-zero buckets render, so a fully-`not_started` row is one gray track.
- */
-export const FORMATION_PROGRESS_SEGMENT_RANK = {
-  done: 0,
-  in_progress: 1,
-  blocked: 2,
-  skipped: 3,
-  not_started: 4,
-} as const satisfies Record<FormationItemStatus, number>;
 
 /**
  * Every action the deployed `lfx-v2-formation-service` publishes across every status (GH-2576,
