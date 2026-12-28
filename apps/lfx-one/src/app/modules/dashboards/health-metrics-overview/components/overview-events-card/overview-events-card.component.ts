@@ -15,7 +15,12 @@ import {
   HEALTH_METRICS_OVERVIEW_FILL_CLASSES,
   HEALTH_METRICS_OVERVIEW_UPCOMING_HATCH,
 } from '@lfx-one/shared/constants';
-import { buildHealthMetricsOverviewEventsView, healthMetricsOverviewEventsSortValue, sortHealthMetricsRows, toLocalDateOnlyString } from '@lfx-one/shared/utils';
+import {
+  buildHealthMetricsOverviewEventsView,
+  healthMetricsOverviewEventsSortValue,
+  sortHealthMetricsRows,
+  toLocalDateOnlyString,
+} from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';

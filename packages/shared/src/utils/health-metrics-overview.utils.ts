@@ -1368,7 +1368,11 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
  * one under the upcoming status names. An unmeasured count draws a grey bar with no progress, so it never reads as
  * missed; an upcoming one still shows its forecast's status.
  */
-function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean, phase: HealthMetricsEventPhase): HealthMetricsOverviewEventRegistrationsView {
+function buildRegistrationsBar(
+  event: HealthMetricsOverviewEvent,
+  isPast: boolean,
+  phase: HealthMetricsEventPhase
+): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
   const countLabel = formatCount(event.registrations);
   if (!hasHealthMetricsEventsGoal(goal)) {

@@ -292,7 +292,8 @@
                 class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                 ><span class="h-[3px] w-[14px] rounded-full bg-gray-400 max-[640px]:w-[8px]"></span>Last year</span
               >
-              @if (!isPast()) {
+              <!-- A past or started event draws no forecast, so it has no Predicted lines to name. -->
+              @if (!isPast() && phase() === 'upcoming') {
                 <span
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-0 w-[14px] border-t-2 border-dashed border-blue-500 max-[640px]:w-[8px]"></span>Predicted</span

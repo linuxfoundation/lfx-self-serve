@@ -180,7 +180,8 @@ export function isHealthMetricsEventsForecastGoalSuspect(event: HealthMetricsEve
 /**
  * EVT-01: upper forecast below goal is Action required, central below goal is At risk, else On track. It counts the
  * sub-nav's misses, which leave out a mis-entered goal; the band narrows as the event nears, so the rule calibrates itself.
- * A started event reads its registrations against the goal instead, with No data while the count is unmeasured.
+ * A started event reads its registrations against the goal instead, with No data while the count is unmeasured, and
+ * no mis-entered-goal check: its Goal progress shows a goal that is far off.
  */
 export function resolveHealthMetricsEventsForecastStatus(
   event: HealthMetricsEventsForecastEvent,
@@ -269,7 +270,7 @@ export function formatHealthMetricsEventsPlaceLabel(event: { city: string | null
   return [place, date].filter(Boolean).join(' · ');
 }
 
-/** Sub-nav note: events projected under goal, leaving out the ones whose goal looks mis-entered. */
+/** Sub-nav note: events projected under goal, leaving out the ones whose goal looks mis-entered, and started events short of it. */
 export function buildHealthMetricsEventsForecastNote(events: HealthMetricsEventsForecastEvent[], today: string): string {
   const missing = events.filter((event) => {
     const status = resolveHealthMetricsEventsForecastStatus(event, forecastEventPhase(event, today));
@@ -295,7 +296,8 @@ export function sortHealthMetricsEventsForecastRows(events: HealthMetricsEventsF
 export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEventsForecastEvent[], today: string): HealthMetricsEventsForecastRowView[] {
   return sortHealthMetricsEventsForecastRows(events).map((event) => {
     const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
-    const pace = HEALTH_METRICS_EVENTS_FORECAST_PACES[forecastPace(event, goal, today)];
+    const paceKey = forecastPace(event, goal, today);
+    const pace = paceKey === null ? null : HEALTH_METRICS_EVENTS_FORECAST_PACES[paceKey];
 
     return {
       eventId: event.eventId,
@@ -304,8 +306,8 @@ export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEv
       registrationsLabel: formatHealthMetricsEventsCount(event.registrationsNow),
       goalLabel: goal === null ? '' : `Goal: ${formatHealthMetricsEventsCount(goal)}`,
       pct: goal === null ? 0 : Math.min(100, ((event.registrationsNow ?? 0) / goal) * 100),
-      fillClass: pace.fillClass,
-      paceLabel: goal === null ? '' : pace.label,
+      fillClass: pace?.fillClass ?? HEALTH_METRICS_EVENTS_FORECAST_PACES.none.fillClass,
+      paceLabel: goal === null || pace === null ? '' : pace.label,
       // Registrations sorts by the share of goal reached; with no goal or no count it is empty.
       sortValues: {
         event: event.eventName,
@@ -320,7 +322,12 @@ export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEv
  * listed event has a goal but no forecast yet.
  */
 export function buildHealthMetricsEventsForecastLegend(events: HealthMetricsEventsForecastEvent[], today: string): HealthMetricsEventLegendItem[] {
-  const paces = new Set(events.flatMap((event) => (hasHealthMetricsEventsGoal(event.goal) ? [forecastPace(event, event.goal, today)] : [])));
+  const paces = new Set(
+    events.flatMap((event) => {
+      const pace = hasHealthMetricsEventsGoal(event.goal) ? forecastPace(event, event.goal, today) : null;
+      return pace === null ? [] : [pace];
+    })
+  );
   if (paces.size === 0) return [];
 
   return HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER.filter((key) => key !== 'none' || paces.has('none')).map((key) => ({
@@ -826,16 +833,21 @@ function glanceChange(fraction: number | null, unit: 'pct' | 'pp'): Pick<HealthM
 
 /**
  * The goal bar's fill from the raw forecast, as the design colours it, so a mis-entered goal keeps its colour while its
- * note and sort withhold the pace. An event with no forecast has no verdict, so its bar is gray; so is a started event's
- * while its count is unmeasured.
+ * note and sort withhold the pace. An event with no forecast has no verdict, so its bar is gray. A started event reads
+ * its registrations instead, and has no pace (`null`) while its count is unmeasured, as no forecast is missing.
  */
-function forecastPace(event: HealthMetricsEventsForecastEvent, goal: number | null, today: string): keyof typeof HEALTH_METRICS_EVENTS_FORECAST_PACES {
+function forecastPace(event: HealthMetricsEventsForecastEvent, goal: number | null, today: string): keyof typeof HEALTH_METRICS_EVENTS_FORECAST_PACES | null {
   const phase = forecastEventPhase(event, today);
-  return resolveHealthMetricsEventPhaseStatus(phase, goal, event.registrationsNow, event.forecastAvg, event.forecastHigh) ?? 'none';
+  const status = resolveHealthMetricsEventPhaseStatus(phase, goal, event.registrationsNow, event.forecastAvg, event.forecastHigh);
+  if (status === null && phase !== 'upcoming') return null;
+  return status ?? 'none';
 }
 
 /** A started event's metrics (Current registrations, Goal, Goal progress) and its verdict on the goal; it has no forecast left to show. */
-function buildStartedForecastView(event: HealthMetricsEventsForecastEvent, phase: Exclude<HealthMetricsEventPhase, 'upcoming'>): HealthMetricsEventsForecastView {
+function buildStartedForecastView(
+  event: HealthMetricsEventsForecastEvent,
+  phase: Exclude<HealthMetricsEventPhase, 'upcoming'>
+): HealthMetricsEventsForecastView {
   const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
   const progress = resolveHealthMetricsEventGoalProgress(event.registrationsNow, goal);
 

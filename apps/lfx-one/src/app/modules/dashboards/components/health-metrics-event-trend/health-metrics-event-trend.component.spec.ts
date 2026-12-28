@@ -209,6 +209,18 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-today')).toBeNull();
   });
 
+  it("shows a started event's registrations against the goal, with no forecast, Today marker or Predicted legend", async () => {
+    await render(nearGoal);
+    fixture.componentRef.setInput('phase', 'in-progress');
+    fixture.detectChanges();
+
+    expect(labels('overview-trend-legend')).toEqual(['This year', 'Last year']);
+    expect(query('overview-trend-today')).toBeNull();
+    expect(query('overview-trend-band')?.getAttribute('d')).toBe('');
+    expect(query('overview-trend-kpi-goal-progress-value')?.textContent?.trim()).toBe('33%');
+    expect(query('overview-trend-kpi-goal-progress-aside')?.textContent?.trim()).toBe('of goal');
+  });
+
   it('says so in place of an empty chart when a past event has no history', async () => {
     await render({ eventId: '', formats: [] }, true);
 

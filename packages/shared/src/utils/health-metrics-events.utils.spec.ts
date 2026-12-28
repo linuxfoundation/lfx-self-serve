@@ -229,7 +229,8 @@ describe('buildHealthMetricsEventsForecastView', () => {
 
 describe('a started event on the Events forecast', () => {
   // Nov 4–6: in progress on the 5th, on its last day on the 6th.
-  const started = (overrides: Partial<HealthMetricsEventsForecastEvent> = {}) => event({ registrationsNow: 1124, goal: 1000, forecastAvg: 1100, forecastHigh: 1300, ...overrides });
+  const started = (overrides: Partial<HealthMetricsEventsForecastEvent> = {}) =>
+    event({ registrationsNow: 1124, goal: 1000, forecastAvg: 1100, forecastHigh: 1300, ...overrides });
 
   it.each([
     ['in-progress', 'Happening now'],
@@ -283,6 +284,16 @@ describe('a started event on the Events forecast', () => {
       'No forecast'
     );
   });
+
+  it('gives a started event with no count a gray bar and no status, rather than "No forecast"', () => {
+    const uncounted = started({ registrationsNow: null });
+
+    expect(buildHealthMetricsEventsForecastRowViews([uncounted], '2026-11-05')[0]).toMatchObject({ paceLabel: '', fillClass: 'bg-gray-400', pct: 0 });
+    expect(buildHealthMetricsEventsForecastLegend([uncounted], '2026-11-05')).toEqual([]);
+    expect(buildHealthMetricsEventsForecastLegend([uncounted, started({ eventId: 'evt-2' })], '2026-11-05').map((item) => item.label)).not.toContain(
+      'No forecast'
+    );
+  });
 });
 
 describe('formatHealthMetricsEventsPlaceLabel', () => {
@@ -332,7 +343,10 @@ describe('forecast table helpers', () => {
   });
 
   it('resolves the labels and fills the goal bar to registrations over goal, capped at 100%', () => {
-    const [row] = buildHealthMetricsEventsForecastRowViews([event({ registrationsNow: 1200.4, forecastAvg: 1300, forecastHigh: 1400, goal: 1000 })], BEFORE_EVENTS);
+    const [row] = buildHealthMetricsEventsForecastRowViews(
+      [event({ registrationsNow: 1200.4, forecastAvg: 1300, forecastHigh: 1400, goal: 1000 })],
+      BEFORE_EVENTS
+    );
 
     expect(row).toEqual({
       eventId: 'evt-1',
@@ -362,10 +376,10 @@ describe('forecast table helpers', () => {
   });
 
   it('keeps the raw colour for a goal ten times off the forecast, which still sorts last', () => {
-    const rows = buildHealthMetricsEventsForecastRowViews([
-      event({ eventId: 'suspect', eventName: 'A suspect', goal: 5000 }),
-      event({ eventId: 'behind', registrationsNow: 50, goal: 450 }),
-    ], BEFORE_EVENTS);
+    const rows = buildHealthMetricsEventsForecastRowViews(
+      [event({ eventId: 'suspect', eventName: 'A suspect', goal: 5000 }), event({ eventId: 'behind', registrationsNow: 50, goal: 450 })],
+      BEFORE_EVENTS
+    );
 
     expect(rows.map((row) => [row.eventId, row.fillClass])).toEqual([
       ['behind', 'bg-emerald-500'],
