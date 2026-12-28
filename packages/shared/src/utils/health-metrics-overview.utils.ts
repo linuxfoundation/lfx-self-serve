@@ -958,8 +958,9 @@ function buildTrendChart(
     window: visible,
     fitWindow,
     navigator: buildTrendNavigator(line, visible, noForecast),
-    // Past the measured day the forecast joins at, any day with both a high and a low draws the band somewhere.
-    hasBand: !noForecast && range((line.now ?? -1) + 1, days).some((index) => line.high[index] !== null && line.low[index] !== null),
+    // The band is drawn from two or more highs from the forecast's start, as `bandPath` reads them; over the whole window,
+    // so the legend names it wherever the reader moves the span.
+    hasBand: !noForecast && range(forecastFrom, days).filter((index) => line.high[index] !== null).length > 1,
   };
 }
 

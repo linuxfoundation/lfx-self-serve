@@ -1553,8 +1553,12 @@ describe('buildHealthMetricsOverviewTrendView', () => {
   it('names the predicted range only when its band is drawn', () => {
     const noBand = { ...series, points: series.points.map((entry) => ({ ...entry, forecastLow: null, forecastHigh: null })) };
     const view = buildHealthMetricsOverviewTrendView(row, headline, noBand);
-
     expect([view.predictedPath === '', view.bandPath, view.legend.predicted, view.legend.predictedRange]).toEqual([false, '', true, false]);
+
+    // No measured day and one bounded forecast day: the line has two points, the band one, so it is not drawn.
+    const oneBound = { format: 'In Person', points: [point(-20, null, 500, 420), { ...point(0, null, 620, 600), forecastLow: null, forecastHigh: null }] };
+    const single = buildHealthMetricsOverviewTrendView(row, headline, oneBound);
+    expect([single.predictedPath === '', single.bandPath, single.legend.predictedRange]).toEqual([false, '', false]);
   });
 
   it('shows "— · No forecast yet" with no predicted line, range or legend entries when the event has no forecast', () => {
