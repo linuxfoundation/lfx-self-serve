@@ -371,10 +371,6 @@ export class EventsService {
   }
 
   /** The Events filters (lfx-self-serve#4598) a request carries; a missing or empty one is left to the server's default. */
-  private orgEventSharesUrl(orgUid: string, eventId: string): string {
-    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/${encodeURIComponent(eventId)}/shares`;
-  }
-
   private orgEventsFilterParams(
     params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company' | 'codeEvents' | 'onlyCodeEvents'>,
     base: HttpParams = new HttpParams()
@@ -392,6 +388,10 @@ export class EventsService {
 
   private orgCompanyCodeSharesUrl(orgUid: string, codeUid: string): string {
     return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/shares`;
+  }
+
+  private orgEventSharesUrl(orgUid: string, eventId: string): string {
+    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/${encodeURIComponent(eventId)}/shares`;
   }
 
   private companyCodesUrl(foundationSlug: string, eventId: string): string {

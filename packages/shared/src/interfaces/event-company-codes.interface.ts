@@ -152,7 +152,7 @@ export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyNam
   location?: string;
 }
 
-/** A row as the section draws it. */
+/** A row as the events table draws it. */
 export interface OrgCompanyCodeViewRow extends OrgCompanyCodeRow {
   /** Whether the event's slug can be put in a register link. */
   hasLink: boolean;
@@ -174,7 +174,7 @@ export interface OrgCompanyCodeReveal {
   code: string;
 }
 
-/** What the company codes section shows. `hidden` is a refusal (not an admin or Viewer, or the feature is off) and the state until the first answer. */
+/** What the company Events page knows of its codes. `hidden` is a refusal (not an admin or Viewer, or the feature is off) and the state until the first answer. */
 export type OrgCompanyCodesState =
   | { status: 'loading' | 'hidden' | 'error' }
   | { status: 'ready'; codes: OrgCompanyCodeViewRow[]; canShare: boolean; domains: string[] };
@@ -230,7 +230,7 @@ export interface CompanyCodeShareChip {
   problem?: 'invalid' | 'not_company_domain';
 }
 
-/** What a company code card passes to the share dialog. */
+/** What the events table's codes service passes to the share dialog. */
 export interface CompanyCodeShareDialogData {
   orgUid: string;
   /** Absent to share the event without a code (#7832): then `eventId` is set and there are no uses. */

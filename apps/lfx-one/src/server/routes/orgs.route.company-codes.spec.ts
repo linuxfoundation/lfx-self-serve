@@ -375,3 +375,39 @@ describe('company event codes routes (#7721)', () => {
     expect(logged()).not.toContain(SECRET);
   });
 });
+
+describe('event share routes (#7832)', () => {
+  const PATHS = [`/${ORG}/lens/events/shares`, `/${ORG}/lens/events/event-1/shares`];
+  const post = (headers: Record<string, string> = {}) =>
+    fetch(`${baseUrl}${PATHS[1]}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': OTHER_UID, ...headers },
+      body: JSON.stringify({ emails: [ADDRESS] }),
+    });
+  const statuses = async () => [...(await Promise.all(PATHS.map(async (path) => (await get(path)).status))), (await post()).status];
+
+  it('answers 404 without the flag, before any access or upstream read', async () => {
+    mocks.isFlagEnabled.mockResolvedValue(false);
+
+    expect(await statuses()).toEqual([404, 404, 404]);
+    expect(mocks.getRoleGrants).not.toHaveBeenCalled();
+    expect(mocks.proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller who is neither admin nor Viewer, and the all employee view', async () => {
+    mocks.getRoleGrants.mockResolvedValue({ editors: [OTHER_ORG], degraded: false, lookupOutcome: 'ok' });
+    expect(await statuses()).toEqual([403, 403, 403]);
+
+    mocks.getRoleGrants.mockResolvedValue({ editors: [ORG], degraded: false, lookupOutcome: 'ok' });
+    mocks.employeeView.on = true;
+    expect(await statuses()).toEqual([403, 403, 403]);
+    expect(mocks.proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('lets no Viewer and no impersonated session send', async () => {
+    expect((await post({ 'x-test-impersonating': 'true' })).status).toBe(403);
+    viewer();
+    expect((await post()).status).toBe(403);
+    expect(mocks.proxyRequest).not.toHaveBeenCalled();
+  });
+});

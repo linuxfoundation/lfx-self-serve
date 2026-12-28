@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+import type { OrgEventShareSummary, EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
 import { EVENT_SERVICE_REGISTRATION_SERVICE } from './event-service-registration.constants';
 
 /**
@@ -106,3 +106,8 @@ export const ORG_EVENT_CODE_TONE_CLASSES = {
   warn: 'bg-amber-100 text-amber-800',
   neutral: 'bg-gray-100 text-gray-700',
 } as const;
+
+/** No share counts, and no share without a code, until the service answers. */
+export const ORG_EVENT_NO_SHARE_SUMMARY: OrgEventShareSummary = { sharingAvailable: false, events: [] };
+/** A share history is kept under its code's UID, or for a share without a code under this and the event ID. */
+export const ORG_EVENT_SHARE_HISTORY_KEY_PREFIX = 'event:';

@@ -85,19 +85,22 @@ export function isCompanyCodeExpiringSoon(row: Pick<OrgCompanyCodeRow, 'active' 
 /** The status chip of a code in the events table (#7832). `usesLeft` already leaves out the uses held. */
 export function orgEventCodeChip(
   row: Pick<OrgCompanyCodeRow, 'method' | 'value' | 'currency' | 'active' | 'expiresOn' | 'capacity' | 'used'>,
-  usesLeft: number,
+  usesLeft: number | null,
   sharedCount: number,
   today: string
 ): { label: string; tone: OrgEventCodeTone } {
   const discount = row.method === 'percent' && row.value >= 100 ? 'Free' : companyCodeDiscountLabel(row.method, row.value, row.currency);
   const chip = (status: string, tone: OrgEventCodeTone) => ({ label: `${discount} · ${status}`, tone });
   if (!row.active) return chip('no longer active', 'neutral');
-  if (usesLeft === 0) return chip('used up', 'neutral');
-  if (isCompanyCodeExpiringSoon(row, usesLeft, today)) {
+  // With held uses unknown, only what the registrations taken already say is said.
+  const left = usesLeft ?? Math.max(0, row.capacity - row.used);
+  if (left === 0) return chip('used up', 'neutral');
+  if (isCompanyCodeExpiringSoon(row, left, today)) {
     const days = companyCodeDaysLeft(row.expiresOn, today);
     if (days === 0) return chip('expires today', 'warn');
     return chip(days === 1 ? 'expires in 1 day' : `expires in ${days} days`, 'warn');
   }
+  if (usesLeft === null) return { label: discount, tone: 'neutral' };
   if (sharedCount === 0 && row.used === 0) return chip('not shared yet', 'neutral');
   return chip(`${usesLeft} of ${row.capacity} left`, 'success');
 }

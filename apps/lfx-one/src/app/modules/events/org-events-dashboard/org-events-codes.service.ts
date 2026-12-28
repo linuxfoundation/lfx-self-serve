@@ -13,10 +13,13 @@ import {
   EVENT_REGISTER_FOR_PARAM,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
   MAX_EVENTS_PAGE_SIZE,
+  ORG_EVENT_NO_SHARE_SUMMARY,
+  ORG_EVENT_SHARE_HISTORY_KEY_PREFIX,
   ORG_COMPANY_CODE_COPY_FAILED_MESSAGE,
   ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE,
   ORG_COMPANY_CODES_LIST_ERROR_MESSAGE,
   ORG_EVENTS_MAX_CODE_EVENTS,
+  ORG_LENS_TIME_RANGE_DAYS,
   SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
@@ -28,6 +31,7 @@ import type {
   OrgEventCodeAction,
   OrgEventCodeCell,
   OrgEventShareSummary,
+  OrgLensTimeRange,
 } from '@lfx-one/shared/interfaces';
 import { isCompanyCodeExpiringSoon, isPastCompanyCodeEvent, orgEventCodeChip, toLocalDateOnlyString } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
@@ -36,10 +40,6 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { catchError, combineLatest, firstValueFrom, forkJoin, map, of, startWith, Subject, switchMap, take, takeUntil } from 'rxjs';
 
 import { CompanyCodeShareDialogComponent } from './components/company-code-share-dialog/company-code-share-dialog.component';
-
-const NO_SUMMARY: OrgEventShareSummary = { sharingAvailable: false, events: [] };
-/** A history is kept under its code's UID, or for a share without a code under this and the event ID. */
-const EVENT_KEY = 'event:';
 
 /**
  * A company's event codes and shares for the Org Lens events table (#7832). The BFF decides who may read and share them;
@@ -58,7 +58,7 @@ export class OrgEventsCodesService {
   public readonly listErrorMessage = ORG_COMPANY_CODES_LIST_ERROR_MESSAGE;
 
   private readonly state = signal<OrgCompanyCodesState>({ status: 'hidden' });
-  private readonly summary = signal<OrgEventShareSummary>(NO_SUMMARY);
+  private readonly summary = signal<OrgEventShareSummary>(ORG_EVENT_NO_SHARE_SUMMARY);
   private readonly histories = signal<ReadonlyMap<string, OrgCompanyCodeShare[]>>(new Map());
   /** Codes whose history answers 404: sharing is not released, so the code offers none. */
   private readonly unshareable = signal<ReadonlySet<string>>(new Set());
@@ -68,12 +68,15 @@ export class OrgEventsCodesService {
   private readonly shown = signal<ReadonlySet<string>>(new Set());
   private readonly feedback = signal<ReadonlyMap<string, Pick<OrgEventCodeCell, 'notice' | 'error' | 'manualValue'>>>(new Map());
 
+  /** The share counts could not be read, which is not the same as sharing not being released. */
+  private readonly summaryFailed = signal(false);
+
   private orgUid: string | null = null;
   /** Drops the answers still in flight for the company left. */
   private readonly reset$ = new Subject<void>();
   private readonly reload$ = new Subject<void>();
 
-  public readonly loadFailed = computed(() => this.state().status === 'error');
+  public readonly loadFailed = computed(() => this.state().status === 'error' || this.summaryFailed());
   public readonly canShare = computed(() => {
     const state = this.state();
     return state.status === 'ready' && state.canShare;
@@ -105,7 +108,7 @@ export class OrgEventsCodesService {
   public readonly eventSharedCounts = computed<ReadonlyMap<string, number>>(() => {
     const counts = new Map(this.summary().events.map((event) => [event.eventUid, event.sharedCount]));
     for (const [key, shares] of this.histories()) {
-      if (key.startsWith(EVENT_KEY)) counts.set(key.slice(EVENT_KEY.length), this.people(shares));
+      if (key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)) counts.set(key.slice(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX.length), this.people(shares));
     }
     return counts;
   });
@@ -158,13 +161,17 @@ export class OrgEventsCodesService {
   }
 
   /** Rows for coded events the events list does not hold at all, drawn from the code. */
-  public unlistedRows(isPast: boolean, search: string, listed: OrgEvent[]): OrgEvent[] {
+  public unlistedRows(isPast: boolean, search: string, listed: OrgEvent[], range: OrgLensTimeRange): OrgEvent[] {
     const known = this.listedIds();
     if (!known) return [];
     const onPage = new Set(listed.map((event) => event.eventId));
     const needle = search.trim().toLowerCase();
+    // Only an ID that was asked about can be known to be missing from the list.
+    const asked = new Set(this.eventIds());
+    const since = range === 'all' ? '' : toLocalDateOnlyString(new Date(Date.now() - ORG_LENS_TIME_RANGE_DAYS[range] * 86_400_000));
     return this.codesFor(isPast)
-      .filter((code) => !known.has(code.eventUid) && !onPage.has(code.eventUid) && code.eventName.toLowerCase().includes(needle))
+      .filter((code) => asked.has(code.eventUid) && !known.has(code.eventUid) && !onPage.has(code.eventUid))
+      .filter((code) => code.eventName.toLowerCase().includes(needle) && (code.endDate ?? code.startDate ?? code.expiresOn) >= since)
       .map((code) => ({
         codeOnly: true,
         eventId: code.eventUid,
@@ -265,32 +272,50 @@ export class OrgEventsCodesService {
   /** What follows the list: the share counts, each shared code's history and which coded events the list holds. */
   private readRest(codes: OrgCompanyCodeViewRow[]): void {
     const orgUid = this.orgUid!;
+    this.summaryFailed.set(false);
     this.eventsService
       .getOrgEventShareSummary(orgUid)
       .pipe(
-        catchError(() => of(NO_SUMMARY)),
+        catchError((error: HttpErrorResponse) => {
+          // The BFF answers an unreleased service itself, so any error but a refusal is an outage.
+          if (error.status !== 403 && error.status !== 404) {
+            console.error('Event share counts could not be read', error.status);
+            this.summaryFailed.set(true);
+          }
+          return of(ORG_EVENT_NO_SHARE_SUMMARY);
+        }),
         takeUntil(this.reset$),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((summary) => this.summary.set(summary));
-    // A held use is known only from the history, so it is read for every code that may have been shared.
+    // A held use is known only from the history, so it is read for each working code that may have been shared.
     for (const code of codes) {
-      if (code.sharedCount !== 0) this.readHistory(code.uid);
+      if (code.sharedCount === undefined || (code.active && code.sharedCount > 0)) this.readHistory(code.uid);
     }
-    const codeEvents = this.eventIds();
-    if (codeEvents.length === 0) return;
-    const probe = (isPast: boolean) =>
-      this.eventsService.getOrgEvents(orgUid, {
-        isPast,
-        codeEvents,
-        onlyCodeEvents: true,
-        eventScope: 'all',
-        range: 'all',
-        pageSize: MAX_EVENTS_PAGE_SIZE,
-      });
-    forkJoin([probe(false), probe(true)])
+    const ids = this.eventIds();
+    if (ids.length === 0) return;
+    // One page holds at most MAX_EVENTS_PAGE_SIZE rows, so the IDs are asked about that many at a time.
+    const chunks = Array.from({ length: Math.ceil(ids.length / MAX_EVENTS_PAGE_SIZE) }, (_, index) =>
+      ids.slice(index * MAX_EVENTS_PAGE_SIZE, (index + 1) * MAX_EVENTS_PAGE_SIZE)
+    );
+    const probes = chunks.flatMap((codeEvents) =>
+      [false, true].map((isPast) =>
+        this.eventsService.getOrgEvents(orgUid, {
+          isPast,
+          codeEvents,
+          onlyCodeEvents: true,
+          eventScope: 'all',
+          range: 'all',
+          pageSize: MAX_EVENTS_PAGE_SIZE,
+        })
+      )
+    );
+    forkJoin(probes)
       .pipe(
-        catchError(() => of(null)),
+        catchError((error: HttpErrorResponse) => {
+          console.error('Coded events could not be checked against the events list', error.status);
+          return of(null);
+        }),
         takeUntil(this.reset$),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -300,13 +325,17 @@ export class OrgEventsCodesService {
   /** `key` is a code UID, or `event:` and an event ID. A failed re-read keeps the history already shown. */
   private readHistory(key: string): void {
     const orgUid = this.orgUid!;
-    const history$ = key.startsWith(EVENT_KEY)
-      ? this.eventsService.getOrgEventShares(orgUid, key.slice(EVENT_KEY.length))
+    const history$ = key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)
+      ? this.eventsService.getOrgEventShares(orgUid, key.slice(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX.length))
       : this.eventsService.getOrgCompanyCodeShares(orgUid, key);
     history$.pipe(takeUntil(this.reset$), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (list) => this.histories.update((all) => new Map(all).set(key, list.shares)),
       error: (error: HttpErrorResponse) => {
-        if (error.status === 404 && !key.startsWith(EVENT_KEY)) this.unshareable.update((all) => new Set(all).add(key));
+        if (error.status === 404 && !key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)) {
+          this.unshareable.update((all) => new Set(all).add(key));
+          return;
+        }
+        console.error('A share history could not be read', error.status);
       },
     });
   }
@@ -327,7 +356,7 @@ export class OrgEventsCodesService {
   }
 
   private openEventShares(event: OrgEvent): void {
-    const key = `${EVENT_KEY}${event.eventId}`;
+    const key = `${ORG_EVENT_SHARE_HISTORY_KEY_PREFIX}${event.eventId}`;
     this.openDialog(key, {
       orgUid: this.orgUid!,
       eventId: event.eventId,
@@ -368,9 +397,11 @@ export class OrgEventsCodesService {
     if (sharedCount > 0) actions.push('history');
     const hint = code.codeHint ? `•••• ${code.codeHint}` : '••••';
     const value = admin ? (this.revealed().get(code.uid) ?? '…') : hint;
+    // Uses held for people sent the code are unknown until its history is read.
+    const heldUnknown = !history && code.active && code.sharedCount !== 0 && !this.unshareable().has(code.uid);
     return {
       hasCode: true,
-      chip: orgEventCodeChip(code, usesLeft, sharedCount, today),
+      chip: orgEventCodeChip(code, heldUnknown ? null : usesLeft, sharedCount, today),
       sharedCount,
       actions,
       ...(this.shown().has(code.uid) ? { revealed: value } : {}),
@@ -447,7 +478,7 @@ export class OrgEventsCodesService {
     this.reset$.next();
     this.orgUid = orgUid;
     this.state.set({ status: 'hidden' });
-    this.summary.set(NO_SUMMARY);
+    this.summary.set(ORG_EVENT_NO_SHARE_SUMMARY);
     this.histories.set(new Map());
     this.unshareable.set(new Set());
     this.listedIds.set(null);

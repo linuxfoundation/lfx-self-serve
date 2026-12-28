@@ -308,7 +308,7 @@ function buildOrgsRouter(): Router {
   // intentionally use `:accountId`. /events is an exact path and won't capture /events/summary or the per-event
   // /attendees and /speakers paths, so ordering isn't strictly required; they're grouped here for readability.
   // Company event codes (#7721, #7814), on top of the lens read gate: admins and Viewers read the list and the share
-  // history; only admins reveal a code or share it, never while impersonating. Admins' cards each reveal their own code.
+  // history; only admins reveal a code or share it, never while impersonating. Each code is revealed on its own, as its menu opens.
   const companyCodesViewers = [blockEmployeeView, orgCompanyCodesController.requireViewer.bind(orgCompanyCodesController)];
   const companyCodesAdmins = [blockDuringImpersonation, blockEmployeeView, orgCompanyCodesController.requireAdmin.bind(orgCompanyCodesController)];
   router.get('/:orgUid/lens/events/company-codes', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.list(req, res, next));

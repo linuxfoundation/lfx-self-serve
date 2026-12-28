@@ -222,6 +222,7 @@
                   readonly
                   class="w-full rounded-md border border-gray-300 px-2 py-1 font-mono text-xs text-gray-900"
                   [value]="cell.manualValue"
+                  [attr.data-testid]="'org-event-code-manual-' + event.rowKey"
                   [attr.aria-label]="'Copy by hand for ' + event.eventName"
                   (focus)="selectAll($event)"
                   data-dd-privacy="hidden"

@@ -213,4 +213,20 @@ describe('OrgEventsTableComponent company codes (#7832)', () => {
     expect(find('org-events-attendees-owner')?.textContent).not.toContain('Goal');
     expect(find('org-event-attendees-event-one')?.textContent?.trim()).toBe('3');
   });
+
+  it('shows LF staff the goal beside the count and names it in the header (#4432)', async () => {
+    const { find } = await renderCodes({ codeCells: new Map([['event-one', CELL]]) }, [{ ...EVENT, eventRegistrationsGoal: 500 }]);
+    expect(find('org-events-attendees-owner')?.textContent).toContain('/ Goal');
+    expect(find('org-event-attendees-event-one')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('3 / 500');
+  });
+
+  // A working code is a credential: replay must not record it, and it is never a link.
+  it('keeps a shown code and a copy-by-hand field out of session replay, and out of every link', async () => {
+    const cell: OrgEventCodeCell = { ...CELL, revealed: 'DEMO-CODE', manualValue: 'DEMO-CODE' };
+    const { el, find } = await renderCodes({ codeCells: new Map([['event-one', cell]]) });
+
+    expect(find('org-event-code-value-event-one')?.getAttribute('data-dd-privacy')).toBe('hidden');
+    expect(find('org-event-code-manual-event-one')?.getAttribute('data-dd-privacy')).toBe('hidden');
+    expect([...el.querySelectorAll('a')].some((link) => link.getAttribute('href')?.includes('DEMO-CODE'))).toBe(false);
+  });
 });

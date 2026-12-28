@@ -11,6 +11,7 @@ import {
   parseOrgEventsParticipation,
   parseOrgEventsScope,
   parseOrgEventsStatus,
+  cleanEventLocation,
 } from './org-events-filters.utils';
 
 // lfx-self-serve#4598 — one set of Events filters on every Events surface.
@@ -58,5 +59,16 @@ describe('parseOrgEventsStatus', () => {
 
   it.each([null, undefined, '', 'bogus', 'Registered'])('reads %s as All Statuses', (value) => {
     expect(parseOrgEventsStatus(value)).toBeNull();
+  });
+});
+
+describe('cleanEventLocation (#7832)', () => {
+  it.each([
+    ['Venue & Location', null],
+    [' venue & location ', null],
+    ['Lisbon, Portugal', 'Lisbon, Portugal'],
+    [null, null],
+  ])('reads %s', (value, expected) => {
+    expect(cleanEventLocation(value)).toBe(expected);
   });
 });

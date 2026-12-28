@@ -178,8 +178,12 @@ export class CompanyCodeDialogComponent {
   private addUses(code: EventCompanyCodeStaffRow): void {
     const added = this.form.controls.capacity;
     const capacity = code.capacity + (added.value ?? 0);
-    if (added.invalid || !isCompanyCodeCapacity(capacity)) {
+    if (added.invalid) {
       added.markAsTouched();
+      this.errorMessage.set('');
+      return;
+    }
+    if (!isCompanyCodeCapacity(capacity)) {
       this.errorMessage.set(`A code can have up to ${this.maxCapacity} uses.`);
       return;
     }

@@ -476,8 +476,10 @@ export class OrgEventsDashboardComponent {
   /** A coded event the list does not hold at all still has its row, on the last page of its tab (#7832). */
   private withCodeRows(response: OrgEventsResponse, isPast: boolean): OrgEventsResponse {
     const isLastPage = response.offset + response.data.length >= response.total;
-    if (!isLastPage || this.foundation() || this.effectiveStatus()) return response;
-    const rows = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data);
+    // A failed read is empty, not the last page: its error and Retry must stay on screen.
+    const failed = isPast ? this.pastLoadFailed() : this.upcomingLoadFailed();
+    if (failed || !isLastPage || this.foundation() || this.effectiveStatus()) return response;
+    const rows = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data, this.timeRange());
     return rows.length > 0 ? { ...response, data: [...response.data, ...rows] } : response;
   }
 
