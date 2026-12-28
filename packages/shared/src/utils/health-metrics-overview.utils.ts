@@ -599,8 +599,8 @@ export function buildHealthMetricsOverviewScrollFadeMask(fadeTop: boolean, fadeB
 /**
  * One upcoming event's registration trend: its headline figures and the chart on a 600×220 canvas spanning the last
  * 180 days before the event. Either input may be missing, which leaves its parts out. A started event shows its
- * registrations against the goal, and its chart has no forecast and no Today marker. Whether it is a first edition is
- * the headline's, or the curve's (`curveIsNew`) when the headline is missing.
+ * registrations against the goal, and its chart has no forecast and no Today marker. Whether it is a first edition, and
+ * whether it has a forecast, are the headline's, or the whole curve's (every format) when the headline is missing.
  */
 export function buildHealthMetricsOverviewTrendView(
   row: HealthMetricsEventTrendEvent,
@@ -608,11 +608,11 @@ export function buildHealthMetricsOverviewTrendView(
   series: HealthMetricsEventsForecastCurveSeries | null,
   window: HealthMetricsOverviewTrendWindow | null = null,
   phase: HealthMetricsEventPhase = 'upcoming',
-  curveIsNew = false
+  curve: HealthMetricsEventsForecastCurve | null = null
 ): HealthMetricsOverviewTrendView {
   const goal = headline?.goal ?? row.registrationsGoal;
   // A first edition has no last year to compare with, so its figures are never read as 0 or a gain.
-  const first = headline ? headline.isNewEvent : curveIsNew;
+  const first = headline ? headline.isNewEvent : curve?.isNewEvent === true;
   if (phase !== 'upcoming') {
     const current = headline?.registrationsNow ?? row.registrations;
     const progress = formatHealthMetricsEventGoalProgress(current, goal);
@@ -628,8 +628,12 @@ export function buildHealthMetricsOverviewTrendView(
 
   const high = headline?.forecastHigh ?? null;
   const low = headline?.forecastLow ?? null;
-  // Without a headline, the curve's own predicted days (not a measured day it starts from) say whether there is a forecast.
-  const noForecast = headline ? headline.forecastAvg === null : !series?.points.some((point) => point.actual === null && point.forecastAvg !== null);
+  // Without a headline, any format's predicted days (not the measured day a forecast joins at) say whether there is a
+  // forecast, as the headline's covers the whole event while the chart draws one format.
+  const predicted = (curve?.formats ?? (series ? [series] : [])).some((format) =>
+    format.points.some((point) => point.actual === null && point.forecastAvg !== null)
+  );
+  const noForecast = headline ? headline.forecastAvg === null : !predicted;
 
   return {
     kpis: [

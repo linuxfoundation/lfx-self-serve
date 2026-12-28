@@ -1517,20 +1517,25 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true });
   });
 
-  it("reads the forecast from the curve's predicted days when the event's headline is missing", () => {
+  it("reads the forecast from every format's predicted days when the event's headline is missing", () => {
     const measuredOnly = { format: 'In Person', points: [point(-90, 200, null, 180), point(-46, 330, null, 300)] };
+    const whole = (formats: (typeof series)[]) => ({ eventId: 'e1', formats, isNewEvent: false });
 
-    const without = buildHealthMetricsOverviewTrendView(row, null, measuredOnly);
+    const without = buildHealthMetricsOverviewTrendView(row, null, measuredOnly, null, 'upcoming', whole([measuredOnly]));
     expect([without.kpis[2].value, without.kpis[2].aside, without.kpis[2].tip, without.legend.predicted]).toEqual(['—', 'No forecast yet', null, false]);
-    const withPrediction = buildHealthMetricsOverviewTrendView(row, null, series);
+    // The chart draws the In Person format, which has no predicted days, but the event's Virtual one does.
+    const otherFormat = buildHealthMetricsOverviewTrendView(row, null, measuredOnly, null, 'upcoming', whole([measuredOnly, { ...series, format: 'Virtual' }]));
+    expect(otherFormat.kpis[2].aside).toBeNull();
+    const withPrediction = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', whole([series]));
     expect([withPrediction.kpis[2].aside, withPrediction.legend.predicted]).toEqual([null, true]);
   });
 
   it("takes a first edition from the curve when the event's headline is missing", () => {
-    const view = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', true);
+    const newCurve = { eventId: 'e1', formats: [series], isNewEvent: true };
+    const view = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', newCurve);
 
     expect([view.lastYearPath, view.legend.lastYear]).toEqual(['', null]);
-    expect(buildHealthMetricsOverviewTrendView(row, headline, series, null, 'upcoming', true).legend.lastYear).toBe('Last year');
+    expect(buildHealthMetricsOverviewTrendView(row, headline, series, null, 'upcoming', newCurve).legend.lastYear).toBe('Last year');
   });
 
   it('shows "— · No forecast yet" with no predicted line, range or legend entries when the event has no forecast', () => {
