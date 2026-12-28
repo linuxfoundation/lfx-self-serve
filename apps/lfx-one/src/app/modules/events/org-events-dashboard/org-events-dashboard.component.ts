@@ -5,6 +5,7 @@ import { Component, computed, inject, signal, Signal, WritableSignal } from '@an
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { DialogService } from 'primeng/dynamicdialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -87,10 +88,10 @@ import {
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 
 import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
-import { OrgCompanyCodesComponent } from './components/org-company-codes/org-company-codes.component';
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
 import { OrgEventsTableComponent } from './components/org-events-table/org-events-table.component';
+import { OrgEventsCodesService } from './org-events-codes.service';
 
 @Component({
   selector: 'lfx-org-events-dashboard',
@@ -108,9 +109,9 @@ import { OrgEventsTableComponent } from './components/org-events-table/org-event
     DiscoverEventsButtonComponent,
     EventAttendeesDrawerComponent,
     EventSpeakersDrawerComponent,
-    OrgCompanyCodesComponent,
     OrgEventsTableComponent,
   ],
+  providers: [OrgEventsCodesService, DialogService],
   templateUrl: './org-events-dashboard.component.html',
 })
 export class OrgEventsDashboardComponent {
@@ -122,6 +123,7 @@ export class OrgEventsDashboardComponent {
   private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly eventsService = inject(EventsService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  public readonly codes = inject(OrgEventsCodesService);
 
   // === Public injections ===
   public readonly emptyState = inject(OrgLensEmptyStateService);
@@ -162,6 +164,7 @@ export class OrgEventsDashboardComponent {
   public readonly upcomingLoadFailed = signal(false);
   public readonly pastLoadFailed = signal(false);
   private readonly retryCount = signal(0);
+  public readonly onlyCodeEvents = signal(false);
   private readonly servedOrganizations = signal<{ accountId: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
 
   // === Computed / toSignal ===
@@ -232,8 +235,14 @@ export class OrgEventsDashboardComponent {
   ]);
   // Count reads registrations on the Upcoming tab, where no one has attended yet.
   private readonly effectiveParticipation = computed(() => effectiveOrgEventsParticipation(this.participation(), this.activeTab() === 'past'));
+  // The codes of the tab on screen: a code on a past event counts on the Past tab only (#7832).
+  public readonly tabCodes = computed(() => this.codes.codesFor(this.activeTab() === 'past'));
+  public readonly expiringCount = computed(() => this.codes.expiringSoon(this.tabCodes()));
+  private readonly showOnlyCodes = computed(() => this.onlyCodeEvents() && this.tabCodes().length > 0);
+  public readonly codeCells = computed(() => (this.tabCodes().length > 0 ? this.codes.cells() : null));
   // What the tiles and the foundation options read: not the tab, search or status.
   private readonly tileFilters = computed(() => ({
+    ...(this.codes.eventIds().length > 0 ? { codeEvents: this.codes.eventIds() } : {}),
     eventScope: this.effectiveScope(),
     foundation: this.foundation(),
     range: this.timeRange(),
@@ -294,6 +303,9 @@ export class OrgEventsDashboardComponent {
     loadFailed: this.pastLoadFailed,
     isPast: true,
   });
+  public readonly upcomingRows = computed(() => this.withCodeRows(this.upcomingEvents(), false));
+  public readonly pastRows = computed(() => this.withCodeRows(this.pastEvents(), true));
+  public readonly shareEventIds = computed(() => this.codes.shareableIds(this.upcomingRows().data));
   public readonly tabPillOptions = computed<FilterPillOption[]>(() => {
     const summary = this.eventsSummary();
     return ORG_EVENTS_TABS.map((tab) => {
@@ -306,6 +318,13 @@ export class OrgEventsDashboardComponent {
   });
 
   public constructor() {
+    this.codes.connect(computed(() => (this.contentVisible() && !this.isRollUp() && !this.isCdp() ? this.companyKey() || null : null)));
+    toObservable(this.showOnlyCodes)
+      .pipe(skip(1), takeUntilDestroyed())
+      .subscribe(() => {
+        this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
+        this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
+      });
     combineLatest([toObservable(this.debouncedSearchTerm), toObservable(this.selectedStatus), toObservable(this.tileFilters), toObservable(this.participation)])
       .pipe(skip(1), takeUntilDestroyed())
       .subscribe(() => {
@@ -416,6 +435,10 @@ export class OrgEventsDashboardComponent {
     this.speakersDrawerVisible.set(true);
   }
 
+  public toggleOnlyCodeEvents(): void {
+    this.onlyCodeEvents.update((only) => !only);
+  }
+
   public retryLoad(): void {
     this.retryCount.update((count) => count + 1);
   }
@@ -448,6 +471,14 @@ export class OrgEventsDashboardComponent {
       this.pastSortOrder.set('ASC');
     }
     this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
+  }
+
+  /** A coded event the list does not hold at all still has its row, on the last page of its tab (#7832). */
+  private withCodeRows(response: OrgEventsResponse, isPast: boolean): OrgEventsResponse {
+    const isLastPage = response.offset + response.data.length >= response.total;
+    if (!isLastPage || this.foundation() || this.effectiveStatus()) return response;
+    const rows = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data);
+    return rows.length > 0 ? { ...response, data: [...response.data, ...rows] } : response;
   }
 
   // === Private initializers ===
@@ -540,6 +571,8 @@ export class OrgEventsDashboardComponent {
             accountId,
             companyCheck,
             ...page(),
+            ...(this.codes.eventIds().length > 0 ? { codeEvents: this.codes.eventIds() } : {}),
+            ...(this.showOnlyCodes() ? { onlyCodeEvents: true } : {}),
             eventScope: this.effectiveScope(),
             foundation: this.foundation(),
             company: this.effectiveCompany(),

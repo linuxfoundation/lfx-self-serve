@@ -120,11 +120,34 @@
       }
     </lfx-card>
 
-    <!-- Company codes belong to one company: none for a roll-up or a CDP company. -->
-    @if (!isRollUp() && !isCdp()) {
-      @if (companyKey(); as key) {
-        <lfx-org-company-codes [orgUid]="key" />
-      }
+    <!-- Company codes (#7832): a strip only when this tab has some. A refusal shows nothing. -->
+    @if (tabCodes().length > 0) {
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-gray-700"
+        data-testid="org-events-code-strip">
+        <p class="m-0">
+          <span class="font-semibold text-gray-900">You have {{ tabCodes().length }} event {{ tabCodes().length === 1 ? 'code' : 'codes' }}</span>
+          @if (expiringCount() > 0) {
+            <span class="font-semibold text-amber-800"> · {{ expiringCount() }} {{ expiringCount() === 1 ? 'expires' : 'expire' }} soon</span>
+          }
+          @if (codes.canShare()) {
+            <span>. Share a code with colleagues, or register someone yourself. Each registration uses one code.</span>
+          }
+        </p>
+        <button
+          type="button"
+          class="whitespace-nowrap font-semibold text-blue-700 hover:text-blue-800 focus-visible:underline focus-visible:outline-none"
+          [attr.aria-pressed]="onlyCodeEvents()"
+          data-testid="org-events-code-filter"
+          (click)="toggleOnlyCodeEvents()">
+          {{ onlyCodeEvents() ? 'Show all events' : 'Show events with codes' }}
+        </button>
+      </div>
+    } @else if (codes.loadFailed()) {
+      <div class="flex flex-wrap items-center gap-2 text-sm text-gray-600" role="alert" data-testid="org-events-code-error">
+        <span>{{ codes.listErrorMessage }}</span>
+        <button type="button" class="font-semibold text-blue-700 hover:underline" data-testid="org-events-code-retry" (click)="codes.reload()">Retry</button>
+      </div>
     }
 
     <!-- Events Card: tabs + search + table all in one -->
@@ -238,7 +261,14 @@
         @if (activeTab() === 'upcoming') {
           <section id="org-events-panel-upcoming" data-testid="org-events-panel-upcoming">
             <lfx-org-events-table
-              [eventsResponse]="upcomingEvents()"
+              [eventsResponse]="upcomingRows()"
+              [codeCells]="codeCells()"
+              [sharedCounts]="codes.eventSharedCounts()"
+              [shareEventIds]="shareEventIds()"
+              (shareClick)="codes.share($event)"
+              (sharedClick)="codes.showEventHistory($event)"
+              (codeMenuOpen)="codes.prepare($event)"
+              (codeAction)="codes.act($event.event, $event.action)"
               [loading]="upcomingEventsLoading()"
               [loadFailed]="upcomingLoadFailed()"
               [sortField]="upcomingSortField()"
@@ -259,7 +289,13 @@
         @if (activeTab() === 'past') {
           <section id="org-events-panel-past" data-testid="org-events-panel-past">
             <lfx-org-events-table
-              [eventsResponse]="pastEvents()"
+              [eventsResponse]="pastRows()"
+              [codeCells]="codeCells()"
+              [sharedCounts]="codes.eventSharedCounts()"
+              (shareClick)="codes.share($event)"
+              (sharedClick)="codes.showEventHistory($event)"
+              (codeMenuOpen)="codes.prepare($event)"
+              (codeAction)="codes.act($event.event, $event.action)"
               [loading]="pastEventsLoading()"
               [loadFailed]="pastLoadFailed()"
               [sortField]="pastSortField()"

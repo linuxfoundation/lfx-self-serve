@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
-import type { OrgEvent, OrgEventsResponse } from '@lfx-one/shared/interfaces';
+import type { OrgEvent, OrgEventCodeCell, OrgEventsResponse } from '@lfx-one/shared/interfaces';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { describe, expect, it } from 'vitest';
 
@@ -146,5 +146,71 @@ describe('OrgEventsTableComponent', () => {
     expect(speakers?.querySelector('button')).toBeNull();
     expect(attendees?.textContent).toContain('12');
     expect(speakers?.textContent).toContain('2 / 5');
+  });
+});
+
+describe('OrgEventsTableComponent company codes (#7832)', () => {
+  const PLAIN: OrgEvent = { ...EVENT, eventId: 'event-two', eventName: 'Japan Summit' };
+  const CELL: OrgEventCodeCell = { chip: { label: 'Free · 7 of 10 left', tone: 'success' }, sharedCount: 2, hasCode: true };
+
+  async function renderCodes(inputs: Record<string, unknown>, events: OrgEvent[] = [EVENT, PLAIN]) {
+    await TestBed.configureTestingModule({
+      imports: [OrgEventsTableComponent],
+      providers: [provideNoopAnimations(), { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(OrgEventsTableComponent);
+    fixture.componentRef.setInput('eventsResponse', { data: events, total: events.length, pageSize: 10, offset: 0 });
+    for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const find = (testId: string) => el.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    return { fixture, el, find };
+  }
+
+  it('has no "Your code" column without codes', async () => {
+    const { find } = await renderCodes({ codeCells: null });
+    expect(find('org-event-code-header')).toBeNull();
+    expect(find('org-event-code-event-one')).toBeNull();
+  });
+
+  it('shows the status chip and who it is shared with, and a dash for an event without a code', async () => {
+    const { find } = await renderCodes({ codeCells: new Map([['event-one', CELL]]) });
+    expect(find('org-event-code-header')?.textContent).toContain('Your code');
+    expect(find('org-event-code-chip-event-one')?.textContent).toContain('Free · 7 of 10 left');
+    expect(find('org-event-code-shared-event-one')?.textContent).toContain('Shared with 2 people');
+    expect(find('org-event-code-event-two')?.textContent?.trim()).toBe('—');
+    expect(find('org-event-code-menu-event-two')).toBeNull();
+  });
+
+  it('offers Share only on the rows it is told to, next to Register, and never on past rows', async () => {
+    const upcoming = await renderCodes({ shareEventIds: new Set(['event-two']) });
+    expect(upcoming.find('org-event-share-event-one')).toBeNull();
+    expect(upcoming.find('org-event-share-event-two')).not.toBeNull();
+
+    TestBed.resetTestingModule();
+    const past = await renderCodes({ shareEventIds: new Set(['event-two']), showAction: false });
+    expect(past.find('org-event-share-event-two')).toBeNull();
+  });
+
+  it('asks to share the event of the row', async () => {
+    const { fixture, find } = await renderCodes({ shareEventIds: new Set(['event-two']) });
+    const shared: string[] = [];
+    fixture.componentInstance.shareClick.subscribe((event) => shared.push(event.eventId));
+    find('org-event-share-event-two')!.click();
+    expect(shared).toEqual(['event-two']);
+  });
+
+  it('leaves the counts of a row drawn from a code unknown, not zero', async () => {
+    const { find } = await renderCodes({}, [{ ...EVENT, codeOnly: true, orgAttendeeCount: 0, isOrgSponsor: null }]);
+    expect(find('org-event-attendees-event-one')?.textContent?.trim()).toBe('—');
+    expect(find('org-event-speakers-event-one')?.textContent?.trim()).toBe('—');
+  });
+
+  it("never shows a goal on an external admin's rows, which carry none (#4432)", async () => {
+    const external = Object.fromEntries(Object.entries(EVENT).filter(([field]) => field !== 'eventRegistrationsGoal')) as unknown as OrgEvent;
+    const { find } = await renderCodes({ codeCells: new Map([['event-one', CELL]]) }, [external]);
+    expect(find('org-events-attendees-owner')?.textContent).not.toContain('Goal');
+    expect(find('org-event-attendees-event-one')?.textContent?.trim()).toBe('3');
   });
 });

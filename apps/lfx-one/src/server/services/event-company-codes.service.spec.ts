@@ -320,4 +320,20 @@ describe('EventCompanyCodesService', () => {
       expect(proxy.proxyRequest).not.toHaveBeenCalled();
     });
   });
+
+  it('adds uses to a code of the event and passes no code back', async () => {
+    proxy.proxyRequest.mockResolvedValue({ ...upstreamCode, capacity: 9, company_uid: '0014100000Te2QKAAZ', adds_uses: true });
+    const row = await service.addUses(req, query, 'c1', 'key-1234567890abcdef', 9);
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_EVENT_SERVICE',
+      '/events/evt%201/company-codes/c1/capacity',
+      'POST',
+      undefined,
+      { capacity: 9 },
+      { 'Idempotency-Key': 'key-1234567890abcdef' }
+    );
+    expect(row).toEqual(expect.objectContaining({ uid: 'c1', capacity: 9, companyUid: '0014100000Te2QKAAZ', addsUses: true }));
+    expect(JSON.stringify(row)).not.toContain('SECRET');
+  });
 });

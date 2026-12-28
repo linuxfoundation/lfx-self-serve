@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
@@ -10,6 +11,7 @@ import {
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
   ORG_ACCOUNT_ID_PATTERN,
+  UUID_REGEX,
 } from '@lfx-one/shared/constants';
 import type { EventCompanyCodeList, EventCompanyCodeRequest, EventWorkspaceQuery } from '@lfx-one/shared/interfaces';
 import { isLocalDateOnlyString } from '@lfx-one/shared/utils/date-time.utils';
@@ -28,7 +30,7 @@ import { logger } from '../services/logger.service';
  */
 export class EventCompanyCodesController {
   public constructor(
-    private readonly service: Pick<EventCompanyCodesService, 'list' | 'create'> = new EventCompanyCodesService(),
+    private readonly service: Pick<EventCompanyCodesService, 'list' | 'create' | 'addUses'> = new EventCompanyCodesService(),
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()
   ) {}
 
@@ -69,6 +71,30 @@ export class EventCompanyCodesController {
         value: input.value,
         capacity: input.capacity,
       });
+    } catch (error) {
+      this.fail(req, res, next, error, operation);
+    }
+  }
+
+  public async addUses(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'add_event_company_code_uses';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const query = this.query(req, operation);
+      const codeUid = String(req.params['codeUid'] ?? '');
+      if (!UUID_REGEX.test(codeUid)) {
+        throw ServiceValidationError.forField('codeUid', 'Invalid codeUid format', { operation });
+      }
+      const key = req.header('Idempotency-Key') ?? '';
+      if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
+        throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation });
+      }
+      const { capacity } = (req.body ?? {}) as { capacity?: unknown };
+      if (!isCompanyCodeCapacity(capacity)) {
+        throw ServiceValidationError.forField('capacity', 'A valid number of uses is required', { operation });
+      }
+      res.json(await this.service.addUses(req, query, codeUid, key, capacity));
+      logger.success(req, operation, startTime, { event_id: query.eventId, code_uid: codeUid, capacity });
     } catch (error) {
       this.fail(req, res, next, error, operation);
     }
@@ -128,8 +154,12 @@ export class EventCompanyCodesController {
     if (error.statusCode === 429 && error.retryAfter) {
       res.setHeader('Retry-After', error.retryAfter);
     }
-    res
-      .status(error.statusCode)
-      .json({ error: EVENT_COMPANY_CODE_ERROR_MESSAGES[error.statusCode] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE, ...(code ? { code } : {}) });
+    res.status(error.statusCode).json({
+      error:
+        (code ? EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES[code] : undefined) ??
+        EVENT_COMPANY_CODE_ERROR_MESSAGES[error.statusCode] ??
+        EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
+      ...(code ? { code } : {}),
+    });
   }
 }

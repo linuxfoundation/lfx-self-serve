@@ -31,5 +31,8 @@ const companyCodesGuards = [companyCodes.requireOffered.bind(companyCodes), scop
 
 router.get('/:foundationSlug/events/:eventId/company-codes', ...companyCodesGuards, (req, res, next) => companyCodes.list(req, res, next));
 router.post('/:foundationSlug/events/:eventId/company-codes', ...companyCodesGuards, (req, res, next) => companyCodes.create(req, res, next));
+router.post('/:foundationSlug/events/:eventId/company-codes/:codeUid/capacity', ...companyCodesGuards, (req, res, next) =>
+  companyCodes.addUses(req, res, next)
+);
 
 export default router;

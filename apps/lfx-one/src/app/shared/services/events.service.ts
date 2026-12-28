@@ -3,6 +3,7 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
+import { ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM } from '@lfx-one/shared/constants';
 import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
@@ -12,8 +13,10 @@ import {
   OrgCompanyCodeShareList,
   OrgCompanyCodeShareRequest,
   OrgCompanyCodeShareResult,
+  OrgEventShareSummary,
   EventCompanyCodeList,
   EventCompanyCodeRequest,
+  EventCompanyCodeStaffRow,
   EventWorkspace,
   OrgItem,
   OrgItemsResponse,
@@ -71,6 +74,21 @@ export class EventsService {
     return this.http.post<EventCompanyCodeIssued>(this.companyCodesUrl(foundationSlug, eventId), body, {
       headers: { 'Idempotency-Key': idempotencyKey },
     });
+  }
+
+  /** Raises a company code's total uses (#7832). */
+  public addCompanyCodeUses(
+    foundationSlug: string,
+    eventId: string,
+    codeUid: string,
+    capacity: number,
+    idempotencyKey: string
+  ): Observable<EventCompanyCodeStaffRow> {
+    return this.http.post<EventCompanyCodeStaffRow>(
+      `${this.companyCodesUrl(foundationSlug, eventId)}/${encodeURIComponent(codeUid)}/capacity`,
+      { capacity },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
   }
 
   /** Companies (`b2b_org`) matching a name, for the company code picker. Null when the search could not be made. */
@@ -266,6 +284,20 @@ export class EventsService {
     });
   }
 
+  /** People each event was shared with without a code (#7832). */
+  public getOrgEventShareSummary(orgUid: string): Observable<OrgEventShareSummary> {
+    return this.http.get<OrgEventShareSummary>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/shares`);
+  }
+
+  public getOrgEventShares(orgUid: string, eventId: string): Observable<OrgCompanyCodeShareList> {
+    return this.http.get<OrgCompanyCodeShareList>(this.orgEventSharesUrl(orgUid, eventId));
+  }
+
+  /** Emails an event's register link to company addresses. Reuse the key to recover a lost answer. */
+  public shareOrgEvent(orgUid: string, eventId: string, body: OrgCompanyCodeShareRequest, idempotencyKey: string): Observable<OrgCompanyCodeShareResult> {
+    return this.http.post<OrgCompanyCodeShareResult>(this.orgEventSharesUrl(orgUid, eventId), body, { headers: { 'Idempotency-Key': idempotencyKey } });
+  }
+
   /** Company codes shared with the signed-in person. Each carries its code: keep it out of logs and links. */
   public getMyCompanyCodes(): Observable<MyCompanyCodeList> {
     return this.http.get<MyCompanyCodeList>('/api/events/company-codes/mine');
@@ -273,7 +305,7 @@ export class EventsService {
 
   public getOrgEventsSummary(
     accountId: string,
-    params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company'> = {}
+    params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company' | 'codeEvents'> = {}
   ): Observable<OrgEventsSummary> {
     return this.http.get<OrgEventsSummary>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/summary`, { params: this.orgEventsFilterParams(params) });
   }
@@ -339,11 +371,17 @@ export class EventsService {
   }
 
   /** The Events filters (lfx-self-serve#4598) a request carries; a missing or empty one is left to the server's default. */
+  private orgEventSharesUrl(orgUid: string, eventId: string): string {
+    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/${encodeURIComponent(eventId)}/shares`;
+  }
+
   private orgEventsFilterParams(
-    params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company'>,
+    params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company' | 'codeEvents' | 'onlyCodeEvents'>,
     base: HttpParams = new HttpParams()
   ): HttpParams {
     let httpParams = base;
+    if (params.codeEvents?.length) httpParams = httpParams.set(ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, params.codeEvents.join(','));
+    if (params.onlyCodeEvents) httpParams = httpParams.set(ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM, 'true');
     if (params.participation) httpParams = httpParams.set('participation', params.participation);
     if (params.eventScope) httpParams = httpParams.set('eventScope', params.eventScope);
     if (params.foundation) httpParams = httpParams.set('foundation', params.foundation);

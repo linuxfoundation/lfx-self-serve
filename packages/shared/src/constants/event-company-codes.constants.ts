@@ -33,16 +33,27 @@ export const ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES: Record<number, string> = {
   409: 'This code can no longer be shared.',
   429: 'Too many tries. Wait a minute and try again.',
 };
+/** Sharing an event without a code (#7832), per upstream status. */
+export const ORG_EVENT_SHARE_ERROR_MESSAGES: Record<number, string> = {
+  400: 'Check the email addresses and the message.',
+  403: "You don't have permission to share this event.",
+  404: "Sharing isn't available for this event.",
+  409: 'This was already sent with different details. Close and try again.',
+  429: 'Too many tries. Wait a minute and try again.',
+};
+/** lfx-v2-event-service `GET /events/company-shares/{company_uid}` (#170). */
+export const EVENT_SERVICE_COMPANY_SHARES_PATH = '/events/company-shares';
+/** Why uses could not be added to a code, per the event service's error code (lfx-v2-event-service#170). */
+export const EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES: Record<string, string> = {
+  capacity_below_in_use: "That's fewer than the uses already taken or held.",
+  capacity_not_increased: 'Enter more uses than the code has now.',
+  code_expired: "This code has expired, so uses can't be added.",
+};
 export const ORG_COMPANY_CODE_SHARE_REFUSAL_MESSAGES = {
   not_company_domain: "isn't a company address",
   over_capacity: 'is more than the uses left',
   invalid: "isn't a valid email address",
 } as const;
-
-export const ORG_COMPANY_CODES_DESCRIPTION =
-  'Codes LF events have issued to your company. Share a code by email, copy its register link, or register colleagues yourself. Each registration uses one code.';
-/** Where a company asks for codes for another event. */
-export const COMPANY_CODES_CONTACT_URL = 'mailto:events@linuxfoundation.org';
 
 /** UI copy per status, from lfx-v2-event-service#145. */
 export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
@@ -71,8 +82,6 @@ export const EVENT_COMPANY_CODE_METHOD_OPTIONS: { label: string; value: EventCom
   { label: 'Amount', value: 'amount' },
 ];
 
-/** Company view copy (#7721). */
-export const ORG_COMPANY_CODES_EMPTY_MESSAGE = 'Your company has no event codes yet.';
 export const ORG_COMPANY_CODES_LIST_ERROR_MESSAGE = "We couldn't load your codes. Try again.";
 export const ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE = "This code isn't available to you.";
 export const ORG_COMPANY_CODE_COPY_FAILED_MESSAGE = "We couldn't copy it. Select the text below and copy it yourself.";
@@ -80,3 +89,20 @@ export const ORG_COMPANY_CODE_COPY_FAILED_MESSAGE = "We couldn't copy it. Select
 /** lfx-v2-event-service `GET /events?project_uid=` and `GET /events/{event_uid}/settings`. */
 export const EVENT_SERVICE_EVENTS_PATH = '/events';
 export const EVENT_SERVICE_EVENTS_OPERATION = 'event_service_events';
+
+/** A code with this many days or fewer left "expires soon" (#7832). */
+export const ORG_COMPANY_CODE_EXPIRES_SOON_DAYS = 14;
+
+export const ORG_EVENT_CODE_ACTION_LABELS = {
+  show: 'Show code',
+  'copy-code': 'Copy code',
+  'copy-link': 'Copy register link',
+  register: 'Register a colleague',
+  history: 'Shared with',
+} as const;
+
+export const ORG_EVENT_CODE_TONE_CLASSES = {
+  success: 'bg-emerald-100 text-emerald-800',
+  warn: 'bg-amber-100 text-amber-800',
+  neutral: 'bg-gray-100 text-gray-700',
+} as const;

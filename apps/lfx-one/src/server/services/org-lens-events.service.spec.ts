@@ -155,6 +155,7 @@ interface EventFixture {
   footprint?: { verified?: boolean };
   sponsor?: boolean;
   speakers?: { accepted?: number; submitted?: number };
+  location?: string;
 }
 
 function addEvent(fixture: EventFixture = {}): string {
@@ -171,7 +172,7 @@ function addEvent(fixture: EventFixture = {}): string {
     EVENT_END_DATE: date,
     EVENT_DATE: date,
     IS_PAST_EVENT: daysFromToday < 0 ? 1 : 0,
-    EVENT_LOCATION: 'Austin Convention Center',
+    EVENT_LOCATION: fixture.location ?? 'Austin Convention Center',
     EVENT_CITY: 'Austin',
     EVENT_COUNTRY: 'USA',
     EVENT_URL: 'https://events.example.test/summit',
@@ -714,6 +715,48 @@ describe('OrgLensEventsService staff-only goal', () => {
     expect(execute.mock.calls).toHaveLength(fetchesBefore);
     expect(external.data[0]).not.toHaveProperty('eventRegistrationsGoal');
     expect(JSON.stringify(external)).not.toContain('10000');
+  });
+});
+
+describe('OrgLensEventsService company codes (#7832)', () => {
+  it('maps the warehouse location placeholder to empty', async () => {
+    addEvent({ location: 'Venue & Location' });
+    expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions())).data[0].eventLocation).toBeNull();
+  });
+
+  it('shows an event the company holds a code for despite no activity', async () => {
+    addEvent({ eventId: 'quiet', footprint: { verified: false } });
+    expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions())).data).toEqual([]);
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ codeEventIds: ['quiet'] }));
+    expect(list.data.map((event) => event.eventId)).toEqual(['quiet']);
+    const summary = await service.getOrgEventsSummary(REQ, ACCOUNT, {
+      participation: 'registered',
+      scope: 'activity',
+      foundation: '',
+      range: '730d',
+      codeEventIds: ['quiet'],
+    });
+    expect(summary.upcomingEvents).toBe(1);
+  });
+
+  it('narrows to the events with codes, and to nothing without any', async () => {
+    addEvent({ eventId: 'coded' });
+    addEvent({ eventId: 'plain' });
+    const coded = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ codeEventIds: ['coded'], onlyCodeEvents: true }));
+    expect(coded.data.map((event) => event.eventId)).toEqual(['coded']);
+    expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions({ onlyCodeEvents: true }))).data).toEqual([]);
+  });
+
+  it("never reaches another company's event through a code event ID", async () => {
+    addEvent({ eventId: 'theirs', account: OTHER_ACCOUNT });
+    expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions({ codeEventIds: ['theirs'] }))).data).toEqual([]);
+  });
+
+  it("gives the page slug of the company's own event, and null for any other", async () => {
+    addEvent();
+    addEvent({ eventId: 'theirs', account: OTHER_ACCOUNT });
+    await expect(service.getRegisterSlug(REQ, ACCOUNT, 'event-one')).resolves.toEqual({ slug: 'summit' });
+    await expect(service.getRegisterSlug(REQ, ACCOUNT, 'theirs')).resolves.toBeNull();
   });
 });
 

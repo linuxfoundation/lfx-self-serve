@@ -108,3 +108,14 @@ export const ORG_EVENT_ATTENDANCE_METRIC_COLUMNS: readonly OrgEventAttendanceMet
 export const ORG_EVENTS_FOUNDATION_ID_MAX_LENGTH = 128;
 
 export const ORG_EVENTS_COMPANY_QUERY_PARAM = 'company';
+
+/** What the warehouse holds as the location of an event that has none (#7832). */
+export const ORG_EVENTS_LOCATION_PLACEHOLDER = 'Venue & Location';
+
+/** Comma-separated IDs of the events the company holds a code for: shown whatever the "Show" filter says (#7832). */
+export const ORG_EVENTS_CODE_EVENTS_QUERY_PARAM = 'codeEvents';
+
+/** `true` narrows the list to {@link ORG_EVENTS_CODE_EVENTS_QUERY_PARAM}. */
+export const ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM = 'onlyCodeEvents';
+
+export const ORG_EVENTS_MAX_CODE_EVENTS = 200;

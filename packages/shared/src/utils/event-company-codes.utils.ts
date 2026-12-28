@@ -5,9 +5,10 @@ import { EVENT_REGISTER_EMAIL_MAX_LENGTH, EVENT_REGISTER_EMAIL_PATTERN } from '.
 import {
   EVENT_COMPANY_CODE_MAX_AMOUNT,
   EVENT_COMPANY_CODE_MAX_CAPACITY,
+  ORG_COMPANY_CODE_EXPIRES_SOON_DAYS,
   ORG_COMPANY_CODE_SHARE_MAX_LOCAL_BYTES,
 } from '../constants/event-company-codes.constants';
-import type { CompanyCodeShareChip, EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+import type { CompanyCodeShareChip, EventCompanyCodeMethod, OrgCompanyCodeRow, OrgEventCodeTone } from '../interfaces/event-company-codes.interface';
 import { formatAnnouncementDateLabel } from './date-time.utils';
 
 /** The event service's value rule: a percentage in (0, 100], or an amount in (0, max] with at most two decimals. */
@@ -64,4 +65,39 @@ export function toShareChip(email: string, domains: string[]): CompanyCodeShareC
 export function companyCodeEventWhen(startDate?: string, endDate?: string, location?: string): string {
   const days = [...new Set([startDate, endDate].filter((day): day is string => !!day))].map(formatAnnouncementDateLabel);
   return [days.join(' – '), location].filter(Boolean).join(' · ');
+}
+
+/** Whole days from `today` to `day`, both `YYYY-MM-DD`; negative once it is past. */
+export function companyCodeDaysLeft(day: string, today: string): number {
+  return Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000);
+}
+
+/** Whether the code's event is over, by its last day; by the code's expiry when the event has no dates. */
+export function isPastCompanyCodeEvent(row: Pick<OrgCompanyCodeRow, 'startDate' | 'endDate' | 'expiresOn'>, today: string): boolean {
+  return (row.endDate ?? row.startDate ?? row.expiresOn) < today;
+}
+
+export function isCompanyCodeExpiringSoon(row: Pick<OrgCompanyCodeRow, 'active' | 'expiresOn'>, usesLeft: number, today: string): boolean {
+  const days = companyCodeDaysLeft(row.expiresOn, today);
+  return row.active && usesLeft > 0 && days >= 0 && days <= ORG_COMPANY_CODE_EXPIRES_SOON_DAYS;
+}
+
+/** The status chip of a code in the events table (#7832). `usesLeft` already leaves out the uses held. */
+export function orgEventCodeChip(
+  row: Pick<OrgCompanyCodeRow, 'method' | 'value' | 'currency' | 'active' | 'expiresOn' | 'capacity' | 'used'>,
+  usesLeft: number,
+  sharedCount: number,
+  today: string
+): { label: string; tone: OrgEventCodeTone } {
+  const discount = row.method === 'percent' && row.value >= 100 ? 'Free' : companyCodeDiscountLabel(row.method, row.value, row.currency);
+  const chip = (status: string, tone: OrgEventCodeTone) => ({ label: `${discount} · ${status}`, tone });
+  if (!row.active) return chip('no longer active', 'neutral');
+  if (usesLeft === 0) return chip('used up', 'neutral');
+  if (isCompanyCodeExpiringSoon(row, usesLeft, today)) {
+    const days = companyCodeDaysLeft(row.expiresOn, today);
+    if (days === 0) return chip('expires today', 'warn');
+    return chip(days === 1 ? 'expires in 1 day' : `expires in ${days} days`, 'warn');
+  }
+  if (sharedCount === 0 && row.used === 0) return chip('not shared yet', 'neutral');
+  return chip(`${usesLeft} of ${row.capacity} left`, 'success');
 }

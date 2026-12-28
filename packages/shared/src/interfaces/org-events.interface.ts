@@ -23,6 +23,8 @@ export interface OrgEventsTabConfig {
 
 /** A single event in the org events list. */
 export interface OrgEvent {
+  /** A row drawn from a company code for an event the list does not hold (#7832): its counts are unknown. */
+  codeOnly?: boolean;
   readonly eventId: string;
   readonly eventName: string;
   readonly foundation: string | null;
@@ -66,6 +68,9 @@ export interface OrgEventRowVm extends OrgEvent {
 
 /** Frontend query params for GET /api/orgs/:accountId/lens/events. */
 export interface GetOrgEventsParams {
+  /** Events the company holds a code for (#7832). */
+  codeEvents?: string[];
+  onlyCodeEvents?: boolean;
   readonly isPast?: boolean;
   readonly searchQuery?: string;
   readonly status?: string | null;
@@ -103,6 +108,9 @@ export interface OrgEventsSummary {
 
 /** Backend options for OrgLensEventsService.getOrgEvents. */
 export interface GetOrgEventsOptions {
+  /** Events the company holds a code for: listed whatever the scope (#7832). */
+  codeEventIds?: string[];
+  onlyCodeEvents?: boolean;
   readonly isPast: boolean;
   readonly searchQuery?: string;
   readonly status?: string | null;

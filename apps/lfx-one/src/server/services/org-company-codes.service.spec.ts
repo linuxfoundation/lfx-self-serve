@@ -109,3 +109,54 @@ describe('OrgCompanyCodesService domains and shares', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgCompanyCodesService event shares (#7832)', () => {
+  const proxyRequest = vi.fn();
+  const codes = new OrgCompanyCodesService({ proxyRequest }, events);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('gives each code row its event UID', async () => {
+    documents.mockResolvedValue([document('c1', 'acme-summit', 'Acme Summit 2027')]);
+    events.details.mockResolvedValue(undefined);
+    await expect(codes.list({} as never, 'org-1')).resolves.toEqual([expect.objectContaining({ eventUid: 'Uid1' })]);
+  });
+
+  it('maps the share counts per event', async () => {
+    proxyRequest.mockResolvedValue({ events: [{ event_uid: 'Uid1', shared_count: 3 }] });
+    await expect(codes.eventShareSummary({} as never, 'org-1')).resolves.toEqual({ sharingAvailable: true, events: [{ eventUid: 'Uid1', sharedCount: 3 }] });
+    expect(proxyRequest.mock.calls[0][2]).toBe('/events/company-shares/org-1');
+  });
+
+  it.each([404, 501])('says sharing without a code is unavailable on a %i', async (statusCode) => {
+    proxyRequest.mockRejectedValue(Object.assign(new Error('upstream'), { statusCode }));
+    await expect(codes.eventShareSummary({} as never, 'org-1')).resolves.toEqual({ sharingAvailable: false, events: [] });
+  });
+
+  it('throws on an outage, so it is not read as unreleased', async () => {
+    proxyRequest.mockRejectedValue(Object.assign(new Error('upstream'), { statusCode: 503 }));
+    await expect(codes.eventShareSummary({} as never, 'org-1')).rejects.toThrow('upstream');
+  });
+
+  it('reads the history of an event share', async () => {
+    proxyRequest.mockResolvedValue({ shares: [{ email: 'dana@acme.example', sent_at: '2026-12-20T10:00:00Z', sent_by_name: 'Sam', status: 'sent' }] });
+    await expect(codes.eventShares({} as never, 'org-1', 'Uid1')).resolves.toEqual({
+      shares: [{ email: 'dana@acme.example', sentAt: '2026-12-20T10:00:00Z', sentByName: 'Sam', status: 'sent' }],
+    });
+    expect(proxyRequest.mock.calls[0][2]).toBe('/events/Uid1/companies/org-1/shares');
+  });
+
+  it("shares an event with the server's own slug and the caller's key", async () => {
+    proxyRequest.mockResolvedValue({ sent: ['dana@acme.example'], refused: [] });
+    await codes.shareEvent({} as never, 'org-1', 'Uid1', 'key-1', { emails: ['dana@acme.example'] }, 'acme-summit');
+    const [, , path, method, , body, headers] = proxyRequest.mock.calls[0];
+    expect([path, method, body, headers]).toEqual([
+      '/events/Uid1/companies/org-1/shares',
+      'POST',
+      { emails: ['dana@acme.example'], event_slug: 'acme-summit' },
+      { 'Idempotency-Key': 'key-1' },
+    ]);
+  });
+});

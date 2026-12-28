@@ -277,7 +277,9 @@ function buildOrgsRouter(): Router {
   );
 
   // Company event codes (#7721): the `event-company-codes` flag answers 404 ahead of every access check below.
-  router.use('/:orgUid/lens/events/company-codes', (req, res, next) => orgCompanyCodesController.requireOffered(req, res, next));
+  router.use(['/:orgUid/lens/events/company-codes', '/:orgUid/lens/events/shares', '/:orgUid/lens/events/:eventId/shares'], (req, res, next) =>
+    orgCompanyCodesController.requireOffered(req, res, next)
+  );
 
   // Org-membership read gate for the whole lens family. Previously only the meetings, ROI and
   // groups handlers called `assertOrgLensRead`; every other route let the caller-supplied `:orgUid`
@@ -316,6 +318,12 @@ function buildOrgsRouter(): Router {
   );
   router.post('/:orgUid/lens/events/company-codes/:codeUid/shares', ...companyCodesAdmins, companyCodeShareRateLimiter, (req, res, next) =>
     orgCompanyCodesController.share(req, res, next)
+  );
+  // Sharing an event without a code (#7832): the same readers and sharers as a code.
+  router.get('/:orgUid/lens/events/shares', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.eventShareSummary(req, res, next));
+  router.get('/:orgUid/lens/events/:eventId/shares', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.eventShares(req, res, next));
+  router.post('/:orgUid/lens/events/:eventId/shares', ...companyCodesAdmins, companyCodeShareRateLimiter, (req, res, next) =>
+    orgCompanyCodesController.shareEvent(req, res, next)
   );
   router.get('/:accountId/lens/events/summary', (req, res, next) => orgLensEventsController.getOrgEventsSummary(req, res, next));
   router.get('/:accountId/lens/events/foundations', (req, res, next) => orgLensEventsController.getOrgEventFoundations(req, res, next));

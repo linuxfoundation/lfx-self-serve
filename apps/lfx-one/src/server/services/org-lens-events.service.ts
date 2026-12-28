@@ -30,6 +30,7 @@ import type {
   SnowflakeQueryOptions,
 } from '@lfx-one/shared/interfaces';
 import {
+  cleanEventLocation,
   effectiveOrgEventsParticipation,
   extractEventSlugFromUrl,
   formatDateToUTC,
@@ -82,6 +83,7 @@ export class OrgLensEventsService {
   /** GET /api/orgs/:accountId/lens/events — paginated list of events for the org. */
   public async getOrgEvents(req: Request, accountId: string, options: GetOrgEventsOptions): Promise<OrgEventsResponse> {
     const { isPast, searchQuery, status, pageSize, offset, sortField, sortOrder, participation, eventScope, foundation, range } = options;
+    const { codeEventIds = [], onlyCodeEvents = false } = options;
     const sortColumn = VALID_SORT_COLUMNS.has(sortField) ? sortField : 'EVENT_START_DATE';
 
     logger.debug(req, 'get_org_lens_events', 'Building org events query', {
@@ -124,12 +126,14 @@ export class OrgLensEventsService {
         countColumn,
         footprintColumn,
         registeredColumn,
+        codeEventIds,
+        onlyCodeEvents,
       });
 
       rows = await withOrgCache(
         accountId,
         this.cacheKey(
-          `events:v6:${paramSignature([isPast, status ?? null, searchQuery ?? null, pageSize, offset, sortColumn, sortOrder, servedParticipation, eventScope, foundation, isPast ? range : null])}`
+          `events:v7:${paramSignature([isPast, status ?? null, searchQuery ?? null, pageSize, offset, sortColumn, sortOrder, servedParticipation, eventScope, foundation, isPast ? range : null, codeEventIds.join(','), onlyCodeEvents])}`
         ),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
         async () => (await this.snowflakeService.execute<OrgEventRow>(sql, binds, this.queryOptions(['ORG_EVENTS']))).rows,
@@ -160,7 +164,8 @@ export class OrgLensEventsService {
 
     let row: OrgEventsSummaryRow | undefined;
     try {
-      const footprintFilter = filters.scope === 'activity' ? `AND oe.${orgEventsFootprintColumn()} = TRUE` : '';
+      const codeEventIds = filters.codeEventIds ?? [];
+      const scopeFilter = activityFilter(filters.scope, orgEventsFootprintColumn(), codeEventIds);
       const foundationFilter = filters.foundation ? 'AND oe.FOUNDATION_ID = ?' : '';
       const sql = `
         SELECT
@@ -168,14 +173,14 @@ export class OrgLensEventsService {
           COUNT(CASE WHEN oe.IS_PAST_EVENT = FALSE THEN 1 END) AS UPCOMING_EVENTS
         FROM ${this.table('ORG_EVENTS')} oe
         WHERE oe.${this.keyColumn()} = ?
-          ${footprintFilter}
+          ${scopeFilter.sql}
           ${foundationFilter}
       `;
-      const binds = filters.foundation ? [accountId, filters.foundation] : [accountId];
+      const binds = [accountId, ...scopeFilter.binds, ...(filters.foundation ? [filters.foundation] : [])];
 
       const rows = await withOrgCache(
         accountId,
-        this.cacheKey(`events-summary:v3:${paramSignature([filters.scope, filters.foundation, filters.range])}`),
+        this.cacheKey(`events-summary:v4:${paramSignature([filters.scope, filters.foundation, filters.range, codeEventIds.join(',')])}`),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
         async () => (await this.snowflakeService.execute<OrgEventsSummaryRow>(sql, binds, this.queryOptions(['ORG_EVENTS']))).rows,
         isObjectRowArray
@@ -357,6 +362,22 @@ export class OrgLensEventsService {
     logger.debug(req, 'get_event_speakers', 'Fetched event speakers', { accepted: acceptedCount, submitted: submittedCount, event_id: eventId });
 
     return { eventId, eventName, acceptedCount, submittedCount, data };
+  }
+
+  /** The page slug of one of the company's own events, for its register link; null when the event is not the company's (#7832). */
+  public async getRegisterSlug(req: Request, accountId: string, eventId: string): Promise<{ slug?: string } | null> {
+    const sql = `
+      SELECT oe.EVENT_URL
+      FROM ${this.table('ORG_EVENTS')} oe
+      WHERE oe.${this.keyColumn()} = ?
+        AND oe.EVENT_ID = ?
+      LIMIT 1
+    `;
+    logger.debug(req, 'get_register_slug', 'Reading the event page', { account_id: accountId, event_id: eventId });
+    const { rows } = await this.snowflakeService.execute<{ EVENT_URL: string | null }>(sql, [accountId, eventId], this.queryOptions(['ORG_EVENTS']));
+    if (rows.length === 0) return null;
+    const slug = extractEventSlugFromUrl(rows[0].EVENT_URL);
+    return slug ? { slug } : {};
   }
 
   public familyScope(rollUp: OrgLensRollUpScope, company?: string): OrgEventsFamilyScope {
@@ -615,6 +636,8 @@ export class OrgLensEventsService {
     countColumn: string;
     footprintColumn: string;
     registeredColumn: string;
+    codeEventIds: string[];
+    onlyCodeEvents: boolean;
   }): { sql: string; binds: string[] } {
     const {
       accountId,
@@ -631,6 +654,8 @@ export class OrgLensEventsService {
       countColumn,
       footprintColumn,
       registeredColumn,
+      codeEventIds,
+      onlyCodeEvents,
     } = params;
 
     let statusFilter = '';
@@ -646,7 +671,11 @@ export class OrgLensEventsService {
 
     // Range applies to the Past tab only; Upcoming events are never windowed.
     const tenseFilter = isPast ? `AND oe.IS_PAST_EVENT = TRUE ${orgEventsRangeWindow('oe.EVENT_DATE', range)}` : 'AND oe.IS_PAST_EVENT = FALSE';
-    const scopeFilter = eventScope === 'activity' ? `AND oe.${footprintColumn} = TRUE` : '';
+    const scopeFilter = activityFilter(eventScope, footprintColumn, codeEventIds);
+    let codeFilter = '';
+    if (onlyCodeEvents) {
+      codeFilter = codeEventIds.length > 0 ? `AND oe.EVENT_ID IN (${placeholders(codeEventIds)})` : 'AND FALSE';
+    }
     const foundationFilter = foundation ? 'AND oe.FOUNDATION_ID = ?' : '';
     const searchFilter = searchQuery ? 'AND oe.EVENT_NAME ILIKE ?' : '';
 
@@ -671,18 +700,20 @@ export class OrgLensEventsService {
       FROM ${this.table('ORG_EVENTS')} oe
       WHERE oe.${this.keyColumn()} = ?
         ${tenseFilter}
-        ${scopeFilter}
+        ${scopeFilter.sql}
         ${foundationFilter}
         ${searchFilter}
         ${statusFilter}
+        ${codeFilter}
       ORDER BY oe.${sortColumn} ${sortOrder}, oe.EVENT_ID ASC
       LIMIT ${pageSize} OFFSET ${offset}
     `;
 
     // Positional binds, in statement order.
-    const binds: string[] = [accountId];
+    const binds: string[] = [accountId, ...scopeFilter.binds];
     if (foundation) binds.push(foundation);
     if (searchQuery) binds.push(`%${searchQuery}%`);
+    if (onlyCodeEvents) binds.push(...codeEventIds);
     return { sql, binds };
   }
 
@@ -799,7 +830,7 @@ export class OrgLensEventsService {
       foundation: row.FOUNDATION_NAME ?? null,
       eventStartDate: formatDateToUTC(row.EVENT_START_DATE),
       eventEndDate: row.EVENT_END_DATE ? formatDateToUTC(row.EVENT_END_DATE) : null,
-      eventLocation: row.EVENT_LOCATION ?? null,
+      eventLocation: cleanEventLocation(row.EVENT_LOCATION),
       eventCity: row.EVENT_CITY ?? null,
       eventCountry: row.EVENT_COUNTRY ?? null,
       // normalizeToUrl prepends https:// to scheme-less DB URLs and drops unsafe ones so the template href stays absolute.
@@ -814,6 +845,13 @@ export class OrgLensEventsService {
       isOrgSponsor: this.source === 'cdp' ? null : !!row.IS_ORG_SPONSOR,
     };
   }
+}
+
+/** The "Show" filter: the company's own activity, which an event it holds a code for counts as (#7832). */
+function activityFilter(scope: OrgEventsFilters['scope'], footprintColumn: string, codeEventIds: string[]): { sql: string; binds: string[] } {
+  if (scope !== 'activity') return { sql: '', binds: [] };
+  if (codeEventIds.length === 0) return { sql: `AND oe.${footprintColumn} = TRUE`, binds: [] };
+  return { sql: `AND (oe.${footprintColumn} = TRUE OR oe.EVENT_ID IN (${placeholders(codeEventIds)}))`, binds: codeEventIds };
 }
 
 /** Deterministic, key-safe sub-resource suffix for the result-changing query params (base64url → only `[A-Za-z0-9_-]`). */

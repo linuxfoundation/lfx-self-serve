@@ -26,6 +26,8 @@ export interface OrgEventsScopeOption {
 
 /** The filters every Org Lens Events surface reads: Overview (pinned to the defaults), People → Event Attendees and the Events page. */
 export interface OrgEventsFilters {
+  /** Events the company holds a code for: listed whatever the scope (#7832). */
+  codeEventIds?: string[];
   participation: OrgEventsParticipation;
   /** Events page only; ignored elsewhere. */
   scope: OrgEventsScope;

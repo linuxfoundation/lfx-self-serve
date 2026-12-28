@@ -248,6 +248,7 @@ describe('company event codes routes (#7721)', () => {
     expect(JSON.parse(text).codes.map((row: { uid: string }) => row.uid)).toEqual([CODE_UID, OTHER_UID]);
     expect(JSON.parse(text).codes[0]).toEqual({
       uid: CODE_UID,
+      eventUid: 'event-uid-one',
       eventName: 'Example Summit 2027',
       eventSlug: 'example-summit-2027',
       method: 'percent',

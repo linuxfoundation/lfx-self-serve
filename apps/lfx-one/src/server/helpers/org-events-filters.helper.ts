@@ -5,7 +5,11 @@ import {
   DEFAULT_EVENTS_PAGE_SIZE,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_EVENTS_SCOPE,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
   MAX_EVENTS_PAGE_SIZE,
+  ORG_EVENTS_CODE_EVENTS_QUERY_PARAM,
+  ORG_EVENTS_MAX_CODE_EVENTS,
+  ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM,
   ORG_EVENTS_COUNTED_COLUMN_SUFFIX,
   ORG_EVENTS_FOUNDATION_ID_MAX_LENGTH,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
@@ -43,7 +47,9 @@ import { getStringQueryParam, parseOffsetPagination } from './validation.helper'
  * A missing param is its default, an unknown value is a 400 before any SQL is built.
  */
 export function parseOrgEventsFilters(req: Request, operation: string): OrgEventsFilters {
+  const codeEventIds = parseCodeEventIds(req, operation);
   return {
+    ...(codeEventIds.length > 0 ? { codeEventIds } : {}),
     participation: parseEnumParam(
       req,
       ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
@@ -75,6 +81,8 @@ export function parseOrgEventsListOptions(req: Request, operation: string): GetO
     eventScope: filters.scope,
     foundation: filters.foundation,
     range: filters.range,
+    ...(filters.codeEventIds ? { codeEventIds: filters.codeEventIds } : {}),
+    ...(req.query[ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM] === 'true' ? { onlyCodeEvents: true } : {}),
   };
 }
 
@@ -155,6 +163,19 @@ function parseFoundation(req: Request, operation: string): string {
     throw ServiceValidationError.forField(ORG_EVENTS_FOUNDATION_QUERY_PARAM, 'Invalid foundation value', { operation });
   }
   return raw;
+}
+
+/** The events the company holds codes for. Only ever bound, and only matched within the company's own rows. */
+function parseCodeEventIds(req: Request, operation: string): string[] {
+  const raw = getStringQueryParam(req, ORG_EVENTS_CODE_EVENTS_QUERY_PARAM);
+  if (!raw) {
+    return [];
+  }
+  const ids = [...new Set(raw.split(',').filter(Boolean))].sort();
+  if (ids.length > ORG_EVENTS_MAX_CODE_EVENTS || !ids.every((id) => EVENT_WORKSPACE_EVENT_ID_PATTERN.test(id))) {
+    throw ServiceValidationError.forField(ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, 'Invalid event IDs', { operation });
+  }
+  return ids;
 }
 
 /** Missing → the default; the legacy `12mo` → `365d`; any other unknown value → 400. */
