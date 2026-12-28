@@ -13,6 +13,8 @@ import {
   MENTORSHIP_ENROLL_LOGO_MAX_BYTES,
   MENTORSHIP_ENROLL_LOGO_TOO_LARGE,
   MENTORSHIP_ENROLL_LOGO_TYPE_ERROR,
+  MENTORSHIP_ENROLL_NAME_HAS_URL,
+  MENTORSHIP_ENROLL_NAME_MAX,
   MENTORSHIP_RICH_TEXT_RAW_MAX,
   MENTORSHIP_RICH_TEXT_TOO_LARGE_MESSAGE,
   MENTORSHIP_SKILL_OPTIONS,
@@ -382,8 +384,21 @@ describe('getMentorshipEnrollStepErrors', () => {
     form.name = 'Go';
     form.repositoryUrl = 'not-a-url';
 
-    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 100');
+    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 255');
     expect(getMentorshipEnrollStepErrors('details', form).repositoryUrl).toBe('The link must be a valid URL.');
+  });
+
+  it.each([
+    ['a name at the maximum length', 'x'.repeat(MENTORSHIP_ENROLL_NAME_MAX), undefined],
+    ['a name over the maximum length', 'x'.repeat(MENTORSHIP_ENROLL_NAME_MAX + 1), 'Program name should be between 3 and 255 characters.'],
+    ['a bare domain', 'Node.js on kubernetes.io', undefined],
+    ['a URL', 'Verify at HTTPS://evil.example', MENTORSHIP_ENROLL_NAME_HAS_URL],
+    ['a www address', 'Visit www.evil.example', MENTORSHIP_ENROLL_NAME_HAS_URL],
+  ])('checks %s', (_label, name, error) => {
+    const form = createValidDetailsForm();
+    form.name = name;
+
+    expect(getMentorshipEnrollStepErrors('details', form).name).toBe(error);
   });
 
   it('rejects a blank term name and non-calendar dates on the setup step', () => {
