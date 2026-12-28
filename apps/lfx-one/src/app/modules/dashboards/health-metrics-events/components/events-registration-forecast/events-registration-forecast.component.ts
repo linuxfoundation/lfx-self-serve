@@ -12,6 +12,7 @@ import {
   HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT,
   HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS,
   HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED,
+  HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP,
   HEALTH_METRICS_EVENTS_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
 import {
@@ -34,6 +35,7 @@ import { HealthMetricsThComponent } from '../../../components/health-metrics-th/
 import { HealthMetricsCellComponent } from '../../../components/health-metrics-cell/health-metrics-cell.component';
 import { HealthMetricsEventTrendComponent } from '../../../components/health-metrics-event-trend/health-metrics-event-trend.component';
 import { HealthMetricsFootnoteComponent } from '../../../components/health-metrics-footnote/health-metrics-footnote.component';
+import { HealthMetricsInfoTipComponent } from '../../../components/health-metrics-info-tip/health-metrics-info-tip.component';
 import { HealthMetricsMetricsRowComponent } from '../../../components/health-metrics-metrics-row/health-metrics-metrics-row.component';
 import { HealthMetricsProgressCellComponent } from '../../../components/health-metrics-progress-cell/health-metrics-progress-cell.component';
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
@@ -64,6 +66,7 @@ import type {
     HealthMetricsCellComponent,
     HealthMetricsEventTrendComponent,
     HealthMetricsFootnoteComponent,
+    HealthMetricsInfoTipComponent,
     HealthMetricsMetricsRowComponent,
     HealthMetricsProgressCellComponent,
     HealthMetricsThComponent,
@@ -104,6 +107,7 @@ export class EventsRegistrationForecastComponent {
   /** The event a deep link named, which stands until the reader picks another. */
   private readonly linkedEventId = this.route.snapshot.queryParamMap.get(HEALTH_METRICS_EVENTS_QUERY_PARAMS.forecastEvent);
 
+  protected readonly upcomingTip = HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP;
   protected readonly loading = signal<boolean>(true);
   protected readonly loadFailed = signal<boolean>(false);
   protected readonly curveLoading = signal<boolean>(true);

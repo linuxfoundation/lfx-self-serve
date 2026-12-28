@@ -558,7 +558,9 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       upcomingPct: expect.closeTo(9.1, 1),
     });
     expect(view.listTitle).toBe('Upcoming events');
-    expect(view.listInfo).toContain('start date in the future');
+    expect(view.listInfo).toBe(
+      'Events that haven’t ended yet and are open for registrations.\n\nNext year’s events are listed but don’t count toward this year’s totals.\n\n(Source: Salesforce)'
+    );
     expect(view.rows.map((row) => [row.eventId, row.isPast])).toEqual([
       ['e1', false],
       ['e2', false],

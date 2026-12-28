@@ -189,6 +189,10 @@ export const HEALTH_METRICS_EVENTS_FORECAST_PACES = {
   none: { fillClass: 'bg-gray-400', label: 'No forecast' },
 } as const;
 
+/** The tooltip on the forecast card's upcoming list title; the "when included" is the Events tab's next-year toggle. */
+export const HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP =
+  'Events that haven’t ended yet and are open for registrations, this year and, when included, next year.\n\n(Source: Salesforce)';
+
 /** The upcoming list's legend order; No forecast shows only when a listed event has a goal but no forecast yet. */
 export const HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER = ['onTrack', 'atRisk', 'action', 'none'] as const;
 
