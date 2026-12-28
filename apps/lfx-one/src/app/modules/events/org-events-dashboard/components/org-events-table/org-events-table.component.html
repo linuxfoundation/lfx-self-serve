@@ -57,6 +57,9 @@
         <span class="block text-gray-400 font-normal">Accepted / Submitted</span>
       </th>
       <th scope="col" class="text-xs text-gray-500 font-medium">Event Sponsor</th>
+      @if (codeCells()) {
+        <th scope="col" class="text-xs text-gray-500 font-medium" data-testid="org-event-code-header">Your code</th>
+      }
       @if (showAction()) {
         <th scope="col" class="text-xs text-gray-500 font-medium">Action</th>
       }
@@ -121,7 +124,9 @@
       <!-- Event Attendees: this org's registrants. The event-wide goal rides alongside only for LF
            staff — for an external admin the field is absent from the payload entirely (#4432). -->
       <td [attr.data-testid]="'org-event-attendees-' + event.rowKey" [attr.title]="attendeesCaption()">
-        @if (event.orgAttendeeCount > 0 && !employeeView()) {
+        @if (event.codeOnly) {
+          <span class="text-xs text-gray-400">&mdash;</span>
+        } @else if (event.orgAttendeeCount > 0 && !employeeView()) {
           <button
             type="button"
             class="text-sm text-gray-900 whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
@@ -143,7 +148,9 @@
 
       <!-- Event Speakers: Accepted / Submitted -->
       <td [attr.data-testid]="'org-event-speakers-' + event.rowKey" [attr.title]="event.orgSpeakerSubmittedCount === null ? notMeasuredTooltip : null">
-        @if ((event.orgSpeakerAcceptedCount > 0 || (event.orgSpeakerSubmittedCount ?? 0) > 0) && !employeeView()) {
+        @if (event.codeOnly) {
+          <span class="text-xs text-gray-400">&mdash;</span>
+        } @else if ((event.orgSpeakerAcceptedCount > 0 || (event.orgSpeakerSubmittedCount ?? 0) > 0) && !employeeView()) {
           <button
             type="button"
             class="text-sm text-gray-900 whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
@@ -168,28 +175,118 @@
         }
       </td>
 
-      <!-- Action -->
-      @if (showAction()) {
-        <td [attr.data-testid]="'org-event-action-' + event.rowKey">
-          @if (registerTargets().get(event.rowKey); as target) {
-            <a
-              [href]="target.href"
-              [attr.target]="target.internal ? null : '_blank'"
-              [attr.rel]="target.internal ? null : 'noopener noreferrer'"
-              class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
-              Register
-            </a>
-          } @else if (event.eventUrl) {
-            <a
-              [href]="event.eventUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
-              View
-            </a>
+      <!-- Your code (#7832). data-dd-privacy keeps a shown code out of session replay. -->
+      @if (codeCells(); as cells) {
+        <td [attr.data-testid]="'org-event-code-' + event.rowKey">
+          @if (cells.get(event.eventId); as cell) {
+            <!-- relative keeps the screen-reader status inside the table's scroll area. -->
+            <div class="relative flex flex-col gap-1">
+              <div class="flex items-center gap-2">
+                @if (cell.chip; as chip) {
+                  <span
+                    class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium"
+                    [class]="codeToneClasses[chip.tone]"
+                    [attr.data-testid]="'org-event-code-chip-' + event.rowKey">
+                    {{ chip.label }}
+                  </span>
+                }
+                @if (cell.actions?.length) {
+                  <button
+                    type="button"
+                    class="h-7 w-7 rounded-full text-gray-500 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    aria-haspopup="menu"
+                    [attr.aria-label]="'Code actions for ' + event.eventName"
+                    [attr.data-testid]="'org-event-code-menu-' + event.rowKey"
+                    (click)="openCodeMenu(codeMenu, $event, event)">
+                    <i class="fa-light fa-ellipsis" aria-hidden="true"></i>
+                  </button>
+                }
+              </div>
+              @if (cell.sharedCount > 0) {
+                <span class="whitespace-nowrap text-xs text-gray-500" [attr.data-testid]="'org-event-code-shared-' + event.rowKey">
+                  Shared with {{ cell.sharedCount }} {{ cell.sharedCount === 1 ? 'person' : 'people' }}
+                </span>
+              }
+              @if (cell.revealed) {
+                <span
+                  class="break-all rounded-lg bg-gray-100 px-2 py-1 font-mono text-sm text-gray-900"
+                  data-dd-privacy="hidden"
+                  data-dd-action-name="Company code value"
+                  [attr.data-testid]="'org-event-code-value-' + event.rowKey">
+                  {{ cell.revealed }}
+                </span>
+              }
+              @if (cell.manualValue) {
+                <input
+                  type="text"
+                  readonly
+                  class="w-full rounded-md border border-gray-300 px-2 py-1 font-mono text-xs text-gray-900"
+                  [value]="cell.manualValue"
+                  [attr.data-testid]="'org-event-code-manual-' + event.rowKey"
+                  [attr.aria-label]="'Copy by hand for ' + event.eventName"
+                  (focus)="selectAll($event)"
+                  data-dd-privacy="hidden"
+                  data-dd-action-name="Company code value" />
+              }
+              @if (cell.notice) {
+                <span class="text-xs text-gray-500">{{ cell.notice }}</span>
+              }
+              @if (cell.error) {
+                <span class="text-xs text-red-600" role="alert">{{ cell.error }}</span>
+              }
+              <span class="sr-only" role="status">{{ cell.notice }}</span>
+            </div>
           } @else {
             <span class="text-xs text-gray-400">&mdash;</span>
           }
+        </td>
+      }
+
+      <!-- Action -->
+      @if (showAction()) {
+        <td [attr.data-testid]="'org-event-action-' + event.rowKey">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-3">
+              @if (shareEventIds().has(event.eventId)) {
+                <button
+                  type="button"
+                  class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none"
+                  [attr.aria-label]="'Share ' + event.eventName"
+                  [attr.data-testid]="'org-event-share-' + event.rowKey"
+                  (click)="shareClick.emit(event)">
+                  Share
+                </button>
+              }
+              @if (registerTargets().get(event.rowKey); as target) {
+                <a
+                  [href]="target.href"
+                  [attr.target]="target.internal ? null : '_blank'"
+                  [attr.rel]="target.internal ? null : 'noopener noreferrer'"
+                  class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
+                  Register
+                </a>
+              } @else if (event.eventUrl) {
+                <a
+                  [href]="event.eventUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
+                  View
+                </a>
+              } @else {
+                <span class="text-xs text-gray-400">&mdash;</span>
+              }
+            </div>
+            @if (sharedCounts().get(event.eventId); as people) {
+              <button
+                type="button"
+                class="self-start whitespace-nowrap text-xs text-gray-500 hover:underline focus-visible:underline focus-visible:outline-none"
+                [attr.data-testid]="(codeCells()?.get(event.eventId)?.hasCode ? 'org-event-shared-' : 'org-event-code-shared-') + event.rowKey"
+                (click)="sharedClick.emit(event)">
+                Shared with {{ people }} {{ people === 1 ? 'person' : 'people' }}
+              </button>
+            }
+          </div>
         </td>
       }
     </tr>
@@ -228,3 +325,5 @@
     </tr>
   </ng-template>
 </lfx-table>
+
+<lfx-menu #codeMenu [model]="menuItems()" [popup]="true" appendTo="body" />

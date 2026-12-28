@@ -4,17 +4,29 @@
 // Generated with [Claude Code](https://claude.ai/code)
 
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
+import { MenuComponent } from '@components/menu/menu.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { ORG_EVENTS_NOT_MEASURED_LABEL, ORG_EVENTS_NOT_MEASURED_TOOLTIP, ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
-import type { OrgEvent, OrgEventRowVm, OrgEventsPageCopy, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import type {
+  OrgEvent,
+  OrgEventRowVm,
+  OrgEventsPageCopy,
+  OrgEventsResponse,
+  PageChangeEvent,
+  SortChangeEvent,
+  OrgEventCodeAction,
+  OrgEventCodeCell,
+} from '@lfx-one/shared/interfaces';
+import { ORG_EVENT_CODE_ACTION_LABELS, ORG_EVENT_CODE_TONE_CLASSES } from '@lfx-one/shared/constants';
+import { MenuItem } from 'primeng/api';
 
 @Component({
   selector: 'lfx-org-events-table',
-  imports: [TableComponent, TagComponent, DecimalPipe],
+  imports: [MenuComponent, TableComponent, TagComponent, DecimalPipe],
   templateUrl: './org-events-table.component.html',
 })
 export class OrgEventsTableComponent {
@@ -41,6 +53,17 @@ export class OrgEventsTableComponent {
   public readonly emptyStateSubtitle = input<string>(ORG_EVENTS_PAGE_COPY.upcomingEmpty);
   public readonly emptyStateIcon = input<string>('fa-light fa-calendar-plus');
 
+  /** The "Your code" column (#7832), by event ID; no column when null. */
+  public readonly codeCells = input<ReadonlyMap<string, OrgEventCodeCell> | null>(null);
+  /** Events the viewer can share, by ID. */
+  public readonly shareEventIds = input<ReadonlySet<string>>(new Set<string>());
+  /** People each event was shared with without a code. */
+  public readonly sharedCounts = input<ReadonlyMap<string, number>>(new Map<string, number>());
+
+  public readonly shareClick = output<OrgEvent>();
+  public readonly sharedClick = output<OrgEvent>();
+  public readonly codeMenuOpen = output<OrgEvent>();
+  public readonly codeAction = output<{ event: OrgEvent; action: OrgEventCodeAction }>();
   public readonly pageChange = output<PageChangeEvent>();
   public readonly sortChange = output<SortChangeEvent>();
   public readonly attendeesClick = output<OrgEvent>();
@@ -51,7 +74,9 @@ export class OrgEventsTableComponent {
 
   protected readonly copy = computed(() => this.pageCopy() ?? (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
 
-  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0));
+  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0) + (this.codeCells() ? 1 : 0));
+  protected readonly menuItems = signal<MenuItem[]>([]);
+  protected readonly codeToneClasses = ORG_EVENT_CODE_TONE_CLASSES;
 
   /**
    * Whether to name the goal in the column header. Driven by the data, not by a role input: the
@@ -104,6 +129,23 @@ export class OrgEventsTableComponent {
       EVENT_CITY: getIcon('EVENT_CITY'),
     };
   });
+
+  /** The items are built as the menu opens, for the row it opens on. */
+  protected openCodeMenu(menu: MenuComponent, trigger: Event, event: OrgEvent): void {
+    const cell = this.codeCells()?.get(event.eventId);
+    this.menuItems.set(
+      (cell?.actions ?? []).map((action) => ({
+        label: action === 'show' && cell?.revealed ? 'Hide code' : ORG_EVENT_CODE_ACTION_LABELS[action],
+        command: () => this.codeAction.emit({ event, action }),
+      }))
+    );
+    this.codeMenuOpen.emit(event);
+    menu.toggle(trigger);
+  }
+
+  protected selectAll(focus: FocusEvent): void {
+    (focus.target as HTMLInputElement).select();
+  }
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });

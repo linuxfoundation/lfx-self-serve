@@ -14,7 +14,7 @@ const COMPANY = { uid: '0014100000Te2QKAAZ', accountId: '0014100000Te2QKAAZ', na
 const CODE = 'LFX-EXAMPLECODE123';
 
 describe('CompanyCodeDialogComponent', () => {
-  const events = { createCompanyCode: vi.fn(), searchCompanies: vi.fn(() => of([COMPANY])) };
+  const events = { createCompanyCode: vi.fn(), addCompanyCodeUses: vi.fn(), searchCompanies: vi.fn(() => of([COMPANY])) };
   const ref = { close: vi.fn() };
   const writeText = vi.fn();
   let fixture: ComponentFixture<CompanyCodeDialogComponent>;
@@ -164,5 +164,86 @@ describe('CompanyCodeDialogComponent', () => {
     const opened = TestBed.createComponent(CompanyCodeDialogComponent).componentInstance as any;
 
     expect(opened.form.controls.expiresOn.value).toEqual(expected);
+  });
+
+  describe('when the company already has a code (#7832)', () => {
+    const EXISTING = {
+      uid: 'c1',
+      companyUid: COMPANY.uid,
+      companyName: 'Example Corp',
+      method: 'percent',
+      value: 100,
+      currency: '',
+      capacity: 10,
+      used: 4,
+      expiresOn: '2999-03-31',
+      addsUses: true,
+    };
+    const open = async (codes: unknown[]) => {
+      TestBed.inject(DynamicDialogConfig).data = { foundationSlug: 'acme', eventId: 'evt-1', codes };
+      fixture = TestBed.createComponent(CompanyCodeDialogComponent);
+      component = fixture.componentInstance;
+      element = fixture.nativeElement;
+      component.form.controls.company.setValue(COMPANY);
+      await fixture.whenStable();
+    };
+    const byId = (id: string) => element.querySelector(`[data-testid="${id}"]`);
+
+    it('offers to add uses instead of a second code, and sends the new total', async () => {
+      const raised = { ...EXISTING, capacity: 15 };
+      events.addCompanyCodeUses.mockReturnValue(of(raised));
+      await open([EXISTING]);
+
+      expect(byId('company-code-existing')?.textContent).toContain('4 of 10 used');
+      expect(byId('company-code-method')).toBeNull();
+      expect(byId('company-code-expires')).toBeNull();
+      expect(byId('company-code-submit')?.textContent).toContain('Add uses to existing code');
+
+      component.form.controls.capacity.setValue(5);
+      await submit();
+      expect(events.createCompanyCode).not.toHaveBeenCalled();
+      expect(events.addCompanyCodeUses).toHaveBeenCalledWith('acme', 'evt-1', 'c1', 15, expect.stringMatching(/^[A-Za-z0-9-]{16,64}$/));
+      expect(byId('company-code-added')?.textContent).toContain('15 uses');
+
+      component.close();
+      expect(ref.close).toHaveBeenLastCalledWith(raised);
+    });
+
+    it('keeps the key for a retry and says why uses could not be added', async () => {
+      events.addCompanyCodeUses.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'code_expired' } })));
+      await open([EXISTING]);
+      await submit();
+      await submit();
+
+      expect(events.addCompanyCodeUses.mock.calls[1][4]).toBe(events.addCompanyCodeUses.mock.calls[0][4]);
+      expect(byId('company-code-error')?.textContent).toContain('This code has expired');
+    });
+
+    it('does not take a total above the maximum', async () => {
+      await open([{ ...EXISTING, capacity: 32767 }]);
+      component.form.controls.capacity.setValue(1);
+      await submit();
+      expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the service cannot add uses yet', { addsUses: undefined }],
+      ['the code has expired', { expiresOn: '2000-01-01' }],
+    ])('refuses a second code when %s', async (_name, overrides) => {
+      await open([{ ...EXISTING, ...overrides }]);
+
+      expect(byId('company-code-blocked')).not.toBeNull();
+      expect(byId('company-code-submit')).toBeNull();
+      await submit();
+      expect(events.createCompanyCode).not.toHaveBeenCalled();
+      expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+    });
+
+    it('issues as before for a company without a code', async () => {
+      await open([{ ...EXISTING, companyUid: 'another' }]);
+
+      expect(byId('company-code-existing')).toBeNull();
+      expect(byId('company-code-method')).not.toBeNull();
+    });
   });
 });

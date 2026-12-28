@@ -3,6 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { ORG_EVENT_SHARE_ERROR_MESSAGES } from '@lfx-one/shared/constants';
 import type { CompanyCodeShareDialogData, OrgCompanyCodeShare } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -26,6 +27,8 @@ const DATA: CompanyCodeShareDialogData = {
 
 async function render(data: Partial<CompanyCodeShareDialogData> = {}, history?: Observable<never>) {
   const events = {
+    shareOrgEvent: vi.fn(() => of({ sent: ['a@example.com'], refused: [] })),
+    getOrgEventShares: vi.fn(() => history ?? of({ shares: [] })),
     shareOrgCompanyCode: vi.fn(() => of({ sent: ['priya@example.com'], refused: [{ email: 'tom@example.com', reason: 'over_capacity' }] })),
     getOrgCompanyCodeShares: vi.fn(() => history ?? of({ shares: [DANA, { ...DANA, email: 'priya@example.com', status: 'sent' as const }] })),
   };
@@ -215,5 +218,44 @@ describe('CompanyCodeShareDialogComponent', () => {
     expect(find('company-code-share-input')).toBeNull();
     expect(find('company-code-share-send')).toBeNull();
     expect(text()).toContain('dana@example.com');
+  });
+
+  describe('an event without a code (#7832)', () => {
+    const EVENT = { codeUid: undefined, eventId: 'evt-1', usesLeft: undefined, capacity: undefined, expiresOn: undefined, shares: undefined };
+
+    it('reads its history, counts people and sends under one key until the request changes', async () => {
+      const { type, sendButton, find, text, fixture, events } = await render(EVENT);
+      expect(events.getOrgEventShares).toHaveBeenCalledWith('org-1', 'evt-1');
+      expect(text()).not.toContain('Uses left');
+
+      events.shareOrgEvent.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429 })));
+      await type('a@example.com b@example.com');
+      expect(text()).toContain('Sending to 2 people');
+      sendButton().click();
+      await fixture.whenStable();
+      sendButton().click();
+      await fixture.whenStable();
+
+      const [first, second] = events.shareOrgEvent.mock.calls as unknown as [string, string, unknown, string][];
+      expect(first.slice(0, 3)).toEqual(['org-1', 'evt-1', { emails: ['a@example.com', 'b@example.com'] }]);
+      expect(second[3]).toBe(first[3]);
+      expect(find('company-code-share-error')!.textContent?.trim()).toBe(ORG_EVENT_SHARE_ERROR_MESSAGES[429]);
+    });
+
+    it.each([404, 501])('offers no send when the history answers %i', async (status) => {
+      const { find } = await render(
+        EVENT,
+        throwError(() => new HttpErrorResponse({ status }))
+      );
+
+      expect(find('company-code-share-unavailable')).not.toBeNull();
+      expect(find('company-code-share-send')).toBeNull();
+    });
+  });
+
+  it('counts held uses out of the uses left it shows', async () => {
+    const { text } = await render({ shares: [{ ...DANA, status: 'sent' }] });
+
+    expect(text()).toContain('1 of 5 · expires');
   });
 });

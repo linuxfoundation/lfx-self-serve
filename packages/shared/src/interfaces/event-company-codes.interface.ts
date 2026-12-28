@@ -33,6 +33,10 @@ export interface EventCompanyCodeRow {
 export interface EventCompanyCodeStaffRow extends EventCompanyCodeRow {
   /** The issuer's name, or their LFID when the service gives no name. */
   issuedBy?: string;
+  /** The company the code is for, so the issue dialog can add uses to it instead of issuing a second (#7832). */
+  companyUid?: string;
+  /** The event service can add uses to this code (lfx-v2-event-service#170). Absent before its release. */
+  addsUses?: boolean;
 }
 
 export interface EventCompanyCodeList {
@@ -65,6 +69,9 @@ export interface EventServiceCompanyCode {
   used: number;
   expires_on: string;
   code: string;
+  company_uid?: string;
+  /** Staff routes only (lfx-v2-event-service#170). */
+  adds_uses?: boolean;
   /** Staff routes only (lfx-v2-event-service#168). */
   issued_by?: { username?: string; name?: string };
 }
@@ -103,6 +110,8 @@ export interface CompanyCodeDialogData {
   eventId: string;
   /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead. */
   eventEndDate?: string;
+  /** The event's codes: a company that has one gets more uses on it, never a second code (#7832). */
+  codes?: EventCompanyCodeStaffRow[];
 }
 
 /** The `company_event_code` index document (lfx-v2-event-service `internal/companycodes/publish.go`). It never holds the code. */
@@ -129,6 +138,8 @@ export interface EventCompanyCodeDocument {
 
 /** One of a company's codes as its admins and Viewers list it (#7721). It never carries the code itself. */
 export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyName'> {
+  /** The event's ID, which the events table matches rows by. */
+  eventUid: string;
   eventName: string;
   eventSlug: string;
   active: boolean;
@@ -141,7 +152,7 @@ export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyNam
   location?: string;
 }
 
-/** A row as the section draws it. */
+/** A row as the events table draws it. */
 export interface OrgCompanyCodeViewRow extends OrgCompanyCodeRow {
   /** Whether the event's slug can be put in a register link. */
   hasLink: boolean;
@@ -163,7 +174,7 @@ export interface OrgCompanyCodeReveal {
   code: string;
 }
 
-/** What the company codes section shows. `hidden` is a refusal (not an admin or Viewer, or the feature is off) and the state until the first answer. */
+/** What the company Events page knows of its codes. `hidden` is a refusal (not an admin or Viewer, or the feature is off) and the state until the first answer. */
 export type OrgCompanyCodesState =
   | { status: 'loading' | 'hidden' | 'error' }
   | { status: 'ready'; codes: OrgCompanyCodeViewRow[]; canShare: boolean; domains: string[] };
@@ -195,6 +206,18 @@ export interface OrgCompanyCodeShareResult {
   refused: { email: string; reason: OrgCompanyCodeShareRefusalReason }[];
 }
 
+/** How many people a company shared each event with without a code (#7832). */
+export interface OrgEventShareSummary {
+  /** False while the event service can't share without a code: the page then offers none. */
+  sharingAvailable: boolean;
+  events: { eventUid: string; sharedCount: number }[];
+}
+
+/** The event service's `GET /events/company-shares/{company_uid}` (lfx-v2-event-service#170). */
+export interface EventServiceCompanyEventShares {
+  events: { event_uid: string; shared_count: number }[];
+}
+
 /** The event service's share history (lfx-v2-event-service#168). */
 export interface EventServiceCompanyCodeShareList {
   shares: { email: string; sent_at: string; sent_by_name?: string; status: OrgCompanyCodeShareStatus }[];
@@ -207,14 +230,16 @@ export interface CompanyCodeShareChip {
   problem?: 'invalid' | 'not_company_domain';
 }
 
-/** What a company code card passes to the share dialog. */
+/** What the events table's codes service passes to the share dialog. */
 export interface CompanyCodeShareDialogData {
   orgUid: string;
-  codeUid: string;
+  /** Absent to share the event without a code (#7832): then `eventId` is set and there are no uses. */
+  codeUid?: string;
+  eventId?: string;
   eventName: string;
-  usesLeft: number;
-  capacity: number;
-  expiresOn: string;
+  usesLeft?: number;
+  capacity?: number;
+  expiresOn?: string;
   domains: string[];
   /** Absent when the history could not be read. */
   shares?: OrgCompanyCodeShare[];
@@ -265,4 +290,23 @@ export interface MyCompanyCodeCard extends MyCompanyCode {
 
 export interface MyCompanyCodeList {
   codes: MyCompanyCode[];
+}
+
+export type OrgEventCodeTone = 'success' | 'warn' | 'neutral';
+
+/** What the "…" menu of the events table's "Your code" column can do (#7832). */
+export type OrgEventCodeAction = 'show' | 'copy-code' | 'copy-link' | 'register' | 'history';
+
+/** One row's "Your code" cell (#7832). `revealed` and `manualValue` hold the code: never log them. */
+export interface OrgEventCodeCell {
+  hasCode: boolean;
+  chip?: { label: string; tone: OrgEventCodeTone };
+  sharedCount: number;
+  actions?: OrgEventCodeAction[];
+  /** The code, or a Viewer's hint, while "Show code" is on. */
+  revealed?: string;
+  /** What was copied by hand when the clipboard refuses. */
+  manualValue?: string;
+  notice?: string;
+  error?: string;
 }

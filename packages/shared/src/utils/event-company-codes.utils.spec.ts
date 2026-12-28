@@ -10,6 +10,10 @@ import {
   isCompanyCodeValue,
   parseShareEmails,
   toShareChip,
+  companyCodeDaysLeft,
+  isCompanyCodeExpiringSoon,
+  isPastCompanyCodeEvent,
+  orgEventCodeChip,
 } from './event-company-codes.utils';
 
 describe('isCompanyCodeValue', () => {
@@ -92,5 +96,35 @@ describe('companyCodeEventWhen', () => {
     expect(companyCodeEventWhen('2027-03-01', '2027-03-01')).toBe('Mar 1, 2027');
     expect(companyCodeEventWhen(undefined, undefined, 'Amsterdam')).toBe('Amsterdam');
     expect(companyCodeEventWhen()).toBe('');
+  });
+});
+
+describe('company code status for the events table (#7832)', () => {
+  const row = { method: 'percent' as const, value: 100, currency: '', active: true, expiresOn: '2027-03-01', capacity: 10, used: 3 };
+
+  it.each([
+    ['inactive', { active: false }, 7, 0, 'Free · no longer active'],
+    ['nothing left', {}, 0, 2, 'Free · used up'],
+    ['expiring', { expiresOn: '2027-01-05' }, 7, 2, 'Free · expires in 8 days'],
+    ['never shared or used', { used: 0 }, 10, 0, 'Free · not shared yet'],
+    ['shared', {}, 5, 2, 'Free · 5 of 10 left'],
+    ['held uses unknown', {}, null, 2, 'Free'],
+    ['held uses unknown, all taken', { used: 10 }, null, 2, 'Free · used up'],
+  ])('labels a code that is %s', (_name, overrides, usesLeft, shared, label) => {
+    expect(orgEventCodeChip({ ...row, ...overrides }, usesLeft, shared, '2026-12-28').label).toBe(label);
+  });
+
+  it.each([
+    ['2027-01-11', 14, true],
+    ['2027-01-12', 15, false],
+    ['2026-12-27', -1, false],
+  ])('counts the days to %s', (expiresOn, days, soon) => {
+    expect(companyCodeDaysLeft(expiresOn, '2026-12-28')).toBe(days);
+    expect(isCompanyCodeExpiringSoon({ ...row, expiresOn }, 1, '2026-12-28')).toBe(soon);
+  });
+
+  it('puts a code on the Past tab once its event is over', () => {
+    expect(isPastCompanyCodeEvent({ startDate: '2026-12-01', endDate: '2026-12-27', expiresOn: '2027-03-01' }, '2026-12-28')).toBe(true);
+    expect(isPastCompanyCodeEvent({ startDate: '2026-12-27', endDate: '2026-12-28', expiresOn: '2026-12-01' }, '2026-12-28')).toBe(false);
   });
 });

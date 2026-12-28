@@ -79,6 +79,22 @@ export class EventCompanyCodesService {
     return { companyName: created.company_name, code: created.code, row: this.toStaffRow(created) };
   }
 
+  /** Raises a code's number of uses to `capacity` (#7832). The service's answer carries the code, which stays here. */
+  public async addUses(req: Request, query: EventWorkspaceQuery, codeUid: string, idempotencyKey: string, capacity: number): Promise<EventCompanyCodeStaffRow> {
+    const event = await this.event(req, query);
+    const path = `${this.path(event)}/${encodeURIComponent(codeUid)}/capacity`;
+    const raised = await this.proxy.proxyRequest<EventServiceCompanyCode>(
+      req,
+      EVENT_SERVICE_REGISTRATION_SERVICE,
+      path,
+      'POST',
+      undefined,
+      { capacity },
+      { 'Idempotency-Key': idempotencyKey }
+    );
+    return this.toStaffRow(raised);
+  }
+
   /** Built field by field: the service's list carries every code, and none may reach the browser. */
   private toRow(code: EventServiceCompanyCode): EventCompanyCodeRow {
     return {
@@ -96,7 +112,12 @@ export class EventCompanyCodesService {
   /** The workspace's row also says who issued the code; the company's rows never do. */
   private toStaffRow(code: EventServiceCompanyCode): EventCompanyCodeStaffRow {
     const issuedBy = code.issued_by?.name || code.issued_by?.username;
-    return { ...this.toRow(code), ...(issuedBy ? { issuedBy } : {}) };
+    return {
+      ...this.toRow(code),
+      ...(issuedBy ? { issuedBy } : {}),
+      ...(code.company_uid ? { companyUid: code.company_uid } : {}),
+      ...(code.adds_uses ? { addsUses: true } : {}),
+    };
   }
 
   private path(event: EventCompanyCodeEvent): string {

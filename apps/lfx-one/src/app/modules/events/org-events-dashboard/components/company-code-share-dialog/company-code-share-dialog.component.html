@@ -7,19 +7,25 @@
   <p class="m-0 text-sm text-gray-600">
     {{ data.eventName }}.
     @if (canSend()) {
-      Each person gets an email from LFX with a register link that has the code in it.
+      {{
+        hasCode
+          ? 'Each person gets an email from LFX with a register link that has the code in it.'
+          : 'Each person gets an email from LFX with the register link.'
+      }}
     }
   </p>
 
   @if (unavailable()) {
-    <p class="m-0 text-sm text-gray-600" data-testid="company-code-share-unavailable">Sharing isn't available for this code.</p>
+    <p class="m-0 text-sm text-gray-600" data-testid="company-code-share-unavailable">Sharing isn't available for this {{ hasCode ? 'code' : 'event' }}.</p>
   }
 
   @if (canSend()) {
-    <div class="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm">
-      <span class="text-gray-600">Uses left</span>
-      <span class="font-semibold text-gray-900">{{ data.usesLeft }} of {{ data.capacity }} · expires {{ expires }}</span>
-    </div>
+    @if (hasCode) {
+      <div class="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm">
+        <span class="text-gray-600">Uses left</span>
+        <span class="font-semibold text-gray-900">{{ left() }} of {{ data.capacity }} · expires {{ expires }}</span>
+      </div>
+    }
 
     <div class="flex flex-col gap-1.5">
       <label for="company-code-share-emails" class="text-sm font-semibold text-gray-900">Email addresses</label>
@@ -144,7 +150,7 @@
   @if (canSend() && tooMany()) {
     <p class="m-0 text-sm text-red-700" role="alert" data-testid="company-code-share-too-many">Send to {{ maxRecipients }} people at a time.</p>
   }
-  @if (canSend() && held() > 0) {
+  @if (canSend() && hasCode && held() > 0) {
     <p class="m-0 text-xs text-gray-600" data-testid="company-code-share-held">
       {{ held() === 1 ? '1 use is' : held() + ' uses are' }} held for people who haven't registered yet.
     </p>
@@ -153,7 +159,7 @@
   <div class="flex flex-wrap items-center justify-between gap-3">
     <span class="text-xs" [class]="overCap() ? 'text-red-700' : 'text-gray-600'" data-testid="company-code-share-count">
       @if (canSend()) {
-        Sending to {{ newRecipients() }} of {{ data.usesLeft }} uses left
+        {{ sendingTo() }}
       }
     </span>
     <div class="flex gap-3">

@@ -17,7 +17,7 @@ const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
 const CODE = 'LFX-SECRETSECRET1';
 const BODY = { companyUid: '0014100000Te2QKAAZ', companyName: 'Example Corp', method: 'percent', value: 100, capacity: 5, expiresOn: '2027-03-31' };
 
-const service = { list: vi.fn(), create: vi.fn() };
+const service = { list: vi.fn(), create: vi.fn(), addUses: vi.fn() };
 const flags = { isFlagEnabled: vi.fn() };
 const controller = new EventCompanyCodesController(service, flags);
 
@@ -128,5 +128,31 @@ describe('EventCompanyCodesController', () => {
     const { req, res, next } = call();
     await controller.list(req, res as never, next);
     expect(next).toHaveBeenCalledWith(boom);
+  });
+
+  it('adds uses with the key, the code UID and a whole number of uses', async () => {
+    service.addUses.mockResolvedValue({ uid: KEY, capacity: 9 });
+    const { req, res, next } = call({ capacity: 9 });
+    (req as { params: Record<string, string> }).params['codeUid'] = KEY;
+    await controller.addUses(req, res as never, next);
+    expect(service.addUses).toHaveBeenCalledWith(req, { foundationSlug: 'acme', eventId: 'evt-1' }, KEY, KEY, 9);
+    expect(res.json).toHaveBeenCalledWith({ uid: KEY, capacity: 9 });
+  });
+
+  it.each([{ capacity: 0 }, { capacity: 1.5 }, {}])('refuses adding uses with %j', async (body) => {
+    const { req, res, next } = call(body);
+    (req as { params: Record<string, string> }).params['codeUid'] = KEY;
+    await controller.addUses(req, res as never, next);
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(service.addUses).not.toHaveBeenCalled();
+  });
+
+  it('says why uses could not be added', async () => {
+    service.addUses.mockRejectedValue(upstream(409, 'capacity_below_in_use'));
+    const { req, res, next } = call({ capacity: 9 });
+    (req as { params: Record<string, string> }).params['codeUid'] = KEY;
+    await controller.addUses(req, res as never, next);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(res.json).toHaveBeenCalledWith({ error: "That's fewer than the uses already taken or held.", code: 'capacity_below_in_use' });
   });
 });

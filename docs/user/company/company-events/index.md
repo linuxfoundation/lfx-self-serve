@@ -21,7 +21,7 @@ tags:
     company-family,
     non-member,
   ]
-last_updated: 2026-12-21
+last_updated: 2026-12-28
 intercom_collection: Company
 ---
 
@@ -56,6 +56,14 @@ Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcom
 Each tab lists events with **Event Name** (opens the event's page in a new tab), **Foundation**, **Date**, **Location**, **Event Attendees**, **Event Speakers** (_Accepted / Submitted_), and **Event Sponsor** (Yes or No). Sort by **Event Name**, **Date** or **Location**. On the **Upcoming** tab an **Action** column offers **Register** (the event's registration page) or **View** (the event's page). Narrow the list with **Search events...** and the status filter: **All Statuses**, **Registered**, **Speaker Submitted**, **Speaker Accepted**, or **Event Sponsor**.
 
 The **Event Attendees** column header and cells explain what the number counts when you point at them. Select an attendee count to open the people behind it.
+
+### Company event codes
+
+When your company has codes, company admins, Company Admin Viewers and others who can view the company see a strip with the number of codes on the current tab and how many expire soon, a **Show events with codes** filter, and a **Your code** column. Events with a code are listed even when the company has no other activity there. A company has one code per event.
+
+The column shows the discount and the uses left, or why the code cannot be used. Its **...** menu offers, depending on your access and the code's state: **Show code**, **Copy code**, **Copy register link**, **Register a colleague** and **Shared with**. Only company admins can copy the code, copy the register link or register a colleague; others see only a hint of the code. Sessions viewing as another user never see codes.
+
+On the **Upcoming** tab, company admins also get **Share**, which emails colleagues at the company's own domains. With a code, it sends the code, and each person holds one use until they register. For an event without a code, it sends the event's register link, and the row then shows **Shared with N people**. Sharing without a code appears only where that service is available.
 
 If the page cannot read the event data, it says so instead of showing zero. The tiles show **Event counts could not be loaded.**, and the Upcoming or Past table shows **Events could not be loaded** with a **Retry** button that reads the counts, the foundation list and the open tab again.
 

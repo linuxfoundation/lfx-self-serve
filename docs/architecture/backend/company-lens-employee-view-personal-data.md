@@ -173,6 +173,8 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/events/company-codes`                               | events             | blocked           |
 | GET    | `/:p/lens/events/company-codes/:p/code`                       | events             | blocked           |
 | GET    | `/:p/lens/events/company-codes/:p/shares`                     | events             | blocked           |
+| GET    | `/:p/lens/events/shares`                                      | events             | blocked           |
+| GET    | `/:p/lens/events/:p/shares`                                   | events             | blocked           |
 | GET    | `/:p/lens/events/foundations`                                 | events             | counts            |
 | GET    | `/:p/lens/events/summary`                                     | events             | counts            |
 | GET    | `/:p/lens/foundations-and-projects`                           | overview           | redacted          |
@@ -181,6 +183,7 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/key-contacts/employees`                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/membership/:p`                         | hidden             | blocked           |
 | POST   | `/:p/lens/events/company-codes/:p/shares`                     | events             | read-only-refused |
+| POST   | `/:p/lens/events/:p/shares`                                   | events             | read-only-refused |
 | POST   | `/:p/lens/key-contacts/membership/:p`                         | hidden             | read-only-refused |
 | DELETE | `/:p/lens/key-contacts/membership/:p/:p`                      | hidden             | read-only-refused |
 | PUT    | `/:p/lens/key-contacts/membership/:p/:p`                      | hidden             | read-only-refused |

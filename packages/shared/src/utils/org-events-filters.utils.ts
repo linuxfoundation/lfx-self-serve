@@ -7,6 +7,7 @@ import {
   DEFAULT_ORG_EVENTS_SCOPE,
   ORG_EVENTS_PARTICIPATION_OPTIONS,
   ORG_EVENTS_SCOPE_OPTIONS,
+  ORG_EVENTS_LOCATION_PLACEHOLDER,
 } from '../constants/org-events-filters.constants';
 import type { OrgEventsParticipation, OrgEventsScope } from '../interfaces/org-events-filters.interface';
 
@@ -41,4 +42,10 @@ export function effectiveOrgEventsParticipation(participation: OrgEventsParticip
 /** `status` value → the Events status filter's value, or `null` (All Statuses) when it is absent or not one of the allowed values. */
 export function parseOrgEventsStatus(value: string | null | undefined): string | null {
   return value && VALID_ORG_EVENT_STATUS_VALUES.has(value) ? value : null;
+}
+
+/** A location as shown: null when unknown, the warehouse's placeholder included (#7832). */
+export function cleanEventLocation(location: string | null | undefined): string | null {
+  const value = location?.trim();
+  return value && value.toLowerCase() !== ORG_EVENTS_LOCATION_PLACEHOLDER.toLowerCase() ? value : null;
 }

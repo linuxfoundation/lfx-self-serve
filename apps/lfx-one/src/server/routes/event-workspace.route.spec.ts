@@ -19,6 +19,7 @@ const getWorkspace = vi.fn();
 const checkProjectWriter = vi.fn();
 const listCompanyCodes = vi.fn();
 const createCompanyCode = vi.fn();
+const addCompanyCodeUses = vi.fn();
 
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { getPersonas, checkProjectWriter },
@@ -35,6 +36,7 @@ vi.mock('../services/event-company-codes.service', () => ({
   EventCompanyCodesService: class {
     public list = listCompanyCodes;
     public create = createCompanyCode;
+    public addUses = addCompanyCodeUses;
   },
 }));
 vi.mock('../services/project.service', () => ({ ProjectService: class {} }));
@@ -224,5 +226,35 @@ describe('/api/foundations/:foundationSlug/events/:eventId/company-codes (#7720)
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ codes: [] });
+  });
+});
+
+describe('/api/foundations/:foundationSlug/events/:eventId/company-codes/:codeUid/capacity (#7832)', () => {
+  const raise = (headers: Record<string, string> = {}, body: Record<string, unknown> = { capacity: 12 }) =>
+    fetch(`${baseUrl}/api/foundations/acme/events/evt-1/company-codes/0b5a9f3e-2c4d-4e6f-8a1b-3c5d7e9f1a2b/capacity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '1b5a9f3e-2c4d-4e6f-8a1b-3c5d7e9f1a2b', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it('404s without the flag', async () => {
+    isFlagEnabled.mockResolvedValue(false);
+
+    expect((await raise()).status).toBe(404);
+    expect(addCompanyCodeUses).not.toHaveBeenCalled();
+  });
+
+  it('403s another foundation, whatever the body names, and an impersonated session', async () => {
+    expect((await raise({ 'x-test-impersonating': 'true' })).status).toBe(403);
+    getPersonas.mockResolvedValue(edFor('other'));
+    expect((await raise({}, { capacity: 12, foundationSlug: 'other' })).status).toBe(403);
+    expect(addCompanyCodeUses).not.toHaveBeenCalled();
+  });
+
+  it('adds uses for an ED of the foundation', async () => {
+    addCompanyCodeUses.mockResolvedValue({ uid: 'c1', capacity: 12 });
+
+    expect((await raise()).status).toBe(200);
+    expect(addCompanyCodeUses).toHaveBeenCalled();
   });
 });

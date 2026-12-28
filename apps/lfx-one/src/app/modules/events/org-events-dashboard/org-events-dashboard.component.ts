@@ -5,6 +5,7 @@ import { Component, computed, inject, signal, Signal, WritableSignal } from '@an
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { DialogService } from 'primeng/dynamicdialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -87,10 +88,10 @@ import {
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 
 import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
-import { OrgCompanyCodesComponent } from './components/org-company-codes/org-company-codes.component';
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
 import { OrgEventsTableComponent } from './components/org-events-table/org-events-table.component';
+import { OrgEventsCodesService } from './org-events-codes.service';
 
 @Component({
   selector: 'lfx-org-events-dashboard',
@@ -108,9 +109,9 @@ import { OrgEventsTableComponent } from './components/org-events-table/org-event
     DiscoverEventsButtonComponent,
     EventAttendeesDrawerComponent,
     EventSpeakersDrawerComponent,
-    OrgCompanyCodesComponent,
     OrgEventsTableComponent,
   ],
+  providers: [OrgEventsCodesService, DialogService],
   templateUrl: './org-events-dashboard.component.html',
 })
 export class OrgEventsDashboardComponent {
@@ -122,6 +123,7 @@ export class OrgEventsDashboardComponent {
   private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly eventsService = inject(EventsService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  public readonly codes = inject(OrgEventsCodesService);
 
   // === Public injections ===
   public readonly emptyState = inject(OrgLensEmptyStateService);
@@ -162,6 +164,10 @@ export class OrgEventsDashboardComponent {
   public readonly upcomingLoadFailed = signal(false);
   public readonly pastLoadFailed = signal(false);
   private readonly retryCount = signal(0);
+  // The events list's own total per tab: a page past its end answers 0.
+  private readonly upcomingListTotal = signal(0);
+  private readonly pastListTotal = signal(0);
+  public readonly onlyCodeEvents = signal(false);
   private readonly servedOrganizations = signal<{ accountId: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
 
   // === Computed / toSignal ===
@@ -232,8 +238,14 @@ export class OrgEventsDashboardComponent {
   ]);
   // Count reads registrations on the Upcoming tab, where no one has attended yet.
   private readonly effectiveParticipation = computed(() => effectiveOrgEventsParticipation(this.participation(), this.activeTab() === 'past'));
+  // The codes of the tab on screen: a code on a past event counts on the Past tab only (#7832).
+  public readonly tabCodes = computed(() => this.codes.codesFor(this.activeTab() === 'past'));
+  public readonly expiringCount = computed(() => this.codes.expiringSoon(this.tabCodes()));
+  private readonly showOnlyCodes = computed(() => this.onlyCodeEvents() && this.tabCodes().length > 0);
+  public readonly codeCells = computed(() => (this.tabCodes().length > 0 ? this.codes.cells() : null));
   // What the tiles and the foundation options read: not the tab, search or status.
   private readonly tileFilters = computed(() => ({
+    ...(this.codes.eventIds().length > 0 ? { codeEvents: this.codes.eventIds() } : {}),
     eventScope: this.effectiveScope(),
     foundation: this.foundation(),
     range: this.timeRange(),
@@ -252,6 +264,7 @@ export class OrgEventsDashboardComponent {
   public readonly canClearFilters = computed(
     () =>
       this.searchTerm() !== '' ||
+      this.showOnlyCodes() ||
       this.selectedStatus() !== null ||
       this.timeRange() !== ORG_LENS_DEFAULT_TIME_RANGE ||
       this.foundation() !== '' ||
@@ -283,6 +296,7 @@ export class OrgEventsDashboardComponent {
     sortOrder: this.upcomingSortOrder,
     loading: this.upcomingEventsLoading,
     loadFailed: this.upcomingLoadFailed,
+    listTotal: this.upcomingListTotal,
     isPast: false,
   });
   public readonly pastEvents: Signal<OrgEventsResponse> = this.initEventsPipeline({
@@ -292,8 +306,12 @@ export class OrgEventsDashboardComponent {
     sortOrder: this.pastSortOrder,
     loading: this.pastEventsLoading,
     loadFailed: this.pastLoadFailed,
+    listTotal: this.pastListTotal,
     isPast: true,
   });
+  public readonly upcomingRows = computed(() => this.withCodeRows(this.upcomingEvents(), false));
+  public readonly pastRows = computed(() => this.withCodeRows(this.pastEvents(), true));
+  public readonly shareEventIds = computed(() => this.codes.shareableIds(this.upcomingRows().data));
   public readonly tabPillOptions = computed<FilterPillOption[]>(() => {
     const summary = this.eventsSummary();
     return ORG_EVENTS_TABS.map((tab) => {
@@ -306,6 +324,13 @@ export class OrgEventsDashboardComponent {
   });
 
   public constructor() {
+    this.codes.connect(computed(() => (this.contentVisible() && !this.isRollUp() && !this.isCdp() ? this.companyKey() || null : null)));
+    toObservable(this.showOnlyCodes)
+      .pipe(skip(1), takeUntilDestroyed())
+      .subscribe(() => {
+        this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
+        this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
+      });
     combineLatest([toObservable(this.debouncedSearchTerm), toObservable(this.selectedStatus), toObservable(this.tileFilters), toObservable(this.participation)])
       .pipe(skip(1), takeUntilDestroyed())
       .subscribe(() => {
@@ -373,6 +398,7 @@ export class OrgEventsDashboardComponent {
   /** Every filter back to its default; the URL-backed ones reset through one URL write and the pickers follow it, `tab` is kept. */
   public clearFilters(): void {
     this.searchTerm.set('');
+    this.onlyCodeEvents.set(false);
     // The navigation below drops ?status=, and the address subscription then clears the picker, so no status-only navigation races it.
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -416,6 +442,10 @@ export class OrgEventsDashboardComponent {
     this.speakersDrawerVisible.set(true);
   }
 
+  public toggleOnlyCodeEvents(): void {
+    this.onlyCodeEvents.update((only) => !only);
+  }
+
   public retryLoad(): void {
     this.retryCount.update((count) => count + 1);
   }
@@ -448,6 +478,21 @@ export class OrgEventsDashboardComponent {
       this.pastSortOrder.set('ASC');
     }
     this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
+  }
+
+  /** A coded event the list does not hold at all still has its row, on the last page of its tab (#7832). */
+  private withCodeRows(response: OrgEventsResponse, isPast: boolean): OrgEventsResponse {
+    // A failed read is empty, not the end of the list: its error and Retry must stay on screen.
+    const failed = isPast ? this.pastLoadFailed() : this.upcomingLoadFailed();
+    if (failed || this.foundation() || this.effectiveStatus()) return response;
+    const extra = this.codes.unlistedRows(isPast, this.debouncedSearchTerm(), response.data, this.timeRange());
+    if (extra.length === 0) return response;
+    // They follow the list's own rows, a page at a time, so none falls outside a page or repeats.
+    const { offset, pageSize, data } = response;
+    const listTotal = response.total > 0 || offset === 0 ? response.total : (isPast ? this.pastListTotal : this.upcomingListTotal)();
+    const from = Math.max(0, offset - listTotal);
+    const rows = offset + data.length >= listTotal ? extra.slice(from, from + pageSize - data.length) : [];
+    return { ...response, data: [...data, ...rows], total: listTotal + extra.length };
   }
 
   // === Private initializers ===
@@ -497,14 +542,18 @@ export class OrgEventsDashboardComponent {
       computed(() => {
         const accountId = this.contentVisible() ? this.companyKey() : null;
         const retry = this.retryCount();
-        return accountId ? { accountId, eventScope: this.effectiveScope(), retry } : null;
+        return accountId ? { accountId, eventScope: this.effectiveScope(), codeEvents: this.codes.eventIds(), retry } : null;
       })
-    ).pipe(distinctUntilChanged((a, b) => a?.accountId === b?.accountId && a?.eventScope === b?.eventScope && a?.retry === b?.retry));
+    ).pipe(
+      distinctUntilChanged(
+        (a, b) => a?.accountId === b?.accountId && a?.eventScope === b?.eventScope && a?.codeEvents === b?.codeEvents && a?.retry === b?.retry
+      )
+    );
     return toSignal(
       query$.pipe(
         filter((query): query is NonNullable<typeof query> => query !== null),
-        switchMap(({ accountId, eventScope }) =>
-          this.eventsService.getOrgEventFoundations(accountId, { eventScope }).pipe(
+        switchMap(({ accountId, eventScope, codeEvents }) =>
+          this.eventsService.getOrgEventFoundations(accountId, { eventScope, ...(codeEvents.length > 0 ? { codeEvents } : {}) }).pipe(
             catchError((error: unknown) => {
               console.error('Failed to load the event foundations', error);
               return of(null);
@@ -524,9 +573,12 @@ export class OrgEventsDashboardComponent {
     sortOrder: Signal<'ASC' | 'DESC'>;
     loading: WritableSignal<boolean>;
     loadFailed: WritableSignal<boolean>;
+    listTotal: WritableSignal<number>;
     isPast: boolean;
   }): Signal<OrgEventsResponse> {
-    const { tab, page, sortField, sortOrder, loading, loadFailed, isPast } = opts;
+    const { tab, page, sortField, sortOrder, loading, loadFailed, listTotal, isPast } = opts;
+    // The query `listTotal` was read for.
+    let totalQuery = '';
     return toSignal(
       toObservable(
         computed(() => {
@@ -540,6 +592,8 @@ export class OrgEventsDashboardComponent {
             accountId,
             companyCheck,
             ...page(),
+            ...(this.codes.eventIds().length > 0 ? { codeEvents: this.codes.eventIds() } : {}),
+            ...(this.showOnlyCodes() ? { onlyCodeEvents: true } : {}),
             eventScope: this.effectiveScope(),
             foundation: this.foundation(),
             company: this.effectiveCompany(),
@@ -567,6 +621,12 @@ export class OrgEventsDashboardComponent {
             return of({ ...EMPTY_ORG_EVENTS_RESPONSE, pageSize: params.pageSize, offset: params.offset });
           }
           return this.eventsService.getOrgEvents(accountId, { ...params, isPast }).pipe(
+            tap((response) => {
+              const query = JSON.stringify({ accountId, ...params, offset: 0, pageSize: 0 });
+              if (response.total > 0 || response.offset === 0) listTotal.set(response.total);
+              else if (query !== totalQuery) listTotal.set(0);
+              totalQuery = query;
+            }),
             catchError((error: unknown) => {
               console.error(`Failed to load ${tab} events`, error);
               loadFailed.set(true);

@@ -13,6 +13,7 @@ import {
   ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH,
   ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS,
   ORG_COMPANY_CODE_SHARE_REFUSAL_MESSAGES,
+  ORG_EVENT_SHARE_ERROR_MESSAGES,
 } from '@lfx-one/shared/constants';
 import type { CompanyCodeShareChip, CompanyCodeShareDialogData, OrgCompanyCodeShare, OrgCompanyCodeShareResult } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, parseShareEmails, toShareChip } from '@lfx-one/shared/utils';
@@ -20,7 +21,7 @@ import { EventsService } from '@services/events.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 
 /**
- * Share a company code by email (#7814), and its history. A Viewer gets the history only. It never says whether an
+ * Share a company code by email (#7814), or an event without a code (#7832), and its history. A Viewer gets the history only. It never says whether an
  * address has an LFX account: an address is refused for its form or its domain, and history shows Sent or Registered.
  */
 @Component({
@@ -38,7 +39,8 @@ export class CompanyCodeShareDialogComponent {
   protected readonly moreDomains = Math.max(0, this.data.domains.length - 1);
   protected readonly showAllDomains = signal(false);
   protected readonly maxMessageLength = ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH;
-  protected readonly expires = formatAnnouncementDateLabel(this.data.expiresOn);
+  protected readonly hasCode = !!this.data.codeUid;
+  protected readonly expires = this.data.expiresOn ? formatAnnouncementDateLabel(this.data.expiresOn) : '';
   protected readonly form = new FormGroup({ message: new FormControl<string>('', { nonNullable: true }) });
 
   protected readonly chips = signal<CompanyCodeShareChip[]>([]);
@@ -70,8 +72,15 @@ export class CompanyCodeShareDialogComponent {
     const sent = (this.shares() ?? []).map((share) => share.email.toLowerCase()).filter((email) => !registered.has(email));
     return new Set(sent).size;
   });
+  /** Uses neither taken nor held, the same figure the events table shows. */
+  protected readonly left = computed(() => Math.max(0, (this.data.usesLeft ?? 0) - this.held()));
+  protected readonly sendingTo = computed(() => {
+    if (this.hasCode) return `Sending to ${this.newRecipients()} of ${this.left()} uses left`;
+    const count = this.sendable().length;
+    return count === 1 ? 'Sending to 1 person' : `Sending to ${count} people`;
+  });
   protected readonly tooMany = computed(() => this.sendable().length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS);
-  protected readonly overCap = computed(() => this.tooMany() || (this.newRecipients() > 0 && this.newRecipients() > this.data.usesLeft - this.held()));
+  protected readonly overCap = computed(() => this.tooMany() || (this.hasCode && this.newRecipients() > 0 && this.newRecipients() > this.left()));
   protected readonly maxRecipients = ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS;
   protected readonly history = computed(() =>
     (this.shares() ?? []).map((share) => ({
@@ -141,16 +150,17 @@ export class CompanyCodeShareDialogComponent {
     this.form.controls.message.disable();
     this.errorMessage.set('');
     this.result.set(null);
-    this.eventsService
-      .shareOrgCompanyCode(this.data.orgUid, this.data.codeUid, body, this.attempt.key)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => this.sent(result),
-        error: (error: HttpErrorResponse) => {
-          this.errorMessage.set(ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES[error.status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
-          this.settled();
-        },
-      });
+    const send$ = this.data.codeUid
+      ? this.eventsService.shareOrgCompanyCode(this.data.orgUid, this.data.codeUid, body, this.attempt.key)
+      : this.eventsService.shareOrgEvent(this.data.orgUid, this.data.eventId!, body, this.attempt.key);
+    send$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => this.sent(result),
+      error: (error: HttpErrorResponse) => {
+        const messages = this.hasCode ? ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES : ORG_EVENT_SHARE_ERROR_MESSAGES;
+        this.errorMessage.set(messages[error.status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+        this.settled();
+      },
+    });
   }
 
   protected close(): void {
@@ -193,18 +203,18 @@ export class CompanyCodeShareDialogComponent {
   /** The history is the service's; if it can't be read, the one shown stays. */
   private loadHistory(): void {
     this.loadingHistory.set(true);
-    this.eventsService
-      .getOrgCompanyCodeShares(this.data.orgUid, this.data.codeUid)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (list) => {
-          this.shares.set(list.shares);
-          this.loadingHistory.set(false);
-        },
-        error: (error: HttpErrorResponse) => {
-          this.unavailable.set(error.status === 404);
-          this.loadingHistory.set(false);
-        },
-      });
+    const history$ = this.data.codeUid
+      ? this.eventsService.getOrgCompanyCodeShares(this.data.orgUid, this.data.codeUid)
+      : this.eventsService.getOrgEventShares(this.data.orgUid, this.data.eventId!);
+    history$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => {
+        this.shares.set(list.shares);
+        this.loadingHistory.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.unavailable.set(error.status === 404 || error.status === 501);
+        this.loadingHistory.set(false);
+      },
+    });
   }
 }

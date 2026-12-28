@@ -12,6 +12,7 @@ import { CalendarComponent } from '@components/calendar/calendar.component';
 import { InputNumberComponent } from '@components/input-number/input-number.component';
 import { SelectButtonComponent } from '@components/select-button/select-button.component';
 import {
+  EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_CAPACITY,
@@ -24,7 +25,14 @@ import { AutoCompleteCompleteEvent } from 'primeng/autocomplete';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Subject, switchMap } from 'rxjs';
 
-import type { CompanyCodeDialogData, EventCompanyCodeIssued, EventCompanyCodeMethod, EventCompanyCodeRequest, OrgItem } from '@lfx-one/shared/interfaces';
+import type {
+  CompanyCodeDialogData,
+  EventCompanyCodeIssued,
+  EventCompanyCodeMethod,
+  EventCompanyCodeRequest,
+  EventCompanyCodeStaffRow,
+  OrgItem,
+} from '@lfx-one/shared/interfaces';
 
 /** The company must be a picked row, not typed text. */
 function pickedCompany(control: AbstractControl): ValidationErrors | null {
@@ -82,6 +90,20 @@ export class CompanyCodeDialogComponent {
   private readonly searchResult = toSignal(this.search$.pipe(switchMap((name) => this.eventsService.searchCompanies(name))), {
     initialValue: [] as OrgItem[],
   });
+  private readonly company = toSignal(this.form.controls.company.valueChanges, { initialValue: null });
+  /** The picked company's code for this event, preferring one that can still take uses. */
+  protected readonly existing = computed<EventCompanyCodeStaffRow | null>(() => {
+    const uid = this.company()?.uid;
+    const codes = uid ? (this.data.codes ?? []).filter((code) => code.companyUid === uid) : [];
+    return codes.find((code) => this.takesUses(code)) ?? codes[0] ?? null;
+  });
+  protected readonly canAddUses = computed(() => {
+    const code = this.existing();
+    return !!code && this.takesUses(code);
+  });
+  /** The code with its new total, once uses are added. */
+  protected readonly raised = signal<EventCompanyCodeStaffRow | null>(null);
+
   protected readonly companies = computed(() => this.searchResult() ?? []);
   protected readonly searchFailed = computed(() => this.searchResult() === null);
 
@@ -102,7 +124,12 @@ export class CompanyCodeDialogComponent {
   }
 
   protected submit(): void {
-    if (this.submitting() || this.issued()) return;
+    if (this.submitting() || this.issued() || this.raised()) return;
+    const existing = this.existing();
+    if (existing) {
+      if (this.canAddUses()) this.addUses(existing);
+      return;
+    }
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -145,7 +172,51 @@ export class CompanyCodeDialogComponent {
 
   protected close(): void {
     // The new row goes back to the panel; the code itself stays here.
-    this.dialogRef.close(this.issued()?.row);
+    this.dialogRef.close(this.raised() ?? this.issued()?.row);
+  }
+
+  private addUses(code: EventCompanyCodeStaffRow): void {
+    const added = this.form.controls.capacity;
+    const capacity = code.capacity + (added.value ?? 0);
+    if (added.invalid) {
+      added.markAsTouched();
+      this.errorMessage.set('');
+      return;
+    }
+    if (!isCompanyCodeCapacity(capacity)) {
+      this.errorMessage.set(`A code can have up to ${this.maxCapacity} uses.`);
+      return;
+    }
+    const signature = JSON.stringify({ code: code.uid, capacity });
+    if (this.attempt?.signature !== signature) {
+      this.attempt = { signature, key: crypto.randomUUID() };
+    }
+    this.submitting.set(true);
+    this.errorMessage.set('');
+    this.eventsService
+      .addCompanyCodeUses(this.data.foundationSlug, this.data.eventId, code.uid, capacity, this.attempt.key)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (row) => {
+          this.raised.set(row);
+          this.submitting.set(false);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.errorMessage.set(
+            EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES[error.error?.code] ??
+              EVENT_COMPANY_CODE_ERROR_MESSAGES[error.status] ??
+              EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE
+          );
+          this.submitting.set(false);
+        },
+      });
+  }
+
+  private takesUses(code: EventCompanyCodeStaffRow): boolean {
+    // The service judges expiry in the event's time zone, which can be a day behind this browser's, so it has the last word.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return !!code.addsUses && code.expiresOn >= toLocalDateOnlyString(yesterday);
   }
 
   private request(): EventCompanyCodeRequest {

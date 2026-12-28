@@ -54,7 +54,10 @@ export class EventWorkspaceCompanyCodesComponent {
   protected readonly codes = computed(() => {
     const listed = this.listed();
     if (!listed) return null;
-    return [...this.issuedHere().filter((issued) => !listed.some((row) => row.uid === issued.uid)), ...listed];
+    const here = this.issuedHere();
+    // Uses only go up, so a listed row with fewer than this page saw is an index that has not caught up.
+    const merged = listed.map((row) => here.find((issued) => issued.uid === row.uid && issued.capacity > row.capacity) ?? row);
+    return [...here.filter((issued) => !listed.some((row) => row.uid === issued.uid)), ...merged];
   });
   private readonly reload$ = new Subject<void>();
 
@@ -95,7 +98,12 @@ export class EventWorkspaceCompanyCodesComponent {
   }
 
   protected issue(): void {
-    const data: CompanyCodeDialogData = { foundationSlug: this.foundationSlug(), eventId: this.eventId(), eventEndDate: this.eventEndDate() };
+    const data: CompanyCodeDialogData = {
+      foundationSlug: this.foundationSlug(),
+      eventId: this.eventId(),
+      eventEndDate: this.eventEndDate(),
+      codes: this.codes() ?? [],
+    };
     const ref = this.dialogService.open(CompanyCodeDialogComponent, {
       header: 'Issue a company code',
       width: '32rem',
@@ -109,7 +117,7 @@ export class EventWorkspaceCompanyCodesComponent {
     });
     // Read again however it closed: a code may exist even when the answer to its creation was lost.
     ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeStaffRow) => {
-      if (issued) this.issuedHere.update((rows) => [issued, ...rows]);
+      if (issued) this.issuedHere.update((rows) => [issued, ...rows.filter((row) => row.uid !== issued.uid)]);
       this.reload$.next();
     });
   }

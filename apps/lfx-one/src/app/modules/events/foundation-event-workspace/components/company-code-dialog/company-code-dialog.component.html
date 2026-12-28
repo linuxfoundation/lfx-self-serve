@@ -28,6 +28,13 @@
         data-testid="company-code-copy" />
     </div>
   </div>
+} @else if (raised(); as code) {
+  <div class="flex min-w-0 flex-col gap-4" data-testid="company-code-added">
+    <p class="m-0 text-sm text-gray-700" role="status">{{ code.companyName }}'s code now has {{ code.capacity }} uses.</p>
+    <div class="flex justify-end">
+      <lfx-button label="Close" severity="secondary" size="small" (onClick)="close()" data-testid="company-code-close" />
+    </div>
+  </div>
 } @else {
   <form class="flex min-w-0 flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()" data-testid="company-code-form">
     <div class="flex flex-col gap-1">
@@ -60,63 +67,82 @@
       }
     </div>
 
-    <div class="flex flex-col gap-1">
-      <span class="text-sm font-medium text-gray-700">Discount <span class="text-red-500">*</span></span>
-      <lfx-select-button data-testid="company-code-method" [form]="form" control="method" [options]="methodOptions" />
-      <label for="company-code-value-input" class="sr-only">Discount value</label>
-      <lfx-input-number
-        data-testid="company-code-value-field"
-        [form]="form"
-        control="value"
-        inputId="company-code-value-input"
-        [required]="true"
-        [min]="0"
-        [invalid]="form.controls.value.touched && form.hasError('discount')"
-        [describedBy]="form.controls.value.touched && form.hasError('discount') ? 'company-code-value-error' : null" />
-      <p class="m-0 text-xs text-gray-500">
-        {{ form.controls.method.value === 'amount' ? "An amount in the event's currency." : 'A percentage, up to 100.' }}
-      </p>
-      @if (form.controls.value.touched && form.hasError('discount')) {
-        <p id="company-code-value-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-value-error">Enter a valid discount.</p>
-      }
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <label for="company-code-capacity" class="text-sm font-medium text-gray-700">Uses <span class="text-red-500">*</span></label>
-      <lfx-input-number
-        data-testid="company-code-capacity"
-        [form]="form"
-        control="capacity"
-        inputId="company-code-capacity"
-        [required]="true"
-        [min]="1"
-        [max]="maxCapacity"
-        [invalid]="form.controls.capacity.touched && form.controls.capacity.invalid"
-        [describedBy]="form.controls.capacity.touched && form.controls.capacity.invalid ? 'company-code-capacity-error' : null" />
-      @if (form.controls.capacity.touched && form.controls.capacity.invalid) {
-        <p id="company-code-capacity-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-capacity-error">
-          Enter a whole number from 1 to {{ maxCapacity }}.
+    @if (existing(); as code) {
+      @if (canAddUses()) {
+        <p class="m-0 text-sm text-gray-700" role="status" data-testid="company-code-existing">
+          {{ code.companyName }} already has a code for this event: {{ code.used }} of {{ code.capacity }} used. Add uses to it instead of issuing a second
+          code.
+        </p>
+      } @else {
+        <p class="m-0 text-sm text-gray-700" role="status" data-testid="company-code-blocked">
+          {{ code.companyName }} already has a code for this event, and uses can't be added to it. A company has one code per event.
         </p>
       }
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <lfx-calendar
-        data-testid="company-code-expires"
-        [form]="form"
-        control="expiresOn"
-        inputId="company-code-expires"
-        label="Expiry date"
-        [required]="true"
-        appendTo="body"
-        [invalid]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid"
-        [describedBy]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid ? 'company-code-expires-error' : undefined" />
-      @if (form.controls.expiresOn.touched && form.controls.expiresOn.invalid) {
-        <p id="company-code-expires-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-expires-error">
-          Pick the last day the code works.
+    } @else {
+      <div class="flex flex-col gap-1">
+        <span class="text-sm font-medium text-gray-700">Discount <span class="text-red-500">*</span></span>
+        <lfx-select-button data-testid="company-code-method" [form]="form" control="method" [options]="methodOptions" />
+        <label for="company-code-value-input" class="sr-only">Discount value</label>
+        <lfx-input-number
+          data-testid="company-code-value-field"
+          [form]="form"
+          control="value"
+          inputId="company-code-value-input"
+          [required]="true"
+          [min]="0"
+          [invalid]="form.controls.value.touched && form.hasError('discount')"
+          [describedBy]="form.controls.value.touched && form.hasError('discount') ? 'company-code-value-error' : null" />
+        <p class="m-0 text-xs text-gray-500">
+          {{ form.controls.method.value === 'amount' ? "An amount in the event's currency." : 'A percentage, up to 100.' }}
         </p>
-      }
-    </div>
+        @if (form.controls.value.touched && form.hasError('discount')) {
+          <p id="company-code-value-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-value-error">Enter a valid discount.</p>
+        }
+      </div>
+    }
+
+    @if (!existing() || canAddUses()) {
+      <div class="flex flex-col gap-1">
+        <label for="company-code-capacity" class="text-sm font-medium text-gray-700">
+          {{ existing() ? 'Uses to add' : 'Uses' }} <span class="text-red-500">*</span>
+        </label>
+        <lfx-input-number
+          data-testid="company-code-capacity"
+          [form]="form"
+          control="capacity"
+          inputId="company-code-capacity"
+          [required]="true"
+          [min]="1"
+          [max]="maxCapacity"
+          [invalid]="form.controls.capacity.touched && form.controls.capacity.invalid"
+          [describedBy]="form.controls.capacity.touched && form.controls.capacity.invalid ? 'company-code-capacity-error' : null" />
+        @if (form.controls.capacity.touched && form.controls.capacity.invalid) {
+          <p id="company-code-capacity-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-capacity-error">
+            Enter a whole number from 1 to {{ maxCapacity }}.
+          </p>
+        }
+      </div>
+    }
+
+    @if (!existing()) {
+      <div class="flex flex-col gap-1">
+        <lfx-calendar
+          data-testid="company-code-expires"
+          [form]="form"
+          control="expiresOn"
+          inputId="company-code-expires"
+          label="Expiry date"
+          [required]="true"
+          appendTo="body"
+          [invalid]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid"
+          [describedBy]="form.controls.expiresOn.touched && form.controls.expiresOn.invalid ? 'company-code-expires-error' : undefined" />
+        @if (form.controls.expiresOn.touched && form.controls.expiresOn.invalid) {
+          <p id="company-code-expires-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-expires-error">
+            Pick the last day the code works.
+          </p>
+        }
+      </div>
+    }
 
     @if (errorMessage()) {
       <p class="m-0 text-sm text-red-600" role="alert" data-testid="company-code-error">{{ errorMessage() }}</p>
@@ -124,7 +150,15 @@
 
     <div class="flex flex-wrap justify-end gap-2">
       <lfx-button label="Cancel" severity="secondary" size="small" [disabled]="submitting()" (onClick)="close()" data-testid="company-code-cancel" />
-      <lfx-button type="submit" label="Issue code" size="small" [loading]="submitting()" [disabled]="submitting()" data-testid="company-code-submit" />
+      @if (!existing() || canAddUses()) {
+        <lfx-button
+          type="submit"
+          [label]="existing() ? 'Add uses to existing code' : 'Issue code'"
+          size="small"
+          [loading]="submitting()"
+          [disabled]="submitting()"
+          data-testid="company-code-submit" />
+      }
     </div>
   </form>
 }

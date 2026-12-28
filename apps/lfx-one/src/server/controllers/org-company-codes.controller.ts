@@ -7,23 +7,27 @@ import {
   EVENT_COMPANY_CODES_OPERATION,
   EVENT_REGISTER_EMAIL_MAX_LENGTH,
   EVENT_REGISTER_EMAIL_PATTERN,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
   ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES,
   ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH,
   ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS,
   ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE,
+  ORG_EVENT_SHARE_ERROR_MESSAGES,
   UUID_REGEX,
 } from '@lfx-one/shared/constants';
 import type { OrgCompanyCodeList, OrgCompanyCodeShareRequest } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
-import { AuthorizationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { resolveOrgLensEdit } from '../helpers/org-lens-edit-access.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { requireCompanyCodesOffered } from '../middleware/require-company-codes-offered.middleware';
 import { AccessCheckService } from '../services/access-check.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+import { EventUidResolver } from '../services/event-uid-resolver.service';
 import { OrgCompanyCodesService } from '../services/org-company-codes.service';
+import { OrgLensEventsService } from '../services/org-lens-events.service';
 import { isImpersonating } from '../utils/auth-helper';
 
 /**
@@ -32,9 +36,14 @@ import { isImpersonating } from '../utils/auth-helper';
  */
 export class OrgCompanyCodesController {
   public constructor(
-    private readonly service: Pick<OrgCompanyCodesService, 'list' | 'reveal' | 'domains' | 'shares' | 'share'> = new OrgCompanyCodesService(),
+    private readonly service: Pick<
+      OrgCompanyCodesService,
+      'list' | 'reveal' | 'domains' | 'shares' | 'share' | 'eventShareSummary' | 'eventShares' | 'shareEvent'
+    > = new OrgCompanyCodesService(),
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
-    private readonly access: Pick<AccessCheckService, 'checkSingleAccessStrict'> = new AccessCheckService()
+    private readonly access: Pick<AccessCheckService, 'checkSingleAccessStrict'> = new AccessCheckService(),
+    private readonly orgEvents: Pick<OrgLensEventsService, 'getRegisterSlug'> = new OrgLensEventsService(),
+    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver()
   ) {}
 
   public requireOffered(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -115,6 +124,81 @@ export class OrgCompanyCodesController {
     } catch (error) {
       this.fail(req, res, next, error, operation, (status) => ORG_COMPANY_CODE_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
     }
+  }
+
+  /** People each event was shared with without a code (#7832). */
+  public async eventShareSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'summarize_org_event_shares';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const orgUid = req.params['orgUid'];
+      assertOrgUid(orgUid, operation);
+      const body = await this.service.eventShareSummary(req, orgUid);
+      res.json(body);
+      logger.success(req, operation, startTime, { org_uid: orgUid, count: body.events.length });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, (status) => ORG_EVENT_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  /** An event's share history. It holds email addresses, so only counts are logged. */
+  public async eventShares(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_org_event_shares';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const { orgUid, eventId } = this.eventIds(req, operation);
+      const body = await this.service.eventShares(req, orgUid, eventId);
+      res.json(body);
+      logger.success(req, operation, startTime, { org_uid: orgUid, event_id: eventId, count: body.shares.length });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, (status) => ORG_EVENT_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  /** Emails the register link of one of the company's own events. */
+  public async shareEvent(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'share_org_event';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const { orgUid, eventId } = this.eventIds(req, operation);
+      const idempotencyKey = req.get('Idempotency-Key') ?? '';
+      if (!UUID_REGEX.test(idempotencyKey)) {
+        throw ServiceValidationError.forField('Idempotency-Key', 'A UUID Idempotency-Key header is required', { operation });
+      }
+      const body = this.shareRequest(req.body, operation);
+      const event = await this.orgEvents.getRegisterSlug(req, orgUid, eventId);
+      if (!event) {
+        throw new ResourceNotFoundError('Event', eventId, { operation, service: EVENT_COMPANY_CODES_OPERATION });
+      }
+      const slug = await this.ownSlug(req, event.slug, eventId);
+      const result = await this.service.shareEvent(req, orgUid, eventId, idempotencyKey, body, slug);
+      res.json(result);
+      logger.success(req, operation, startTime, { org_uid: orgUid, event_id: eventId, sent: result.sent.length, refused: result.refused.length });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, (status) => ORG_EVENT_SHARE_ERROR_MESSAGES[status] ?? EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE);
+    }
+  }
+
+  /** A page slug is sent only when it opens this event: a reused one names another edition, and the event ID works too. */
+  private async ownSlug(req: Request, slug: string | undefined, eventId: string): Promise<string | undefined> {
+    if (!slug) return undefined;
+    try {
+      const resolution = await this.resolver.resolveDetailed(req, slug);
+      return resolution.kind === 'found' && resolution.value.eventUid === eventId ? slug : undefined;
+    } catch (error) {
+      logger.warning(req, 'share_org_event', 'The page slug could not be checked; the link uses the event ID', { event_id: eventId, err: error });
+      return undefined;
+    }
+  }
+
+  private eventIds(req: Request, operation: string): { orgUid: string; eventId: string } {
+    const orgUid = req.params['orgUid'];
+    assertOrgUid(orgUid, operation);
+    const eventId = String(req.params['eventId'] ?? '');
+    if (!EVENT_WORKSPACE_EVENT_ID_PATTERN.test(eventId)) {
+      throw ServiceValidationError.forField('eventId', 'Invalid eventId format', { operation });
+    }
+    return { orgUid, eventId };
   }
 
   private async guard(req: Request, res: Response, next: NextFunction, viewers: boolean): Promise<void> {

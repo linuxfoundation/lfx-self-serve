@@ -1,9 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_COMPANY_CODES_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE, ORG_COMPANY_CODE_SHARE_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import {
+  EVENT_COMPANY_CODES_OPERATION,
+  EVENT_SERVICE_COMPANY_SHARES_PATH,
+  EVENT_SERVICE_REGISTRATION_SERVICE,
+  ORG_COMPANY_CODE_SHARE_TIMEOUT_MS,
+  SHARE_KIT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import type {
   EventCompanyCodeDocument,
+  EventServiceCompanyEventShares,
   EventServiceCompanyCode,
   EventServiceCompanyCodeShareList,
   EventServiceEventSummary,
@@ -13,6 +20,7 @@ import type {
   OrgCompanyCodeShareList,
   OrgCompanyCodeShareRequest,
   OrgCompanyCodeShareResult,
+  OrgEventShareSummary,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -71,7 +79,54 @@ export class OrgCompanyCodesService {
   }
 
   public async shares(req: Request, orgUid: string, codeUid: string): Promise<OrgCompanyCodeShareList> {
-    const path = `${await this.codePath(req, orgUid, codeUid)}/shares`;
+    return this.sharesAt(req, `${await this.codePath(req, orgUid, codeUid)}/shares`);
+  }
+
+  public async share(
+    req: Request,
+    orgUid: string,
+    codeUid: string,
+    idempotencyKey: string,
+    body: OrgCompanyCodeShareRequest
+  ): Promise<OrgCompanyCodeShareResult> {
+    return this.shareAt(req, `${await this.codePath(req, orgUid, codeUid)}/shares`, idempotencyKey, body);
+  }
+
+  /** People each event was shared with without a code. A `404` or `501` is a service without the route (#7832 D11). */
+  public async eventShareSummary(req: Request, orgUid: string): Promise<OrgEventShareSummary> {
+    try {
+      const path = `${EVENT_SERVICE_COMPANY_SHARES_PATH}/${encodeURIComponent(orgUid)}`;
+      const answer = await this.proxy.proxyRequest<EventServiceCompanyEventShares>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
+      return { sharingAvailable: true, events: (answer?.events ?? []).map((event) => ({ eventUid: event.event_uid, sharedCount: event.shared_count })) };
+    } catch (error) {
+      const status = (error as { statusCode?: unknown } | null)?.statusCode;
+      if (status === 404 || status === 501) return { sharingAvailable: false, events: [] };
+      throw error;
+    }
+  }
+
+  public eventShares(req: Request, orgUid: string, eventUid: string): Promise<OrgCompanyCodeShareList> {
+    return this.sharesAt(req, this.eventSharePath(orgUid, eventUid));
+  }
+
+  /** `eventSlug` is the server's own reading of the event, never the caller's. */
+  public shareEvent(
+    req: Request,
+    orgUid: string,
+    eventUid: string,
+    idempotencyKey: string,
+    body: OrgCompanyCodeShareRequest,
+    eventSlug?: string
+  ): Promise<OrgCompanyCodeShareResult> {
+    const slug = eventSlug && SHARE_KIT_SLUG_PATTERN.test(eventSlug) ? { event_slug: eventSlug } : {};
+    return this.shareAt(req, this.eventSharePath(orgUid, eventUid), idempotencyKey, { ...body, ...slug });
+  }
+
+  private eventSharePath(orgUid: string, eventUid: string): string {
+    return `/events/${encodeURIComponent(eventUid)}/companies/${encodeURIComponent(orgUid)}/shares`;
+  }
+
+  private async sharesAt(req: Request, path: string): Promise<OrgCompanyCodeShareList> {
     const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeShareList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, 'GET');
     return {
       shares: (answer?.shares ?? []).map((share) => ({
@@ -83,14 +138,7 @@ export class OrgCompanyCodesService {
     };
   }
 
-  public async share(
-    req: Request,
-    orgUid: string,
-    codeUid: string,
-    idempotencyKey: string,
-    body: OrgCompanyCodeShareRequest
-  ): Promise<OrgCompanyCodeShareResult> {
-    const path = `${await this.codePath(req, orgUid, codeUid)}/shares`;
+  private async shareAt(req: Request, path: string, idempotencyKey: string, body: object): Promise<OrgCompanyCodeShareResult> {
     const answer = await this.proxy.proxyRequest<OrgCompanyCodeShareResult>(
       req,
       EVENT_SERVICE_REGISTRATION_SERVICE,
@@ -98,9 +146,7 @@ export class OrgCompanyCodesService {
       'POST',
       undefined,
       body,
-      {
-        'Idempotency-Key': idempotencyKey,
-      },
+      { 'Idempotency-Key': idempotencyKey },
       { timeoutMs: ORG_COMPANY_CODE_SHARE_TIMEOUT_MS }
     );
     return {
@@ -148,6 +194,7 @@ export class OrgCompanyCodesService {
     const unnamed = document.event_slug === document.event_uid;
     return {
       uid: document.uid,
+      eventUid: document.event_uid,
       eventName: (unnamed && summary?.name) || document.event_name,
       eventSlug: document.event_slug,
       method: document.method,
