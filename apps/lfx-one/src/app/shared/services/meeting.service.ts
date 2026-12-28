@@ -534,7 +534,8 @@ export class MeetingService {
     occurrenceId: string | null = null
   ): Observable<PublicMeetingResponse> {
     const headers = password ? new HttpHeaders({ [MEETING_PASSWORD_HEADER]: password }) : undefined;
-    const params = include || occurrenceId ? { ...(include ? { include } : {}), ...(occurrenceId ? { occurrence_id: occurrenceId } : {}) } : undefined;
+    const query = { ...(include && { include }), ...(occurrenceId && { occurrence_id: occurrenceId }) };
+    const params = Object.keys(query).length ? query : undefined;
 
     return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers, params }).pipe(
       catchError((error) => {
