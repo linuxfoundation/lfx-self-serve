@@ -382,6 +382,17 @@ describe('MeetingPageDataService', () => {
     expect(trackPage).toHaveBeenCalledWith({ foundation: 'project', foundation_name: 'Project' });
   });
 
+  it('counts a meeting whose project is withheld, without foundation or project', async () => {
+    getPublicMeeting.mockReturnValue(of({ meeting: { id: '123' }, project: null, full_access: true, can_join: false }));
+    analyticsReady.set(true);
+    const host = await create();
+    host.data.trackPageview();
+    TestBed.tick();
+
+    expect(trackPage).toHaveBeenCalledTimes(1);
+    expect(trackPage).toHaveBeenCalledWith({});
+  });
+
   it('drops a pageview still waiting for analytics when a newer one replaces it', async () => {
     const host = await create();
     host.data.trackPageview();
