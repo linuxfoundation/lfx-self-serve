@@ -28,6 +28,7 @@ const HEADLINE = {
   eventId: 'e1',
   eventName: 'Acme Summit',
   eventStartDate: '2026-12-08',
+  eventEndDate: '2026-12-10',
   forecastAvg: 620,
   forecastLow: 560,
   forecastHigh: 680,
@@ -206,6 +207,18 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-band')?.getAttribute('d')).toBe('');
     expect(query('overview-trend-chart')?.querySelector('line[stroke-dasharray="3 3"]')).toBeNull();
     expect(query('overview-trend-today')).toBeNull();
+  });
+
+  it("shows a started event's registrations against the goal, with no forecast, Today marker or Predicted legend", async () => {
+    await render(nearGoal);
+    fixture.componentRef.setInput('phase', 'in-progress');
+    fixture.detectChanges();
+
+    expect(labels('overview-trend-legend')).toEqual(['This year', 'Last year']);
+    expect(query('overview-trend-today')).toBeNull();
+    expect(query('overview-trend-band')?.getAttribute('d')).toBe('');
+    expect(query('overview-trend-kpi-goal-progress-value')?.textContent?.trim()).toBe('33%');
+    expect(query('overview-trend-kpi-goal-progress-aside')?.textContent?.trim()).toBe('of goal');
   });
 
   it('says so in place of an empty chart when a past event has no history', async () => {

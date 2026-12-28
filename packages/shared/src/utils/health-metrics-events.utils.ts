@@ -4,6 +4,7 @@
 import { getYearForRange } from '../constants/dashboard-metrics.constants';
 import {
   HEALTH_METRICS_EVENTS_AT_A_GLANCE_COMPANIES_TIP,
+  HEALTH_METRICS_EVENT_PHASE_LABELS,
   HEALTH_METRICS_EVENTS_CHART_BAR_WIDTH_PX,
   HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER,
   HEALTH_METRICS_EVENTS_FORECAST_PACES,
@@ -43,7 +44,14 @@ import {
 import { HEALTH_METRICS_NON_MEMBERS_ORGS_MAX_SEARCH_LENGTH, HEALTH_METRICS_NON_MEMBERS_QUERY_PARAMS } from '../constants/health-metrics-non-members.constants';
 import { HEALTH_METRICS_TABLE_DASH } from '../constants/health-metrics-table.constants';
 import { formatIsoDateLabel } from './date-time.utils';
-import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventForecastStatus, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
+import {
+  formatHealthMetricsEventGoalProgress,
+  hasHealthMetricsEventsGoal,
+  resolveHealthMetricsEventForecastStatus,
+  resolveHealthMetricsEventGoalStatus,
+  resolveHealthMetricsEventPhase,
+  resolveHealthMetricsEventPhaseStatus,
+} from './health-metrics-event-status.utils';
 import { buildHealthMetricsColumnChart, formatHealthMetricsChartCompact } from './health-metrics-column-chart.utils';
 import { formatHealthMetricsPercent, healthMetricsShownPercent } from './health-metrics-table.utils';
 import { formatHealthMetricsCountryFlag } from './health-metrics-world-map.utils';
@@ -51,6 +59,7 @@ import { formatCurrency } from './number.utils';
 
 import type {
   HealthMetricsEventLegendItem,
+  HealthMetricsEventPhase,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlancePeriod,
   HealthMetricsEventsAtAGlanceRowView,
@@ -171,8 +180,19 @@ export function isHealthMetricsEventsForecastGoalSuspect(event: HealthMetricsEve
 /**
  * EVT-01: upper forecast below goal is Action required, central below goal is At risk, else On track. It counts the
  * sub-nav's misses, which leave out a mis-entered goal; the band narrows as the event nears, so the rule calibrates itself.
+ * A started event reads its registrations against the goal instead, with No data while the count is unmeasured, and
+ * no mis-entered-goal check: its Goal progress shows a goal that is far off.
  */
-export function resolveHealthMetricsEventsForecastStatus(event: HealthMetricsEventsForecastEvent): HealthMetricsEventsForecastStatus {
+export function resolveHealthMetricsEventsForecastStatus(
+  event: HealthMetricsEventsForecastEvent,
+  phase: HealthMetricsEventPhase = 'upcoming'
+): HealthMetricsEventsForecastStatus {
+  if (phase !== 'upcoming') {
+    if (!hasHealthMetricsEventsGoal(event.goal)) return 'no-goal';
+    const started = resolveHealthMetricsEventPhaseStatus(phase, event.goal, event.registrationsNow, null, null);
+    return started === null || started === 'none' ? 'no-data' : HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS[started];
+  }
+
   // No forecast outranks no goal: there is nothing to show either way, and the contract says No data.
   if (event.forecastAvg === null) return 'no-data';
   if (!hasHealthMetricsEventsGoal(event.goal)) return 'no-goal';
@@ -206,9 +226,15 @@ export function resolveHealthMetricsEventsForecastVerdict(event: HealthMetricsEv
 
 /**
  * The selected event's metrics row (Current, Goal, Predicted, Days left) and its verdict note. Every unmeasured value
- * reads "—", and Predicted drops its range with no forecast.
+ * reads "—", and Predicted drops its range with no forecast. A started event shows its registrations against the goal
+ * instead; see `buildStartedForecastView`.
  */
-export function buildHealthMetricsEventsForecastView(event: HealthMetricsEventsForecastEvent): HealthMetricsEventsForecastView {
+export function buildHealthMetricsEventsForecastView(
+  event: HealthMetricsEventsForecastEvent,
+  phase: HealthMetricsEventPhase = 'upcoming'
+): HealthMetricsEventsForecastView {
+  if (phase !== 'upcoming') return buildStartedForecastView(event, phase);
+
   const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
   const range =
     event.forecastAvg !== null && event.forecastHigh !== null && event.forecastLow !== null
@@ -244,10 +270,10 @@ export function formatHealthMetricsEventsPlaceLabel(event: { city: string | null
   return [place, date].filter(Boolean).join(' · ');
 }
 
-/** Sub-nav note: events projected under goal, leaving out the ones whose goal looks mis-entered. */
-export function buildHealthMetricsEventsForecastNote(events: HealthMetricsEventsForecastEvent[]): string {
+/** Sub-nav note: events projected under goal, leaving out the ones whose goal looks mis-entered, and started events short of it. */
+export function buildHealthMetricsEventsForecastNote(events: HealthMetricsEventsForecastEvent[], today: string): string {
   const missing = events.filter((event) => {
-    const status = resolveHealthMetricsEventsForecastStatus(event);
+    const status = resolveHealthMetricsEventsForecastStatus(event, forecastEventPhase(event, today));
     return status === 'action' || status === 'at-risk';
   }).length;
 
@@ -264,12 +290,14 @@ export function sortHealthMetricsEventsForecastRows(events: HealthMetricsEventsF
 
 /**
  * "All upcoming events", worst pace first, with every label resolved. The bar fills to registrations over goal and takes
- * the forecast's colour: red when even the high forecast misses, amber when the average does, else emerald.
+ * the forecast's colour: red when even the high forecast misses, amber when the average does, else emerald. A started
+ * event's bar takes its registrations' status against the goal instead.
  */
-export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEventsForecastEvent[]): HealthMetricsEventsForecastRowView[] {
+export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEventsForecastEvent[], today: string): HealthMetricsEventsForecastRowView[] {
   return sortHealthMetricsEventsForecastRows(events).map((event) => {
     const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
-    const pace = HEALTH_METRICS_EVENTS_FORECAST_PACES[forecastPace(event, goal)];
+    const paceKey = forecastPace(event, goal, today);
+    const pace = paceKey === null ? null : HEALTH_METRICS_EVENTS_FORECAST_PACES[paceKey];
 
     return {
       eventId: event.eventId,
@@ -278,8 +306,8 @@ export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEv
       registrationsLabel: formatHealthMetricsEventsCount(event.registrationsNow),
       goalLabel: goal === null ? '' : `Goal: ${formatHealthMetricsEventsCount(goal)}`,
       pct: goal === null ? 0 : Math.min(100, ((event.registrationsNow ?? 0) / goal) * 100),
-      fillClass: pace.fillClass,
-      paceLabel: goal === null ? '' : pace.label,
+      fillClass: pace?.fillClass ?? HEALTH_METRICS_EVENTS_FORECAST_PACES.none.fillClass,
+      paceLabel: goal === null || pace === null ? '' : pace.label,
       // Registrations sorts by the share of goal reached; with no goal or no count it is empty.
       sortValues: {
         event: event.eventName,
@@ -293,8 +321,13 @@ export function buildHealthMetricsEventsForecastRowViews(events: HealthMetricsEv
  * The upcoming list's legend for the bars it draws: empty when no listed event has a goal, and No forecast only when a
  * listed event has a goal but no forecast yet.
  */
-export function buildHealthMetricsEventsForecastLegend(events: HealthMetricsEventsForecastEvent[]): HealthMetricsEventLegendItem[] {
-  const paces = new Set(events.flatMap((event) => (hasHealthMetricsEventsGoal(event.goal) ? [forecastPace(event, event.goal)] : [])));
+export function buildHealthMetricsEventsForecastLegend(events: HealthMetricsEventsForecastEvent[], today: string): HealthMetricsEventLegendItem[] {
+  const paces = new Set(
+    events.flatMap((event) => {
+      const pace = hasHealthMetricsEventsGoal(event.goal) ? forecastPace(event, event.goal, today) : null;
+      return pace === null ? [] : [pace];
+    })
+  );
   if (paces.size === 0) return [];
 
   return HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER.filter((key) => key !== 'none' || paces.has('none')).map((key) => ({
@@ -800,10 +833,62 @@ function glanceChange(fraction: number | null, unit: 'pct' | 'pp'): Pick<HealthM
 
 /**
  * The goal bar's fill from the raw forecast, as the design colours it, so a mis-entered goal keeps its colour while its
- * note and sort withhold the pace. An event with no forecast has no verdict, so its bar is gray.
+ * note and sort withhold the pace. An event with no forecast has no verdict, so its bar is gray. A started event reads
+ * its registrations instead, and has no pace (`null`) while its count is unmeasured, as no forecast is missing.
  */
-function forecastPace(event: HealthMetricsEventsForecastEvent, goal: number | null): keyof typeof HEALTH_METRICS_EVENTS_FORECAST_PACES {
-  return resolveHealthMetricsEventForecastStatus(goal, event.forecastAvg, event.forecastHigh) ?? 'none';
+function forecastPace(event: HealthMetricsEventsForecastEvent, goal: number | null, today: string): keyof typeof HEALTH_METRICS_EVENTS_FORECAST_PACES | null {
+  const phase = forecastEventPhase(event, today);
+  const status = resolveHealthMetricsEventPhaseStatus(phase, goal, event.registrationsNow, event.forecastAvg, event.forecastHigh);
+  if (status === null && phase !== 'upcoming') return null;
+  return status ?? 'none';
+}
+
+/** A started event's metrics (Current registrations, Goal, Goal progress) and its verdict on the goal; it has no forecast left to show. */
+function buildStartedForecastView(
+  event: HealthMetricsEventsForecastEvent,
+  phase: Exclude<HealthMetricsEventPhase, 'upcoming'>
+): HealthMetricsEventsForecastView {
+  const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
+  const progress = formatHealthMetricsEventGoalProgress(event.registrationsNow, goal);
+
+  return {
+    metrics: [
+      {
+        key: 'current',
+        label: 'Current registrations',
+        value: formatHealthMetricsEventsCount(event.registrationsNow),
+        description: HEALTH_METRICS_EVENT_PHASE_LABELS[phase],
+      },
+      { key: 'goal', label: 'Goal', value: formatHealthMetricsEventsCount(goal) },
+      {
+        key: 'goal-progress',
+        label: 'Goal progress',
+        value: progress ?? '—',
+        ...(progress === null ? {} : { description: 'of goal' }),
+      },
+    ],
+    note: buildStartedVerdictNote(event, phase, progress),
+  };
+}
+
+/** "At or past the goal", or how far along it the event is, with the note's tone from the goal status. */
+function buildStartedVerdictNote(event: HealthMetricsEventsForecastEvent, phase: HealthMetricsEventPhase, progress: string | null): HealthMetricsNote {
+  const status = resolveHealthMetricsEventsForecastStatus(event, phase);
+  const goal = formatHealthMetricsEventsCount(event.goal);
+
+  if (status === 'no-goal') return { tone: 'summary', parts: [plainPart('No registration goal is set, so there is nothing to pace against.')] };
+  if (status === 'no-data' || progress === null) return { tone: 'summary', parts: [plainPart('There is no registration count for this event yet.')] };
+  if (status === 'on-track') return { tone: 'healthy', parts: [plainPart(`At or past the ${goal} goal with the event under way.`)] };
+
+  return {
+    tone: status === 'action' ? 'action' : 'attention',
+    parts: [plainPart('At '), boldPart(progress), plainPart(` of the ${goal} goal with the event under way.`)],
+  };
+}
+
+/** An upcoming list event's phase on `today`, by its start and end dates. */
+function forecastEventPhase(event: HealthMetricsEventsForecastEvent, today: string): HealthMetricsEventPhase {
+  return resolveHealthMetricsEventPhase(event.eventStartDate, event.eventEndDate, today);
 }
 
 /** The verdict's copy as note parts, with its key figure in bold. */

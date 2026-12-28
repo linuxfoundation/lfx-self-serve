@@ -57,6 +57,7 @@ function eventRow(overrides: Record<string, unknown> = {}) {
     EVENT_ID: 'evt-1',
     EVENT_NAME: 'Acme Summit',
     EVENT_START_DATE: new Date('2026-11-04T00:00:00.000Z'),
+    EVENT_END_DATE: new Date('2026-11-06T00:00:00.000Z'),
     FORECAST_AVG: 812.4,
     FORECAST_LOW: 700,
     FORECAST_HIGH: 900,
@@ -140,13 +141,15 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
     expect(sql).toContain('BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id)');
   });
 
-  it("joins the registrations view's city and location, one row per event so the headline never repeats", async () => {
+  it("joins the registrations view's city, location and last day, one row per event so the headline never repeats", async () => {
     await new HealthMetricsEventsService().getRegistrationForecast(req, { foundationSlug: 'acme' });
 
     const [sql] = execute.mock.calls[0];
     expect(sql).toContain('LEFT JOIN (');
     expect(sql).toContain("MAX(NULLIF(TRIM(event_city), '')) AS event_city");
     expect(sql).toContain("MAX(NULLIF(TRIM(event_location), '')) AS event_location");
+    expect(sql).toContain('MAX(event_end_date) AS event_end_date');
+    expect(sql).toContain('p.event_end_date,');
     expect(sql).toContain('GROUP BY event_id');
     expect(sql).toContain(') p ON p.event_id = f.event_id');
   });
@@ -188,6 +191,7 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
         eventId: 'evt-1',
         eventName: 'Acme Summit',
         eventStartDate: '2026-11-04',
+        eventEndDate: '2026-11-06',
         forecastAvg: 812.4,
         forecastLow: 700,
         forecastHigh: 900,

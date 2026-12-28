@@ -75,6 +75,9 @@ import type {
   HealthMetricsTrainingEnrollmentPeriod,
 } from '../interfaces/health-metrics-training.interface';
 
+/** A reader's date before every fixture event starts, so each reads as upcoming. */
+const BEFORE_EVENTS = '2026-01-01';
+
 /** The same value under every period, with per-period overrides. */
 function everyPeriod<T>(value: T, overrides: Partial<Record<HealthMetricsL2Range, T>> = {}): Record<HealthMetricsL2Range, T> {
   return { YTD: value, COMPLETED_YEAR: value, COMPLETED_YEAR_2: value, COMPLETED_YEAR_3: value, ...overrides };
@@ -544,7 +547,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   };
 
   it('splits the total into held and upcoming events, with the change in every period', () => {
-    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD');
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD', BEFORE_EVENTS);
 
     expect(view.total).toEqual({
       value: '22',
@@ -564,7 +567,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   });
 
   it("colors an upcoming event's registrations bar by its pace, with a neutral outlined bar and no status without a goal", () => {
-    const [atRisk, noGoal, onTrack] = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD').rows;
+    const [atRisk, noGoal, onTrack] = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD', BEFORE_EVENTS).rows;
 
     expect(atRisk.meta).toBe('Springfield · Dec 8–10, 2026');
     expect(atRisk.registrations).toEqual({
@@ -602,7 +605,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   it('reads an upcoming event whose high forecast misses its goal as Action required', () => {
     const behind = { ...events, upcoming: [event({ forecastAvg: 700, forecastHigh: 950 })] };
 
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, behind, 'YTD').rows[0].registrations).toMatchObject({
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, behind, 'YTD', BEFORE_EVENTS).rows[0].registrations).toMatchObject({
       barClass: 'bg-red-400',
       statusLabel: 'Action required',
       gauge: { tone: 'level', level: 'low' },
@@ -615,7 +618,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       ...events,
       upcoming: [event({ registrations: null }), event({ eventId: 'e2', registrations: null, forecastAvg: null, forecastHigh: null })],
     };
-    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, uncounted, 'YTD');
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, uncounted, 'YTD', BEFORE_EVENTS);
 
     expect(view.rows[0].registrations).toMatchObject({
       widthPct: 0,
@@ -630,7 +633,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
   it('reads an upcoming event with a goal but no forecast yet as No forecast, grey, and adds it to the legend', () => {
     const unforecast = { ...events, upcoming: [event({ forecastAvg: null, forecastHigh: null })] };
-    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, unforecast, 'YTD');
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, unforecast, 'YTD', BEFORE_EVENTS);
 
     expect(view.rows[0].registrations).toMatchObject({
       barClass: 'bg-gray-400',
@@ -643,7 +646,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   });
 
   it('shows accepted speaking proposals against those received, or the call for proposals stage without any', () => {
-    const [withProposals, inReview, none] = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD').rows;
+    const [withProposals, inReview, none] = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD', BEFORE_EVENTS).rows;
 
     expect(withProposals.talks).toEqual({
       hasProposals: true,
@@ -666,8 +669,13 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
   it("colours an upcoming event's proposals by their rating, as registrations are by theirs", () => {
     const rated = (proposalsCompScore: string | null) =>
-      buildHealthMetricsOverviewEventsView(glance, sponsorship, { ...events, upcoming: [event({ proposalsCompScore, acceptedTalks: 40 })] }, 'YTD').rows[0]
-        .talks;
+      buildHealthMetricsOverviewEventsView(
+        glance,
+        sponsorship,
+        { ...events, upcoming: [event({ proposalsCompScore, acceptedTalks: 40 })] },
+        'YTD',
+        BEFORE_EVENTS
+      ).rows[0].talks;
 
     expect([rated('high'), rated('medium'), rated('low')].map((talks) => [talks.barClass, talks.statusLabel, talks.gauge.level, talks.lineClass])).toEqual([
       ['bg-emerald-500', 'On track', 'high', 'border-l-emerald-500'],
@@ -678,7 +686,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   });
 
   it("lists a past year's events, colored by their share of the goal, with green submitted proposals", () => {
-    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR');
+    const view = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR', BEFORE_EVENTS);
 
     expect(view.listTitle).toBe('Past events');
     expect(view.listInfo).toContain('selected time period');
@@ -699,8 +707,13 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
   it("reads a past event's registrations against its goal at 100% and 85%, in the outcome's words", () => {
     const status = (registrations: number) =>
-      buildHealthMetricsOverviewEventsView(glance, sponsorship, { ...events, past: [event({ registrations, ranges: ['COMPLETED_YEAR'] })] }, 'COMPLETED_YEAR')
-        .rows[0].registrations;
+      buildHealthMetricsOverviewEventsView(
+        glance,
+        sponsorship,
+        { ...events, past: [event({ registrations, ranges: ['COMPLETED_YEAR'] })] },
+        'COMPLETED_YEAR',
+        BEFORE_EVENTS
+      ).rows[0].registrations;
 
     expect([1000, 999, 850, 849].map((registrations) => [registrations, status(registrations).barClass, status(registrations).statusLabel])).toEqual([
       [1000, 'bg-emerald-500', 'Goal reached'],
@@ -713,7 +726,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
   it("labels the legend with the upcoming statuses this year and the outcome's words in a past year", () => {
     const labels = (range: 'YTD' | 'COMPLETED_YEAR') =>
-      buildHealthMetricsOverviewEventsView(glance, sponsorship, events, range).legend.map((item) => item.label);
+      buildHealthMetricsOverviewEventsView(glance, sponsorship, events, range, BEFORE_EVENTS).legend.map((item) => item.label);
 
     expect(labels('YTD')).toEqual(['On track', 'At risk', 'Action required']);
     expect(labels('COMPLETED_YEAR')).toEqual(['Goal reached', 'Just missed', 'Goal missed']);
@@ -722,7 +735,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   it('leaves a past event with no registration count grey and without a status, never missed', () => {
     const unmeasured = { ...events, past: [event({ registrations: null, ranges: ['COMPLETED_YEAR'] })] };
 
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unmeasured, 'COMPLETED_YEAR').rows[0].registrations).toEqual({
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unmeasured, 'COMPLETED_YEAR', BEFORE_EVENTS).rows[0].registrations).toEqual({
       countLabel: '—',
       sideLabel: 'Goal:',
       sideValue: '1,000',
@@ -737,7 +750,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   });
 
   it("tracks sponsorship against the period's goal, computing progress where the view has none", () => {
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD').sponsorship).toEqual({
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD', BEFORE_EVENTS).sponsorship).toEqual({
       valueLabel: '$3M',
       hasGoal: true,
       goalLabel: '$3.5M',
@@ -745,8 +758,8 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       barClass: 'bg-blue-500',
       progressLabel: '86% reached · $500K to goal',
     });
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR').sponsorship.widthPct).toBeCloseTo(85.71, 1);
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR_2').sponsorship).toMatchObject({
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR', BEFORE_EVENTS).sponsorship.widthPct).toBeCloseTo(85.71, 1);
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR_2', BEFORE_EVENTS).sponsorship).toMatchObject({
       hasGoal: false,
       progressLabel: 'No goal set',
     });
@@ -755,18 +768,38 @@ describe('buildHealthMetricsOverviewEventsView', () => {
   it('turns the sponsorship bar green once the goal is reached', () => {
     const reached = { periods: sponsorship.periods.map((period) => ({ ...period, revenueUsd: 4000000, progressToGoal: null })) };
 
-    expect(buildHealthMetricsOverviewEventsView(glance, reached, events, 'YTD').sponsorship).toMatchObject({ barClass: 'bg-emerald-500', widthPct: 100 });
+    expect(buildHealthMetricsOverviewEventsView(glance, reached, events, 'YTD', BEFORE_EVENTS).sponsorship).toMatchObject({
+      barClass: 'bg-emerald-500',
+      widthPct: 100,
+    });
   });
 
   it('leaves the change out for a period the view does not compare', () => {
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR_2').total.delta).toBeNull();
+    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'COMPLETED_YEAR_2', BEFORE_EVENTS).total.delta).toBeNull();
   });
 
   it('is empty with no events, no list and no sponsorship', () => {
     const quiet = { ...glance, upcomingEvents: 0, periods: glance.periods.map((period) => ({ ...period, pastEvents: 0 })) };
     const unsold = { periods: sponsorship.periods.map((period) => ({ ...period, revenueUsd: null })) };
 
-    expect(buildHealthMetricsOverviewEventsView(quiet, unsold, { upcoming: [], past: [], truncated: false }, 'YTD').isEmpty).toBe(true);
+    expect(buildHealthMetricsOverviewEventsView(quiet, unsold, { upcoming: [], past: [], truncated: false }, 'YTD', BEFORE_EVENTS).isEmpty).toBe(true);
+  });
+
+  describe('with a started event', () => {
+    const started = event({ eventId: 'live', registrations: 400, registrationsGoal: 1000, forecastAvg: null, forecastHigh: null });
+    const rowOn = (today: string, upcoming: HealthMetricsOverviewEvent = started) =>
+      buildHealthMetricsOverviewEventsView(glance, sponsorship, { upcoming: [upcoming], past: [], truncated: false }, 'YTD', today);
+
+    it('reads its registrations against the goal from its start day, where an upcoming one reads its forecast', () => {
+      expect(rowOn('2026-12-07').rows[0].registrations.statusLabel).toBe('No forecast');
+      expect(rowOn('2026-12-08').rows[0].registrations).toMatchObject({ statusLabel: 'Action required', widthPct: 40 });
+      expect(rowOn('2026-12-10', { ...started, registrations: 900 }).rows[0].registrations.statusLabel).toBe('At risk');
+    });
+
+    it('leaves No forecast out of the legend once the event has started', () => {
+      expect(rowOn('2026-12-07').legend.map((item) => item.label)).toContain('No forecast');
+      expect(rowOn('2026-12-09').legend.map((item) => item.label)).not.toContain('No forecast');
+    });
   });
 });
 
@@ -783,11 +816,21 @@ describe('buildHealthMetricsOverviewEventMeta', () => {
 
 describe('buildHealthMetricsOverviewTrendMeta', () => {
   it.each([
-    [{ city: 'Yokohama', startDate: '2026-12-15' }, 'Yokohama · Starts Dec 15, 2026'],
-    [{ city: null, startDate: '2026-11-30' }, 'Starts Nov 30, 2026'],
-    [{ city: 'Napa', startDate: null }, 'Napa'],
+    [{ city: 'Yokohama', startDate: '2026-12-15', endDate: '2026-12-17' }, 'Yokohama · Starts Dec 15, 2026'],
+    [{ city: null, startDate: '2026-11-30', endDate: null }, 'Starts Nov 30, 2026'],
+    [{ city: 'Napa', startDate: null, endDate: null }, 'Napa'],
   ])('formats %o as %s', (event, expected) => {
     expect(buildHealthMetricsOverviewTrendMeta(event)).toBe(expected);
+  });
+});
+
+describe('buildHealthMetricsOverviewTrendMeta for a started event', () => {
+  it('shows the place and the dates the event runs, as the list does', () => {
+    const event = { city: 'Yokohama', startDate: '2026-12-15', endDate: '2026-12-17' };
+
+    expect(buildHealthMetricsOverviewTrendMeta(event, 'in-progress')).toBe('Yokohama · Dec 15–17, 2026');
+    expect(buildHealthMetricsOverviewTrendMeta(event, 'last-day')).toBe('Yokohama · Dec 15–17, 2026');
+    expect(buildHealthMetricsOverviewTrendMeta(event)).toBe('Yokohama · Starts Dec 15, 2026');
   });
 });
 
@@ -1217,6 +1260,7 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     eventId: 'e1',
     eventName: 'Acme Summit',
     eventStartDate: '2026-12-08',
+    eventEndDate: '2026-12-10',
     forecastAvg: 620,
     forecastLow: 560,
     forecastHigh: 680,
@@ -1383,6 +1427,28 @@ describe('buildHealthMetricsOverviewTrendView', () => {
 
     expect([view.currentPath, view.predictedPath, view.bandPath, view.lastYearPath, view.todayX]).toEqual(['', '', '', '', null]);
   });
+
+  it.each(['in-progress', 'last-day'] as const)('shows a %s event its registrations against the goal and draws no forecast or Today marker', (phase) => {
+    const view = buildHealthMetricsOverviewTrendView(row, { ...headline, registrationsNow: 1124, daysLeft: 0 }, series, null, phase);
+
+    expect(view.kpis.map((kpi) => [kpi.key, kpi.label, kpi.value, kpi.aside, kpi.range, kpi.tip])).toEqual([
+      ['current', 'Current registrations', '1,124', null, null, null],
+      ['goal', 'Goal', '1,000', null, null, null],
+      ['goal-progress', 'Goal progress', '112%', 'of goal', null, null],
+    ]);
+    expect([view.predictedPath, view.bandPath, view.navigator.predictedPath, view.todayX]).toEqual(['', '', '', null]);
+    expect(view.currentPath).not.toBe('');
+  });
+
+  it('reads a started event\'s goal progress as "—" with no goal, falling back to the list row without a headline', () => {
+    const view = buildHealthMetricsOverviewTrendView({ ...row, registrationsGoal: null }, null, null, null, 'in-progress');
+
+    expect(view.kpis.map((kpi) => [kpi.value, kpi.aside])).toEqual([
+      ['328', null],
+      ['—', null],
+      ['—', null],
+    ]);
+  });
 });
 
 describe('buildHealthMetricsOverviewPastTrendView', () => {
@@ -1501,6 +1567,7 @@ describe('buildHealthMetricsOverviewEventDialogBadges', () => {
       eventId: 'e1',
       eventName: 'Acme Summit',
       eventStartDate: '2026-12-08',
+      eventEndDate: '2026-12-10',
       forecastAvg: 620,
       forecastLow: 560,
       forecastHigh: 680,
@@ -1526,6 +1593,18 @@ describe('buildHealthMetricsOverviewEventDialogBadges', () => {
 
     expect([view.goal.label, view.goal.variant, view.goal.tone]).toEqual(['No registration goal', 'subtle', 'neutral']);
     expect([view.days?.label, view.days?.variant]).toEqual(['Event held', 'line']);
+  });
+
+  it.each([
+    ['in-progress', 'Happening now'],
+    ['last-day', 'Last day today'],
+  ] as const)('swaps the days left for a filled accent "%s" badge without waiting for the forecast', (phase, label) => {
+    expect(buildHealthMetricsOverviewEventDialogBadges(row, false, null, phase).days).toEqual({
+      label,
+      icon: 'fa-light fa-circle-dot',
+      variant: 'subtle',
+      tone: 'accent',
+    });
   });
 });
 

@@ -11,7 +11,8 @@
       <p class="m-0 text-[13px] text-gray-500" data-testid="overview-trend-error">{{ errorCopy() }}</p>
     }
     @default {
-      <!-- The design's metrics row: Current, Same point last year, and Predicted with its likely range; two columns on a phone. -->
+      <!-- The design's metrics row: Current, Same point last year, and Predicted with its likely range, or a started event's
+           Current registrations, Goal and Goal progress; two columns on a phone. -->
       @if (showKpis()) {
         <div
           class="flex flex-none flex-wrap border-y border-gray-200 max-[640px]:grid max-[640px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[640px]:grid-rows-[auto_auto]"
@@ -34,6 +35,9 @@
                   [attr.data-testid]="'overview-trend-kpi-' + kpi.key + '-value'"
                   >{{ kpi.value }}</span
                 >
+                @if (kpi.aside; as aside) {
+                  <span class="text-[12px] text-gray-500" [attr.data-testid]="'overview-trend-kpi-' + kpi.key + '-aside'">{{ aside }}</span>
+                }
                 @if (kpi.range; as range) {
                   <!-- Phones drop the likely range. -->
                   <div
@@ -288,7 +292,8 @@
                 class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                 ><span class="h-[3px] w-[14px] rounded-full bg-gray-400 max-[640px]:w-[8px]"></span>Last year</span
               >
-              @if (!isPast()) {
+              <!-- A past or started event draws no forecast, so it has no Predicted lines to name. -->
+              @if (!isPast() && phase() === 'upcoming') {
                 <span
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-0 w-[14px] border-t-2 border-dashed border-blue-500 max-[640px]:w-[8px]"></span>Predicted</span

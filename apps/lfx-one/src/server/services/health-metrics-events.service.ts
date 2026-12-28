@@ -124,15 +124,16 @@ const FORECAST_EVENT_NOT_ENDED = `EXISTS (
         )`;
 
 /**
- * Each event's city and location, which the registrations view repeats on every project row; joined as `p` on `event_id`.
- * It reads only the foundation's events in `view`, so it binds the slug once, ahead of the outer query's own binds.
+ * Each event's city, location and last day, which the registrations view repeats on every project row; joined as `p` on
+ * `event_id`. It reads only the foundation's events in `view`, so it binds the slug once, ahead of the outer query's own binds.
  */
-function eventPlaces(view: string): string {
+function eventDetails(view: string): string {
   return `(
         SELECT
           event_id,
           MAX(NULLIF(TRIM(event_city), '')) AS event_city,
-          MAX(NULLIF(TRIM(event_location), '')) AS event_location
+          MAX(NULLIF(TRIM(event_location), '')) AS event_location,
+          MAX(event_end_date) AS event_end_date
         FROM ${EVENT_REGISTRATIONS_VIEW}
         WHERE event_id IN (SELECT event_id FROM ${view} WHERE foundation_slug = ?)
         GROUP BY event_id
@@ -174,6 +175,7 @@ interface ForecastEventRow {
   EVENT_ID: string | null;
   EVENT_NAME: string | null;
   EVENT_START_DATE: Date | string | null;
+  EVENT_END_DATE: Date | string | null;
   FORECAST_AVG: number | null;
   FORECAST_LOW: number | null;
   FORECAST_HIGH: number | null;
@@ -380,6 +382,7 @@ export class HealthMetricsEventsService {
         f.event_id,
         f.event_name,
         f.event_start_date,
+        p.event_end_date,
         f.event_forecast_registrations_avg AS forecast_avg,
         f.event_forecast_registrations_low AS forecast_low,
         f.event_forecast_registrations_high AS forecast_high,
@@ -391,7 +394,7 @@ export class HealthMetricsEventsService {
         p.event_city,
         p.event_location
       FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
-      LEFT JOIN ${eventPlaces(HEALTH_METRICS_REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
+      LEFT JOIN ${eventDetails(HEALTH_METRICS_REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
       WHERE f.foundation_slug = ?
         AND f.is_all_projects = TRUE
         AND ${FORECAST_EVENT_NOT_ENDED}
@@ -633,7 +636,7 @@ export class HealthMetricsEventsService {
         p.event_location,
         ${periodColumns}
       FROM ${PAST_EVENTS_VIEW} e
-      LEFT JOIN ${eventPlaces(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
+      LEFT JOIN ${eventDetails(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
       WHERE foundation_slug = ?
         AND is_all_projects = TRUE
         AND (${inAnyPeriod})
@@ -753,7 +756,7 @@ export class HealthMetricsEventsService {
         p.event_location,
         ${periodColumns}
       FROM ${REVENUE_VIEW} e
-      LEFT JOIN ${eventPlaces(REVENUE_VIEW)} ON p.event_id = e.event_id
+      LEFT JOIN ${eventDetails(REVENUE_VIEW)} ON p.event_id = e.event_id
       WHERE foundation_slug = ?
       -- Past events in a period fill the cap before upcoming ones, so history never gives way to upcoming events.
       ORDER BY IFF(${listed}, 0, 1), IFF(is_past_event = FALSE, 1, 0), event_start_date DESC NULLS LAST, event_name ASC NULLS LAST, e.event_id ASC
@@ -1733,6 +1736,7 @@ function mapForecastEvent(row: ForecastEventRow): HealthMetricsEventsForecastEve
     eventId: row.EVENT_ID,
     eventName: row.EVENT_NAME ?? row.EVENT_ID,
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
+    eventEndDate: toIsoDate(row.EVENT_END_DATE),
     forecastAvg: toNullableNumber(row.FORECAST_AVG),
     forecastLow: toNullableNumber(row.FORECAST_LOW),
     forecastHigh: toNullableNumber(row.FORECAST_HIGH),

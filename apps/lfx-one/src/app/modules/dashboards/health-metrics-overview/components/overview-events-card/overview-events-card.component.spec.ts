@@ -9,7 +9,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 import { OverviewEventDialogComponent } from '../overview-event-dialog/overview-event-dialog.component';
@@ -84,6 +84,13 @@ const EVENTS: HealthMetricsOverviewEvents = {
 };
 
 describe('OverviewEventsCardComponent', () => {
+  // Every fixture event starts after this date, so each reads as upcoming unless a test moves the clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+
   let fixture: ComponentFixture<OverviewEventsCardComponent>;
   let open: ReturnType<typeof vi.fn>;
 
@@ -236,6 +243,15 @@ describe('OverviewEventsCardComponent', () => {
     expect(query('overview-events-footer')?.contains(query('overview-events-legend'))).toBe(true);
     expect(text('overview-events-legend')).toBe('On trackAt riskAction required');
     expect(text('overview-events-list-title')).toBe('Upcoming events');
+  });
+
+  it("reads a started event's registrations against its goal on the reader's date, not its forecast", async () => {
+    vi.setSystemTime(new Date(2026, 11, 9));
+    await render();
+
+    // 328 of 1,000 registered: the forecast of 900 reads At risk, the registrations Action required.
+    expect(query('overview-events-row-u0-registrations-bar')?.className).toContain('bg-red-400');
+    expect(squashed('overview-events-row-u0-registrations')).toContain('Status:Actionrequired');
   });
 
   it("colours an upcoming event's proposals by their rating and names it for screen readers", async () => {

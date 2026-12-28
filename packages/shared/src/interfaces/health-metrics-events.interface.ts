@@ -35,6 +35,12 @@ export interface HealthMetricsEventsSubNavItem extends HealthMetricsL2SubNavItem
  */
 export type HealthMetricsEventStatus = 'onTrack' | 'atRisk' | 'action';
 
+/**
+ * Where an event the data has not closed stands today: not started, started, or on its last day. Upcoming events read
+ * their forecast; the other two their registrations against the goal. See `resolveHealthMetricsEventPhase`.
+ */
+export type HealthMetricsEventPhase = 'upcoming' | 'in-progress' | 'last-day';
+
 /** One status legend entry: its dot's fill and its words. */
 export interface HealthMetricsEventLegendItem {
   key: string;
@@ -65,6 +71,8 @@ export interface HealthMetricsEventsForecastEvent {
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string | null;
+  /** `YYYY-MM-DD`, the event's last day, from the registrations view the Overview list reads; `null` when not set. */
+  eventEndDate: string | null;
   forecastAvg: number | null;
   forecastLow: number | null;
   forecastHigh: number | null;

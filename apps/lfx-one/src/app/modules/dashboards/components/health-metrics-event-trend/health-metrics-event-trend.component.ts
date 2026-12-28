@@ -14,6 +14,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { HealthMetricsInfoTipComponent } from '../health-metrics-info-tip/health-metrics-info-tip.component';
 
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsEventsForecastCurveSeries,
   HealthMetricsEventTrendEvent,
   HealthMetricsOverviewCardStatus,
@@ -40,6 +41,8 @@ import type {
 export class HealthMetricsEventTrendComponent {
   public readonly event = input.required<HealthMetricsEventTrendEvent>();
   public readonly isPast = input<boolean>(false);
+  /** A started event shows its registrations against the goal and draws no forecast; ignored for a past one. */
+  public readonly phase = input<HealthMetricsEventPhase>('upcoming');
   /** `null` until the read lands, and after it fails. */
   public readonly reads = input<HealthMetricsOverviewEventTrendReads | null>(null);
   public readonly status = input<HealthMetricsOverviewCardStatus>('loading');
@@ -90,7 +93,7 @@ export class HealthMetricsEventTrendComponent {
     if (this.isPast()) return buildHealthMetricsOverviewPastTrendView(this.event(), reads?.curve ?? null, this.series(), this.zoom());
 
     const headline = reads?.forecast?.events.find((candidate) => candidate.eventId === this.event().eventId) ?? null;
-    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom());
+    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase());
   });
   /** "Reset view" shows only once the reader has moved the span off the best fit. */
   protected readonly custom = computed(() => {
