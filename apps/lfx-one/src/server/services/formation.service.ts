@@ -80,7 +80,7 @@ import { NatsService } from './nats.service';
 import { ProjectService } from './project.service';
 
 /**
- * BFF service for the Formation Checklist section and My Formations (GH-1958/GH-2267/GH-2576).
+ * BFF service for the Formation Checklist section and the formation-work read (GH-1958/GH-2267/GH-2576).
  * The three real write routes ({@link updateFormationItem}, {@link updateFormationItemAssignment},
  * {@link updateFormationItemStatus} — `PATCH .../items/{item_key}`, `POST .../assignment`,
  * `POST .../status`) and

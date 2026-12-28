@@ -70,7 +70,7 @@ export interface Formation {
   template_uid: string;
   template_version: number;
   /**
-   * Normalized via the same {@link normalizeFormationSubStage} the My Formations read uses (GH-2328),
+   * Normalized via the same {@link normalizeFormationSubStage} the formation-work read uses (GH-2328),
    * from the NATS project record's own `stage` — the checklist read's upstream payload
    * (`UpstreamFormationChecklist`) carries no stage field of its own. `null` when the project's
    * `ProjectStage` has no queue-taxonomy equivalent: the 5-value Formation taxonomy's
@@ -816,7 +816,7 @@ export interface MyFormationSummary {
   gating_total: number;
   /** `resolveFormationBlockingItem(...)?.title` (#3066) — the next outstanding gate, else the first `blocked` title while gates aren't cleared. */
   blocking_item_title: string | null;
-  /** Whether {@link blocking_item_title}'s item is itself `blocked` — always `true` for the degraded `blocked_item_titles` fallback. Styles the cell as danger, matching the queue table. */
+  /** Whether {@link blocking_item_title}'s item is itself `blocked` — always `true` for the degraded `blocked_item_titles` fallback. Styles the cell as danger. */
   blocking_item_blocked: boolean;
   /** The projection's own {@link FormationQueueRow.gates_cleared} — lets the Blocking column read "Formation to set Active" once every gate is done. */
   gates_cleared: boolean;

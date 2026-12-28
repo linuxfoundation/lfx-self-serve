@@ -9,7 +9,6 @@ import {
 } from '../constants/formation.constants';
 import type { FormationActionHrefTargets } from '../interfaces/formation-checklist.interface';
 import type {
-  Formation,
   FormationActivity,
   FormationActivityAction,
   FormationItem,

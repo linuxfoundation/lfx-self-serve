@@ -774,7 +774,7 @@ describe('FormationService', () => {
 
     it('counts a skipped gating item as still outstanding, matching upstream gate accounting', async () => {
       // Upstream's own gate accounting (gateSummaryFromItems/isActivating) treats `skipped` as not
-      // yet done — only `status === 'done'` clears a gate. The live queue's gates_cleared is sourced
+      // yet done — only `status === 'done'` clears a gate. The indexed projection's gates_cleared is sourced
       // from that same projection, so this checklist path must agree.
       proxyRequest.mockResolvedValue(checklist([rawItem({ gate: true, status: 'skipped', skip_reason: 'Not applicable' })]));
 
@@ -1660,7 +1660,7 @@ describe('FormationService', () => {
       expect(result.formations[0]).toMatchObject({ blocking_item_title: 'Legal review', blocking_item_blocked: true });
     });
 
-    it('defaults an index row missing progress/blocked_item_titles/announcement_date/sub_stage fields instead of throwing', async () => {
+    it('defaults an index row missing progress/blocked_item_titles/announcement_date fields instead of throwing', async () => {
       const row = formationIndexRow();
       delete (row as Partial<UpstreamFormationQueueRow>).progress;
       delete (row as Partial<UpstreamFormationQueueRow>).blocked_item_titles;
@@ -1686,6 +1686,16 @@ describe('FormationService', () => {
       expect(result.formations[0]).toMatchObject({ blocking_item_title: 'Charter agreed', blocking_item_blocked: false, gates_cleared: false });
       // The caller's assigned-item read is unchanged — the gate read never feeds items[].
       expect(result.items.map((item) => item.item_uid)).toEqual(['mine-1']);
+    });
+
+    it('leaves out an index row missing sub_stage instead of throwing (GH-2366)', async () => {
+      const row = formationIndexRow();
+      delete (row as Partial<UpstreamFormationQueueRow>).sub_stage;
+      mockGateReads({ formations: [row], assigned: [itemIndexRow({ object_id: 'mine-1' })] });
+
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
+
+      expect(result.formations).toEqual([]);
     });
 
     it('falls back to the first blocked title on My Formations when the gate read fails', async () => {
@@ -2170,7 +2180,7 @@ describe('FormationService', () => {
       expect(result.items).toHaveLength(1);
     });
 
-    it('folds skipped into items_done alongside done, matching the queue doneCount convention', async () => {
+    it('folds skipped into items_done alongside done, as resolved work', async () => {
       mockQueryResources(
         [itemIndexRow({ object_id: 'item-1', status: 'skipped' })],
         [formationIndexRow({ progress: { skipped: 3 }, sub_stage: 'Formation - Engaged' })]

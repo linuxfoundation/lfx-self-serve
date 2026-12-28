@@ -205,7 +205,7 @@ export function sectionTitlesFromChecklist(raw: UpstreamFormationChecklist): Map
  * `internal/service/progress.go#gateSummaryFromItems`): only `status === 'done'` clears a gate, a
  * skipped gating item is still outstanding. The `gates_cleared` field on the indexed projection is sourced
  * verbatim from that same upstream projection, so this must match its semantics exactly to avoid
- * disagreeing with My Formations for any project with a skipped gating item — the same
+ * disagreeing with `GET /api/user/formation-work` for any project with a skipped gating item — the same
  * cross-screen-mismatch bug class as the earlier `announcement_date` incident. `is_activating` is
  * taken from `raw.is_activating` verbatim rather than re-derived — see
  * {@link Formation.is_activating}'s doc comment for the upstream formula.
@@ -236,8 +236,8 @@ export function mapUpstreamFormationChecklist(
     template_version: raw.template_version,
     // `sub_stage` has no upstream field of its own on this read — `UpstreamFormationChecklist`
     // carries no stage at all — so this normalizes the NATS project record's own `stage` through
-    // the same shared helper the My Formations read uses (`normalizeQueueRow`,
-    // `formation.service.ts`), so the two screens can't disagree on the mapping (GH-2328).
+    // the same shared helper `getMyFormationWork` uses (`normalizeQueueRow`,
+    // `formation.service.ts`), so the two reads can't disagree on the mapping (GH-2328).
     sub_stage: normalizeFormationSubStage(ctx.project.stage),
     sub_stage_raw: ctx.project.stage ?? '',
     // Fail-closed, unlike `sub_stage` above: `normalizeFormationLifecycle` maps anything but the 3
