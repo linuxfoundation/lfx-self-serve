@@ -254,7 +254,8 @@ describe('a started event on the Events forecast', () => {
   });
 
   it.each([
-    [{ registrationsNow: 1000 }, 'healthy', 'Already past the 1,000 goal with the event under way.'],
+    [{ registrationsNow: 1000 }, 'healthy', 'At or past the 1,000 goal with the event under way.'],
+    [{ registrationsNow: 845 }, 'action', 'At 84% of the 1,000 goal with the event under way.'],
     [{ registrationsNow: 850 }, 'attention', 'At 85% of the 1,000 goal with the event under way.'],
     [{ registrationsNow: 400 }, 'action', 'At 40% of the 1,000 goal with the event under way.'],
     [{ goal: null }, 'summary', 'No registration goal is set, so there is nothing to pace against.'],

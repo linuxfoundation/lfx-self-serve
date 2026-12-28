@@ -8,7 +8,7 @@ import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventsRegistrationForecastComponent } from '../../../../dashboards/health-metrics-events/components/events-registration-forecast/events-registration-forecast.component';
 import { HealthMetricsChromeService } from '../../../../dashboards/health-metrics-gate/health-metrics-chrome.service';
@@ -99,6 +99,13 @@ async function workspaceReading(event: HealthMetricsEventsForecastEvent): Promis
 }
 
 describe('workspace forecast parity with Health Metrics > Events', () => {
+  // The fixture event starts after this date, so both pages show it as upcoming; the workspace has no started view.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+
   const cases: [string, HealthMetricsEventsForecastEvent][] = [
     ['needs action, last edition not linked (AGNTCon NA 2027)', forecastEvent()],
     ['at risk, last edition linked', forecastEvent({ forecastLow: 3000, forecastHigh: 8500, priorYearSamePoint: 40 })],

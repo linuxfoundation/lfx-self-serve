@@ -35,8 +35,8 @@ import { HEALTH_METRICS_L2_RANGES } from '../constants/health-metrics-l2.constan
 import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metrics-members.constants';
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
 import {
+  formatHealthMetricsEventGoalProgress,
   hasHealthMetricsEventsGoal,
-  resolveHealthMetricsEventGoalProgress,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
   resolveHealthMetricsEventPhaseStatus,
@@ -611,12 +611,12 @@ export function buildHealthMetricsOverviewTrendView(
   const goal = headline?.goal ?? row.registrationsGoal;
   if (phase !== 'upcoming') {
     const current = headline?.registrationsNow ?? row.registrations;
-    const progress = resolveHealthMetricsEventGoalProgress(current, goal);
+    const progress = formatHealthMetricsEventGoalProgress(current, goal);
     return {
       kpis: [
         trendKpi('current', 'Current registrations', formatCount(current)),
         trendKpi('goal', 'Goal', formatCount(hasHealthMetricsEventsGoal(goal) ? goal : null)),
-        { ...trendKpi('goal-progress', 'Goal progress', progress === null ? '—' : `${progress}%`), aside: progress === null ? null : 'of goal' },
+        { ...trendKpi('goal-progress', 'Goal progress', progress ?? '—'), aside: progress === null ? null : 'of goal' },
       ],
       ...buildTrendChart(series, goal, window, true, false),
     };

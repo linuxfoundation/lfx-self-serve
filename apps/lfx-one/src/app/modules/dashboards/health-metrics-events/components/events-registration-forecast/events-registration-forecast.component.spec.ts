@@ -268,6 +268,22 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(query('events-registration-forecast-table')).toBeNull();
   });
 
+  it("takes the reader's date afresh on each read, so a tab left open past midnight shows a newly started event as started", async () => {
+    vi.setSystemTime(new Date(2026, 10, 3, 23, 0));
+    await render({ events: [event({ registrationsNow: 400, goal: 1000 })] });
+    expect(text('events-registration-forecast-metrics')).toContain('Predicted');
+
+    vi.setSystemTime(new Date(2026, 10, 4, 9, 0));
+    const chrome = TestBed.inject(HealthMetricsChromeService);
+    chrome.selectedRange.set('COMPLETED_YEAR');
+    await settle();
+    chrome.selectedRange.set('YTD');
+    await settle();
+
+    expect(text('events-registration-forecast-metrics')).toContain('Happening now');
+    expect(notes.at(-1)).toBe('1 will miss goal');
+  });
+
   it('renders nothing for a completed year, which the tab hides, reading nothing and offering no events', async () => {
     await render({ events: [event({ goal: 700 })] });
     TestBed.inject(HealthMetricsChromeService).selectedRange.set('COMPLETED_YEAR');

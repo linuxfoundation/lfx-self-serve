@@ -45,9 +45,9 @@ import { HEALTH_METRICS_NON_MEMBERS_ORGS_MAX_SEARCH_LENGTH, HEALTH_METRICS_NON_M
 import { HEALTH_METRICS_TABLE_DASH } from '../constants/health-metrics-table.constants';
 import { formatIsoDateLabel } from './date-time.utils';
 import {
+  formatHealthMetricsEventGoalProgress,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
-  resolveHealthMetricsEventGoalProgress,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
   resolveHealthMetricsEventPhaseStatus,
@@ -849,7 +849,7 @@ function buildStartedForecastView(
   phase: Exclude<HealthMetricsEventPhase, 'upcoming'>
 ): HealthMetricsEventsForecastView {
   const goal = hasHealthMetricsEventsGoal(event.goal) ? event.goal : null;
-  const progress = resolveHealthMetricsEventGoalProgress(event.registrationsNow, goal);
+  const progress = formatHealthMetricsEventGoalProgress(event.registrationsNow, goal);
 
   return {
     metrics: [
@@ -863,7 +863,7 @@ function buildStartedForecastView(
       {
         key: 'goal-progress',
         label: 'Goal progress',
-        value: progress === null ? '—' : `${progress}%`,
+        value: progress ?? '—',
         ...(progress === null ? {} : { description: 'of goal' }),
       },
     ],
@@ -871,18 +871,18 @@ function buildStartedForecastView(
   };
 }
 
-/** "Already past the goal", or how far along it the event is, with the note's tone from the goal status. */
-function buildStartedVerdictNote(event: HealthMetricsEventsForecastEvent, phase: HealthMetricsEventPhase, progress: number | null): HealthMetricsNote {
+/** "At or past the goal", or how far along it the event is, with the note's tone from the goal status. */
+function buildStartedVerdictNote(event: HealthMetricsEventsForecastEvent, phase: HealthMetricsEventPhase, progress: string | null): HealthMetricsNote {
   const status = resolveHealthMetricsEventsForecastStatus(event, phase);
   const goal = formatHealthMetricsEventsCount(event.goal);
 
   if (status === 'no-goal') return { tone: 'summary', parts: [plainPart('No registration goal is set, so there is nothing to pace against.')] };
   if (status === 'no-data' || progress === null) return { tone: 'summary', parts: [plainPart('There is no registration count for this event yet.')] };
-  if (status === 'on-track') return { tone: 'healthy', parts: [plainPart(`Already past the ${goal} goal with the event under way.`)] };
+  if (status === 'on-track') return { tone: 'healthy', parts: [plainPart(`At or past the ${goal} goal with the event under way.`)] };
 
   return {
     tone: status === 'action' ? 'action' : 'attention',
-    parts: [plainPart('At '), boldPart(`${progress}%`), plainPart(` of the ${goal} goal with the event under way.`)],
+    parts: [plainPart('At '), boldPart(progress), plainPart(` of the ${goal} goal with the event under way.`)],
   };
 }
 

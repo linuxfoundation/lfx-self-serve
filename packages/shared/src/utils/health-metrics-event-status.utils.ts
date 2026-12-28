@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HEALTH_METRICS_EVENT_GOAL_SHARES } from '../constants/health-metrics-events.constants';
+import { formatHealthMetricsSmallPercent } from './health-metrics-table.utils';
 
 import type { HealthMetricsEventPhase, HealthMetricsEventStatus } from '../interfaces/health-metrics-events.interface';
 
@@ -63,9 +64,14 @@ export function resolveHealthMetricsEventPhaseStatus(
   return registrations === null ? null : resolveHealthMetricsEventGoalStatus(registrations, goal);
 }
 
-/** A started event's registrations as a whole percent of its goal, not capped, as the design shows it; `null` with no goal or count. */
-export function resolveHealthMetricsEventGoalProgress(registrations: number | null, goal: number | null): number | null {
+/**
+ * A started event's Goal progress, such as "84%", not capped; one decimal under 1%, as Health Metrics shows a percent,
+ * and `null` with no goal or count. Whole percents round down, so the figure never reaches the 85% or 100% line before
+ * the status does (84.5% reads "84%", not "85%").
+ */
+export function formatHealthMetricsEventGoalProgress(registrations: number | null, goal: number | null): string | null {
   if (registrations === null || !hasHealthMetricsEventsGoal(goal)) return null;
 
-  return Math.round((registrations / goal) * 100);
+  const pct = (registrations * 100) / goal;
+  return formatHealthMetricsSmallPercent(pct) ?? `${Math.floor(pct)}%`;
 }

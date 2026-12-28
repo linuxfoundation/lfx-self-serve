@@ -4,9 +4,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatHealthMetricsEventGoalProgress,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
-  resolveHealthMetricsEventGoalProgress,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
   resolveHealthMetricsEventPhaseStatus,
@@ -92,15 +92,22 @@ describe('resolveHealthMetricsEventPhaseStatus', () => {
   });
 });
 
-describe('resolveHealthMetricsEventGoalProgress', () => {
-  it('rounds the share of the goal to a whole percent and does not cap it', () => {
-    expect(resolveHealthMetricsEventGoalProgress(845, 1000)).toBe(85);
-    expect(resolveHealthMetricsEventGoalProgress(1124, 1000)).toBe(112);
+describe('formatHealthMetricsEventGoalProgress', () => {
+  it('rounds the share of the goal down to a whole percent, so it never reaches a line the status has not, and does not cap it', () => {
+    expect(formatHealthMetricsEventGoalProgress(845, 1000)).toBe('84%');
+    expect(formatHealthMetricsEventGoalProgress(996, 1000)).toBe('99%');
+    expect(formatHealthMetricsEventGoalProgress(850, 1000)).toBe('85%');
+    expect(formatHealthMetricsEventGoalProgress(1124, 1000)).toBe('112%');
+    expect(formatHealthMetricsEventGoalProgress(0, 1000)).toBe('0%');
+  });
+
+  it('shows a share under 1% with one decimal, so a few registrations never read as none', () => {
+    expect(formatHealthMetricsEventGoalProgress(4, 1000)).toBe('0.4%');
   });
 
   it('is null with no goal or no count', () => {
-    expect(resolveHealthMetricsEventGoalProgress(845, null)).toBeNull();
-    expect(resolveHealthMetricsEventGoalProgress(845, 0)).toBeNull();
-    expect(resolveHealthMetricsEventGoalProgress(null, 1000)).toBeNull();
+    expect(formatHealthMetricsEventGoalProgress(845, null)).toBeNull();
+    expect(formatHealthMetricsEventGoalProgress(845, 0)).toBeNull();
+    expect(formatHealthMetricsEventGoalProgress(null, 1000)).toBeNull();
   });
 });
