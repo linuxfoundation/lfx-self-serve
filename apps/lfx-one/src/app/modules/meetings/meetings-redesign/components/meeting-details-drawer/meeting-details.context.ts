@@ -259,7 +259,7 @@ export class MeetingDetailsContext {
     const pageSeries = of({ id: seriesId, title: row.meeting.title } as Meeting);
     let live$ = listed.length ? of(listed[0].meeting) : pageSeries;
     if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) {
-      // Without the detail's own guest count, as in `initMeeting`; the reopened details read the total (#7451).
+      // Without the detail's own guest count, as in `initDatedMeeting`; the reopened details read the total (#7451).
       live$ = this.meetingService.getMeetingDetail(seriesId).pipe(map((detail): Meeting => ({ ...detail, registrant_count: undefined })));
     }
     const shown = this.occurrence();
