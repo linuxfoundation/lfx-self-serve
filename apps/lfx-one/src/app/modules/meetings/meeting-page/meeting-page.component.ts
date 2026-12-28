@@ -59,7 +59,7 @@ export class MeetingPageComponent implements MeetingPageRowHost {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly userService = inject(UserService);
 
-  protected readonly meeting: Signal<(Meeting & { project: PublicMeetingProject }) | undefined> = this.pageData.load();
+  protected readonly meeting: Signal<(Meeting & { project: PublicMeetingProject | null }) | undefined> = this.pageData.load();
   /** The cancelled date or series the link names, if any. */
   private readonly cancelledLink: Signal<MeetingPageCancelledLink | null> = this.initCancelledLink();
   /** The row the details show; null until the meeting loaded and this page serves it. */
@@ -113,7 +113,7 @@ export class MeetingPageComponent implements MeetingPageRowHost {
         project_name: loaded.project_name || project?.name,
         project_slug: loaded.project_slug || project?.slug,
         project_logo_url: loaded.project_logo_url || project?.logo_url,
-        project_uid: loaded.project_uid || project?.uid,
+        project_uid: loaded.project_uid || project?.uid || '',
         ...(password ? { password } : {}),
       };
       if (this.pageData.loadedViaPastMeetingId()) {

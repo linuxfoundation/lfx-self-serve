@@ -137,7 +137,7 @@ export class MeetingPageDataService {
    * Seeds from TransferState and starts loading the meeting for the current route.
    * @param onRouteChange runs as soon as the route id changes, before the new meeting loads.
    */
-  public load(onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject }> {
+  public load(onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject | null }> {
     // Seed the client's first paint from the SSR-serialized state (matches the server's resolved
     // branch, no blank flash on hydration — GH-2041). Null on the server and on client
     // navigations with no prior SSR state.
@@ -254,7 +254,7 @@ export class MeetingPageDataService {
     });
   }
 
-  private initMeeting(seed: MeetingJoinPageState | null, onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject }> {
+  private initMeeting(seed: MeetingJoinPageState | null, onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject | null }> {
     const meeting$ = combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap, this.refreshTrigger$]).pipe(
       // Update `meetingRouteId` ahead of `debounceTime`, so `meetingMatchesRoute` flips to false the
       // instant a route change is observed (copilot review on #2046).
@@ -309,10 +309,12 @@ export class MeetingPageDataService {
 
     // `toSignal`'s `initialValue` overload needs a `T`, so branch on the seed. A failure seed (`meeting: null`) has
     // no initial value, so the browser renders the same skeleton the server did while its own fetch runs.
-    return (seed?.meeting ? toSignal(meeting$, { initialValue: seed.meeting }) : toSignal(meeting$)) as Signal<Meeting & { project: PublicMeetingProject }>;
+    return (seed?.meeting ? toSignal(meeting$, { initialValue: seed.meeting }) : toSignal(meeting$)) as Signal<
+      Meeting & { project: PublicMeetingProject | null }
+    >;
   }
 
-  private loadPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject }> {
+  private loadPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
     this.loadedViaPastMeetingIdState.set(true);
     return this.meetingService.getPublicPastMeeting(meetingId).pipe(
       this.retryTransientInBrowser(),
@@ -323,7 +325,7 @@ export class MeetingPageDataService {
     );
   }
 
-  private loadUpcomingOrPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject }> {
+  private loadUpcomingOrPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
     // Flags reset to "upcoming" only once that lookup succeeds, so a seeded past id re-entering here on hydration keeps its past streams.
     return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE).pipe(
       this.retryTransientInBrowser(),

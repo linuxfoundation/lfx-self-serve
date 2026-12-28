@@ -18,7 +18,7 @@ import { MeetingPageDataService } from './meeting-page-data.service';
 @Component({ selector: 'lfx-test-meeting-page-host', template: '', providers: [MeetingPageDataService] })
 class TestHostComponent {
   public readonly data = inject(MeetingPageDataService);
-  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject }) | undefined> = this.data.load();
+  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject | null }) | undefined> = this.data.load();
 }
 
 const project = { uid: 'p1', name: 'Project', slug: 'project' } as PublicMeetingProject;

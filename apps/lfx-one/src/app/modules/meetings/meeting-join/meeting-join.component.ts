@@ -229,7 +229,7 @@ export class MeetingJoinComponent implements OnInit {
   public joinIdentity: Signal<Pick<User, 'name' | 'email'> | null> = this.userService.meetingJoinIdentity;
   public joinForm: FormGroup;
   public project: Signal<PublicMeetingProject | null> = this.pageData.project;
-  public meeting: Signal<Meeting & { project: PublicMeetingProject }>;
+  public meeting: Signal<Meeting & { project: PublicMeetingProject | null }>;
   public currentOccurrence: Signal<MeetingOccurrence | null>;
   // Recurrence rule that drives the cadence badge: the displayed occurrence's own override when
   // present (cadence changed at/after it — LFXV2-2112), otherwise the series rule. NOTE: the

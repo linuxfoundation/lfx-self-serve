@@ -12,7 +12,7 @@ import {
   PUBLIC_SELF_REGISTRATION_RESPONSE_KEYS,
   ROOT_PROJECT_SLUG,
 } from '@lfx-one/shared/constants';
-import { MeetingVisibility, QueryServiceMeetingType } from '@lfx-one/shared/enums';
+import { MeetingVisibility, ProjectStage, QueryServiceMeetingType } from '@lfx-one/shared/enums';
 import {
   CreateMeetingRegistrantRequest,
   MeetingRegistrant,
@@ -164,6 +164,7 @@ export class PublicMeetingController {
         enrichment,
       ]);
       meeting = Object.assign(enrichedMeetings[0], extras);
+      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken, m2mToken);
       if (!canRunUserAccessCheck) {
         delete (meeting as Partial<Meeting>).organizers;
         delete (meeting as Partial<Meeting>).created_by;
@@ -184,7 +185,7 @@ export class PublicMeetingController {
       if (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) {
         res.json({
           meeting,
-          project: this.toPublicMeetingProject(project, parent),
+          project: publicProject,
           full_access: true,
           can_join: canJoin,
         });
@@ -200,7 +201,7 @@ export class PublicMeetingController {
       if (meeting.invited || meeting.organizer) {
         res.json({
           meeting,
-          project: this.toPublicMeetingProject(project, parent),
+          project: publicProject,
           full_access: true,
           can_join: canJoin,
         });
@@ -253,7 +254,7 @@ export class PublicMeetingController {
           );
           res.json({
             meeting,
-            project: this.toPublicMeetingProject(project, parent),
+            project: publicProject,
             full_access: true,
             can_join: canJoin,
           });
@@ -274,7 +275,7 @@ export class PublicMeetingController {
       // must show nothing beyond that without login).
       res.json({
         meeting: this.toAnonymousLiveMeetingResponse(meeting),
-        project: this.toPublicMeetingProject(project, parent),
+        project: publicProject,
         full_access: false,
         can_join: canJoin,
       });
@@ -323,6 +324,7 @@ export class PublicMeetingController {
 
       // Resolves the foundation project server-side (LFXV2-3266) — see getMeetingById for why.
       const parent = await this.resolveParentProject(req, project);
+      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken, m2mToken);
 
       // Check organizer status for authenticated users using user token
       let isOrganizer = false;
@@ -439,7 +441,7 @@ export class PublicMeetingController {
 
       res.json({
         meeting: meetingResponse,
-        project: this.toPublicMeetingProject(project, parent),
+        project: publicProject,
         full_access: fullAccess,
       });
     } catch (error) {
@@ -764,6 +766,53 @@ export class PublicMeetingController {
       meeting.roster_hosts = await this.meetingService.getPastMeetingHosts(req, pastMeetingUid, m2mToken);
     } catch (error) {
       logger.warning(req, 'get_public_past_meeting_by_id', 'Past meeting hosts unavailable', { past_meeting_id: id, err: error });
+    }
+  }
+
+  /**
+   * The project block a public meeting response may carry (#7834). These routes read projects with the
+   * application token, so a `Formation - Confidential` project or parent is named only to a caller whose own
+   * grants allow it. A hidden project also loses the meeting's copy of its name and slug; the meeting itself
+   * still loads and can be joined.
+   */
+  private async discloseMeetingProject(
+    req: Request,
+    meeting: Meeting | PastMeeting,
+    project: Project,
+    parent: Project | null,
+    originalToken: string | undefined,
+    m2mToken: string
+  ): Promise<PublicMeetingProject | null> {
+    // One at a time: each check swaps the shared `req.bearerToken`.
+    if (!(await this.canDiscloseProject(req, project, originalToken, m2mToken))) {
+      delete meeting.project_name;
+      delete meeting.project_slug;
+      delete meeting.project_logo_url;
+      return null;
+    }
+
+    const visibleParent = parent && (await this.canDiscloseProject(req, parent, originalToken, m2mToken)) ? parent : null;
+    return this.toPublicMeetingProject(project, visibleParent);
+  }
+
+  /**
+   * `auditor_guard` is the platform's own answer to "may this person see the project": it holds for the
+   * formation team and for direct or inherited grants, and ignores the `public` flag. Fails closed without
+   * the caller's own token, so the application identity is never the one checked.
+   */
+  private async canDiscloseProject(req: Request, project: Project, originalToken: string | undefined, m2mToken: string): Promise<boolean> {
+    if (project.stage !== ProjectStage.FormationConfidential) {
+      return true;
+    }
+    if (!req.oidc?.isAuthenticated() || originalToken === undefined) {
+      return false;
+    }
+
+    req.bearerToken = originalToken;
+    try {
+      return await this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: project.uid, access: 'auditor_guard' });
+    } finally {
+      req.bearerToken = m2mToken;
     }
   }
 

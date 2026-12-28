@@ -2413,7 +2413,8 @@ export type PublicAnonymousPastMeeting = Partial<Pick<PastMeeting, (typeof PUBLI
  */
 export interface PublicPastMeetingResponse {
   meeting: PastMeeting | PublicAnonymousPastMeeting;
-  project: PublicMeetingProject;
+  /** `null` when the project is `Formation - Confidential` and the caller has no grant on it (#7834). */
+  project: PublicMeetingProject | null;
   full_access: boolean;
 }
 
@@ -2443,7 +2444,8 @@ export type PublicPastMeetingInclude = typeof PUBLIC_PAST_MEETING_INCLUDE_HOSTS;
  */
 export interface PublicMeetingResponse {
   meeting: Meeting | PublicAnonymousLiveMeeting;
-  project: PublicMeetingProject;
+  /** `null` when the project is `Formation - Confidential` and the caller has no grant on it (#7834). */
+  project: PublicMeetingProject | null;
   full_access: boolean;
   can_join: boolean;
 }
@@ -2473,7 +2475,7 @@ export interface MeetingPageRedesignDecision {
  * appears only if the client's attempts fail too (#5907).
  */
 export interface MeetingJoinPageState {
-  meeting: (Meeting & { project: PublicMeetingProject }) | null;
+  meeting: (Meeting & { project: PublicMeetingProject | null }) | null;
   loadedViaPastMeetingId: boolean;
   pastMeetingFullAccess: boolean;
   liveMeetingFullAccess: boolean;
