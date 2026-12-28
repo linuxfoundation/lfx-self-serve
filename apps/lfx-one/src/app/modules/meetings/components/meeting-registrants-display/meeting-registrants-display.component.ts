@@ -882,12 +882,21 @@ export class MeetingRegistrantsDisplayComponent {
     }
     const meetingId = this.meeting().id;
     const contextKey = this.registrantContextKey();
+    const removesSelf = this.isSelfRegistrant(registrant);
+    // The loaded list holds one date's guests, so the viewer's registrations for other dates come from the complete roster. It is
+    // read first: a failed read removes nothing, rather than reporting the viewer as removed from the whole meeting (#7450).
+    const completeRoster$ =
+      removesSelf && (this.meeting() as Meeting).recurrence
+        ? this.meetingService.getMeetingRegistrants(meetingId, false, undefined, true).pipe(take(1))
+        : of<MeetingRegistrant[]>([]);
     this.deleting.set(true);
-    this.meetingService
-      .deleteMeetingRegistrants(meetingId, [uid])
-      .pipe(take(1))
+    completeRoster$
+      .pipe(
+        switchMap((completeRoster) => this.meetingService.deleteMeetingRegistrants(meetingId, [uid]).pipe(map((response) => ({ response, completeRoster })))),
+        take(1)
+      )
       .subscribe({
-        next: (response) => {
+        next: ({ response, completeRoster }) => {
           this.deleting.set(false);
           if (this.destroyRef.destroyed || this.registrantContextKey() !== contextKey) return;
           if (response.summary.successful > 0) {
@@ -896,11 +905,14 @@ export class MeetingRegistrantsDisplayComponent {
             // waiting for the async refetch (works for both managed and self-managed modes).
             this.deletedRegistrantUids.update((uids) => new Set([...uids, uid]));
             this.optimisticRegistrants.update((list) => list.filter((r) => r.uid !== uid));
-            if (this.isSelfRegistrant(registrant)) {
-              const remaining = this.registrants()
-                .filter((row) => this.isSelfRegistrant(row))
+            if (removesSelf) {
+              // The complete roster can still list rows removed a moment ago, and miss adds that are not indexed yet.
+              const removed = new Set([...this.deletedRegistrantUids(), ...this.confirmedRemovedRegistrantIds()]);
+              const { list, pending } = this.roster();
+              const remaining = [...list, ...pending, ...completeRoster]
+                .filter((row) => !removed.has(row.uid) && this.isSelfRegistrant(row))
                 .map((row) => row.uid);
-              this.selfRemoved.emit({ meeting_id: meetingId, removed_registrant_ids: [uid], remaining_registrant_ids: remaining });
+              this.selfRemoved.emit({ meeting_id: meetingId, removed_registrant_ids: [uid], remaining_registrant_ids: [...new Set(remaining)] });
             }
             if (this.externallyManaged()) {
               this.refreshRequested.emit(-response.summary.successful);

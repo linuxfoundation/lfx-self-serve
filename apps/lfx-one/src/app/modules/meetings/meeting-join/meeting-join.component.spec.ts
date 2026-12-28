@@ -3213,6 +3213,31 @@ describe('MeetingJoinComponent', () => {
         expect(total(fixture)).toBe(2);
       });
 
+      it.each([true, false])(
+        'offers Add myself on a date whose list omits the viewer only when they have no invitation, invited: %s (#7450)',
+        async (invited) => {
+          vi.mocked(TestBed.inject(UserService).getMeetingSelfGuest).mockReturnValue(
+            of({
+              email: 'me@example.com',
+              first_name: 'Pat',
+              last_name: 'Doe',
+              job_title: null,
+              org_name: null,
+              username: 'me',
+              avatar_url: null,
+              matchEmails: ['me@example.com'],
+            })
+          );
+          const fixture = await renderOrganizer({ invited, occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+          fixture.componentInstance.openRegistrants();
+          await settle();
+
+          expect(fetchedOccurrences()).toEqual(['occurrence-a']);
+          expect(document.querySelector('[data-testid="add-registrant-toggle"]')).not.toBeNull();
+          expect(document.querySelector('[data-testid="registrant-display-add-self"]') !== null).toBe(!invited);
+        }
+      );
+
       it('still loads the new date while the guest list is open', async () => {
         const fixture = await renderSeries();
         fixture.componentInstance.openRegistrants();

@@ -1186,6 +1186,7 @@
           [pastMeeting]="isPastMeeting()"
           [showAddRegistrant]="!!meeting().organizer && !isPastMeeting()"
           [occurrence]="currentOccurrence()"
+          [selfInvited]="effectivelyInvited()"
           [myMeetingRegistrants]="true"
           [initialRegistrants]="registrants()"
           [initialRegistrantsLoading]="registrantsLoading()"
