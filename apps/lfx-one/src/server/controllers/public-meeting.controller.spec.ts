@@ -2448,7 +2448,7 @@ describe('PublicMeetingController Confidential project disclosure (#7834)', () =
   // Grants are per project, and the check must run as the caller, never as the application.
   const grants = (...uids: string[]) => {
     checkSingleAccessMock.mockImplementation(
-      async (req: any, check: any) => check.access === 'auditor_guard' && req.bearerToken === 'user-token' && uids.includes(check.id)
+      async (_req: any, check: any, options: any) => check.access === 'auditor_guard' && options?.bearerToken === 'user-token' && uids.includes(check.id)
     );
   };
   const projectAccessChecks = () => checkSingleAccessMock.mock.calls.filter(([, check]) => check.resource === 'project' && check.access === 'auditor_guard');
@@ -2465,8 +2465,9 @@ describe('PublicMeetingController Confidential project disclosure (#7834)', () =
     addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
     checkPastMeetingAccessMock.mockResolvedValue(true);
     addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, meetings: any[]) => meetings);
-    meetingSvc.getMeetingById.mockResolvedValue(buildMeeting({ project_name: 'Proj', project_slug: 'proj' } as Partial<Meeting>));
-    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting({ project_name: 'Proj', project_slug: 'proj' } as Partial<PastMeeting>));
+    const named = () => ({ project_name: 'Proj', project_slug: 'proj', committees: [{ uid: 'committee-1', name: 'Proj TSC' }] });
+    meetingSvc.getMeetingById.mockResolvedValue(buildMeeting(named() as Partial<Meeting>));
+    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting(named() as Partial<PastMeeting>));
     grants();
   });
 
@@ -2490,6 +2491,7 @@ describe('PublicMeetingController Confidential project disclosure (#7834)', () =
       expect(payload.project).toBeNull();
       expect(payload.meeting.project_name).toBeUndefined();
       expect(payload.meeting.project_slug).toBeUndefined();
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1' }]);
     });
 
     it('names a Confidential project to a caller with a grant on it', async () => {
@@ -2499,6 +2501,7 @@ describe('PublicMeetingController Confidential project disclosure (#7834)', () =
       const payload = await run(true);
 
       expect(payload.project).toMatchObject({ name: 'Proj', slug: 'proj', logo_url: 'logo' });
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1', name: 'Proj TSC' }]);
     });
 
     it('drops a Confidential parent the caller has no grant on', async () => {

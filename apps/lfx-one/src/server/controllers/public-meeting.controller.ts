@@ -164,7 +164,7 @@ export class PublicMeetingController {
         enrichment,
       ]);
       meeting = Object.assign(enrichedMeetings[0], extras);
-      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken, m2mToken);
+      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken);
       if (!canRunUserAccessCheck) {
         delete (meeting as Partial<Meeting>).organizers;
         delete (meeting as Partial<Meeting>).created_by;
@@ -296,6 +296,9 @@ export class PublicMeetingController {
       past_meeting_id: id,
     });
 
+    // The body depends on the session and the caller's grants, neither of which is part of the URL a cache keys on.
+    res.setHeader('Cache-Control', 'private, no-store');
+
     try {
       if (!this.validateMeetingId(id, 'get_public_past_meeting_by_id', req, next)) {
         return;
@@ -324,7 +327,7 @@ export class PublicMeetingController {
 
       // Resolves the foundation project server-side (LFXV2-3266) — see getMeetingById for why.
       const parent = await this.resolveParentProject(req, project);
-      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken, m2mToken);
+      const publicProject = await this.discloseMeetingProject(req, meeting, project, parent, originalToken);
 
       // Check organizer status for authenticated users using user token
       let isOrganizer = false;
@@ -772,26 +775,26 @@ export class PublicMeetingController {
   /**
    * The project block a public meeting response may carry (#7834). These routes read projects with the
    * application token, so a `Formation - Confidential` project or parent is named only to a caller whose own
-   * grants allow it. A hidden project also loses the meeting's copy of its name and slug; the meeting itself
-   * still loads and can be joined.
+   * grants allow it. A hidden project also loses the meeting's copy of its name, slug and logo, and its group
+   * names, which often carry the project's name; the meeting itself still loads and can be joined.
    */
   private async discloseMeetingProject(
     req: Request,
     meeting: Meeting | PastMeeting,
     project: Project,
     parent: Project | null,
-    originalToken: string | undefined,
-    m2mToken: string
+    originalToken: string | undefined
   ): Promise<PublicMeetingProject | null> {
-    // One at a time: each check swaps the shared `req.bearerToken`.
-    if (!(await this.canDiscloseProject(req, project, originalToken, m2mToken))) {
+    if (!(await this.canDiscloseProject(req, project, originalToken))) {
       delete meeting.project_name;
       delete meeting.project_slug;
       delete meeting.project_logo_url;
+      // The uids stay, because the access checks match on them.
+      meeting.committees?.forEach((committee) => delete committee.name);
       return null;
     }
 
-    const visibleParent = parent && (await this.canDiscloseProject(req, parent, originalToken, m2mToken)) ? parent : null;
+    const visibleParent = parent && (await this.canDiscloseProject(req, parent, originalToken)) ? parent : null;
     return this.toPublicMeetingProject(project, visibleParent);
   }
 
@@ -800,7 +803,7 @@ export class PublicMeetingController {
    * formation team and for direct or inherited grants, and ignores the `public` flag. Fails closed without
    * the caller's own token, so the application identity is never the one checked.
    */
-  private async canDiscloseProject(req: Request, project: Project, originalToken: string | undefined, m2mToken: string): Promise<boolean> {
+  private async canDiscloseProject(req: Request, project: Project, originalToken: string | undefined): Promise<boolean> {
     if (project.stage !== ProjectStage.FormationConfidential) {
       return true;
     }
@@ -808,12 +811,7 @@ export class PublicMeetingController {
       return false;
     }
 
-    req.bearerToken = originalToken;
-    try {
-      return await this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: project.uid, access: 'auditor_guard' });
-    } finally {
-      req.bearerToken = m2mToken;
-    }
+    return this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: project.uid, access: 'auditor_guard' }, { bearerToken: originalToken });
   }
 
   /**

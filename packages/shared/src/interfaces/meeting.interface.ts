@@ -2395,7 +2395,7 @@ export type PublicMeetingProject = {
   logo_url: string;
   uid: string;
   parent_uid: string;
-  /** Resolved foundation project, or `null` when top-level or unresolvable (LFXV2-3266). */
+  /** Resolved foundation project (LFXV2-3266). `null` when top-level, unresolvable, or `Formation - Confidential` without a grant (#7834). */
   parent: PublicMeetingParentProject | null;
 };
 
