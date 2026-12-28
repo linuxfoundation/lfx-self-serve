@@ -1230,6 +1230,17 @@ describe('MeetingController', () => {
       expect(res.json).toHaveBeenCalledWith([registrant]);
     });
 
+    it.each([
+      ['reads a whitespace-only occurrence_id as absent', ' ', undefined],
+      ['forwards the requested occurrence_id', '4070944800', '4070944800'],
+    ])('%s (#7449)', async (_name, occurrenceId, expected) => {
+      await controller.getMyMeetingRegistrants(buildReq({ query: { occurrence_id: occurrenceId } }), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.getMeetingRegistrants).toHaveBeenCalledTimes(1);
+      expect(meetingSvc.getMeetingRegistrants.mock.calls[0][3]).toBe(expected);
+    });
+
     // The roster is read under an M2M token, so this handler is the only place the organizer's
     // attendee-visibility choice can hold: a UI-only gate lets any invitee read the list via the API.
     describe('attendee visibility', () => {
