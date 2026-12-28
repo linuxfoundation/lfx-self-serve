@@ -628,12 +628,11 @@ export function buildHealthMetricsOverviewTrendView(
 
   const high = headline?.forecastHigh ?? null;
   const low = headline?.forecastLow ?? null;
-  // Without a headline, any format's predicted days (not the measured day a forecast joins at) say whether there is a
-  // forecast, as the headline's covers the whole event while the chart draws one format.
-  const predicted = (curve?.formats ?? (series ? [series] : [])).some((format) =>
-    format.points.some((point) => point.actual === null && point.forecastAvg !== null)
-  );
-  const noForecast = headline ? headline.forecastAvg === null : !predicted;
+  // The metrics read the event's forecast: the headline's, or without one any format's predicted days, as the headline
+  // covers the whole event. The chart draws a forecast only where its own format has predicted days, so a format with
+  // none never gets a lone forecast point and Predicted legend entries.
+  const chartPredicted = hasPredictedDays(series ? [series] : []);
+  const noForecast = headline ? headline.forecastAvg === null : !hasPredictedDays(curve?.formats ?? (series ? [series] : []));
 
   return {
     kpis: [
@@ -650,8 +649,13 @@ export function buildHealthMetricsOverviewTrendView(
           },
     ],
     // Past its start day a running event's curve ends at day 0, which is not today.
-    ...withLegend(buildTrendChart(series, goal, window, noForecast, headline?.daysLeft !== null, first), 'This year', 'Last year'),
+    ...withLegend(buildTrendChart(series, goal, window, noForecast || !chartPredicted, headline?.daysLeft !== null, first), 'This year', 'Last year'),
   };
+}
+
+/** True when a format has a predicted day: a forecast with no measured count, not the measured day a forecast joins at. */
+function hasPredictedDays(formats: HealthMetricsEventsForecastCurveSeries[]): boolean {
+  return formats.some((format) => format.points.some((point) => point.actual === null && point.forecastAvg !== null));
 }
 
 /**
@@ -848,17 +852,16 @@ function editionYear(startDate: string | null): number | null {
  * The chart with its legend, which names only the lines drawn anywhere in the window: no last year for a first edition
  * or an event with none, and no Predicted entries without a forecast.
  */
-function withLegend(
-  chart: Omit<HealthMetricsOverviewTrendView, 'kpis' | 'legend'>,
-  thisYear: string,
-  lastYear: string
-): Omit<HealthMetricsOverviewTrendView, 'kpis'> {
+function withLegend(chart: TrendChart, thisYear: string, lastYear: string): Omit<HealthMetricsOverviewTrendView, 'kpis'> {
+  const { hasBand, ...drawn } = chart;
   return {
-    ...chart,
+    ...drawn,
     legend: {
       thisYear: chart.navigator.currentPath ? thisYear : null,
       lastYear: chart.navigator.lastYearPath ? lastYear : null,
       predicted: chart.navigator.predictedPath !== '',
+      // A forecast with no highs and lows draws no band, so the range is named only when it is.
+      predictedRange: chart.navigator.predictedPath !== '' && hasBand,
     },
   };
 }
@@ -876,7 +879,7 @@ function buildTrendChart(
   noForecast: boolean,
   markToday: boolean,
   noLastYear = false
-): Omit<HealthMetricsOverviewTrendView, 'kpis' | 'legend'> {
+): TrendChart {
   const days = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
   const line = trendLines(series, noForecast, noLastYear);
   const fitWindow = fitTrendWindow(line);
@@ -955,8 +958,13 @@ function buildTrendChart(
     window: visible,
     fitWindow,
     navigator: buildTrendNavigator(line, visible, noForecast),
+    // Past the measured day the forecast joins at, any day with both a high and a low draws the band somewhere.
+    hasBand: !noForecast && range((line.now ?? -1) + 1, days).some((index) => line.high[index] !== null && line.low[index] !== null),
   };
 }
+
+/** The chart's drawing, and whether its forecast has a band anywhere in the window, which the legend reads. */
+type TrendChart = Omit<HealthMetricsOverviewTrendView, 'kpis' | 'legend'> & { hasBand: boolean };
 
 /** One series' days as arrays indexed 0 (180 days out) to 180 (the event day), joined across the days between reads, with the last measured day as `now`. */
 interface TrendLines {

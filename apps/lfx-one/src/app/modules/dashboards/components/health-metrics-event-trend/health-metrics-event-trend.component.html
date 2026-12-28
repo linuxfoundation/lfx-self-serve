@@ -315,6 +315,8 @@
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-0 w-[14px] border-t-2 border-dashed border-blue-500 max-[640px]:w-[8px]"></span>Predicted</span
                 >
+              }
+              @if (view().legend.predictedRange) {
                 <span
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-[8px] w-[14px] rounded-[2px] bg-blue-500/20 max-[640px]:w-[8px]"></span>Predicted range</span

@@ -138,7 +138,8 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
     expect(sql).not.toContain('event_start_date >= CURRENT_DATE()');
     expect(sql).toContain(`LIMIT ${HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP + 1}`);
     expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY f.event_id');
-    expect(sql).toContain('BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id)');
+    // An unknown flag reads as not new, so it never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(f.is_new_event, FALSE)) OVER (PARTITION BY f.event_id)');
   });
 
   it("joins the registrations view's city, location and last day, one row per event so the headline never repeats", async () => {

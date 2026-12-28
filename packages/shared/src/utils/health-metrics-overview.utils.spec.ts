@@ -1400,7 +1400,7 @@ describe('buildHealthMetricsOverviewTrendView', () => {
     expect(view.navigator.predictedPath).not.toBe('');
     expect(view.todayX).toBeNull();
     // No line of this year's is drawn, so the legend does not name one.
-    expect(view.legend).toEqual({ thisYear: null, lastYear: null, predicted: true });
+    expect(view.legend).toEqual({ thisYear: null, lastYear: null, predicted: true, predictedRange: true });
   });
 
   it('draws every line to the edges of a span that falls between two reads, and scales to them there', () => {
@@ -1506,7 +1506,12 @@ describe('buildHealthMetricsOverviewTrendView', () => {
   });
 
   it('names This year, Last year and the prediction in the legend while all three are drawn', () => {
-    expect(buildHealthMetricsOverviewTrendView(row, headline, series).legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: true });
+    expect(buildHealthMetricsOverviewTrendView(row, headline, series).legend).toEqual({
+      thisYear: 'This year',
+      lastYear: 'Last year',
+      predicted: true,
+      predictedRange: true,
+    });
   });
 
   it('shows a first edition "— · First edition" for last year, with no last-year line, gap or legend entry', () => {
@@ -1514,7 +1519,7 @@ describe('buildHealthMetricsOverviewTrendView', () => {
 
     expect([view.kpis[1].value, view.kpis[1].aside]).toEqual(['—', 'First edition']);
     expect([view.lastYearPath, view.aheadPath, view.behindPath, view.navigator.lastYearPath]).toEqual(['', '', '', '']);
-    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true });
+    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: null, predicted: true, predictedRange: true });
   });
 
   it("reads the forecast from every format's predicted days when the event's headline is missing", () => {
@@ -1523,9 +1528,16 @@ describe('buildHealthMetricsOverviewTrendView', () => {
 
     const without = buildHealthMetricsOverviewTrendView(row, null, measuredOnly, null, 'upcoming', whole([measuredOnly]));
     expect([without.kpis[2].value, without.kpis[2].aside, without.kpis[2].tip, without.legend.predicted]).toEqual(['—', 'No forecast yet', null, false]);
-    // The chart draws the In Person format, which has no predicted days, but the event's Virtual one does.
+    // The chart draws the In Person format, which has no predicted days, but the event's Virtual one does: the metrics
+    // read a forecast, and the chart draws none for In Person, so its legend names none.
     const otherFormat = buildHealthMetricsOverviewTrendView(row, null, measuredOnly, null, 'upcoming', whole([measuredOnly, { ...series, format: 'Virtual' }]));
     expect(otherFormat.kpis[2].aside).toBeNull();
+    expect([otherFormat.predictedPath, otherFormat.navigator.predictedPath, otherFormat.legend.predicted, otherFormat.legend.predictedRange]).toEqual([
+      '',
+      '',
+      false,
+      false,
+    ]);
     const withPrediction = buildHealthMetricsOverviewTrendView(row, null, series, null, 'upcoming', whole([series]));
     expect([withPrediction.kpis[2].aside, withPrediction.legend.predicted]).toEqual([null, true]);
   });
@@ -1536,6 +1548,13 @@ describe('buildHealthMetricsOverviewTrendView', () => {
 
     expect([view.lastYearPath, view.legend.lastYear]).toEqual(['', null]);
     expect(buildHealthMetricsOverviewTrendView(row, headline, series, null, 'upcoming', newCurve).legend.lastYear).toBe('Last year');
+  });
+
+  it('names the predicted range only when its band is drawn', () => {
+    const noBand = { ...series, points: series.points.map((entry) => ({ ...entry, forecastLow: null, forecastHigh: null })) };
+    const view = buildHealthMetricsOverviewTrendView(row, headline, noBand);
+
+    expect([view.predictedPath === '', view.bandPath, view.legend.predicted, view.legend.predictedRange]).toEqual([false, '', true, false]);
   });
 
   it('shows "— · No forecast yet" with no predicted line, range or legend entries when the event has no forecast', () => {
@@ -1585,7 +1604,7 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
       ['vs 2025', '+19%', '430 in 2025', 'up'],
       ['Registration revenue', '$59.8K', null, null],
     ]);
-    expect(view.legend).toEqual({ thisYear: '2026', lastYear: '2025', predicted: false });
+    expect(view.legend).toEqual({ thisYear: '2026', lastYear: '2025', predicted: false, predictedRange: false });
     expect(view.todayPct).toBeNull();
   });
 
@@ -1642,14 +1661,14 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     expect([view.kpis[1].label, view.kpis[1].value, view.kpis[1].aside, view.kpis[1].tone]).toEqual(['vs 2025', '—', 'First edition', null]);
     expect([view.lastYearPath, view.aheadPath, view.behindPath, view.navigator.lastYearPath]).toEqual(['', '', '', '']);
     expect(view.currentPath).not.toBe('');
-    expect(view.legend).toEqual({ thisYear: '2026', lastYear: null, predicted: false });
+    expect(view.legend).toEqual({ thisYear: '2026', lastYear: null, predicted: false, predictedRange: false });
   });
 
   it('says "last year" when the event has no start date to name the editions by', () => {
     const view = buildHealthMetricsOverviewPastTrendView({ ...row, startDate: null }, curve, inPerson);
 
     expect([view.kpis[1].label, view.kpis[1].aside]).toEqual(['vs last year', '430 last year']);
-    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: false });
+    expect(view.legend).toEqual({ thisYear: 'This year', lastYear: 'Last year', predicted: false, predictedRange: false });
   });
 
   it('draws the history and last year with no forecast or today line', () => {

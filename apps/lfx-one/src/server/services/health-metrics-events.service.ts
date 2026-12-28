@@ -379,7 +379,7 @@ export class HealthMetricsEventsService {
    * one modeled row per event is read; the model is a snapshot of now, so no period applies.
    */
   public async getRegistrationForecast(req: Request, query: HealthMetricsEventsForecastQuery): Promise<HealthMetricsEventsForecast> {
-    // First edition is flagged per format, so an event is new only when all of its formats are.
+    // First edition is flagged per format, so an event is new only when all of its formats are; an unknown flag is not new.
     const sql = `
       SELECT
         f.event_id,
@@ -393,7 +393,7 @@ export class HealthMetricsEventsService {
         f.event_registrations_prior_year_same_point AS prior_year_same_point,
         f.event_registrations_goal AS goal,
         f.days_left,
-        BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id) AS is_new_event,
+        BOOLAND_AGG(COALESCE(f.is_new_event, FALSE)) OVER (PARTITION BY f.event_id) AS is_new_event,
         p.event_city,
         p.event_location
       FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f

@@ -707,8 +707,10 @@ export interface HealthMetricsOverviewTrendLegendView {
   thisYear: string | null;
   /** "Last year", or the edition year before (e.g. "2025") for a past event; `null` with no last-year line. */
   lastYear: string | null;
-  /** The Predicted and Predicted range entries, shown only when a forecast is drawn. */
+  /** The Predicted entry, shown only when a forecast is drawn. */
   predicted: boolean;
+  /** The Predicted range entry, shown only when the forecast's band of highs and lows is drawn too. */
+  predictedRange: boolean;
 }
 
 /** An axis tick: its label and where it sits, as a percentage of the plot. */
