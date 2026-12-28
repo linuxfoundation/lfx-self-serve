@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { Location } from '@angular/common';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
@@ -319,6 +320,9 @@ describe('EventWorkspacePageComponent failed reads (#7825)', () => {
   const assign = vi.fn();
   let reads: number;
 
+  /** The address the router never saw, as an in-place foundation switch leaves it. */
+  const ADDRESS = '/foundation/events/evt-27?project=acme';
+
   /** Each subscription takes the next answer, so a retry is a second read. */
   async function open(...answers: (EventWorkspace | HttpErrorResponse)[]) {
     reads = 0;
@@ -335,6 +339,7 @@ describe('EventWorkspacePageComponent failed reads (#7825)', () => {
         { provide: ActivatedRoute, useValue: { queryParams: of({}), paramMap: of(new Map([['eventId', 'evt-27']])) } },
       ],
     }).compileComponents();
+    TestBed.inject(Location).replaceState(ADDRESS);
     const fixture = TestBed.createComponent(EventWorkspacePageStateComponent);
     fixture.detectChanges();
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS * 3);
@@ -385,13 +390,36 @@ describe('EventWorkspacePageComponent failed reads (#7825)', () => {
     const page = await open(failure(401));
 
     expect(reads).toBe(1);
-    expect(assign).toHaveBeenCalledWith('/login?returnTo=%2F');
+    expect(assign).toHaveBeenCalledWith(`/login?returnTo=${encodeURIComponent(ADDRESS)}`);
     expect(page.view()).toBe('loading');
     expect(console.error).toHaveBeenCalledWith('Event workspace could not be read', 401);
   });
 
   it('does not loop when sign-in comes back to a second 401', async () => {
-    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, '/');
+    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, ADDRESS);
+    const page = await open(failure(401));
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(page.view()).toBe('unavailable');
+  });
+
+  it.each([
+    [
+      'refuses storage',
+      () =>
+        vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+          throw new DOMException('blocked', 'SecurityError');
+        }),
+    ],
+    [
+      'cannot write to storage',
+      () =>
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        }),
+    ],
+  ])('says unavailable, rather than load forever or loop, when the browser %s', async (_case, breakStorage) => {
+    breakStorage();
     const page = await open(failure(401));
 
     expect(assign).not.toHaveBeenCalled();
@@ -403,7 +431,7 @@ describe('EventWorkspacePageComponent failed reads (#7825)', () => {
     ['answers 403', () => failure(403)],
     ['answers 404', () => failure(404)],
   ])('may send to sign in again once a read %s', async (_when, answer) => {
-    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, '/');
+    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, ADDRESS);
     await open(answer());
 
     expect(sessionStorage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY)).toBeNull();

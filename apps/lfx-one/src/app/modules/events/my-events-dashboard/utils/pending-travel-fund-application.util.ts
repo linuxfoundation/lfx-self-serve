@@ -13,18 +13,6 @@ import {
 } from '@lfx-one/shared/constants';
 import { TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundPendingApplication } from '@lfx-one/shared/interfaces';
 
-/**
- * The browser's sessionStorage, or null when the browser refuses it: reading `window.sessionStorage` itself
- * throws when site storage is blocked, so a caller can't reach the helpers' own guards without this. Browser only.
- */
-export function browserSessionStorage(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** Where Connect GitHub sends the browser: the existing social linking flow, back to My Events. */
 export function buildTravelFundGithubConnectUrl(): string {
   return `/api/profile/identities/social/connect?provider=github&returnTo=${encodeURIComponent(TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH)}`;

@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe, DecimalPipe, DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { DatePipe, DecimalPipe, DOCUMENT, isPlatformBrowser, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import {
@@ -17,10 +17,10 @@ import {
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { browserSessionStorage } from '@shared/utils/browser-storage.util';
 import { catchError, distinctUntilChanged, filter, map, of, retry, switchMap, tap, throwError, timer } from 'rxjs';
 
 import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
-import { browserSessionStorage } from '../my-events-dashboard/utils/pending-travel-fund-application.util';
 import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
 import { EventWorkspaceCompanyCodesComponent } from './components/event-workspace-company-codes/event-workspace-company-codes.component';
 import { EventWorkspacePacingComponent } from './components/event-workspace-pacing/event-workspace-pacing.component';
@@ -56,7 +56,7 @@ export class EventWorkspacePageComponent {
   private readonly eventsService = inject(EventsService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
-  private readonly router = inject(Router);
+  private readonly location = inject(Location);
   private readonly document = inject(DOCUMENT);
 
   protected readonly status = signal<EventWorkspaceStatus>('loading');
@@ -164,9 +164,15 @@ export class EventWorkspacePageComponent {
    */
   private signInAgain(): boolean {
     const storage = browserSessionStorage();
-    if (!storage || storage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY) === this.router.url) return false;
-    storage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, this.router.url);
-    this.document.defaultView?.location.assign(`/login?returnTo=${encodeURIComponent(this.router.url)}`);
+    // The live address: an in-place foundation switch rewrites `?project=` without the router seeing it.
+    const address = this.location.path(true);
+    if (!storage || storage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY) === address) return false;
+    try {
+      storage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, address);
+    } catch {
+      return false;
+    }
+    this.document.defaultView?.location.assign(`/login?returnTo=${encodeURIComponent(address)}`);
     return true;
   }
 }
