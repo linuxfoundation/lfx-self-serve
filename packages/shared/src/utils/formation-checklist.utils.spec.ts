@@ -5,17 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FormationItem, FormationItemStatus, FormationSubItem } from '../interfaces/formation.interface';
 import {
-  buildFormationProgressSegments,
   deriveFormationReadinessSummary,
   formatFormationAnnouncementLabel,
-  formatFormationProgressSummary,
   formatFormationRelativeDayCount,
   formatFormationSubItemsDoneLabel,
   getFormationCalendarDayOffset,
   isFormationTemplateItemKey,
   resolveFormationBlockingItem,
   selectNextFormationGateItem,
-  sumFormationProgress,
 } from './formation-checklist.utils';
 
 let uidCounter = 0;
@@ -262,38 +259,6 @@ describe('getFormationCalendarDayOffset', () => {
     expect(getFormationCalendarDayOffset(new Date(Date.UTC(2026, 8, 21)))).toBe(0);
     expect(getFormationCalendarDayOffset(new Date(Date.UTC(2026, 2, 23)))).toBe(-182);
     expect(getFormationCalendarDayOffset(new Date(Date.UTC(2026, 10, 2)))).toBe(42);
-  });
-});
-
-describe('buildFormationProgressSegments', () => {
-  it('emits one width-weighted segment per non-zero bucket, resolved work first', () => {
-    const segments = buildFormationProgressSegments({ not_started: 10, in_progress: 1, blocked: 2, done: 3, skipped: 1 });
-
-    expect(segments.map((segment) => segment.status)).toEqual(['done', 'in_progress', 'blocked', 'skipped', 'not_started']);
-    expect(segments.map((segment) => segment.count)).toEqual([3, 1, 2, 1, 10]);
-    expect(segments.reduce((sum, segment) => sum + segment.widthPercent, 0)).toBeCloseTo(100);
-    expect(segments[0].colorClass).toBe('bg-emerald-600');
-    expect(segments[2].colorClass).toBe('bg-red-500');
-  });
-
-  it('skips empty buckets and is empty for an empty checklist', () => {
-    expect(buildFormationProgressSegments({ not_started: 4, done: 0 }).map((segment) => segment.status)).toEqual(['not_started']);
-    expect(buildFormationProgressSegments({})).toEqual([]);
-    expect(buildFormationProgressSegments({ done: 0, not_started: 0 })).toEqual([]);
-  });
-});
-
-describe('formatFormationProgressSummary', () => {
-  it('lists every non-zero bucket literally, skipped kept apart from done', () => {
-    expect(formatFormationProgressSummary({ not_started: 10, in_progress: 1, blocked: 2, done: 3, skipped: 1 })).toBe(
-      '17 items · 3 done · 1 in progress · 2 blocked · 1 skipped · 10 not started'
-    );
-    expect(formatFormationProgressSummary({ done: 1 })).toBe('1 item · 1 done');
-  });
-
-  it('names an empty checklist rather than reading "0 items"', () => {
-    expect(formatFormationProgressSummary({})).toBe('No checklist items');
-    expect(sumFormationProgress({})).toBe(0);
   });
 });
 

@@ -44,7 +44,7 @@
       @if (canEditRecord() && v.uid) {
         <div class="flex flex-col gap-2" data-testid="formation-card-edit">
           <lfx-button
-            label="Edit formation stage and legal entity"
+            label="Edit formation details"
             icon="fa-light fa-pen"
             size="small"
             severity="secondary"
@@ -54,7 +54,7 @@
             data-testid="formation-card-edit-button" />
         </div>
       } @else if (!actionsOnly()) {
-        <p class="text-xs text-gray-500">Stage and legal entity are set by the formation team and appear here within minutes.</p>
+        <p class="text-xs text-gray-500">Stage, legal entity and Formation Lead are set by the formation team and appear here within minutes.</p>
       }
 
       @if (isAuditor() && sfid()) {

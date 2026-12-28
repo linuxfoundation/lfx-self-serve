@@ -34,6 +34,9 @@ export class CompanyCodeShareDialogComponent {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly data = inject<DynamicDialogConfig<CompanyCodeShareDialogData>>(DynamicDialogConfig).data as CompanyCodeShareDialogData;
 
+  /** Domains beyond the first (the primary), which the hint only counts until asked: a company can have a hundred. */
+  protected readonly moreDomains = Math.max(0, this.data.domains.length - 1);
+  protected readonly showAllDomains = signal(false);
   protected readonly maxMessageLength = ORG_COMPANY_CODE_SHARE_MAX_MESSAGE_LENGTH;
   protected readonly expires = formatAnnouncementDateLabel(this.data.expiresOn);
   protected readonly form = new FormGroup({ message: new FormControl<string>('', { nonNullable: true }) });
@@ -88,6 +91,10 @@ export class CompanyCodeShareDialogComponent {
 
   public constructor() {
     if (!this.data.shares) this.loadHistory();
+  }
+
+  protected toggleDomains(): void {
+    this.showAllDomains.update((shown) => !shown);
   }
 
   protected onKeydown(event: KeyboardEvent): void {

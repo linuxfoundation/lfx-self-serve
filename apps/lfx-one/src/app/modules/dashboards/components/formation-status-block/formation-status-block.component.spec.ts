@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, input, signal, WritableSignal } from '@angular/core';
+import { Component, input, output, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import type { FormationLeadSaved, FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { defer, NEVER, Observable, of, throwError } from 'rxjs';
@@ -24,6 +24,7 @@ class StubCompaniesComponent {
 class StubFormationCardComponent {
   public readonly actionsOnly = input<boolean>(false);
   public readonly canEditRecord = input<boolean>(false);
+  public readonly formationLeadSaved = output<FormationLeadSaved>();
 }
 
 describe('FormationStatusBlockComponent (#7083)', () => {
@@ -195,6 +196,56 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     await render({ date: '2020-01-15T00:00:00Z', dateReadable: true, stage: 'Formation - Exploratory' });
     expect(launchText()).toContain('Jan 15, 2020');
     expect(launchText()).not.toContain('Overdue');
+  });
+
+  it('shows the saved Formation Lead, or "Not set" after a clear, over the lagging summary and only for that project (#7827)', async () => {
+    getSummary.mockReturnValue(of(summary));
+    const contextUid = signal('p1');
+    const project = signal({ uid: 'p1', slug: 'p', name: 'Project', stage: 'Formation - Engaged' });
+    await render({ team: true, canEdit: true, summaryReadable: true, contextUid, project });
+    const card = (): StubFormationCardComponent => fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance;
+
+    card().formationLeadSaved.emit({ projectUid: 'p1', lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } });
+    fixture.detectChanges();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Pat Lead');
+
+    card().formationLeadSaved.emit({ projectUid: 'p1', lead: null });
+    fixture.detectChanges();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Not set');
+
+    getSummary.mockReturnValue(of({ ...summary, uid: 'p2' }));
+    contextUid.set('p2');
+    project.set({ uid: 'p2', slug: 'q', name: 'Other', stage: 'Formation - Engaged' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+
+    // Back to the first project: the newer summary wins, so the value saved before the switch is gone.
+    getSummary.mockReturnValue(of({ ...summary, formation_lead_name: 'Newer Lead' }));
+    contextUid.set('p1');
+    project.set({ uid: 'p1', slug: 'p', name: 'Project', stage: 'Formation - Engaged' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Newer Lead');
+  });
+
+  it('puts the relative launch time under the date, amber within 30 days or when Overdue (#7827)', async () => {
+    const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString();
+    const relative = (): HTMLElement | null => q('formation-status-block-launch-relative');
+
+    await render({ date: inDays(10), dateReadable: true });
+    expect(relative()?.textContent).toContain('In 10 days');
+    expect(relative()?.classList).toContain('text-amber-700');
+
+    await render({ date: inDays(100), dateReadable: true });
+    expect(relative()?.textContent).toContain('In 14 weeks');
+    expect(relative()?.classList).not.toContain('text-amber-700');
+
+    await render({ date: '2020-01-15T00:00:00Z', dateReadable: true });
+    expect(relative()?.textContent).toContain('Overdue');
+    expect(relative()?.classList).toContain('text-amber-700');
   });
 
   it('never shows the slot or a skeleton to a viewer who cannot read the summary', async () => {

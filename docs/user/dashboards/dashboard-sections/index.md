@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 intercom_collection: Dashboards
 ---
 
@@ -88,12 +88,12 @@ While a project is in formation, its Projects dashboard shows a **Project in for
 The block shows:
 
 - The project's formation stage, such as **Engaged**, and the stage strip beneath it.
-- **Expected launch**, when you are allowed to read the project's settings.
+- **Expected launch**, when you are allowed to read the project's settings, with how far away it is under the date, such as **In 14 weeks**. It turns amber within 30 days, and reads **Overdue** for a past date on an **Engaged** project.
 - **Formation Lead**, for the formation team and Linux Foundation staff only.
 
 Some parts depend on who you are:
 
-- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project. The same drawer sets which committee and mailing list the company list reads.
+- The formation team sees a company list under the block, and **Edit formation details** when they can also edit the project. It changes the stage, Formation Lead and legal entity, and sets which committee and mailing list the company list reads.
 - People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress

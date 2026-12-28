@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { CardComponent } from '@components/card/card.component';
@@ -24,7 +24,7 @@ import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import type { TablePageEvent } from 'primeng/table';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, exhaustMap, filter, finalize, map, merge, of, startWith, Subject, switchMap, tap } from 'rxjs';
 
 /**
  * "Companies involved in this project" (#5477): one row per company found in the project's committees, last past meetings
@@ -69,17 +69,23 @@ export class FormationCompaniesSectionComponent {
     { label: 'LF members', value: 'member' },
   ];
 
+  private readonly retry$ = new Subject<void>();
+  protected readonly retrying = signal(false);
+  protected readonly retryFailed = signal(false);
+  private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+
   private readonly state: Signal<FormationCompaniesState> = toSignal(
     toObservable(this.projectUid).pipe(
       distinctUntilChanged(),
       switchMap((uid) =>
-        this.formationService.getFormationCompanies(uid).pipe(
-          map((data): FormationCompaniesState => ({ status: 'ready', data })),
-          startWith<FormationCompaniesState>({ status: 'loading' }),
-          catchError((error: unknown) =>
-            of<FormationCompaniesState>(error instanceof HttpErrorResponse && error.status === 403 ? { status: 'hidden' } : { status: 'error' })
-          )
-        )
+        merge(
+          this.formationService.getFormationCompanies(uid).pipe(
+            map((data): FormationCompaniesState => ({ status: 'ready', data })),
+            catchError((error: unknown) => of(this.toFailedState(error)))
+          ),
+          this.retry$.pipe(exhaustMap(() => this.refetch(uid)))
+        ).pipe(startWith<FormationCompaniesState>({ status: 'loading' }))
       )
     ),
     { initialValue: { status: 'loading' } satisfies FormationCompaniesState }
@@ -102,6 +108,8 @@ export class FormationCompaniesSectionComponent {
     return state.status === 'ready' ? state.data : null;
   });
 
+  /** People whose company lookup was cut short (#7820); 0 when the list is final. */
+  protected readonly unmatched = computed(() => (this.data()?.partial ? this.data()!.unmatched_members : 0));
   protected readonly allRows = computed<FormationCompanyRow[]>(() => this.data()?.rows ?? []);
   protected readonly meetingsWindow = computed(() => this.data()?.meetings_window ?? 0);
   /** The cards count every company on the project; the table below them narrows by search and filters. */
@@ -133,6 +141,10 @@ export class FormationCompaniesSectionComponent {
     { key: 'members', label: 'LF members', value: this.counts().lf_members },
   ]);
 
+  protected retry(): void {
+    this.retry$.next();
+  }
+
   protected onPage(event: TablePageEvent): void {
     this.first.set(event.first);
   }
@@ -143,6 +155,36 @@ export class FormationCompaniesSectionComponent {
 
   /** Downloads the rows currently shown (every page). `downloadCsv` is browser-only and a no-op on the server. */
   protected exportCsv(): void {
-    downloadCsv('formation-companies.csv', buildFormationCompaniesCsvRows(this.rows(), FORMATION_COMPANY_SOURCE_LABELS, this.meetingsWindow()));
+    const filename = this.unmatched() > 0 ? 'formation-companies-partial.csv' : 'formation-companies.csv';
+    downloadCsv(filename, buildFormationCompaniesCsvRows(this.rows(), FORMATION_COMPANY_SOURCE_LABELS, this.meetingsWindow()));
+  }
+
+  private toFailedState(error: unknown): FormationCompaniesState {
+    return error instanceof HttpErrorResponse && error.status === 403 ? { status: 'hidden' } : { status: 'error' };
+  }
+
+  /** A retry keeps the list on screen while it runs, and keeps it if it fails; only a 403 takes it away. */
+  private refetch(uid: string) {
+    this.retrying.set(true);
+    this.retryFailed.set(false);
+    return this.formationService.getFormationCompanies(uid).pipe(
+      map((data): FormationCompaniesState => ({ status: 'ready', data })),
+      catchError((error: unknown) => {
+        // The status only: the error can carry the request and response.
+        console.error('Formation companies retry failed', error instanceof HttpErrorResponse ? error.status : 'unknown');
+        return of(this.toFailedState(error));
+      }),
+      tap((state) => {
+        if (state.status === 'error') this.retryFailed.set(true);
+        // The refreshed list can be a different length, so an old page offset may point past its end.
+        if (state.status === 'ready') this.first.set(0);
+        // The Retry button goes away with a complete list, so focus on it moves to the heading; focus elsewhere is left alone.
+        if (state.status === 'ready' && !state.data.partial && this.retryButton()?.nativeElement.contains(document.activeElement)) {
+          this.heading()?.nativeElement.focus();
+        }
+      }),
+      filter((state) => state.status !== 'error'),
+      finalize(() => this.retrying.set(false))
+    );
   }
 }

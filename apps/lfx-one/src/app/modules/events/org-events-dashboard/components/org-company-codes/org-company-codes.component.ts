@@ -9,6 +9,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import {
   COMPANY_CODES_CONTACT_URL,
   EVENT_COMPANY_CODES_FLAG,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
   ORG_COMPANY_CODES_DESCRIPTION,
   ORG_COMPANY_CODES_EMPTY_MESSAGE,
   ORG_COMPANY_CODES_LIST_ERROR_MESSAGE,
@@ -62,7 +63,10 @@ export class OrgCompanyCodesComponent {
                     status: 'ready',
                     canShare: list.canShare,
                     domains: list.domains,
-                    codes: list.codes.map((row) => ({ ...row, hasLink: SHARE_KIT_SLUG_PATTERN.test(row.eventSlug) })),
+                    codes: list.codes.map((row) => ({
+                      ...row, // A page slug, or the event ID stored when none resolved: the register route takes both (#7822).
+                      hasLink: SHARE_KIT_SLUG_PATTERN.test(row.eventSlug) || EVENT_WORKSPACE_EVENT_ID_PATTERN.test(row.eventSlug),
+                    })),
                   })
                 ),
                 // A refusal (not an admin or Viewer, or the flag is off) shows nothing; anything else is an outage to retry.

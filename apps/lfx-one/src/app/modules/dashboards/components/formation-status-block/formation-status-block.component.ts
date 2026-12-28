@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { TagComponent } from '@components/tag/tag.component';
 import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY } from '@lfx-one/shared/constants';
-import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import type { FormationLeadSaved, FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -35,10 +35,10 @@ export class FormationStatusBlockComponent {
   public readonly isFormationTeam = input<boolean>(false);
   /** Formation team or LF staff: may read the pipeline summary (Formation Lead). */
   public readonly canReadSummary = input<boolean>(false);
-  /** Offers "Edit formation stage and legal entity" to the formation team: the project's writer flag plus team membership, resolved by the host. */
+  /** Offers "Edit formation details" to the formation team: the project's writer flag plus team membership, resolved by the host. */
   public readonly canEdit = input<boolean>(false);
 
-  /** Edit formation stage and legal entity stays with the formation team; the admin-tool link follows the card's own auditor check. */
+  /** Edit formation details stays with the formation team; the admin-tool link follows the card's own auditor check. */
   protected readonly canEditRecord = computed(() => this.isFormationTeam() && this.canEdit());
   protected readonly projectUid = computed(() => this.projectContextService.activeProject()?.uid ?? null);
   /**
@@ -70,14 +70,23 @@ export class FormationStatusBlockComponent {
     ),
     { initialValue: null }
   );
+  /**
+   * The lead saved from this block. The summary reads the search index, which lags a write, so the saved value wins for its project.
+   * Dropped on a project switch, so coming back shows what was read since, not what was saved before.
+   */
+  private readonly savedLead = linkedSignal<string | null, FormationLeadSaved | null>({ source: this.projectUid, computation: () => null });
+  private readonly currentSavedLead = computed(() => {
+    const saved = this.savedLead();
+    return saved && saved.projectUid === this.projectUid() ? saved : null;
+  });
   /** True only for a transient failure of the summary read, where the block offers a retry. */
   protected readonly summaryFailed = computed(() => {
     const state = this.summaryState();
-    return state?.failed === true && state.uid === this.projectUid();
+    return !this.currentSavedLead() && state?.failed === true && state.uid === this.projectUid();
   });
   /** The Formation Lead slot is reserved while the summary loads, for viewers who can read it only; anyone else never gets the slot. */
   protected readonly leadLoading = computed(() => {
-    if (!this.canReadSummary()) return false;
+    if (!this.canReadSummary() || this.currentSavedLead()) return false;
     const uid = this.projectUid();
     if (!uid) return false;
     const state = this.summaryState();
@@ -98,9 +107,15 @@ export class FormationStatusBlockComponent {
   });
   protected readonly launch = computed(() => getPipelineLaunch(this.announcementDate(), new Date(), getPipelineStageKey(this.stage())));
   protected readonly formationLead = computed(() => {
+    const saved = this.currentSavedLead();
+    if (saved) return saved.lead?.name || saved.lead?.email || FORMATION_PIPELINE_COPY.notSet;
     const summary = this.summary();
     return summary ? summary.formation_lead_name || FORMATION_PIPELINE_COPY.notSet : null;
   });
+
+  protected onLeadSaved(saved: FormationLeadSaved): void {
+    this.savedLead.set(saved);
+  }
 
   protected onRetrySummary(): void {
     this.summaryReload$.next(undefined);

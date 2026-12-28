@@ -66,6 +66,10 @@ export class UserSearchComponent {
   public styleClass = input<string>();
   public inputStyleClass = input<string>();
   public panelStyleClass = input<string>();
+  /** Forwarded to lfx-autocomplete: added to the overlay z-index so the suggestions can open above a CDK modal. */
+  public baseZIndex = input<number>(0);
+  /** Forwarded to lfx-autocomplete: a fixed Datadog RUM action name per row, so a click is never named after the person. */
+  public optionActionName = input<string>();
   public dataTestId = input<string>('user-search');
   public disabled = input<boolean>(false);
   // Forwarded to the underlying p-autocomplete's native [readonly] attribute (not [disabled]) —

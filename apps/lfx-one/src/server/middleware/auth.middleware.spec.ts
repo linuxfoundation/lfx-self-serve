@@ -54,6 +54,15 @@ describe('authMiddleware route classification', () => {
     expect(req.bearerToken).toBe('tok');
   });
 
+  it('extracts the bearer token for a register link built from an LFX event ID with an underscore (#7822)', async () => {
+    const req = buildReq({ path: '/events/event_2027/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBe('tok');
+  });
+
   it('does not treat a differently cased register segment as the register page', async () => {
     const req = buildReq({ path: '/events/summit-2026/Register', authenticated: true });
     (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };

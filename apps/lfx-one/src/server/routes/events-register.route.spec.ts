@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EventIdLookup } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@lfx-one/shared/constants', () => ({
@@ -12,6 +13,8 @@ vi.mock('@lfx-one/shared/constants', () => ({
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
 vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn() } }));
 vi.mock('../services/events.service', () => ({ EventsService: class {} }));
+vi.mock('../services/event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
+vi.mock('../services/event-page-slug.service', () => ({ EventPageSlugService: class {} }));
 vi.mock('../services/registration-mode-source.service', () => ({ FlagBackedRegistrationModeSource: class {} }));
 
 import type { NativeRegistrationStatus } from '@lfx-one/shared/interfaces';
@@ -32,6 +35,8 @@ const run = async (
   const handler = createEventsRegisterHandler({
     resolver: new RegistrationModeResolver({ getNativeStatus }),
     events: { getEventLinksBySlug },
+    eventIds: { lookUpEventId: vi.fn(async () => 'not_id' as const) },
+    pageSlugs: { forEventId: vi.fn(async () => undefined) },
   });
   const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
   const next = vi.fn() as unknown as NextFunction;
@@ -97,5 +102,58 @@ describe('events register deep link', () => {
     expect(next).toHaveBeenCalled();
     expect(getNativeStatus).not.toHaveBeenCalled();
     expect(res.redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe('events register deep link with an LFX event ID (#7822)', () => {
+  const ID = 'a0AMockEventId0001';
+  const open = async (requested: string, { lookup = 'served' as EventIdLookup, pageSlug = 'my-event' as string | null } = {}) => {
+    const getNativeStatus = vi.fn(async () => 'native' as NativeRegistrationStatus);
+    const forEventId = vi.fn(async () => pageSlug ?? undefined);
+    const handler = createEventsRegisterHandler({
+      resolver: new RegistrationModeResolver({ getNativeStatus }),
+      events: { getEventLinksBySlug: vi.fn(async () => null) },
+      eventIds: { lookUpEventId: vi.fn(async () => lookup) },
+      pageSlugs: { forEventId },
+    });
+    const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
+    const next = vi.fn() as unknown as NextFunction;
+    await handler({ params: { slug: requested }, originalUrl: `/events/${requested}/register?code=MOCK&utm_source=x` } as unknown as Request, res, next);
+    return { res, next, forEventId, getNativeStatus };
+  };
+
+  it('redirects to the page slug with the code and every other parameter kept', async () => {
+    const { res, next } = await open(ID);
+    expect(res.redirect).toHaveBeenCalledWith(302, '/events/my-event/register?code=MOCK&utm_source=x');
+    expect(res.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'strict-origin');
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('redirects an ID with an underscore and no capital the same way', async () => {
+    const { res } = await open('event_2027');
+    expect(res.redirect).toHaveBeenCalledWith(302, '/events/my-event/register?code=MOCK&utm_source=x');
+  });
+
+  it('serves the page under the ID, case kept, when the event has no slug', async () => {
+    const { res, next, getNativeStatus } = await open(ID, { pageSlug: null });
+    expect(next).toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(getNativeStatus).toHaveBeenCalled();
+  });
+
+  it('leaves an unknown ID to the register page, which says it is not available', async () => {
+    const { res, next, forEventId } = await open('a0AUnknownId000001', { lookup: 'not_id' });
+    expect(forEventId).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
+  });
+
+  it('serves the page at the address as written when the ID cannot be checked, so a retry can succeed', async () => {
+    const { res, next, forEventId, getNativeStatus } = await open(ID, { lookup: 'unknown' });
+    expect(next).toHaveBeenCalled();
+    expect(res.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'strict-origin');
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(forEventId).not.toHaveBeenCalled();
+    expect(getNativeStatus).not.toHaveBeenCalled();
   });
 });

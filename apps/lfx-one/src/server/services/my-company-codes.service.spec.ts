@@ -28,6 +28,11 @@ describe('MyCompanyCodesService', () => {
     ]);
   });
 
+  it('keeps a register URL built from an event ID, case kept', async () => {
+    const service = serviceAnswering(async () => ({ codes: [code('https://lfx.example/events/a0AMockEventId0001/register?code=AB12')] }));
+    await expect(service.list({} as never)).resolves.toEqual([expect.objectContaining({ registerPath: '/events/a0AMockEventId0001/register?code=AB12' })]);
+  });
+
   it.each(['https://lfx.example/login?code=x', '/events/acme-summit/register', ''])('drops a code whose register URL is %j', async (url) => {
     await expect(serviceAnswering(async () => ({ codes: [code(url)] })).list({} as never)).resolves.toEqual([]);
   });

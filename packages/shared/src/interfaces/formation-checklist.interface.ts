@@ -57,22 +57,6 @@ export interface FormationItemDetail {
 }
 
 /**
- * One proportional segment of the queue's per-row progress bar (`buildFormationProgressSegments`)
- * — a status bucket with a non-zero count, in `FORMATION_PROGRESS_SEGMENT_RANK` order. Distinct from
- * {@link FormationReadinessSummary.segments}, which is one entry per item in template order: the
- * queue projection only carries per-status counts, so it renders one width-weighted segment per
- * status instead of one per item.
- */
-export interface FormationProgressSegment {
-  status: FormationItemStatus;
-  count: number;
-  /** `count / total * 100`, unrounded — bound straight to `[style.width.%]`. */
-  widthPercent: number;
-  /** `FORMATION_ITEM_SEGMENT_COLORS[status]`, resolved once here so the template does a property read. */
-  colorClass: string;
-}
-
-/**
  * `FormationChecklistRowComponent`'s `#gatedAction` `<ng-template>` context — one entry per
  * `provisionable`/`request` action kind. `testidPrefix` carries the full `data-testid` prefix (not
  * a bare suffix) so it stays greppable from the value that produces it, per GH-1958 review.

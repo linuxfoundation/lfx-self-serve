@@ -194,6 +194,21 @@ describe('CompanyCodeShareDialogComponent', () => {
     expect(find('company-code-share-unavailable')).not.toBeNull();
   });
 
+  it('names the primary domain and counts the rest until all are asked for, checking against every one', async () => {
+    const { find, text, type, all, fixture } = await render({ domains: ['example.com', 'example.org', 'example.net'] });
+
+    expect(text()).toContain('Only company addresses (@example.com and 2 more).');
+    expect(text()).not.toContain('@example.net');
+
+    find('company-code-share-domains-toggle')!.click();
+    await fixture.whenStable();
+    expect(find('company-code-share-domains')!.textContent).toContain('@example.com, @example.org, @example.net');
+    expect(find('company-code-share-domains-toggle')!.getAttribute('aria-expanded')).toBe('true');
+
+    await type('priya@example.net');
+    expect(all('company-code-share-chip')).toHaveLength(1);
+  });
+
   it('is the history alone for a Viewer', async () => {
     const { find, text } = await render({ canShare: false });
 
