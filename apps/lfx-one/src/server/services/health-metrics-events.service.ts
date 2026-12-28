@@ -712,8 +712,9 @@ export class HealthMetricsEventsService {
     const periods = HEALTH_METRICS_L2_RANGES.map((range) => mapAtAGlancePeriod(row, range));
     const upcomingEvents = toNullableNumber(row.UPCOMING_EVENTS_COUNT_CURRENT_YEAR);
     const upcomingEventsAnyYear = toNullableNumber(row.UPCOMING_EVENTS_COUNT);
-    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held.
-    const eventCounts = [upcomingEvents, ...periods.map((period) => period.events)];
+    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held. The any-year count
+    // keeps a foundation whose only events are next year's, which the forecast fallback can miss.
+    const eventCounts = [upcomingEvents, upcomingEventsAnyYear, ...periods.map((period) => period.events)];
 
     const hasEvents = eventCounts.some((value) => value !== 0) || (await this.hasAnyEvent(req, query));
 
