@@ -331,7 +331,14 @@ export class OrgEventsDashboardComponent {
         this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
         this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
       });
-    combineLatest([toObservable(this.debouncedSearchTerm), toObservable(this.selectedStatus), toObservable(this.tileFilters), toObservable(this.participation)])
+    // A new company starts on page 1: a page past the end of its list answers total 0.
+    combineLatest([
+      toObservable(this.companyKey),
+      toObservable(this.debouncedSearchTerm),
+      toObservable(this.selectedStatus),
+      toObservable(this.tileFilters),
+      toObservable(this.participation),
+    ])
       .pipe(skip(1), takeUntilDestroyed())
       .subscribe(() => {
         this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
