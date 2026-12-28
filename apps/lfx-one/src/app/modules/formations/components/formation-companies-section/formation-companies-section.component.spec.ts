@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { FormationCompaniesResponse, FormationCompanyRow } from '@lfx-one/shared/interfaces';
 import { countFormationCompanies } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCompaniesSectionComponent } from './formation-companies-section.component';
@@ -35,7 +35,13 @@ const ROWS: FormationCompanyRow[] = [
   row({ key: 'i', name: 'Initech', found_in: ['meetings'], meetings_attended: 1 }),
 ];
 
-const respond = (rows: FormationCompanyRow[]): FormationCompaniesResponse => ({ rows, counts: countFormationCompanies(rows), meetings_window: 6 });
+const respond = (rows: FormationCompanyRow[], unmatched = 0): FormationCompaniesResponse => ({
+  rows,
+  counts: countFormationCompanies(rows),
+  meetings_window: 6,
+  partial: unmatched > 0,
+  unmatched_members: unmatched,
+});
 
 describe('FormationCompaniesSectionComponent (#5477)', () => {
   let fixture: ComponentFixture<FormationCompaniesSectionComponent>;
@@ -204,5 +210,108 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
 
     expect(q('formation-companies-empty')).not.toBeNull();
     expect(q('formation-companies-count-companies')?.textContent).toContain('0');
+  });
+
+  describe('partial list (#7820)', () => {
+    const retry = async (): Promise<void> => {
+      q('formation-companies-retry')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('says how many members are still unmatched and keeps what is known', async () => {
+      await render(of(respond(ROWS, 4)));
+
+      expect(q('formation-companies-partial')?.textContent).toContain('Still finding companies for 4 members');
+      expect(q('formation-companies-count-companies')?.textContent).toContain('3');
+      expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(3);
+    });
+
+    it('uses the singular for one member', async () => {
+      await render(of(respond(ROWS, 1)));
+
+      expect(q('formation-companies-partial')?.textContent).toContain('Still finding companies for 1 member ');
+    });
+
+    it('shows no message for a complete list', async () => {
+      await render(of(respond(ROWS)));
+
+      expect(q('formation-companies-partial')?.textContent?.trim()).toBe('');
+      expect(q('formation-companies-retry')).toBeNull();
+    });
+
+    it('has the status region in place while loading, so the message is announced', async () => {
+      await render(new Subject<FormationCompaniesResponse>());
+
+      expect(q('formation-companies-loading')).not.toBeNull();
+      expect(q('formation-companies-partial')?.getAttribute('role')).toBe('status');
+    });
+
+    it('goes back to the first page after a Retry', async () => {
+      await render(of(respond(ROWS, 2)));
+      fixture.componentInstance['first'].set(10);
+      getFormationCompanies.mockReturnValue(of(respond(ROWS)));
+
+      await retry();
+
+      expect(fixture.componentInstance['first']()).toBe(0);
+    });
+
+    it('refetches on Retry and clears the message when the list is complete', async () => {
+      await render(of(respond(ROWS.slice(0, 1), 2)));
+      getFormationCompanies.mockReturnValue(of(respond(ROWS)));
+
+      await retry();
+
+      expect(getFormationCompanies).toHaveBeenCalledTimes(2);
+      expect(q('formation-companies-retry')).toBeNull();
+      expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(3);
+    });
+
+    it('keeps the list on screen while a retry runs, and ignores a second press', async () => {
+      await render(of(respond(ROWS, 2)));
+      const response = new Subject<FormationCompaniesResponse>();
+      getFormationCompanies.mockReturnValue(response);
+
+      await retry();
+      await retry();
+
+      expect(getFormationCompanies).toHaveBeenCalledTimes(2);
+      expect(q('formation-companies-retry')?.getAttribute('aria-disabled')).toBe('true');
+      expect(q('formation-companies-loading')).toBeNull();
+      expect(q('formation-companies-table')).not.toBeNull();
+    });
+
+    it('keeps the list and the message when a retry fails', async () => {
+      await render(of(respond(ROWS, 2)));
+      getFormationCompanies.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      await retry();
+
+      expect(q('formation-companies-error')).toBeNull();
+      expect(q('formation-companies-partial')?.textContent).toContain('2 members');
+      expect(q('formation-companies-retry')?.getAttribute('aria-disabled')).toBe('false');
+      expect(q('formation-companies-partial')?.textContent).toContain('Could not refresh');
+    });
+
+    it('moves focus to the heading only when it was on the Retry button', async () => {
+      const complete = async (focus: () => HTMLElement): Promise<Element | null> => {
+        await render(of(respond(ROWS, 2)));
+        document.body.appendChild(fixture.nativeElement);
+        const response = new Subject<FormationCompaniesResponse>();
+        getFormationCompanies.mockReturnValue(response);
+        await retry();
+        focus().focus();
+        response.next(respond(ROWS));
+        fixture.detectChanges();
+        const active = document.activeElement;
+        fixture.nativeElement.remove();
+        return active;
+      };
+
+      expect((await complete(() => q('formation-companies-retry')!))?.id).toBe('formation-companies-heading');
+      expect((await complete(() => q('formation-companies-export')!))?.getAttribute('data-testid')).toBe('formation-companies-export');
+    });
   });
 });

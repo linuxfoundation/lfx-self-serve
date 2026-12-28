@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensAccountContextResponse } from './org-lens.interface';
+
 /** Where a company was found on a formation project (#5477). */
 export type FormationCompanySource = 'committee' | 'meetings' | 'mailing_list' | 'profile' | 'email_domain';
 
@@ -39,6 +41,10 @@ export interface FormationCompaniesResponse {
   counts: FormationCompaniesCounts;
   /** Size of the past-meetings window `meetings_attended` is measured against (the last 6, or fewer if the project has fewer). */
   meetings_window: number;
+  /** True when a lookup was skipped or cut by a budget or timeout, so the list is not final (#7820). */
+  partial: boolean;
+  /** People whose company lookup was skipped or cut by a budget or timeout; 0 when none was. A lookup that fails for another reason is not counted. */
+  unmatched_members: number;
 }
 
 /** A company row as the table renders it: the API row plus its precomputed "Found in" label. */
@@ -98,4 +104,40 @@ export interface FormationInferredCompany {
 /** A person's cached current profile employer (#7800); null when the profile names none. Server-only. */
 export interface FormationProfileEmployerEntry {
   employer: { name: string; organizationId?: string } | null;
+}
+
+/** Profile employers by username, and the usernames whose profile or account read was skipped or timed out (#7820). Server-only. */
+export interface FormationProfileLookupResult {
+  employers: Map<string, FormationInferredCompany>;
+  cut: Set<string>;
+}
+
+/** Companies by email domain, and the domains whose company or account lookup was skipped or timed out (#7820). Server-only. */
+export interface FormationDomainLookupResult {
+  companies: Map<string, FormationInferredCompany>;
+  cut: Set<string>;
+}
+
+/** A company email domain lookup, and whether its account read timed out (#7820). Server-only. */
+export interface FormationDomainCompany {
+  company: FormationInferredCompany | null;
+  accountCut: boolean;
+}
+
+/** An account read: the account when one was found, and whether the read timed out (#7820). Server-only. */
+export interface FormationAccountRead {
+  account: OrgLensAccountContextResponse | null;
+  cut: boolean;
+}
+
+/** Milliseconds spent in each phase of one companies request (#7820). Durations only. */
+export interface FormationCompaniesTimings {
+  markers_ms: number;
+  committee_ms: number;
+  mailing_list_ms: number;
+  meetings_ms: number;
+  profile_ms: number;
+  profile_account_ms: number;
+  domain_ms: number;
+  membership_ms: number;
 }

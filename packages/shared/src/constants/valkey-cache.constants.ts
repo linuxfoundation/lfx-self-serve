@@ -71,8 +71,8 @@ export const VALKEY_CACHE = {
   /** Domain + schema-version segment for the CDP company-by-email-domain cache (#7794): one entry per domain, hits and misses, shared across callers. */
   CDP_ORG_DOMAIN_NAMESPACE: 'cdp-org-domain:v1',
 
-  /** Freshness window for a CDP company-by-domain answer (1 hour). */
-  CDP_ORG_DOMAIN_TTL_SECONDS: 3600,
+  /** Freshness window for a CDP company-by-domain answer (24 hours, misses included). */
+  CDP_ORG_DOMAIN_TTL_SECONDS: 86400,
 
   /** Domain + schema-version segment for a person's current profile employer (#7800): one entry per username (hashed), "none" included. */
   CDP_PROFILE_EMPLOYER_NAMESPACE: 'cdp-profile-employer:v1',
