@@ -419,8 +419,8 @@ app.use('/api/surveys', surveysRouter);
 app.use('/api/copilot', copilotRouter);
 app.use('/api/documents', documentsRouter);
 app.use('/api/events', eventsRouter);
-// Formation checklist (GH-1958/GH-2267) — router's own paths
-// (/projects/:slug/formation, /formations/:projectUid/items/:itemKey) don't share one
+// Formation checklist + Formations queue (GH-1958/GH-2267) — router's own paths
+// (/projects/:slug/formation, /formations/:projectUid/items/:itemKey, /formations) don't share one
 // resource prefix, so it's mounted bare at /api rather than under a single resource segment like the
 // routers above.
 app.use('/api', formationsRouter);
