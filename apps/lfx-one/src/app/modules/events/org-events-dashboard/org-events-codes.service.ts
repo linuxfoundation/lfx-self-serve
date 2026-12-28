@@ -62,8 +62,8 @@ export class OrgEventsCodesService {
   private readonly histories = signal<ReadonlyMap<string, OrgCompanyCodeShare[]>>(new Map());
   /** Codes whose history answers 404: sharing is not released, so the code offers none. */
   private readonly unshareable = signal<ReadonlySet<string>>(new Set());
-  /** Event IDs of codes the events list holds; null until both tabs have been asked. */
-  private readonly listedIds = signal<ReadonlySet<string> | null>(null);
+  /** The coded events the list holds, each with whether it is on the Past tab; null until both tabs have been asked. */
+  private readonly listed = signal<ReadonlyMap<string, boolean> | null>(null);
   private readonly revealed = signal<ReadonlyMap<string, string>>(new Map());
   private readonly shown = signal<ReadonlySet<string>>(new Set());
   private readonly feedback = signal<ReadonlyMap<string, Pick<OrgEventCodeCell, 'notice' | 'error' | 'manualValue'>>>(new Map());
@@ -156,7 +156,9 @@ export class OrgEventsCodesService {
   /** The codes of one tab: a code counts where its event is listed, upcoming or past. */
   public codesFor(isPast: boolean): OrgCompanyCodeViewRow[] {
     const today = this.today();
-    return [...this.codesByEvent().values()].filter((code) => isPastCompanyCodeEvent(code, today) === isPast);
+    // The list's own tab wins; the code's dates place only an event the list does not hold.
+    const listed = this.listed();
+    return [...this.codesByEvent().values()].filter((code) => (listed?.get(code.eventUid) ?? isPastCompanyCodeEvent(code, today)) === isPast);
   }
 
   public expiringSoon(codes: OrgCompanyCodeViewRow[]): number {
@@ -166,7 +168,7 @@ export class OrgEventsCodesService {
 
   /** Rows for coded events the events list does not hold at all, drawn from the code. */
   public unlistedRows(isPast: boolean, search: string, listed: OrgEvent[], range: OrgLensTimeRange): OrgEvent[] {
-    const known = this.listedIds();
+    const known = this.listed();
     if (!known) return [];
     const onPage = new Set(listed.map((event) => event.eventId));
     const needle = search.trim().toLowerCase();
@@ -306,14 +308,9 @@ export class OrgEventsCodesService {
     );
     const probes = chunks.flatMap((codeEvents) =>
       [false, true].map((isPast) =>
-        this.eventsService.getOrgEvents(orgUid, {
-          isPast,
-          codeEvents,
-          onlyCodeEvents: true,
-          eventScope: 'all',
-          range: 'all',
-          pageSize: MAX_EVENTS_PAGE_SIZE,
-        })
+        this.eventsService
+          .getOrgEvents(orgUid, { isPast, codeEvents, onlyCodeEvents: true, eventScope: 'all', range: 'all', pageSize: MAX_EVENTS_PAGE_SIZE })
+          .pipe(map((page) => page.data.map((event): [string, boolean] => [event.eventId, isPast])))
       )
     );
     forkJoin(probes)
@@ -326,7 +323,7 @@ export class OrgEventsCodesService {
         takeUntil(this.rest$),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((pages) => this.listedIds.set(pages && new Set(pages.flatMap((page) => page.data.map((event) => event.eventId)))));
+      .subscribe((pages) => this.listed.set(pages && new Map(pages.flat())));
   }
 
   /** `key` is a code UID, or `event:` and an event ID. A failed re-read keeps the history already shown. */
@@ -343,6 +340,7 @@ export class OrgEventsCodesService {
         if (isLatest()) this.histories.update((all) => new Map(all).set(key, list.shares));
       },
       error: (error: HttpErrorResponse) => {
+        if (!isLatest()) return;
         if ((error.status === 404 || error.status === 501) && !key.startsWith(ORG_EVENT_SHARE_HISTORY_KEY_PREFIX)) {
           this.unshareable.update((all) => new Set(all).add(key));
           return;
@@ -494,7 +492,7 @@ export class OrgEventsCodesService {
     this.summaryFailed.set(false);
     this.histories.set(new Map());
     this.unshareable.set(new Set());
-    this.listedIds.set(null);
+    this.listed.set(null);
     this.revealed.set(new Map());
     this.shown.set(new Set());
     this.feedback.set(new Map());

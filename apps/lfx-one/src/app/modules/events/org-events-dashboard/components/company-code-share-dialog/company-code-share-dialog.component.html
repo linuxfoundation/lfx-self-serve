@@ -23,7 +23,7 @@
     @if (hasCode) {
       <div class="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm">
         <span class="text-gray-600">Uses left</span>
-        <span class="font-semibold text-gray-900">{{ data.usesLeft }} of {{ data.capacity }} · expires {{ expires }}</span>
+        <span class="font-semibold text-gray-900">{{ left() }} of {{ data.capacity }} · expires {{ expires }}</span>
       </div>
     }
 
@@ -159,11 +159,7 @@
   <div class="flex flex-wrap items-center justify-between gap-3">
     <span class="text-xs" [class]="overCap() ? 'text-red-700' : 'text-gray-600'" data-testid="company-code-share-count">
       @if (canSend()) {
-        {{
-          hasCode
-            ? 'Sending to ' + newRecipients() + ' of ' + data.usesLeft + ' uses left'
-            : 'Sending to ' + sendable().length + (sendable().length === 1 ? ' person' : ' people')
-        }}
+        {{ sendingTo() }}
       }
     </span>
     <div class="flex gap-3">

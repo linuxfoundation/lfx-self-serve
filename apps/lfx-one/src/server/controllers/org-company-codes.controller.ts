@@ -182,8 +182,13 @@ export class OrgCompanyCodesController {
   /** A page slug is sent only when it opens this event: a reused one names another edition, and the event ID works too. */
   private async ownSlug(req: Request, slug: string | undefined, eventId: string): Promise<string | undefined> {
     if (!slug) return undefined;
-    const resolution = await this.resolver.resolveDetailed(req, slug);
-    return resolution.kind === 'found' && resolution.value.eventUid === eventId ? slug : undefined;
+    try {
+      const resolution = await this.resolver.resolveDetailed(req, slug);
+      return resolution.kind === 'found' && resolution.value.eventUid === eventId ? slug : undefined;
+    } catch (error) {
+      logger.warning(req, 'share_org_event', 'The page slug could not be checked; the link uses the event ID', { event_id: eventId, err: error });
+      return undefined;
+    }
   }
 
   private eventIds(req: Request, operation: string): { orgUid: string; eventId: string } {

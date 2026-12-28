@@ -93,4 +93,12 @@ describe('OrgCompanyCodesController event shares (#7832)', () => {
     await controller.eventShareSummary(summary.req, summary.res as never, summary.next);
     expect(summary.res.json).toHaveBeenCalledWith({ sharingAvailable: false, events: [] });
   });
+
+  it('still shares, with the event ID in the link, when the slug cannot be checked', async () => {
+    resolver.resolveDetailed.mockRejectedValue(new Error('down'));
+    const { req, res, next } = call();
+    await controller.shareEvent(req, res as never, next);
+    expect(service.shareEvent.mock.calls[0][5]).toBeUndefined();
+    expect(next).not.toHaveBeenCalled();
+  });
 });

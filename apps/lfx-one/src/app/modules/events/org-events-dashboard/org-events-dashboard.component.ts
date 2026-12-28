@@ -577,6 +577,8 @@ export class OrgEventsDashboardComponent {
     isPast: boolean;
   }): Signal<OrgEventsResponse> {
     const { tab, page, sortField, sortOrder, loading, loadFailed, listTotal, isPast } = opts;
+    // The query `listTotal` was read for.
+    let totalQuery = '';
     return toSignal(
       toObservable(
         computed(() => {
@@ -620,7 +622,10 @@ export class OrgEventsDashboardComponent {
           }
           return this.eventsService.getOrgEvents(accountId, { ...params, isPast }).pipe(
             tap((response) => {
+              const query = JSON.stringify({ accountId, ...params, offset: 0, pageSize: 0 });
               if (response.total > 0 || response.offset === 0) listTotal.set(response.total);
+              else if (query !== totalQuery) listTotal.set(0);
+              totalQuery = query;
             }),
             catchError((error: unknown) => {
               console.error(`Failed to load ${tab} events`, error);

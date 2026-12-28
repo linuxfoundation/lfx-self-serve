@@ -72,10 +72,15 @@ export class CompanyCodeShareDialogComponent {
     const sent = (this.shares() ?? []).map((share) => share.email.toLowerCase()).filter((email) => !registered.has(email));
     return new Set(sent).size;
   });
+  /** Uses neither taken nor held, the same figure the events table shows. */
+  protected readonly left = computed(() => Math.max(0, (this.data.usesLeft ?? 0) - this.held()));
+  protected readonly sendingTo = computed(() => {
+    if (this.hasCode) return `Sending to ${this.newRecipients()} of ${this.left()} uses left`;
+    const count = this.sendable().length;
+    return count === 1 ? 'Sending to 1 person' : `Sending to ${count} people`;
+  });
   protected readonly tooMany = computed(() => this.sendable().length > ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS);
-  protected readonly overCap = computed(
-    () => this.tooMany() || (this.hasCode && this.newRecipients() > 0 && this.newRecipients() > (this.data.usesLeft ?? 0) - this.held())
-  );
+  protected readonly overCap = computed(() => this.tooMany() || (this.hasCode && this.newRecipients() > 0 && this.newRecipients() > this.left()));
   protected readonly maxRecipients = ORG_COMPANY_CODE_SHARE_MAX_RECIPIENTS;
   protected readonly history = computed(() =>
     (this.shares() ?? []).map((share) => ({

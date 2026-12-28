@@ -213,7 +213,10 @@ export class CompanyCodeDialogComponent {
   }
 
   private takesUses(code: EventCompanyCodeStaffRow): boolean {
-    return !!code.addsUses && code.expiresOn >= toLocalDateOnlyString(new Date());
+    // The service judges expiry in the event's time zone, which can be a day behind this browser's, so it has the last word.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return !!code.addsUses && code.expiresOn >= toLocalDateOnlyString(yesterday);
   }
 
   private request(): EventCompanyCodeRequest {

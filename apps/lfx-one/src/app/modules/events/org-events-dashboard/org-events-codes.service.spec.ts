@@ -191,4 +191,16 @@ describe('OrgEventsCodesService', () => {
 
     expect(service.eventSharedCounts().get('event-two')).toBe(2);
   });
+
+  it('places a code on the tab the events list has it on, whatever its dates say', async () => {
+    const { service, events } = await connect({ codes: [{ ...CODE, startDate: undefined, expiresOn: '2020-01-01' }] });
+    events.getOrgEvents.mockImplementation(((_uid: string, params: { isPast: boolean }) =>
+      of({ data: params.isPast ? [] : [{ eventId: 'event-one' }], total: 1 })) as never);
+
+    service.reload();
+    TestBed.tick();
+
+    expect(service.codesFor(false).map((code) => code.uid)).toEqual(['c1']);
+    expect(service.codesFor(true)).toEqual([]);
+  });
 });
