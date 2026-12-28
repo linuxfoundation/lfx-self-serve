@@ -510,7 +510,10 @@ export interface HealthMetricsOverviewEventsTotalView {
   value: string;
   delta: HealthMetricsOverviewDelta | null;
   pastLabel: string;
-  /** Every upcoming event, in any year, with how many fall after this year, e.g. "10 (includes 6 next year)". */
+  /**
+   * For YTD, every upcoming event in any year with how many fall after this year, e.g. "10 (includes 6 next year)", or
+   * this year's count when the any-year count is unmeasured; "0" for a completed year.
+   */
   upcomingLabel: string;
   pastPct: number;
   upcomingPct: number;

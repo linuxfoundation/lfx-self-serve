@@ -788,7 +788,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     expect(buildHealthMetricsOverviewEventsView(quiet, unsold, { upcoming: [], past: [], truncated: false }, 'YTD', BEFORE_EVENTS).isEmpty).toBe(true);
   });
 
-  describe('with next year\'s events', () => {
+  describe("with next year's events", () => {
     const later = (eventId: string, startDate: string) => event({ eventId, startDate, endDate: startDate });
     const listed = { upcoming: [later('this', '2026-12-30'), later('next', '2027-03-10'), later('after', '2028-05-01')], past: [], truncated: false };
 
@@ -821,6 +821,12 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
       expect(badges('2026-12-28')).toEqual([null, 'Next year', '2028']);
       expect(badges('2027-01-02')).toEqual([null, null, 'Next year']);
+    });
+
+    it('shows no badge for a start date with no readable year', () => {
+      const unreadable = { upcoming: [later('odd', 'TBD')], past: [], truncated: false };
+
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unreadable, 'YTD', '2026-12-28').rows[0].yearBadge).toBeNull();
     });
 
     it('never badges a past event', () => {

@@ -1319,6 +1319,8 @@ function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean, today
 /**
  * Every event that hasn't ended, in any year, and how many of them start after this year: "10 (includes 6 next year)",
  * or the count alone with none. Total events still counts this year's only, so the split says what the extra ones are.
+ * As in the design, "next year" covers every year after this one: the view counts this year's events and any year's,
+ * not next year's alone.
  */
 function upcomingCountLabel(thisYear: number | null, anyYear: number | null): string {
   if (anyYear === null) return formatCount(thisYear);
@@ -1333,7 +1335,8 @@ function eventYearBadge(startDate: string | null, today: string): string | null 
 
   const year = Number(startDate.slice(0, 4));
   const thisYear = Number(today.slice(0, 4));
-  if (year <= thisYear) return null;
+  // A date with no readable year shows no badge rather than "NaN".
+  if (!Number.isInteger(year) || !Number.isInteger(thisYear) || year <= thisYear) return null;
   return year === thisYear + 1 ? 'Next year' : String(year);
 }
 

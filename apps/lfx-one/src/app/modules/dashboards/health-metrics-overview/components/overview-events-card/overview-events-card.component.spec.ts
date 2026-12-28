@@ -150,9 +150,14 @@ describe('OverviewEventsCardComponent', () => {
 
   it("counts next year's upcoming events beside this year's, and badges them after the name, leaving Total events to this year", async () => {
     // The clock is pinned to Oct 1, 2026, so 2027 is next year.
-    const upcoming = [event('this'), event('next', { startDate: '2027-03-10', endDate: '2027-03-12' }), event('after', { startDate: '2028-05-01', endDate: '2028-05-02' })];
+    const upcoming = [
+      event('this'),
+      event('next', { startDate: '2027-03-10', endDate: '2027-03-12' }),
+      event('after', { startDate: '2028-05-01', endDate: '2028-05-02' }),
+    ];
     await render(false, { ...EVENTS, upcoming }, { ...GLANCE, upcomingEventsAnyYear: 6 });
 
+    // As in the design, the split's "next year" counts every event after this year; the badges tell the years apart.
     expect(text('overview-events-upcoming-count')).toBe('Upcoming 6 (includes 2 next year)');
     expect(text('overview-events-total-value')).toBe('15');
     expect(query('overview-events-row-this-year')).toBeNull();

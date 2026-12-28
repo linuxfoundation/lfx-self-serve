@@ -245,7 +245,7 @@ interface PastEventRow {
   [periodColumn: string]: unknown;
 }
 
-/** One foundation's rollup row; every column is period-suffixed except the upcoming count. */
+/** One foundation's rollup row; every column is period-suffixed except the two upcoming counts (this year's, and any year's). */
 interface AtAGlanceRow {
   UPCOMING_EVENTS_COUNT_CURRENT_YEAR: number | null;
   UPCOMING_EVENTS_COUNT: number | null;
