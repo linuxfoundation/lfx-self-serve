@@ -21,11 +21,11 @@
           <div class="flex flex-col gap-1" data-testid="formation-status-block-launch">
             <dt class="text-gray-500">Expected launch</dt>
             <dd class="m-0 flex flex-col gap-0.5">
-              <span [class]="launch().soon || launch().overdue ? 'text-amber-600' : ''">{{ launch().dateLabel }}</span>
+              <span [class]="launch().soon || launch().overdue ? 'text-amber-700' : ''">{{ launch().dateLabel }}</span>
               @if (launch().relativeLabel) {
                 <span
                   class="text-xs"
-                  [class]="launch().soon || launch().overdue ? 'text-amber-600' : 'text-gray-500'"
+                  [class]="launch().soon || launch().overdue ? 'text-amber-700' : 'text-gray-500'"
                   data-testid="formation-status-block-launch-relative">
                   {{ launch().relativeLabel }}
                 </span>

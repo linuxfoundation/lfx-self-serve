@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- Masked from Session Replay: the field holds a contact's name and email. -->
+<!-- Masked from Session Replay: the field holds a contact's name and email. The suggestions are appended to body, so their panel is masked on its own. -->
 <div class="flex flex-col items-start gap-[8px]" data-dd-privacy="mask" data-testid="formation-record-lead">
   @if (!manual()) {
     <label for="formation-record-lead-search" class="font-medium text-ui-neutral-900">Formation Lead</label>
@@ -20,7 +20,9 @@
       [unlinkedNote]="unlinkedNote"
       styleClass="w-full"
       inputStyleClass="w-full text-sm"
-      panelStyleClass="w-full"
+      panelStyleClass="w-full dd-privacy-mask"
+      optionActionName="formation-lead-option"
+      [baseZIndex]="suggestionsZIndex"
       dataTestId="formation-record-lead-search"
       (onUserSelect)="onPicked($event)"
       (onClear)="onCleared()"

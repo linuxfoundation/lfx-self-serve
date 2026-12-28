@@ -37,6 +37,8 @@ export class FormationLeadFieldComponent {
   protected readonly manualEmail = signal('');
   protected readonly searchForm = new FormGroup({ email: new FormControl<string | null>(null) });
   protected readonly placeholder = PEOPLE_SEARCH_PLACEHOLDER;
+  /** Matches the CDK overlay container's z-index (styles.scss), so the suggestions open above the drawer. */
+  protected readonly suggestionsZIndex = 10000;
   protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_MARKER;
   protected readonly nameMaxLength = FORMATION_LEAD_NAME_MAX_LENGTH;
   protected readonly emailMaxLength = FORMATION_LEAD_EMAIL_MAX_LENGTH;

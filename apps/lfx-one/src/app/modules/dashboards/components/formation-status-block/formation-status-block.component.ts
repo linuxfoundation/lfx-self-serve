@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { TagComponent } from '@components/tag/tag.component';
 import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY } from '@lfx-one/shared/constants';
@@ -72,8 +72,9 @@ export class FormationStatusBlockComponent {
   );
   /**
    * The lead saved from this block. The summary reads the search index, which lags a write, so the saved value wins for its project.
+   * Dropped on a project switch, so coming back shows what was read since, not what was saved before.
    */
-  private readonly savedLead = signal<FormationLeadSaved | null>(null);
+  private readonly savedLead = linkedSignal<string | null, FormationLeadSaved | null>({ source: this.projectUid, computation: () => null });
   private readonly currentSavedLead = computed(() => {
     const saved = this.savedLead();
     return saved && saved.projectUid === this.projectUid() ? saved : null;

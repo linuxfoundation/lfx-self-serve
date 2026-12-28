@@ -4,6 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
 import type { FormationLeadContact, UserSearchOption } from '@lfx-one/shared/interfaces';
 import { SearchService } from '@services/search.service';
@@ -48,6 +49,17 @@ describe('FormationLeadFieldComponent (#7827)', () => {
 
     picker().onClear.emit();
     expect(lead()).toBeNull();
+  });
+
+  it('keeps the body-appended suggestions above the drawer, masked, and under a fixed action name', async () => {
+    await render(null);
+
+    expect(picker().baseZIndex()).toBe(10000);
+    expect(picker().panelStyleClass()).toContain('dd-privacy-mask');
+    expect(picker().optionActionName()).toBe('formation-lead-option');
+    const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
+    expect(autocomplete.baseZIndex()).toBe(10000);
+    expect(autocomplete.optionActionName()).toBe('formation-lead-option');
   });
 
   it('opens manual entry with the current lead, and emptying both fields clears it', async () => {

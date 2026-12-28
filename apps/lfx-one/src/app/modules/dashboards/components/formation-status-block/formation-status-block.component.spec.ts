@@ -220,6 +220,15 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+
+    // Back to the first project: the newer summary wins, so the value saved before the switch is gone.
+    getSummary.mockReturnValue(of({ ...summary, formation_lead_name: 'Newer Lead' }));
+    contextUid.set('p1');
+    project.set({ uid: 'p1', slug: 'p', name: 'Project', stage: 'Formation - Engaged' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Newer Lead');
   });
 
   it('puts the relative launch time under the date, amber within 30 days or when Overdue (#7827)', async () => {
@@ -228,15 +237,15 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
     await render({ date: inDays(10), dateReadable: true });
     expect(relative()?.textContent).toContain('In 10 days');
-    expect(relative()?.classList).toContain('text-amber-600');
+    expect(relative()?.classList).toContain('text-amber-700');
 
     await render({ date: inDays(100), dateReadable: true });
     expect(relative()?.textContent).toContain('In 14 weeks');
-    expect(relative()?.classList).not.toContain('text-amber-600');
+    expect(relative()?.classList).not.toContain('text-amber-700');
 
     await render({ date: '2020-01-15T00:00:00Z', dateReadable: true });
     expect(relative()?.textContent).toContain('Overdue');
-    expect(relative()?.classList).toContain('text-amber-600');
+    expect(relative()?.classList).toContain('text-amber-700');
   });
 
   it('never shows the slot or a skeleton to a viewer who cannot read the summary', async () => {
