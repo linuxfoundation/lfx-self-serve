@@ -369,7 +369,7 @@ export function buildHealthMetricsOverviewEventsView(
       // The view's change compares every event in the period, held and upcoming, with last year.
       delta: buildPctDelta(period?.changes?.events ?? null, true, ' vs last year'),
       pastLabel: formatCount(held),
-      upcomingLabel: formatCount(upcoming),
+      upcomingLabel: isYtd ? upcomingCountLabel(upcoming, glance.upcomingEventsAnyYear) : formatCount(upcoming),
       pastPct: total ? clampPct(((held ?? 0) / total) * 100) : 0,
       upcomingPct: total ? clampPct(((upcoming ?? 0) / total) * 100) : 0,
     },
@@ -1307,12 +1307,37 @@ function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean, today
     name: event.eventName,
     meta: buildHealthMetricsOverviewEventMeta(event),
     isPast,
+    yearBadge: isPast ? null : eventYearBadge(event.startDate, today),
     registrations: buildRegistrationsBar(event, isPast, resolveHealthMetricsEventPhase(event.startDate, event.endDate, today)),
     talks: buildTalksBar(event, isPast),
     registrationsCount: event.registrations,
     // An event with no proposals shows its call-for-proposals note, not a count, so it sorts as empty.
     acceptedTalks: (event.totalProposals ?? 0) > 0 ? (event.acceptedTalks ?? 0) : null,
   };
+}
+
+/**
+ * Every event that hasn't ended, in any year, and how many of them start after this year: "10 (includes 6 next year)",
+ * or the count alone with none. Total events still counts this year's only, so the split says what the extra ones are.
+ * As in the design, "next year" covers every year after this one: the view counts this year's events and any year's,
+ * not next year's alone.
+ */
+function upcomingCountLabel(thisYear: number | null, anyYear: number | null): string {
+  if (anyYear === null) return formatCount(thisYear);
+
+  const later = thisYear === null ? 0 : anyYear - thisYear;
+  return later > 0 ? `${formatCount(anyYear)} (includes ${formatCount(later)} next year)` : formatCount(anyYear);
+}
+
+/** "Next year" for an event that starts next calendar year on the reader's date, the year itself for a later one; `null` otherwise. */
+function eventYearBadge(startDate: string | null, today: string): string | null {
+  if (!startDate) return null;
+
+  const year = Number(startDate.slice(0, 4));
+  const thisYear = Number(today.slice(0, 4));
+  // A date with no readable year shows no badge rather than "NaN".
+  if (!Number.isInteger(year) || !Number.isInteger(thisYear) || year <= thisYear) return null;
+  return year === thisYear + 1 ? 'Next year' : String(year);
 }
 
 /** Accepted speaking proposals out of those received; with none received, the stage of the call for proposals. */

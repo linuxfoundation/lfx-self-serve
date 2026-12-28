@@ -22,6 +22,7 @@ import {
   toLocalDateOnlyString,
 } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
+import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { nameDynamicDialog } from '@shared/utils/name-dynamic-dialog';
@@ -53,6 +54,7 @@ import type {
     OverviewCardComponent,
     OverviewExploreLinkComponent,
     OverviewInfoTipComponent,
+    UiBadgeComponent,
     UiGaugeComponent,
     UiSplitButtonComponent,
   ],

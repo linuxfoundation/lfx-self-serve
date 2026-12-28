@@ -534,6 +534,7 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
 function glanceRow(overrides: Record<string, unknown> = {}) {
   return {
     UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 3,
+    UPCOMING_EVENTS_COUNT: 9,
     REGISTRATIONS_COUNT_YTD: 2000,
     ATTENDEES_COUNT_YTD: 1500,
     ORGANIZATIONS_COUNT_YTD: 400,
@@ -570,6 +571,7 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     expect(binds).toEqual(['acme']);
     expect(sql).toContain('MARKETING_EVENT_AT_A_GLANCE');
     expect(sql).toContain('is_all_projects = TRUE');
+    expect(sql).toContain('upcoming_events_count,');
     expect(sql).toContain('show_up_rate_change_pts_last_completed_year');
     expect(sql).toContain('past_events_count_3rd_last_completed_year');
     expect(sql).not.toContain('change_pct_prev_completed_year');
@@ -577,9 +579,10 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
   });
 
   it('maps a compared period, keeping a null change not available and a zero change measured', async () => {
-    const { periods, upcomingEvents, hasEvents } = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
+    const { periods, upcomingEvents, upcomingEventsAnyYear, hasEvents } = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
 
-    expect(upcomingEvents).toBe(3);
+    // This year's upcoming events, and every one that hasn't ended in any year.
+    expect([upcomingEvents, upcomingEventsAnyYear]).toEqual([3, 9]);
     expect(hasEvents).toBe(true);
     expect(periods.find((period) => period.range === 'YTD')).toEqual({
       range: 'YTD',
@@ -609,12 +612,18 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     const glance = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
 
     expect(glance.hasEvents).toBe(false);
-    expect(glance.upcomingEvents).toBe(0);
+    expect([glance.upcomingEvents, glance.upcomingEventsAnyYear]).toEqual([0, 0]);
     expect(glance.periods.map((period) => period.events)).toEqual([0, 0, 0, 0]);
   });
 
   it('reads only measured zeros everywhere as no events, never an unmeasured count', async () => {
-    const none = { UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0, EVENTS_COUNT_YTD: 0, EVENTS_COUNT_LAST_COMPLETED_YEAR: 0, EVENTS_COUNT_PREV_COMPLETED_YEAR: 0 };
+    const none = {
+      UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+      UPCOMING_EVENTS_COUNT: 0,
+      EVENTS_COUNT_YTD: 0,
+      EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
+    };
     execute
       .mockResolvedValueOnce({ rows: [glanceRow(none)] })
       .mockResolvedValueOnce({ rows: [] })
@@ -637,6 +646,7 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
         rows: [
           glanceRow({
             UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+            UPCOMING_EVENTS_COUNT: 0,
             EVENTS_COUNT_YTD: 0,
             EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
             EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
@@ -656,6 +666,23 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     expect(binds).toEqual(['acme']);
     // Past events carry no period filter, so an event older than the four periods still counts.
     expect(sql).toMatch(/FROM ANALYTICS\.PLATINUM_LFX_ONE\.MARKETING_EVENT_PAST_EVENTS\s+WHERE foundation_slug = \?\s+AND is_all_projects = TRUE\s+LIMIT 1/);
+  });
+
+  it("keeps the tab, reading nothing more, when the only events are next year's", async () => {
+    const nextYearOnly = {
+      UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+      UPCOMING_EVENTS_COUNT: 2,
+      EVENTS_COUNT_YTD: 0,
+      EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_3RD_LAST_COMPLETED_YEAR: 0,
+    };
+    execute.mockResolvedValueOnce({ rows: [glanceRow(nextYearOnly)] });
+
+    const glance = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
+
+    expect([glance.hasEvents, glance.upcomingEventsAnyYear]).toEqual([true, 2]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the tab when the only event has not ended, reading the forecast after past events', async () => {

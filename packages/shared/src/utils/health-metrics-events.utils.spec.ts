@@ -561,6 +561,7 @@ describe('buildHealthMetricsEventsAtAGlanceView', () => {
         glancePeriod({ range: 'COMPLETED_YEAR_2', changes: null }),
       ],
       upcomingEvents: 3,
+      upcomingEventsAnyYear: 3,
       hasEvents: true,
       ...overrides,
     };

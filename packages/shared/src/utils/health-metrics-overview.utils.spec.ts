@@ -508,6 +508,7 @@ describe('buildHealthMetricsOverviewEventsView', () => {
       changes: range === 'COMPLETED_YEAR_2' ? null : changes,
     })),
     upcomingEvents: 2,
+    upcomingEventsAnyYear: 2,
     hasEvents: true,
   };
   const sponsorship: HealthMetricsEventsSponsorship = {
@@ -785,6 +786,54 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     const unsold = { periods: sponsorship.periods.map((period) => ({ ...period, revenueUsd: null })) };
 
     expect(buildHealthMetricsOverviewEventsView(quiet, unsold, { upcoming: [], past: [], truncated: false }, 'YTD', BEFORE_EVENTS).isEmpty).toBe(true);
+  });
+
+  describe("with next year's events", () => {
+    const later = (eventId: string, startDate: string) => event({ eventId, startDate, endDate: startDate });
+    const listed = { upcoming: [later('this', '2026-12-30'), later('next', '2027-03-10'), later('after', '2028-05-01')], past: [], truncated: false };
+
+    it.each([
+      [2, 9, '9 (includes 7 next year)'],
+      [2, 2, '2'],
+      [2, null, '2'],
+      [null, 9, '9'],
+    ])('counts this year\'s %s and %s in any year as "%s"', (thisYear, anyYear, label) => {
+      const counts = { ...glance, upcomingEvents: thisYear, upcomingEventsAnyYear: anyYear };
+
+      expect(buildHealthMetricsOverviewEventsView(counts, sponsorship, events, 'YTD', BEFORE_EVENTS).total.upcomingLabel).toBe(label);
+    });
+
+    it('keeps Total events and its bar to this year, whatever next year holds', () => {
+      const { total } = buildHealthMetricsOverviewEventsView({ ...glance, upcomingEventsAnyYear: 9 }, sponsorship, events, 'YTD', BEFORE_EVENTS);
+      const thisYearOnly = buildHealthMetricsOverviewEventsView(glance, sponsorship, events, 'YTD', BEFORE_EVENTS).total;
+
+      expect([total.value, total.pastPct, total.upcomingPct]).toEqual([thisYearOnly.value, thisYearOnly.pastPct, thisYearOnly.upcomingPct]);
+    });
+
+    it('reads no upcoming split for a completed year', () => {
+      const counts = { ...glance, upcomingEventsAnyYear: 9 };
+
+      expect(buildHealthMetricsOverviewEventsView(counts, sponsorship, events, 'COMPLETED_YEAR', BEFORE_EVENTS).total.upcomingLabel).toBe('0');
+    });
+
+    it('badges an event starting next calendar year "Next year" and a later one with its year, on the reader\'s date', () => {
+      const badges = (today: string) => buildHealthMetricsOverviewEventsView(glance, sponsorship, listed, 'YTD', today).rows.map((row) => row.yearBadge);
+
+      expect(badges('2026-12-28')).toEqual([null, 'Next year', '2028']);
+      expect(badges('2027-01-02')).toEqual([null, null, 'Next year']);
+    });
+
+    it('shows no badge for a start date with no readable year', () => {
+      const unreadable = { upcoming: [later('odd', 'TBD')], past: [], truncated: false };
+
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, unreadable, 'YTD', '2026-12-28').rows[0].yearBadge).toBeNull();
+    });
+
+    it('never badges a past event', () => {
+      const past = { upcoming: [], past: [{ ...later('held', '2027-03-10'), ranges: ['COMPLETED_YEAR' as const] }], truncated: false };
+
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, past, 'COMPLETED_YEAR', '2026-12-28').rows[0].yearBadge).toBeNull();
+    });
   });
 
   describe('with a started event', () => {

@@ -245,9 +245,10 @@ interface PastEventRow {
   [periodColumn: string]: unknown;
 }
 
-/** One foundation's rollup row; every column is period-suffixed except the upcoming count. */
+/** One foundation's rollup row; every column is period-suffixed except the two upcoming counts (this year's, and any year's). */
 interface AtAGlanceRow {
   UPCOMING_EVENTS_COUNT_CURRENT_YEAR: number | null;
+  UPCOMING_EVENTS_COUNT: number | null;
   [periodColumn: string]: unknown;
 }
 
@@ -686,6 +687,7 @@ export class HealthMetricsEventsService {
     const sql = `
       SELECT
         upcoming_events_count_current_year,
+        upcoming_events_count,
         ${periodColumns}
       FROM ${AT_A_GLANCE_VIEW}
       WHERE foundation_slug = ?
@@ -704,17 +706,19 @@ export class HealthMetricsEventsService {
     if (!row) {
       logger.debug(req, 'get_events_at_a_glance', 'No at-a-glance row for the foundation', { foundation_slug: query.foundationSlug });
       const hasEvents = await this.hasAnyEvent(req, query);
-      return { periods: HEALTH_METRICS_L2_RANGES.map(buildZeroAtAGlancePeriod), upcomingEvents: 0, hasEvents };
+      return { periods: HEALTH_METRICS_L2_RANGES.map(buildZeroAtAGlancePeriod), upcomingEvents: 0, upcomingEventsAnyYear: 0, hasEvents };
     }
 
     const periods = HEALTH_METRICS_L2_RANGES.map((range) => mapAtAGlancePeriod(row, range));
     const upcomingEvents = toNullableNumber(row.UPCOMING_EVENTS_COUNT_CURRENT_YEAR);
-    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held.
-    const eventCounts = [upcomingEvents, ...periods.map((period) => period.events)];
+    const upcomingEventsAnyYear = toNullableNumber(row.UPCOMING_EVENTS_COUNT);
+    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held. The any-year count
+    // keeps a foundation whose only events are next year's, which the forecast fallback can miss.
+    const eventCounts = [upcomingEvents, upcomingEventsAnyYear, ...periods.map((period) => period.events)];
 
     const hasEvents = eventCounts.some((value) => value !== 0) || (await this.hasAnyEvent(req, query));
 
-    return { periods, upcomingEvents, hasEvents };
+    return { periods, upcomingEvents, upcomingEventsAnyYear, hasEvents };
   }
 
   /**
