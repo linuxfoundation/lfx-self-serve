@@ -4,7 +4,8 @@
 /**
  * People event numbers agree on every surface (lfx-self-serve#5586). One list of registrations fills the warehouse tables by the
  * company-email rule; the services then run their real SQL over them, so a read that drifts to another column, attribution or
- * window fails here. lf-dbt tests that the production tables agree with each other.
+ * window fails here. The person drawer has no range and lists more: upcoming registrations and company-email talks. lf-dbt
+ * tests that the production tables agree with each other.
  */
 
 import { createRequire } from 'node:module';
@@ -63,25 +64,34 @@ const REQ = {} as Request;
 const PERSONAL_ONLY = 'personal-only';
 const COMPANY_ONLY = 'company-only';
 const BOTH_ADDRESSES = 'both-addresses';
-const PEOPLE = [PERSONAL_ONLY, COMPANY_ONLY, BOTH_ADDRESSES];
+const YEAR_ONLY = 'year-only';
+const OLDER_ONLY = 'older-only';
+const OLDEST_ONLY = 'oldest-only';
+const PEOPLE = [PERSONAL_ONLY, COMPANY_ONLY, BOTH_ADDRESSES, YEAR_ONLY, OLDER_ONLY, OLDEST_ONLY];
+
+/** Days since each event, one inside each range and outside the next shorter one, so no two ranges give the same answer. */
+const EVENT_DAYS_AGO: Record<string, number> = { recent: 5, quarter: 60, year: 200, older: 400, oldest: 900, talk: 10, upcoming: -30 };
 
 interface Registration {
   person: string;
   eventId: string;
-  daysAgo: number;
   companyEmail: boolean;
 }
 
 const REGISTRATIONS: Registration[] = [
-  { person: PERSONAL_ONLY, eventId: 'recent', daysAgo: 5, companyEmail: false },
-  { person: PERSONAL_ONLY, eventId: 'older', daysAgo: 400, companyEmail: false },
-  { person: COMPANY_ONLY, eventId: 'recent', daysAgo: 5, companyEmail: true },
-  { person: COMPANY_ONLY, eventId: 'older', daysAgo: 400, companyEmail: true },
-  // Both addresses at one event, then only the personal one at the other.
-  { person: BOTH_ADDRESSES, eventId: 'recent', daysAgo: 5, companyEmail: false },
-  { person: BOTH_ADDRESSES, eventId: 'recent', daysAgo: 5, companyEmail: true },
-  { person: BOTH_ADDRESSES, eventId: 'older', daysAgo: 400, companyEmail: false },
+  ...['recent', 'quarter', 'year', 'older', 'oldest'].map((eventId) => ({ person: PERSONAL_ONLY, eventId, companyEmail: false })),
+  ...['recent', 'quarter', 'year', 'older', 'oldest', 'upcoming'].map((eventId) => ({ person: COMPANY_ONLY, eventId, companyEmail: true })),
+  // Both addresses at one event, only the personal one at another.
+  { person: BOTH_ADDRESSES, eventId: 'recent', companyEmail: false },
+  { person: BOTH_ADDRESSES, eventId: 'quarter', companyEmail: false },
+  { person: BOTH_ADDRESSES, eventId: 'quarter', companyEmail: true },
+  { person: YEAR_ONLY, eventId: 'year', companyEmail: true },
+  { person: OLDER_ONLY, eventId: 'older', companyEmail: true },
+  { person: OLDEST_ONLY, eventId: 'oldest', companyEmail: true },
 ];
+
+/** Accepted talks given with a company email, without a registration. */
+const TALKS = [{ person: PERSONAL_ONLY, eventId: 'talk' }];
 
 const RANGE_DAYS: [OrgLensTimeRange, number][] = [
   ['30d', 30],
@@ -155,19 +165,25 @@ function insert(table: string, record: Record<string, string | number | null>): 
   database.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...Object.values(record));
 }
 
-/** The events a person has a company-email registration for, each once, within the last `days` days. */
+/** The ended events a person has a company-email registration for, each once, within the last `days` days. */
 function countedEvents(person: string, days = Number.POSITIVE_INFINITY): string[] {
-  return [...new Set(REGISTRATIONS.filter((row) => row.person === person && row.companyEmail && row.daysAgo <= days).map((row) => row.eventId))].sort();
+  const counted = REGISTRATIONS.filter(
+    (row) => row.person === person && row.companyEmail && EVENT_DAYS_AGO[row.eventId] > 0 && EVENT_DAYS_AGO[row.eventId] <= days
+  );
+  return [...new Set(counted.map((row) => row.eventId))].sort();
 }
 
-/** Fills each table from REGISTRATIONS the way its lf-dbt model does. */
+/** Fills each table from REGISTRATIONS and TALKS the way its lf-dbt model does. */
 function seedWarehouse(): void {
   const foundation = { FOUNDATION_ID: 'foundation-one', FOUNDATION_NAME: 'Foundation One' };
   PEOPLE.forEach((person, index) => {
-    for (const eventId of new Set(REGISTRATIONS.filter((row) => row.person === person).map((row) => row.eventId))) {
-      const { daysAgo } = REGISTRATIONS.find((row) => row.eventId === eventId)!;
-      const date = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
-      const counted = countedEvents(person).includes(eventId);
+    const registrations = REGISTRATIONS.filter((row) => row.person === person);
+    const talks = TALKS.filter((row) => row.person === person);
+    for (const eventId of new Set([...registrations, ...talks].map((row) => row.eventId))) {
+      const date = new Date(Date.now() - EVENT_DAYS_AGO[eventId] * 86_400_000).toISOString().slice(0, 10);
+      const registered = registrations.some((row) => row.eventId === eventId);
+      const counted = registrations.some((row) => row.eventId === eventId && row.companyEmail);
+      const spoke = talks.some((row) => row.eventId === eventId);
       insert('ORG_EVENT_PARTICIPATION', {
         ACCOUNT_ID: ACCOUNT,
         PARTICIPANT_REF: index + 1,
@@ -180,18 +196,18 @@ function seedWarehouse(): void {
         EVENT_DATE: date,
         ...foundation,
         IS_COUNTED_ALL_COMPANY_EMAIL: counted ? 1 : 0,
-        // All three people are on the roster, so the previous rule counts every registration.
-        IS_COUNTED_ALL_VERIFIED: 1,
-        IS_COUNTED_SPEAKER_COMPANY_EMAIL: 0,
+        // Everyone is on the roster, so the previous rule counts every registration.
+        IS_COUNTED_ALL_VERIFIED: registered ? 1 : 0,
+        IS_COUNTED_SPEAKER_COMPANY_EMAIL: spoke ? 1 : 0,
       });
-      if (counted) {
+      if (counted || spoke) {
         insert('ORG_PEOPLE_EVENTS', {
           ACCOUNT_ID: ACCOUNT,
           PERSON_KEY: person,
           EVENT_ID: eventId,
           EVENT_NAME: eventId,
           EVENT_END_DATE: date,
-          IS_SPEAKER: 0,
+          IS_SPEAKER: spoke ? 1 : 0,
           ...foundation,
         });
       }
@@ -206,7 +222,7 @@ function seedWarehouse(): void {
       ATTENDEES_COUNT: PEOPLE.filter((person) => countedEvents(person, days).length > 0).length,
       EVENTS_COUNT: new Set(PEOPLE.flatMap((person) => countedEvents(person, days))).size,
     });
-    insert('ORG_EVENT_PARTICIPATION_SUMMARY', { ...summary, ATTRIBUTION: 'verified', ATTENDEES_COUNT: PEOPLE.length, EVENTS_COUNT: 2 });
+    insert('ORG_EVENT_PARTICIPATION_SUMMARY', { ...summary, ATTRIBUTION: 'verified', ATTENDEES_COUNT: PEOPLE.length, EVENTS_COUNT: 5 });
     for (const person of PEOPLE) {
       insert('ORG_PEOPLE_ALL_RANGES', {
         ACCOUNT_ID: ACCOUNT,
@@ -274,11 +290,28 @@ afterEach(() => {
 
 describe('People event numbers agree on every surface (lfx-self-serve#5586)', () => {
   it.each([
-    { range: '30d', expected: { [COMPANY_ONLY]: ['recent'], [BOTH_ADDRESSES]: ['recent'] } },
-    { range: '90d', expected: { [COMPANY_ONLY]: ['recent'], [BOTH_ADDRESSES]: ['recent'] } },
-    { range: '365d', expected: { [COMPANY_ONLY]: ['recent'], [BOTH_ADDRESSES]: ['recent'] } },
-    { range: '730d', expected: { [COMPANY_ONLY]: ['older', 'recent'], [BOTH_ADDRESSES]: ['recent'] } },
-    { range: 'all', expected: { [COMPANY_ONLY]: ['older', 'recent'], [BOTH_ADDRESSES]: ['recent'] } },
+    { range: '30d', expected: { [COMPANY_ONLY]: ['recent'] } },
+    { range: '90d', expected: { [COMPANY_ONLY]: ['quarter', 'recent'], [BOTH_ADDRESSES]: ['quarter'] } },
+    { range: '365d', expected: { [COMPANY_ONLY]: ['quarter', 'recent', 'year'], [BOTH_ADDRESSES]: ['quarter'], [YEAR_ONLY]: ['year'] } },
+    {
+      range: '730d',
+      expected: {
+        [COMPANY_ONLY]: ['older', 'quarter', 'recent', 'year'],
+        [BOTH_ADDRESSES]: ['quarter'],
+        [YEAR_ONLY]: ['year'],
+        [OLDER_ONLY]: ['older'],
+      },
+    },
+    {
+      range: 'all',
+      expected: {
+        [COMPANY_ONLY]: ['older', 'oldest', 'quarter', 'recent', 'year'],
+        [BOTH_ADDRESSES]: ['quarter'],
+        [YEAR_ONLY]: ['year'],
+        [OLDER_ONLY]: ['older'],
+        [OLDEST_ONLY]: ['oldest'],
+      },
+    },
   ] as { range: OrgLensTimeRange; expected: Record<string, string[]> }[])(
     'gives the Event Attendees tab, the All Employees tile and the per-person counts the same numbers for $range',
     async ({ range, expected }) => {
@@ -298,13 +331,15 @@ describe('People event numbers agree on every surface (lfx-self-serve#5586)', ()
     }
   );
 
-  it('lists in the person drawer exactly the events the all-time tab and count show', async () => {
+  it('lists in the person drawer the counted events, plus upcoming registrations and company-email talks', async () => {
     const [tabEvents, employees] = await Promise.all([readTabEvents('all'), readAllEmployees('all')]);
+    const onlyInDrawer: Record<string, string[]> = { [COMPANY_ONLY]: ['upcoming'], [PERSONAL_ONLY]: ['talk'] };
 
     for (const person of PEOPLE) {
       const { events } = await peopleService.getEmployeeDetail(REQ, ACCOUNT, person);
-      expect(events.map((event) => event.eventId).sort()).toEqual(tabEvents[person] ?? []);
-      expect(events).toHaveLength(employees.rows.find((row) => row.personKey === person)!.eventsCount);
+      const extra = onlyInDrawer[person] ?? [];
+      expect(events.map((event) => event.eventId).sort()).toEqual([...(tabEvents[person] ?? []), ...extra].sort());
+      expect(events).toHaveLength(employees.rows.find((row) => row.personKey === person)!.eventsCount + extra.length);
     }
   });
 });
