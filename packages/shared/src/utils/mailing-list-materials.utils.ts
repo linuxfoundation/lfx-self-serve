@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { formatInTimeZone } from 'date-fns-tz';
+
 import { MAILING_LIST_ARTIFACT_IMPORT_END, MAILING_LIST_ARTIFACT_IMPORT_START } from '../constants/mailing-list-materials.constants';
 import type {
   GroupsIOArtifactQueryResult,
@@ -12,6 +14,14 @@ import type {
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 
+const MONTH_NAME =
+  '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MINUTES_PATTERN = /(?<![a-z])minutes(?![a-z])/i;
+const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/;
+const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/;
+const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'i');
+const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'i');
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -66,11 +76,78 @@ export function matchMailingListArtifact(
   if (lastPosted && isInMailingListMaterialsWindow(lastPosted, window)) {
     return { received_at: lastPosted, latest_send: true };
   }
+  return !isImported(artifact) && isInMailingListMaterialsWindow(createdAt, window) ? { received_at: createdAt, latest_send: false } : null;
+}
+
+/** The most recent email of an artifact whose send date is known, for one placed by something other than that date. */
+export function latestMailingListSend(artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>): MailingListArtifactMatch | null {
+  if (artifact.last_posted_at) {
+    return { received_at: artifact.last_posted_at, latest_send: true };
+  }
+  return artifact.created_at && !isImported(artifact) ? { received_at: artifact.created_at, latest_send: false } : null;
+}
+
+/**
+ * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes or
+ * holds no full date. A numeric date with the year last is read month first unless only day first makes sense.
+ */
+export function parseMinutesDate(name: string): string | null {
+  const text = name.replace(/_/g, ' ');
+  if (!MINUTES_PATTERN.test(text)) {
+    return null;
+  }
+  const yearFirst = YEAR_FIRST_PATTERN.exec(text);
+  if (yearFirst) {
+    return toDateString(Number(yearFirst[1]), Number(yearFirst[3]), Number(yearFirst[4]));
+  }
+  const monthDay = MONTH_DAY_YEAR_PATTERN.exec(text);
+  if (monthDay) {
+    return toDateString(Number(monthDay[3]), toMonth(monthDay[1]), Number(monthDay[2]));
+  }
+  const dayMonth = DAY_MONTH_YEAR_PATTERN.exec(text);
+  if (dayMonth) {
+    return toDateString(Number(dayMonth[3]), toMonth(dayMonth[2]), Number(dayMonth[1]));
+  }
+  const yearLast = YEAR_LAST_PATTERN.exec(text);
+  if (yearLast) {
+    const [first, second, year] = [Number(yearLast[1]), Number(yearLast[3]), Number(yearLast[4])];
+    return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
+  }
+  return null;
+}
+
+/** The calendar date (`YYYY-MM-DD`) of an instant where the meeting is held, in UTC when its zone is missing or unknown. */
+export function toMeetingDate(iso: string, timezone?: string): string | null {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) {
+    return null;
+  }
+  try {
+    const date = formatInTimeZone(ms, timezone || 'UTC', 'yyyy-MM-dd');
+    if (date) {
+      return date;
+    }
+  } catch {
+    // An unknown zone name throws; the UTC date below stands in for it.
+  }
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function isImported({ created_at: createdAt, last_posted_at: lastPosted }: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>): boolean {
   const created = Date.parse(createdAt);
-  const imported =
+  return (
     (created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END)) ||
-    (!!lastPosted && created > Date.parse(lastPosted));
-  return !imported && isInMailingListMaterialsWindow(createdAt, window) ? { received_at: createdAt, latest_send: false } : null;
+    (!!lastPosted && created > Date.parse(lastPosted))
+  );
+}
+
+function toMonth(name: string): number {
+  return MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+}
+
+function toDateString(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
 }
 
 /**

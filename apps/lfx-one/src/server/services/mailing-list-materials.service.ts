@@ -4,6 +4,8 @@
 import {
   BOARD_MAILING_LIST_MATERIALS_DEFAULT,
   BOARD_MAILING_LIST_MATERIALS_FLAG,
+  BOARD_MEETING_TITLE_EXCLUDE_PATTERN,
+  BOARD_MEETING_TITLE_PATTERN,
   MAILING_LIST_MATERIALS_MAX,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
@@ -15,9 +17,11 @@ import type {
   Meeting,
   MailingListArtifactMatch,
   MailingListMaterialEmail,
+  MailingListMaterialsMeeting,
   MailingListMeetingMaterial,
   MailingListMeetingMaterials,
   MeetingCommittee,
+  PastMeeting,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import { isGoverningBoard } from '@lfx-one/shared/utils/committee.utils';
@@ -26,8 +30,11 @@ import {
   buildGroupsIoMessageUrl,
   capMailingListMaterials,
   getMailingListMaterialsWindow,
+  latestMailingListSend,
   matchMailingListArtifact,
+  parseMinutesDate,
   toHttpUrl,
+  toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
 import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
@@ -46,7 +53,10 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * Files and links emailed to a governing board's mailing lists, shown with the meeting occurrence they arrived for.
  *
  * Nothing is copied or stored: each call reads the `groupsio_artifact` records of the mailing lists the board committees
- * have now, and keeps those emailed after the previous occurrence of the series and up to this one. The lists are what
+ * have now, and keeps those emailed after the previous occurrence of the series and up to this one. A meeting with nothing
+ * earlier in its series, as when a board schedules each meeting on its own, starts after the board's previous meeting
+ * instead. Minutes are the exception to the dates: those naming the date of a board meeting show with that meeting,
+ * whenever they were emailed. The lists are what
  * is asked because an artifact's own committee is set when it is created and does not follow the list. Access is the query service's: an artifact is
  * returned only to someone who can view its mailing list, and the caller has already been allowed to read the meeting
  * by the meeting read that supplies the committees and dates. Every failure to learn something degrades to less data
@@ -78,7 +88,8 @@ export class MailingListMaterialsService {
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
     const held = occurrences.filter((o) => !this.isCancelled(o));
-    return this.collect(req, meeting.committees, startIso, [...held.map((o) => o.start_time), ...pastStarts]);
+    const source = { meetingId: meetingUid, committees: meeting.committees, startIso, timezone: meeting.timezone };
+    return this.collect(req, source, [...held.map((o) => o.start_time), ...pastStarts]);
   }
 
   /** The emailed materials of one past meeting occurrence. */
@@ -104,7 +115,8 @@ export class MailingListMaterialsService {
     }
 
     const starts = [...pastStarts, ...(liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o)).map((o) => o.start_time)];
-    return this.collect(req, pastMeeting.committees, startIso, starts);
+    const source = { meetingId: pastMeeting.meeting_id, committees: pastMeeting.committees, startIso, timezone: pastMeeting.timezone };
+    return this.collect(req, source, starts);
   }
 
   /**
@@ -167,22 +179,47 @@ export class MailingListMaterialsService {
       .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))[0];
   }
 
-  private async collect(
-    req: Request,
-    committees: MeetingCommittee[] | undefined,
-    startIso: string,
-    occurrenceStarts: string[]
-  ): Promise<MailingListMeetingMaterials> {
-    const window = getMailingListMaterialsWindow(startIso, occurrenceStarts);
-    const boardUids = await this.governingBoardUids(req, committees);
-    if (!window || boardUids.length === 0) {
+  private async collect(req: Request, source: MailingListMaterialsMeeting, occurrenceStarts: string[]): Promise<MailingListMeetingMaterials> {
+    const { startIso, timezone } = source;
+    const meetingDate = toMeetingDate(startIso, timezone);
+    const boardUids = await this.governingBoardUids(req, source.committees);
+    if (!meetingDate || boardUids.length === 0) {
       return this.none();
     }
 
     const mailingLists = await this.boardMailingLists(req, boardUids);
+    const artifacts = await this.listArtifacts(req, [...mailingLists.keys()]);
+    const minutesDates = new Map<string, string>();
+    for (const artifact of artifacts) {
+      const date = parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      if (date) {
+        minutesDates.set(artifact.artifact_id, date);
+      }
+    }
+
+    const seriesDates = new Set(occurrenceStarts.map((start) => toMeetingDate(start, timezone)));
+    const firstOfSeries = !occurrenceStarts.some((start) => Date.parse(start) < Date.parse(startIso));
+    const namesAnotherDate = [...minutesDates.values()].some((date) => date !== meetingDate && !seriesDates.has(date));
+    // Read only when it can change the answer. A failed read gives nothing, as a guess could show another meeting's files.
+    const boardMeetings = artifacts.length > 0 && (firstOfSeries || namesAnotherDate) ? await this.otherBoardMeetings(req, boardUids, source.meetingId) : [];
+    if (!boardMeetings) {
+      return this.none();
+    }
+    // Another session held the same day does not end the window of this one.
+    const previousStarts = firstOfSeries ? boardMeetings.filter((m) => m.date < meetingDate).map((m) => m.start) : [];
+    const window = getMailingListMaterialsWindow(startIso, [...occurrenceStarts, ...previousStarts]);
+    if (!window) {
+      return this.none();
+    }
+    const meetingDates = new Set([...seriesDates, ...boardMeetings.map((m) => m.date)]);
+
     const matched = new Map<string, MailingListArtifactMatch & { type?: string; artifact: GroupsIOArtifactQueryResult }>();
-    for (const artifact of await this.listArtifacts(req, [...mailingLists.keys()])) {
-      const match = matchMailingListArtifact(artifact, window);
+    for (const artifact of artifacts) {
+      const named = minutesDates.get(artifact.artifact_id);
+      if (named && named !== meetingDate && meetingDates.has(named)) {
+        continue;
+      }
+      const match = named === meetingDate ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, window);
       if (match) {
         matched.set(artifact.artifact_id, { ...match, type: artifact.type, artifact });
       }
@@ -209,6 +246,58 @@ export class MailingListMaterialsService {
       };
     });
     return { materials, omitted_count: matched.size - shown.length };
+  }
+
+  /**
+   * When the boards' other board meetings are held, past and scheduled, as far as the caller can see them. Null when
+   * they could not be read completely.
+   */
+  private async otherBoardMeetings(req: Request, boardUids: string[], meetingId: string): Promise<{ start: string; date: string }[] | null> {
+    const read = async (type: 'v1_meeting' | 'v1_past_meeting'): Promise<(Meeting & Partial<PastMeeting>)[]> => {
+      try {
+        return await fetchAllQueryResources<Meeting & Partial<PastMeeting>>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting & Partial<PastMeeting>>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type,
+              tags: boardUids.map((uid) => `committee_uid:${uid}`),
+              page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        );
+      } catch (error) {
+        if (isUnsatisfiableFilterError(error)) {
+          return [];
+        }
+        throw error;
+      }
+    };
+
+    try {
+      const [past, scheduled] = await Promise.all([read('v1_past_meeting'), read('v1_meeting')]);
+      return [...past, ...scheduled]
+        .filter((m) => {
+          const id = m.meeting_id || m.id;
+          return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
+        })
+        .flatMap((m) => {
+          const occurrences = m.occurrences ?? [];
+          const starts = occurrences.length
+            ? occurrences.filter((o) => !this.isCancelled(o)).map((o) => o.start_time)
+            : [firstValidTimestamp(m.scheduled_start_time, m.start_time)];
+          return starts.flatMap((start) => {
+            const date = start ? toMeetingDate(start, m.timezone) : null;
+            return start && date ? [{ start, date }] : [];
+          });
+        });
+    } catch (error) {
+      logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board meetings, showing no mailing list materials', {
+        committee_count: boardUids.length,
+        err: error,
+      });
+      return null;
+    }
   }
 
   private none(): MailingListMeetingMaterials {

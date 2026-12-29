@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MeetingCommittee } from './meeting.interface';
 import { AuditUserProfile, DocumentKind, ProjectDocumentSource, ProjectDocumentType } from './project.interface';
 import type { PastMeetingArtifactTombstone } from './meeting.interface';
 
@@ -296,6 +297,14 @@ export interface GroupDocumentRow extends Record<string, unknown> {
 export interface MailingListMaterialsWindow {
   from: number;
   to: number;
+}
+
+/** The occurrence the mailing-list materials are collected for. */
+export interface MailingListMaterialsMeeting {
+  meetingId: string;
+  committees: MeetingCommittee[] | undefined;
+  startIso: string;
+  timezone?: string;
 }
 
 /** What the mailing-list materials section reads: a past meeting, or one occurrence of a scheduled meeting. */

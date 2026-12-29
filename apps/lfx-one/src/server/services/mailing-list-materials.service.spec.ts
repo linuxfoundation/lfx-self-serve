@@ -14,8 +14,10 @@ const {
   proxyRequestMock,
   fetchAllMock,
   messagesMock,
+  boardMeetingsMock,
   isFlagEnabledMock,
 } = vi.hoisted(() => ({
+  boardMeetingsMock: vi.fn(),
   getCommitteeBaseMock: vi.fn(),
   fetchArtifactsMock: vi.fn(),
   fetchListsMock: vi.fn(),
@@ -100,9 +102,12 @@ describe('MailingListMaterialsService', () => {
     fetchArtifactsMock.mockResolvedValue([artifact('deck', '2099-01-20T09:00:00Z')]);
     fetchListsMock.mockResolvedValue([{ uid: 'ml-1', group_id: 42, title: 'Acme Governing Board' }]);
     proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, query: { type: string }) => query.type);
-    fetchAllMock.mockImplementation(async (_req: Request, fetchPage: () => Promise<string>) =>
-      (await fetchPage()) === 'groupsio_mailing_list' ? fetchListsMock() : messagesMock()
-    );
+    fetchAllMock.mockImplementation(async (_req: Request, fetchPage: () => Promise<string>) => {
+      const type = await fetchPage();
+      if (type === 'groupsio_mailing_list') return fetchListsMock();
+      return type === 'groupsio_mailing_list_message' ? messagesMock() : boardMeetingsMock(type);
+    });
+    boardMeetingsMock.mockResolvedValue([]);
     messagesMock.mockResolvedValue([
       {
         message_id: '1001',
@@ -398,6 +403,63 @@ describe('MailingListMaterialsService', () => {
 
       expect(await service.getForPastMeeting(req, 'past-1')).toEqual(NONE);
       expect(getPastMeetingByIdMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('minutes and meetings scheduled on their own', () => {
+    const october = { meeting_id: 'meeting-oct', title: 'Acme Governing Board Meeting - October', start_time: '2098-12-20T17:00:00Z' };
+    const minutes = (date: string, sent: string) => artifact('minutes', sent, { filename: `Board Minutes ${date}.pdf` });
+    const ids = async (): Promise<string[]> => (await service.getForMeeting(req, 'meeting-1')).materials.map((m) => m.artifact_id);
+
+    beforeEach(() => {
+      getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: '2099-01-30T17:00:00Z', occurrences: [] });
+      fetchArtifactsMock.mockResolvedValue([artifact('before', '2098-12-10T09:00:00Z'), artifact('deck', '2099-01-20T09:00:00Z')]);
+      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_past_meeting' ? [october] : []));
+    });
+
+    it('starts after the board previous meeting when the series has nothing earlier', async () => {
+      expect(await ids()).toEqual(['deck']);
+    });
+
+    it('does not let a planning call or another session of the same day end the window', async () => {
+      boardMeetingsMock.mockResolvedValue([
+        { ...october, title: 'Acme Board Planning Call', start_time: '2099-01-25T17:00:00Z' },
+        { ...october, title: 'Acme Board Private Session', start_time: '2099-01-30T16:00:00Z' },
+      ]);
+
+      expect(await ids()).toEqual(['before', 'deck']);
+    });
+
+    it('does not read the board meetings for a later meeting of a series with no minutes', async () => {
+      getPastOccurrencesMock.mockResolvedValue([{ meeting_and_occurrence_id: 'm-1', scheduled_start_time: '2099-01-10T17:00:00Z' }]);
+
+      await ids();
+
+      expect(boardMeetingsMock).not.toHaveBeenCalled();
+    });
+
+    it('shows minutes with the meeting they name, however late they were emailed', async () => {
+      fetchArtifactsMock.mockResolvedValue([minutes('2099-01-30', '2099-03-01T09:00:00Z')]);
+
+      expect(await ids()).toEqual(['minutes']);
+    });
+
+    it('leaves out minutes that name another board meeting', async () => {
+      fetchArtifactsMock.mockResolvedValue([minutes('2098-12-20', '2099-01-20T09:00:00Z')]);
+
+      expect(await ids()).toEqual([]);
+    });
+
+    it('places minutes by when they were emailed if no meeting was held on the date they name', async () => {
+      fetchArtifactsMock.mockResolvedValue([minutes('2099-01-02', '2099-01-20T09:00:00Z')]);
+
+      expect(await ids()).toEqual(['minutes']);
+    });
+
+    it('answers an empty list when the board meetings cannot be read', async () => {
+      boardMeetingsMock.mockRejectedValue(new Error('query service down'));
+
+      expect(await service.getForMeeting(req, 'meeting-1')).toEqual(NONE);
     });
   });
 });
