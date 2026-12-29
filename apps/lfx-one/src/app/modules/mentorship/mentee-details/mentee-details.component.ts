@@ -253,8 +253,9 @@ export class MenteeDetailsComponent {
       )
       .subscribe(({ details, error }) => {
         this.isReading = false;
-        // A refresh that failed keeps what is on screen; one that replaced an unfinished first read settles the page.
-        if (error && this.details()) return;
+        // A refresh that failed keeps what is on screen, but not once the reviewer lost access or the application is gone.
+        // One that replaced an unfinished first read settles the page.
+        if (error === 'failed' && this.details()) return;
         this.details.set(details);
         this.loadError.set(error);
         this.isLoading.set(false);

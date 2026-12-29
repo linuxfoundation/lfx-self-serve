@@ -1,37 +1,30 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MentorshipSavedNote, MentorshipVersionedNote } from '@lfx-one/shared/interfaces';
-import { defer, finalize, Observable, Subject, tap } from 'rxjs';
+import { inject } from '@angular/core';
+import { MentorshipSavedNote } from '@lfx-one/shared/interfaces';
+import { Observable } from 'rxjs';
+
+import { ReviewerNoteStore } from './reviewer-note-store.service';
 
 /**
- * What the admin and mentor reviewer-note saves share: which notes are saving, and each note saved.
- *
- * They live in the root services rather than in a page: a mentee's name opens Mentee details and a tab switch destroys the
- * tab, so a save can outlive the view that started it and settle in another. Each saved note is kept with a version, so a
- * read that started before a save can lay it over its answer.
+ * What the admin and mentor reviewer-note saves share. Each side has its own route and toasts; which notes are saving, and
+ * each note saved, is one state for both, in `ReviewerNoteStore`.
  */
 export abstract class ReviewerNoteSave {
-  private readonly savingIds = new Set<string>();
-  private readonly savedNotes = new Subject<MentorshipSavedNote>();
-  /**
-   * The last note saved for each application, with the version it was saved at. Never pruned: a save overwrites its
-   * application's entry, so this holds at most one entry per application the user saved a note on this session.
-   */
-  private readonly latestSaved = new Map<string, MentorshipVersionedNote>();
-  private savedVersion = 0;
+  protected readonly noteStore = inject(ReviewerNoteStore);
 
-  /** Each note once saved, for the view on screen to write into its row, whichever view started the save. */
-  public readonly saved$: Observable<MentorshipSavedNote> = this.savedNotes.asObservable();
+  /** Each note once saved, for the view on screen to write into its row, whichever view or side started the save. */
+  public readonly saved$: Observable<MentorshipSavedNote> = this.noteStore.saved$;
 
   /** Whether the application's note is being saved; its dialog stays shut meanwhile, so it never opens on a stale note. */
   public isSaving(applicationId: string): boolean {
-    return this.savingIds.has(applicationId);
+    return this.noteStore.isSaving(applicationId);
   }
 
   /** The version of the last save; a read takes it as it starts and hands it to `notesSavedSince` once answered. */
   public currentVersion(): number {
-    return this.savedVersion;
+    return this.noteStore.currentVersion();
   }
 
   /**
@@ -39,28 +32,9 @@ export abstract class ReviewerNoteSave {
    * the note from before it, so these notes win over what the read returned.
    */
   public notesSavedSince(version: number): ReadonlyMap<string, string> {
-    const notes = new Map<string, string>();
-    this.latestSaved.forEach((saved, applicationId) => {
-      if (saved.version > version) notes.set(applicationId, saved.note);
-    });
-    return notes;
+    return this.noteStore.notesSavedSince(version);
   }
 
   /** Saves the note, already trimmed; an empty note clears it. Emits whether it was saved, after a toast says so. */
   public abstract save(applicationId: string, note: string): Observable<boolean>;
-
-  /** Runs a note write, marking the application as saving until it settles and recording the note once it is saved. */
-  protected track(applicationId: string, note: string, write: () => Observable<void>): Observable<void> {
-    return defer(() => {
-      this.savingIds.add(applicationId);
-      return write();
-    }).pipe(
-      tap(() => {
-        this.savedVersion += 1;
-        this.latestSaved.set(applicationId, { note, version: this.savedVersion });
-        this.savedNotes.next({ applicationId, note });
-      }),
-      finalize(() => this.savingIds.delete(applicationId))
-    );
-  }
 }

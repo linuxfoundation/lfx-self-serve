@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -188,14 +189,27 @@ describe('ProgramDetailComponent', () => {
       expect(activeTab()).toBe('activity');
     });
 
-    it('puts a picked tab into the URL without a history entry, keeping the lens’s project', () => {
+    it('puts a picked tab into the URL', () => {
       buildWith({ lens: 'project', tab: 'past-mentees' });
-      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState').mockImplementation(() => undefined);
 
       showTab('terms');
 
       expect(activeTab()).toBe('terms');
-      expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { project: 'gridflow', tab: 'terms' }, replaceUrl: true }));
+      expect(replaceState.mock.lastCall?.[0]).toContain('tab=terms');
+    });
+
+    it('stays on the open tab when a refresh first shows the one the URL named, and still opens that one on a click', () => {
+      buildWith({ tab: 'mentors', page: of({ ...programPage(), program: { ...programPage().program, status: 'pending-review' } }) });
+      expect(activeTab()).toBe('terms');
+
+      getProgram.mockReturnValue(of(programPage()));
+      fixture.componentInstance['refreshCounts']();
+      fixture.detectChanges();
+      expect(activeTab()).toBe('terms');
+
+      showTab('mentors');
+      expect(activeTab()).toBe('mentors');
     });
 
     it('sends a mentee’s name to their details with the tab and the project to come back to', () => {

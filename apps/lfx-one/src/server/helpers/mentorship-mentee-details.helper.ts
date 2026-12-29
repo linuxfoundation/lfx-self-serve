@@ -18,15 +18,16 @@ const toSkills = (skills: string[] | undefined): string[] => [...new Set((skills
 /**
  * A profile link the page may open, or none. The mentee typed it and upstream does not check it, so it is kept only as an
  * absolute `http` or `https` address without a user name in it (`https://github.com@evil.example` opens evil.example). One
- * typed without a scheme gets `https://` when it starts with LinkedIn's or GitHub's own host. Not `normalizeToUrl`: that one
+ * typed without a scheme gets `https://` when it starts with LinkedIn's or GitHub's own host. Returned as parsed, since a
+ * browser reads `https:github.com/x`, as typed, as a path on this site. Not `normalizeToUrl`: that one
  * logs the value it refuses, and reads an email address as a link.
  */
 const toProfileLink = (link: string | undefined): string | undefined => {
   const typed = (link ?? '').trim();
   const url = /^(?:[a-z0-9-]+\.)?(?:linkedin|github)\.com(?:\/|$)/i.test(typed) ? `https://${typed}` : typed;
   if (!isHttpUrl(url, true)) return undefined;
-  const { username, password } = new URL(url);
-  return username || password ? undefined : url;
+  const { href, username, password } = new URL(url);
+  return username || password ? undefined : href;
 };
 
 const toApplication = (application: MentorshipUpstreamMenteeDetailsOtherApplication): MentorshipMenteeDetailsOtherApplication => ({

@@ -136,7 +136,7 @@ export class MentorProgramDetailComponent {
   /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipMentorProgramDetailTab): void {
     this.activeTab.set(tab);
-    this.programTabUrlService.write(this.route, { tab });
+    this.programTabUrlService.write(tab);
   }
 
   protected retry(): void {
