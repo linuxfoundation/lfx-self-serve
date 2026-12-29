@@ -4,8 +4,15 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { MKTG_OS_EMBED_ERROR_CODES, MKTG_OS_EMBED_FRAME_SOURCE, MKTG_OS_EMBED_SLUG_PATTERN, MKTG_OS_SUMMARY_ORIGINS } from '@lfx-one/shared/constants';
-import type { MktgOsEmbedAccessResponse, MktgOsEmbedMembershipAnswer, MktgOsEmbedOrg } from '@lfx-one/shared/interfaces';
-import { isMktgOsMemberPilot, parseMktgOsEmbedFrameMessage } from '@lfx-one/shared/utils/mktg-os-embed.utils';
+import type {
+  MktgOsDashboardRequest,
+  MktgOsEmbedAccessResponse,
+  MktgOsEmbedMembershipAnswer,
+  MktgOsEmbedOrg,
+  MktgOsEmbedPerson,
+  MktgOsMemberSearch,
+} from '@lfx-one/shared/interfaces';
+import { isMktgOsMemberPilot, parseMktgOsEmbedFrameMessage } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError, ResourceNotFoundError } from '../errors';
@@ -53,6 +60,7 @@ export class MktgOsEmbedController {
     const timer = setTimeout(
       () => {
         diagnostic?.finish('timeout');
+        if (!diagnostic && !signal.aborted) logger.warning(req, operation, 'Delegated member search timed out', { project: message.project });
         abort();
         if (!res.destroyed && !res.headersSent) res.status(503).json({ ok: false });
       },
@@ -62,18 +70,7 @@ export class MktgOsEmbedController {
       diagnostic?.at('binding');
       const person = this.service.person(req);
       const bearer = req.bearerToken;
-      const bound = () => {
-        if (message.type === 'lfx-member-search') return isMktgOsMemberPilot(message.project, origin);
-        return (
-          MKTG_OS_SUMMARY_ORIGINS[message.project] === origin &&
-          !!bearer &&
-          bearer === req.bearerToken &&
-          req.oidc?.isAuthenticated() === true &&
-          req.oidc.user?.['sub'] === person?.legacySub &&
-          isDeepStrictEqual(JSON.parse(process.env['MKTG_OS_EMBED_INSTANCES'] ?? '{}'), MKTG_OS_SUMMARY_ORIGINS)
-        );
-      };
-      if (!bound() || !person || person.username !== message.username || isImpersonating(req) || req.oidc?.user?.['sub'] !== person.legacySub) {
+      if (!person || !this.isMemberRequestBound(req, message, person, origin, bearer)) {
         diagnostic?.finish('denied');
         res.status(403).json({ ok: false });
         return;
@@ -83,9 +80,8 @@ export class MktgOsEmbedController {
         const actor = this.service.person(req);
         return (
           !signal.aborted &&
-          bound() &&
+          this.isMemberRequestBound(req, message, person, origin, bearer) &&
           this.memberService.enabled() &&
-          !isImpersonating(req) &&
           actor?.legacySub === person.legacySub &&
           actor.username === person.username &&
           !!refresh &&
@@ -132,7 +128,10 @@ export class MktgOsEmbedController {
     } catch (error) {
       diagnostic?.fail(error);
       // The deadline and disconnect handlers may already have ended the request.
-      if (!signal.aborted && !res.destroyed && !res.headersSent) res.status(503).json({ ok: false });
+      if (!signal.aborted && !res.destroyed && !res.headersSent) {
+        if (!diagnostic) logger.warning(req, operation, 'Delegated member search unavailable', { project: message.project });
+        res.status(503).json({ ok: false });
+      }
       abort();
       // Do not include tokens, tool output, user input, or upstream exception text in logs.
     } finally {
@@ -140,7 +139,7 @@ export class MktgOsEmbedController {
       res.off('close', disconnected);
     }
     if (signal.aborted) return;
-    if (!diagnostic) logger.warning(req, operation, 'Delegated member search unavailable');
+    if (!diagnostic) logger.warning(req, operation, 'Delegated member search unavailable', { project: message.project });
     res.status(503).json({ ok: false });
   }
 
@@ -208,6 +207,29 @@ export class MktgOsEmbedController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /** Verifies that the caller identity, pilot origin, and (for dashboards) token and instance map still match. */
+  private isMemberRequestBound(
+    req: Request,
+    message: MktgOsMemberSearch | MktgOsDashboardRequest,
+    person: MktgOsEmbedPerson,
+    origin: string,
+    bearer: string | undefined
+  ): boolean {
+    if (person.username !== message.username || isImpersonating(req) || req.oidc?.user?.['sub'] !== person.legacySub) {
+      return false;
+    }
+    if (message.type === 'lfx-member-search') {
+      return isMktgOsMemberPilot(message.project, origin);
+    }
+    return (
+      MKTG_OS_SUMMARY_ORIGINS[message.project] === origin &&
+      !!bearer &&
+      bearer === req.bearerToken &&
+      req.oidc?.isAuthenticated() === true &&
+      isDeepStrictEqual(JSON.parse(process.env['MKTG_OS_EMBED_INSTANCES'] ?? '{}'), MKTG_OS_SUMMARY_ORIGINS)
+    );
   }
 
   /** The project the request names; a 404 when it is not a slug or this deployment lists no instance. */

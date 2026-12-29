@@ -89,7 +89,7 @@ export function parseMktgOsEmbedNav(value: unknown): MktgOsEmbedNavNode[] {
 
 /** Only the local LF pilot. Never include other foundations or child projects. */
 export function isMktgOsMemberPilot(project: string, origin: string): boolean {
-  return project === 'tlf' && origin === 'http://localhost:9301';
+  return project === 'tlf' && origin === MKTG_OS_SUMMARY_ORIGINS.tlf;
 }
 
 function summaryProject(value: unknown): value is MktgOsMemberSummaryRequest['project'] {

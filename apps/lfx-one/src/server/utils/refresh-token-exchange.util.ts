@@ -1,16 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { MKTG_OS_DASHBOARD_EXCHANGE_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { RefreshTokenExchangeOptions, TokenRequestParams } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
-import { RefreshTokenExchangeOptions, TokenRequestParams } from '@lfx-one/shared/interfaces';
 import type { DashboardDiagnostic, DashboardFailure } from '../helpers/mktg-os-dashboard-diagnostic.helper';
 import { readBoundedBody } from '../helpers/mktg-os-instance-call.helper';
 import { logger } from '../services/logger.service';
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 300;
 const TOKEN_EXCHANGE_TIMEOUT_MS = 10_000;
-const DASHBOARD_EXCHANGE_TIMEOUT_MS = 21_000;
 
 /**
  * Populates `req.apiGatewayToken` with a user-scoped access token for the API Gateway
@@ -98,7 +98,7 @@ export async function exchangeRefreshTokenForAudience(
   try {
     const config = createTokenRequest({ issuerBaseUrl, clientId, clientSecret, refreshToken, audience, scope });
     // Only the uncached dashboard supplies this sink and the controller's 28s cancellation signal.
-    const timeout = dashboard && options.signal && scope === 'read:all' ? DASHBOARD_EXCHANGE_TIMEOUT_MS : TOKEN_EXCHANGE_TIMEOUT_MS;
+    const timeout = dashboard && options.signal && scope === 'read:all' ? MKTG_OS_DASHBOARD_EXCHANGE_TIMEOUT_MS : TOKEN_EXCHANGE_TIMEOUT_MS;
     deadline = AbortSignal.timeout(timeout);
     signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
 

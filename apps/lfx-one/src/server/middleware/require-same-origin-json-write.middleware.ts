@@ -1,18 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MKTG_OS_EMBED_ERROR_CODES } from '@lfx-one/shared/constants';
+import { MKTG_OS_EMBED_ERROR_CODES, MKTG_OS_EMBED_SAFE_HTTP_METHODS, MKTG_OS_EMBED_SEC_FETCH_SITE_VALUES } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError } from '../errors';
 import { checkSameOriginJsonWrite, resolveLfxSiteOrigin } from '../helpers/same-origin-request.helper';
 import { logger } from '../services/logger.service';
-
-/** Methods that change nothing, and so need no proof of where they came from. */
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-/** `Sec-Fetch-Site` values a browser sends; anything else is logged as `other`, never as given. */
-const SEC_FETCH_SITE_VALUES = new Set(['same-origin', 'same-site', 'cross-site', 'none']);
 
 /**
  * Refuses, with a 403 (`MKTG_OS_EMBED_SAME_ORIGIN_REQUIRED`) and before anything else runs, every
@@ -21,7 +15,7 @@ const SEC_FETCH_SITE_VALUES = new Set(['same-origin', 'same-site', 'cross-site',
  * now and later, inherits it.
  */
 export function requireSameOriginJsonWrite(req: Request, _res: Response, next: NextFunction): void {
-  if (SAFE_METHODS.has(req.method.toUpperCase())) {
+  if ((MKTG_OS_EMBED_SAFE_HTTP_METHODS as readonly string[]).includes(req.method.toUpperCase())) {
     next();
     return;
   }
@@ -64,5 +58,5 @@ function loggableSecFetchSite(value: string | undefined): string | null {
     return null;
   }
 
-  return SEC_FETCH_SITE_VALUES.has(value) ? value : 'other';
+  return (MKTG_OS_EMBED_SEC_FETCH_SITE_VALUES as readonly string[]).includes(value) ? value : 'other';
 }

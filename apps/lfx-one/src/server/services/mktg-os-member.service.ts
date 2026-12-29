@@ -1,6 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import {
+  MKTG_OS_MCP_DEV_API,
+  MKTG_OS_MCP_DEV_AUDIENCE,
+  MKTG_OS_MCP_DEV_ISSUER,
+  MKTG_OS_MCP_PROTOCOL_VERSION,
+  MKTG_OS_SUMMARY_ANCHORS,
+} from '@lfx-one/shared/constants';
 import type {
   MktgOsDashboardRequest,
   MktgOsEmbedPerson,
@@ -10,7 +17,7 @@ import type {
   MktgOsMemberSummaryResult,
   Project,
 } from '@lfx-one/shared/interfaces';
-import { parseMemberSummary } from '@lfx-one/shared/utils/mktg-os-embed.utils';
+import { parseMemberSummary } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 import { JWKS, JWT } from 'jose';
 
@@ -20,21 +27,11 @@ import { exchangeRefreshTokenForAudience } from '../utils/refresh-token-exchange
 
 /** Dev-only. Neither the frame nor the model chooses an endpoint, token, tool, or project UID. */
 export class MktgOsMemberService {
-  private readonly issuer = 'https://linuxfoundation-dev.auth0.com/';
-  private readonly audience = 'https://lfx-mcp.dev.v2.cluster.linuxfound.info/mcp';
-  private readonly version = '2025-06-18';
-  private readonly api = 'https://lfx-api.dev.v2.cluster.linuxfound.info/';
-  private readonly summaryAnchors: Record<MktgOsMemberSummaryRequest['project'], string> = {
-    tlf: 'a27394a3-7a6c-4d0f-9e0f-692d8753924f',
-    'agentic-ai-foundation': 'dd3528a3-9be1-4a77-bf91-2c0b704ac211',
-    pytorch: '00d582b6-496d-4a92-9091-842324348e20',
-  };
-
   public enabled(): boolean {
     return (
       process.env['MKTG_OS_MCP_DEV_ENABLED'] === 'true' &&
-      process.env['PCC_AUTH0_ISSUER_BASE_URL'] === this.issuer &&
-      process.env['PCC_AUTH0_AUDIENCE'] === this.api
+      process.env['PCC_AUTH0_ISSUER_BASE_URL'] === MKTG_OS_MCP_DEV_ISSUER &&
+      process.env['PCC_AUTH0_AUDIENCE'] === MKTG_OS_MCP_DEV_API
     );
   }
 
@@ -43,12 +40,16 @@ export class MktgOsMemberService {
 
     // The fixed LF dev resolver uses the initiating OIDC bearer and the same deadline as MCP.
     if (slug !== 'tlf') return { ok: false };
-    const resolved = await fetch(this.api + 'projects/slug-to-uid/tlf', {
+    const resolved = await fetch(MKTG_OS_MCP_DEV_API + 'projects/slug-to-uid/tlf', {
       signal,
       redirect: 'error',
       headers: { Authorization: `Bearer ${req.bearerToken}` },
     });
-    const body = resolved.ok && (await readBoundedBody(resolved, 4096));
+    if (!resolved.ok) {
+      await resolved.body?.cancel().catch(() => undefined);
+      return { ok: false };
+    }
+    const body = await readBoundedBody(resolved, 4096);
     if (!body) return { ok: false };
     const project = JSON.parse(body);
     signal.throwIfAborted();
@@ -116,8 +117,8 @@ export class MktgOsMemberService {
 
   /** Bind counts to the exact root. Never use picker results or follow an ancestor here. */
   private async summaryRoot(bearer: string, actor: string, slug: MktgOsMemberSummaryRequest['project'], signal: AbortSignal): Promise<string> {
-    if (!bearer || !actor || !Object.hasOwn(this.summaryAnchors, slug)) throw new Error('Invalid workspace');
-    const uid = this.summaryAnchors[slug];
+    if (!bearer || !actor || !Object.hasOwn(MKTG_OS_SUMMARY_ANCHORS, slug)) throw new Error('Invalid workspace');
+    const uid = MKTG_OS_SUMMARY_ANCHORS[slug];
     const [root, index] = await Promise.all([
       this.directoryGet<Project>('projects/' + uid, bearer, signal),
       this.directoryGet<{ uid: string }>('projects/slug-to-uid/' + slug, bearer, signal),
@@ -128,7 +129,7 @@ export class MktgOsMemberService {
 
   private async directoryGet<T>(path: string, bearer: string, signal: AbortSignal): Promise<T> {
     signal.throwIfAborted();
-    const url = new URL(path, this.api);
+    const url = new URL(path, MKTG_OS_MCP_DEV_API);
     url.searchParams.set('v', '1');
     const response = await fetch(url, {
       method: 'GET',
@@ -249,10 +250,10 @@ export class MktgOsMemberService {
     const token = await exchangeRefreshTokenForAudience(
       req,
       {
-        issuerBaseUrl: this.issuer,
+        issuerBaseUrl: MKTG_OS_MCP_DEV_ISSUER,
         clientId,
         clientSecret,
-        audience: this.audience,
+        audience: MKTG_OS_MCP_DEV_AUDIENCE,
         scope: 'read:all',
         signal,
       },
@@ -261,19 +262,19 @@ export class MktgOsMemberService {
     if (!token) return null;
     signal.throwIfAborted();
     diagnostic?.at('keys');
-    const response = await fetch(`${this.issuer}.well-known/jwks.json`, { signal, redirect: 'error' });
+    const response = await fetch(`${MKTG_OS_MCP_DEV_ISSUER}.well-known/jwks.json`, { signal, redirect: 'error' });
     const keys = response.ok && (await readBoundedBody(response, 65536));
     if (!keys) return null;
     diagnostic?.at('claims');
     const claims = JWT.verify(token, JWKS.asKeyStore(JSON.parse(keys)), {
       algorithms: ['RS256'],
-      issuer: this.issuer,
+      issuer: MKTG_OS_MCP_DEV_ISSUER,
       subject: person.legacySub,
-      audience: this.audience,
+      audience: MKTG_OS_MCP_DEV_AUDIENCE,
     }) as Record<string, unknown>;
     const aud = claims['aud'];
     if (
-      (aud !== this.audience && !(Array.isArray(aud) && aud.length === 1 && aud[0] === this.audience)) ||
+      (aud !== MKTG_OS_MCP_DEV_AUDIENCE && !(Array.isArray(aud) && aud.length === 1 && aud[0] === MKTG_OS_MCP_DEV_AUDIENCE)) ||
       ('azp' in claims && claims['azp'] !== clientId) ||
       ('client_id' in claims && claims['client_id'] !== clientId) ||
       typeof claims['exp'] !== 'number' ||
@@ -295,11 +296,11 @@ export class MktgOsMemberService {
 
     diagnostic?.at('initialize');
     const init = await this.rpc(token, signal, 1, 'initialize', {
-      protocolVersion: this.version,
+      protocolVersion: MKTG_OS_MCP_PROTOCOL_VERSION,
       capabilities: {},
       clientInfo: { name: 'lfx-one-marketing-os', version: '1.0' },
     });
-    if (init['protocolVersion'] !== this.version) {
+    if (init['protocolVersion'] !== MKTG_OS_MCP_PROTOCOL_VERSION) {
       diagnostic?.finish('version');
       return null;
     }
@@ -310,7 +311,7 @@ export class MktgOsMemberService {
 
   /** LFX MCP uses stateless Streamable HTTP. Accept only the reply matching this request. */
   private async rpc(token: string, signal: AbortSignal, id: number | null, method: string, params: object): Promise<Record<string, unknown>> {
-    const response = await fetch(this.audience, {
+    const response = await fetch(MKTG_OS_MCP_DEV_AUDIENCE, {
       method: 'POST',
       redirect: 'error',
       signal,
@@ -318,7 +319,7 @@ export class MktgOsMemberService {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json, text/event-stream',
         'Content-Type': 'application/json',
-        'MCP-Protocol-Version': this.version,
+        'MCP-Protocol-Version': MKTG_OS_MCP_PROTOCOL_VERSION,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: id ?? undefined, method, params }),
     });

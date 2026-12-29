@@ -4,6 +4,7 @@
 import { createPrivateKey, KeyObject, randomUUID, sign } from 'node:crypto';
 
 import {
+  MKTG_OS_DASHBOARD_PROOF_TTL_SECONDS,
   MKTG_OS_EMBED_TICKET_ISSUER,
   MKTG_OS_EMBED_TICKET_TTL_SECONDS,
   MKTG_OS_EMBED_TICKET_VERSION,
@@ -185,7 +186,19 @@ export function signDashboardProof(sub: string, request: MktgOsDashboardRequest,
     return null;
   }
   const iat = Math.floor(Date.now() / 1000);
-  const payload = { ver: 2, iss: MKTG_OS_EMBED_TICKET_ISSUER, aud, sub, org: project, use, iat, exp: iat + 30, jti: randomUUID(), challenge, summary };
+  const payload = {
+    ver: MKTG_OS_EMBED_TICKET_VERSION,
+    iss: MKTG_OS_EMBED_TICKET_ISSUER,
+    aud,
+    sub,
+    org: project,
+    use,
+    iat,
+    exp: iat + MKTG_OS_DASHBOARD_PROOF_TTL_SECONDS,
+    jti: randomUUID(),
+    challenge,
+    summary,
+  };
   const data = base64Url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })) + '.' + base64Url(JSON.stringify(payload));
   return data + '.' + sign(null, Buffer.from(data), key).toString('base64url');
 }

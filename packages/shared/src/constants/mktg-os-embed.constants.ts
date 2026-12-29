@@ -11,6 +11,37 @@ export const MKTG_OS_SUMMARY_ORIGINS = {
   pytorch: 'http://localhost:9303',
 } as const;
 
+/** Methods that change nothing, and so need no same-origin JSON proof. */
+export const MKTG_OS_EMBED_SAFE_HTTP_METHODS = ['GET', 'HEAD', 'OPTIONS'] as const;
+
+/** `Sec-Fetch-Site` values a browser sends; anything else is logged as `other`, never as given. */
+export const MKTG_OS_EMBED_SEC_FETCH_SITE_VALUES = ['same-origin', 'same-site', 'cross-site', 'none'] as const;
+
+/** Uncached Auth0 refresh-token exchange timeout for dev Marketing OS dashboard requests. */
+export const MKTG_OS_DASHBOARD_EXCHANGE_TIMEOUT_MS = 21_000;
+
+/** Lifetime in seconds of a signed Marketing OS dashboard proof JWT. */
+export const MKTG_OS_DASHBOARD_PROOF_TTL_SECONDS = 30;
+
+/** Dev-only Auth0 issuer required to enable the LFX MCP Marketing OS bridge. */
+export const MKTG_OS_MCP_DEV_ISSUER = 'https://linuxfoundation-dev.auth0.com/';
+
+/** Dev-only LFX MCP audience used for per-user refresh-token exchange. */
+export const MKTG_OS_MCP_DEV_AUDIENCE = 'https://lfx-mcp.dev.v2.cluster.linuxfound.info/mcp';
+
+/** MCP Streamable HTTP protocol version negotiated with LFX MCP. */
+export const MKTG_OS_MCP_PROTOCOL_VERSION = '2025-06-18';
+
+/** Dev-only LFX API base URL required to enable the LFX MCP Marketing OS bridge. */
+export const MKTG_OS_MCP_DEV_API = 'https://lfx-api.dev.v2.cluster.linuxfound.info/';
+
+/** Fixed root project UIDs for the dev Marketing OS member summary pilot foundations. */
+export const MKTG_OS_SUMMARY_ANCHORS = {
+  tlf: 'a27394a3-7a6c-4d0f-9e0f-692d8753924f',
+  'agentic-ai-foundation': 'dd3528a3-9be1-4a77-bf91-2c0b704ac211',
+  pytorch: '00d582b6-496d-4a92-9091-842324348e20',
+} as const;
+
 /** `source` on every message LFX One sends to the embedded Marketing OS app. */
 export const MKTG_OS_EMBED_HOST_SOURCE = 'openbot-host';
 

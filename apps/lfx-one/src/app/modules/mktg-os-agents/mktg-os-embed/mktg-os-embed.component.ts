@@ -287,14 +287,18 @@ export class MktgOsEmbedComponent {
       if (!port || event.ports.length !== 1) return;
       const active = this.signedIn();
       const ticket = this.ticketPosted;
-      if (
-        !ticket ||
-        !isMktgOsMemberPilot(message.project, origin) ||
-        !active ||
-        active.slug !== message.project ||
-        active.origin !== origin ||
-        this.context.activeContext()?.slug !== message.project
-      ) {
+      const current = () =>
+        !!ticket &&
+        this.ticketPosted === ticket &&
+        isMktgOsMemberPilot(message.project, origin) &&
+        !!active &&
+        active.slug === message.project &&
+        active.origin === origin &&
+        this.signedIn() === active &&
+        this.context.activeContext()?.slug === message.project &&
+        this.embedOrigin() === origin &&
+        event.source === this.frame()?.nativeElement.contentWindow;
+      if (!current()) {
         port.postMessage({ ok: false });
         port.close();
         return;
@@ -305,15 +309,7 @@ export class MktgOsEmbedComponent {
           takeUntilDestroyed(this.destroyRef),
           finalize(() => port.close())
         )
-        .subscribe((result) => {
-          const current =
-            this.ticketPosted === ticket &&
-            this.signedIn() === active &&
-            this.context.activeContext()?.slug === active.slug &&
-            this.embedOrigin() === origin &&
-            event.source === this.frame()?.nativeElement.contentWindow;
-          port.postMessage(current ? result : { ok: false });
-        });
+        .subscribe((result) => port.postMessage(current() ? result : { ok: false }));
       return;
     }
 
