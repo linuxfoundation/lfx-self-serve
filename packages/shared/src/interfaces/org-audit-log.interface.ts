@@ -105,6 +105,11 @@ export interface OrgAuditLogRow {
   HIGH_IMPACT_REASON: string | null;
 }
 
+export interface OrgAuditLogSqlFragment {
+  sql: string;
+  binds: string[];
+}
+
 export interface OrgAuditLogSummaryRow {
   TOTAL: number | null;
   COMPANY_EMPLOYEE: number | null;

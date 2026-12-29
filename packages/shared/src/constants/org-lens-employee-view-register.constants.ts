@@ -682,6 +682,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'POST', path: '/:p/lens/access/users', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'DELETE', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'PUT', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
+  { method: 'GET', path: '/:p/lens/audit-log', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/contributions', page: 'code-contributions', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/edit-check', page: 'navigation', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/employees', page: 'hidden', treatment: 'blocked' },
