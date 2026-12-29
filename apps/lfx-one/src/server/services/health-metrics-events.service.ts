@@ -620,7 +620,7 @@ export class HealthMetricsEventsService {
    * Every closed event in the four periods, with each period's header totals. The headers repeat on
    * every row, so they come off the first; the client picks the period, so one read serves all four.
    * Registration revenue comes from the revenue view (one row per event and foundation), as the dialog's
-   * metric and Snapshot read it; the past-events view only carries total revenue.
+   * metric reads it; the past-events view only carries total revenue.
    */
   public async getPastEvents(req: Request, query: HealthMetricsEventsPastQuery): Promise<HealthMetricsEventsPast> {
     // Suffixes come from a constant map, never from the request, so interpolating them is safe.

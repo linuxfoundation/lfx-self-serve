@@ -61,10 +61,13 @@ export function formatPercent(value: number, digits = 1): string {
 /** Centralized compact formatter — thresholds, scales, and rounding in one place.
  *  Locale is pinned to en-US: this runs during SSR (Node) and in the browser,
  *  and an unpinned toLocaleString() renders different separators per client
- *  locale, causing hydration text mismatches. */
-export function formatCompact(abs: number, sign: string, prefix = ''): string {
-  if (abs >= 999_950_000) return `${sign}${prefix}${stripTrailingZero((abs / 1_000_000_000).toFixed(1))}B`;
-  if (abs >= 999_950) return `${sign}${prefix}${stripTrailingZero((abs / 1_000_000).toFixed(1))}M`;
+ *  locale, causing hydration text mismatches.
+ *  `millionsDigits` sets the decimals for millions and billions (thousands always keep one): 2 gives "$1.07M", which
+ *  moves the switch to billions to the figure that rounds to 1000.00M. */
+export function formatCompact(abs: number, sign: string, prefix = '', millionsDigits: 1 | 2 = 1): string {
+  const billionsFrom = millionsDigits === 2 ? 999_995_000 : 999_950_000;
+  if (abs >= billionsFrom) return `${sign}${prefix}${stripTrailingZero((abs / 1_000_000_000).toFixed(millionsDigits))}B`;
+  if (abs >= 999_950) return `${sign}${prefix}${stripTrailingZero((abs / 1_000_000).toFixed(millionsDigits))}M`;
   if (abs >= 1_000) return `${sign}${prefix}${stripTrailingZero((abs / 1_000).toFixed(1))}K`;
   return `${sign}${prefix}${abs.toLocaleString('en-US')}`;
 }
