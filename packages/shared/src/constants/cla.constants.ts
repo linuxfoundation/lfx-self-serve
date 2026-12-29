@@ -9,7 +9,10 @@ import type {
   OrgClaStatusDisplay,
   ProjectClaActivityFirstPage,
   ProjectClaGroupDetailPageState,
+  ProjectClaNameLookup,
   ProjectClaPermissionKey,
+  ProjectClaWizardPageState,
+  ProjectClaWizardStep,
   ProjectEasyclaPageState,
   ProjectCclaFirstPage,
   ProjectClaSignatureTypeOption,
@@ -1731,4 +1734,78 @@ export const PROJECT_CLA_WIZARD_ERRORS = {
   createFailed: 'Error occurred while creating CLA group. Check the CLA Groups list before trying again. Please contact support for additional help.',
   createUnconfirmed: 'EasyCLA did not confirm the new CLA Group. Check the CLA Groups list before trying again.',
   previewFailed: 'Error previewing template. Please contact support for additional help.',
+} as const;
+
+export const PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS = 300;
+export const PROJECT_CLA_PREVIEW_DEBOUNCE_MS = 1000;
+
+export const PROJECT_CLA_WIZARD_LOADING_STATE: ProjectClaWizardPageState = { kind: 'loading' };
+
+export const PROJECT_CLA_NAME_LOOKUP_IDLE: ProjectClaNameLookup = { status: 'idle', name: '', message: null };
+
+export const PROJECT_CLA_WIZARD_STEPS: readonly { id: ProjectClaWizardStep; title: string; subtitle: string }[] = [
+  { id: 'details', title: 'CLA Group Name', subtitle: 'Name CLA type' },
+  { id: 'template', title: 'Edit/Review Template', subtitle: 'Template, Info, PDF' },
+  { id: 'projects', title: 'Select Projects', subtitle: 'Projects under CLA Group' },
+];
+
+export const PROJECT_CLA_WIZARD_COPY = {
+  title: 'Add new CLA Group',
+  breadcrumbRoot: 'EasyCLA',
+  stepsLabel: 'Steps to add a CLA Group',
+  loadingLabel: 'Loading',
+  blockedTitle: 'Cannot create CLA Group',
+  blocked: {
+    'project-in-cla-group': 'CLA group already available for this project',
+    'no-active-projects': 'No active projects are available',
+  },
+  backToEasycla: 'Back to EasyCLA',
+  goBack: 'Go Back',
+  next: 'Next',
+  retry: 'Try again',
+  nameLabel: 'CLA Group Name',
+  nameTip: 'CLA Group Names are internal group names used in the EasyCLA system and only visible to you in the administration system.',
+  descriptionLabel: 'Description',
+  descriptionTip: 'The Description will be used in the internal EasyCLA administration, and should be used to describe the purpose and scope of the CLA Group.',
+  nameErrors: {
+    required: 'This field is required.',
+    'first-character': 'CLA group name cannot start with a special character',
+    length: 'CLA group name must be between 2-100 characters',
+    characters: 'CLA group name can only contain + _ () [] - . , special characters',
+  },
+  descriptionErrors: {
+    'first-character': 'CLA group description cannot start with a special character',
+    length: 'CLA group description must be between 2-256 characters',
+    characters: 'CLA group description can only contain + _ () [] - . , special characters',
+  },
+  nameValid: 'Valid CLA Group Name',
+  nameChecking: 'Checking the name',
+  nameCheckFailed: 'The name could not be checked. EasyCLA is not responding right now.',
+  typesLabel: 'Select CLA type applicable to contributors of projects',
+  cclaLabel: 'Corporate CLA (Signed by Companies)',
+  iclaLabel: 'Individual CLA (Signed by Individuals)',
+  typeWarnings: {
+    none: 'Select at least one CLA type.',
+    'ccla-only': 'Warning: Your current selection only allows corporate contributors, individuals will not be allowed to contribute',
+    'icla-only': 'Warning: Your current selection only allows individual contributors. Companies will not be allowed to approve their employees',
+  },
+  supportNote: 'If you want to use a different template than the ones listed, please contact support.',
+  templateLabel: 'Template',
+  templatePlaceholder: 'Select Template',
+  projectNameLabel: 'Project Name',
+  entityNameLabel: 'Project Full Entity Name',
+  legalGuidance: "If the project name or full entity name is wrong, stop here. Don't create the CLA Group. Contact the LF legal team at",
+  legalEmail: 'legal@linuxfoundation.org',
+  legalLearnMoreLabel: 'Learn more about creating a CLA Group',
+  legalLearnMoreUrl: 'https://docs.linuxfoundation.org/lfx/easycla/v2-current/project-managers/create-new-cla-group',
+  entityNameMissing: 'has no formal entity name. Contact the LF legal team at legal@linuxfoundation.org.',
+  emailLabel: 'Project CLA contact email',
+  emailHelper: "Use a shared project address, not a personal email. It's printed on the CLA as the contact for questions.",
+  emailInvalid: 'Please enter a valid email',
+  previewHeadings: { ccla: 'CCLA Template', icla: 'ICLA Template' },
+  previewNotReady: 'Preview available once all fields are provided.',
+  previewLoading: 'Generating the preview',
+  previewOpen: 'Open in a new tab',
+  download: 'Download Reviewed Template',
+  downloadNames: { ccla: 'ccla.pdf', icla: 'icla.pdf' },
 } as const;

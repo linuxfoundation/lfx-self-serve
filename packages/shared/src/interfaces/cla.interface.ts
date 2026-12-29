@@ -2094,3 +2094,42 @@ export interface ProjectClaGroupCreated {
   /** Chosen CLA types EasyCLA returned no document for. Empty in the normal case. */
   missingDocuments: ProjectClaTemplateType[];
 }
+
+export type ProjectClaWizardStep = 'details' | 'template' | 'projects';
+
+export type ProjectClaWizardPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'blocked'; reason: ProjectClaWizardBlockReason }
+  | { kind: 'ready'; context: ProjectClaWizardContext };
+
+/** The wizard's entries. Nothing is stored: they live in the page's form until Finish. */
+export interface ProjectClaWizardFormValue {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+}
+
+export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'unavailable';
+
+/** `name` is the name the answer is for, so an answer is never read for a newer name. `message` is EasyCLA's sentence for `taken`. */
+export interface ProjectClaNameLookup {
+  status: ProjectClaNameLookupStatus;
+  name: string;
+  message: string | null;
+}
+
+/** `url` is a blob address the page made from the PDF bytes; it is released when replaced. */
+export type ProjectClaPreviewState = { kind: 'loading' } | { kind: 'ready'; url: string } | { kind: 'failed' };
+
+export interface ProjectClaWizardPreview {
+  claType: ProjectClaTemplateType;
+  state: ProjectClaPreviewState;
+}
+
+export type ProjectClaTypeWarning = 'none' | 'ccla-only' | 'icla-only';

@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
-import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState, ProjectClaWizardPageState } from '@lfx-one/shared/interfaces';
 import { githubOrgRejectionCopy, gitlabGroupRejectionCopy } from '@lfx-one/shared/utils';
 
 export function projectNotActiveDetail(project: Project): string {
@@ -19,6 +19,11 @@ export function projectClaFailureState(error: unknown): ProjectClaFailureState {
     if (error.status === 403) return { kind: 'no-access' };
   }
   return { kind: 'unavailable' };
+}
+
+/** The wizard has no "not available" page: the guard let the user in, so anything but a refusal stays retryable. */
+export function projectClaWizardFailureState(error: unknown): ProjectClaWizardPageState {
+  return error instanceof HttpErrorResponse && error.status === 403 ? { kind: 'no-access' } : { kind: 'unavailable' };
 }
 
 export function githubOrgAddErrorCopy(error: unknown): string {

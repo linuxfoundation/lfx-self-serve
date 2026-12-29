@@ -118,6 +118,13 @@ Four routes serve the Create CLA Group wizard (#6716). They live in `ProjectClaG
   - _Missing document._ EasyCLA can answer "created" although a document was not generated. `missingDocuments` lists the chosen CLA types without an `https` document address, and the case is logged as a warning.
 - **Logs.** The description and the contact email are never logged. The name is not in any log call either, but the name check carries it in its address, which request logs record.
 
+**The page.** `/project/easycla/cla-groups/new?project=<slug>` (`ProjectClaGroupCreateComponent`), declared before the CLA Group detail route and behind `projectClaCreateGuard`. The page checks `projectClaCreateState` again, because the guard lets server rendering through, and then reads `GET /cla-group-wizard` once. Its states are loading, not active, no access, not responding with Try again, "Cannot create CLA Group" when no project can be picked, and the steps.
+
+- The entries live in one form on the page, so they survive going back and forth, and they are cleared when the user switches to another project.
+- _Step 1._ PCC's name and description rules from `packages/shared` and the CLA types. A name that passes the rules is checked with `GET /cla-group-wizard/name-check` 300 ms after the last keystroke. Next opens only on an answer for the name that is in the field now.
+- _Step 2._ The template, the read-only project and entity names, the legal guidance and the contact email. One second after the last change the page asks for one preview per chosen CLA type and shows each PDF in a frame from a blob address. The address is released when the preview is replaced and when the step goes away. A project without a formal entity name cannot continue.
+- Step 3 (projects), Finish and the leave confirmation are not built yet, so Next on step 2 stays off.
+
 ## GitHub organizations
 
 EasyCLA keeps GitHub organizations per project, not per CLA Group, so these routes hang off the project, not a CLA Group. The lens shows them on a CLA Group's Repositories tab.

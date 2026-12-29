@@ -1,0 +1,60 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" data-testid="project-cla-wizard-page">
+  <lfx-breadcrumb [model]="breadcrumbItems()" data-testid="project-cla-wizard-breadcrumb" />
+  <lfx-page-header [eyebrow]="project()?.name" [title]="copy.title" titleTestId="project-cla-wizard-title" />
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-16" role="status" aria-live="polite" data-testid="project-cla-wizard-state-loading">
+        <!-- CSS spinner: first paint must not wait on the deferred Font Awesome kit. -->
+        <div class="h-9 w-9 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loadingLabel }}</span>
+      </div>
+    }
+    @case ('not-active') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="pageCopy.notActiveTitle" [subtitle]="detail()" data-testid="project-cla-wizard-state-not-active" />
+    }
+    @case ('no-access') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="copy.blockedTitle" [subtitle]="staffOnly" data-testid="project-cla-wizard-state-no-access" />
+    }
+    @case ('unavailable') {
+      <lfx-empty-state
+        icon="fa-light fa-triangle-exclamation"
+        [title]="pageCopy.unavailableTitle"
+        [subtitle]="unavailableSubtitle"
+        [ctaLabel]="pageCopy.retryLabel"
+        ctaIcon="fa-light fa-arrow-rotate-right"
+        (ctaClick)="retry()"
+        data-testid="project-cla-wizard-state-unavailable" />
+    }
+    @case ('blocked') {
+      <lfx-empty-state icon="fa-light fa-circle-info" [title]="copy.blockedTitle" [subtitle]="blockedDetail()" data-testid="project-cla-wizard-state-blocked">
+        <a
+          class="text-sm text-blue-600 hover:underline"
+          [routerLink]="listRoute"
+          [queryParams]="projectQueryParams()"
+          data-testid="project-cla-wizard-back-to-easycla">
+          {{ copy.backToEasycla }}
+        </a>
+      </lfx-empty-state>
+    }
+    @case ('ready') {
+      @if (context(); as wizard) {
+        <div class="flex flex-col gap-6" data-testid="project-cla-wizard-state-ready">
+          <lfx-project-cla-wizard-stepper [current]="step()" />
+          @switch (step()) {
+            @case ('details') {
+              <lfx-project-cla-wizard-details-step [form]="form" [projectUid]="wizard.projectUid" (back)="leave()" (next)="step.set('template')" />
+            }
+            @case ('template') {
+              <!-- Next stays off until the project step exists; it comes with the next pull request. -->
+              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" [nextDisabled]="true" (back)="step.set('details')" />
+            }
+          }
+        </div>
+      }
+    }
+  }
+</div>
