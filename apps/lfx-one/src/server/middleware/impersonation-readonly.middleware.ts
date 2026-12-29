@@ -35,9 +35,18 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     return;
   }
 
-  const action = req.path.split('/').filter(Boolean).at(-1) ?? req.method.toLowerCase();
+  // The route pattern, never the request path: on the permission routes the path ends in a person's
+  // username or email (#7901). A `router.use` guard has no matched route, so only the mount is named.
+  const route = `${req.baseUrl}${req.route?.path ?? ''}`;
+  const projectUid = req.params['uid'] ?? req.params['projectUid'];
+  const action =
+    route
+      .split('/')
+      .filter((segment) => segment && !segment.startsWith(':'))
+      .at(-1) ?? req.method.toLowerCase();
   logger.warning(req, 'impersonation_readonly', 'Blocked write during impersonation', {
-    path: req.path,
+    route,
+    ...(projectUid && { project_uid: projectUid }),
     method: req.method,
     action,
     outcome: 'blocked',
@@ -49,7 +58,7 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     new AuthorizationError('This action is not available while impersonating a user', {
       operation: 'impersonation_readonly',
       service: 'authorization',
-      path: req.path,
+      path: route,
       code: 'IMPERSONATION_READ_ONLY',
     })
   );

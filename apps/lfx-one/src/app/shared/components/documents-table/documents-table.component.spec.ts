@@ -272,6 +272,15 @@ describe('DocumentsTableComponent row actions menu', () => {
     expect(deleted).toEqual([]);
   });
 
+  it.each([true, false])('disables the Rename menu item only when rename is blocked (%s) (#7900)', async (blocked) => {
+    fixture.componentRef.setInput('blockRename', blocked);
+    await render(doc({ source: 'mailing_list', manageableType: 'link', url: 'https://example.com' }));
+
+    const items = fixture.componentInstance['manageMenus']().get('doc-1') ?? [];
+
+    expect(items.find((item) => item.label === 'Rename')?.disabled).toBe(blocked);
+  });
+
   it('refuses to delete a folder that still has documents and says what to do instead', async () => {
     await render(doc({ manageableType: 'folder', isFolder: true, childCount: 2, name: 'Archive' }));
 

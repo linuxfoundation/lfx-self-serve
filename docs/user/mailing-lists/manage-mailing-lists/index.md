@@ -97,6 +97,8 @@ Select a list's name to open its page. The top shows:
 
 If you came from your own view, a note says "You're viewing this mailing list in its" followed by "project" or "foundation" and "context", and explains that some options may differ from your personal view. Use **Back to Mailing Lists** to return.
 
+While you are viewing as someone else (impersonating), the page says "Editing is not available while viewing as someone else". Subscriber controls and document **Rename** and **Delete** are disabled.
+
 Below that are:
 
 - **Linked Groups**: groups whose members are automatically subscribed to the list, or "No groups linked to this mailing list". Select a group's name to open its details page. **Manage Groups** opens the edit form so you can change the link.
