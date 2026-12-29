@@ -340,6 +340,20 @@ describe('CompanyCodeDialogComponent', () => {
         expect(events.addCompanyCodeUses.mock.calls[1][4]).toBe(events.addCompanyCodeUses.mock.calls[0][4]);
       });
 
+      it('keeps the total through a later refusal, and checks the maximum against it', async () => {
+        const answer = (status: number) => throwError(() => new HttpErrorResponse({ status }));
+        events.addCompanyCodeUses.mockReturnValueOnce(answer(503)).mockReturnValue(answer(429));
+        events.extendCompanyCodeExpiry.mockReturnValue(of({ ...extended, capacity: 32767 }));
+        await open([{ ...EXISTING, capacity: 32762, extendsExpiry: true }]);
+        component.form.controls.capacity.setValue(5);
+        await submit();
+        pick();
+        await submit();
+        await submit();
+
+        expect(events.addCompanyCodeUses.mock.calls.map((call) => call[3])).toEqual([32767, 32767, 32767]);
+      });
+
       it('says why the date could not move, and adds no uses', async () => {
         events.extendCompanyCodeExpiry.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'expiry_after_event_end' } })));
         await open([EXPIRED]);

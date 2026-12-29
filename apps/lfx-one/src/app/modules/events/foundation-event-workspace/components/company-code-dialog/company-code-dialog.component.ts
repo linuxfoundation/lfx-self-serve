@@ -297,7 +297,7 @@ export class CompanyCodeDialogComponent {
       this.errorMessage.set('This code has expired. Pick a new expiry date to add uses.');
       return;
     }
-    if (added !== null && !isCompanyCodeCapacity(code.capacity + added)) {
+    if (added !== null && !isCompanyCodeCapacity(this.usesTarget(code, added))) {
       this.errorMessage.set(`A code can have up to ${this.maxCapacity} uses.`);
       return;
     }
@@ -331,9 +331,7 @@ export class CompanyCodeDialogComponent {
   }
 
   private addUses(code: EventCompanyCodeStaffRow, added: number, moved: string): void {
-    const pending = this.unanswered;
-    const capacity = pending?.uid === code.uid && pending.added === added ? pending.capacity : code.capacity + added;
-    this.unanswered = { uid: code.uid, added, capacity };
+    const capacity = this.usesTarget(code, added);
     const key = this.keyFor('uses', { code: code.uid, capacity });
     this.eventsService
       .addCompanyCodeUses(this.data.foundationSlug, this.data.eventId, code.uid, capacity, key)
@@ -345,11 +343,17 @@ export class CompanyCodeDialogComponent {
           this.finish(`${moved} ${row.companyName}'s code now has ${row.capacity} uses.`.trim());
         },
         error: (error: HttpErrorResponse) => {
-          // A refusal added nothing.
-          if (error.status >= 400 && error.status < 500) this.unanswered = null;
+          // A refusal added nothing, and says nothing of an earlier send that got no answer.
+          if (error.status < 400 || error.status >= 500) this.unanswered = { uid: code.uid, added, capacity };
           this.changeFailed(error, moved ? `${moved} Uses weren't added. ` : '');
         },
       });
+  }
+
+  /** The total to ask for: the one already sent for these uses when it got no answer. */
+  private usesTarget(code: EventCompanyCodeStaffRow, added: number): number {
+    const pending = this.unanswered;
+    return pending?.uid === code.uid && pending.added === added ? pending.capacity : code.capacity + added;
   }
 
   /** The changed code replaces the one listed, so what is shown and sent next starts from it. */
