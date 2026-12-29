@@ -121,6 +121,14 @@ describe('DashboardMeetingCardComponent', () => {
     expect(transcriptButton()).toBeNull();
   });
 
+  it('offers a transcript restored this session while the read still says there is none', async () => {
+    await render(buildMeeting({ has_transcript: false, meeting_and_occurrence_id: 'meeting-1-123' } as Partial<Meeting>), { pastMeeting: true });
+    TestBed.inject(PastMeetingTranscriptStateService).record('meeting-1-123', 'restored');
+    fixture.detectChanges();
+
+    expect(transcriptButton()).not.toBeNull();
+  });
+
   it('opens the transcript of a past meeting that has one, keyed by its occurrence', async () => {
     await render(buildMeeting({ has_transcript: true, meeting_and_occurrence_id: 'meeting-1-123' } as Partial<Meeting>), { pastMeeting: true });
     transcriptButton()?.querySelector('button')?.click();

@@ -122,6 +122,15 @@ describe('LastMeetingCardComponent', () => {
     expect(query(fixture, 'meetings-home-last-card-transcript')).toBeNull();
   });
 
+  it('offers a transcript restored this session while the feed still says there is none', async () => {
+    const value = rowOf(buildMeeting({ has_transcript: false }));
+    const fixture = await render({ row: value, summary: null });
+    TestBed.inject(PastMeetingTranscriptStateService).record(value.key, 'restored');
+    fixture.detectChanges();
+
+    expect(query(fixture, 'meetings-home-last-card-transcript')).not.toBeNull();
+  });
+
   it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
     const fixture = await render({ row: rowOf(buildMeeting({ has_transcript: hasTranscript })), summary: null });
 

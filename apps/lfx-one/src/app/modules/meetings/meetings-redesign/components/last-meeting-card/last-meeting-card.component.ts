@@ -182,7 +182,9 @@ export class LastMeetingCardComponent {
   protected readonly shownTranscript: Signal<boolean> = computed(() => {
     const meeting: Partial<PastMeeting> | undefined = this.row()?.meeting;
     const key = this.row()?.key;
-    if (key && this.transcriptState.changeOf(key) === 'deleted') return false;
+    // A change made this session outranks the feed flag and any deletion marker.
+    const change = key ? this.transcriptState.changeOf(key) : undefined;
+    if (change) return change === 'restored';
     return meeting?.has_transcript === true && !this.isDeleted('transcript');
   });
 

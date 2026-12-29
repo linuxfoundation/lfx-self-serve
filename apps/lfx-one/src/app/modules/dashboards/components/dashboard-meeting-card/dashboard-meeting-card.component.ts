@@ -119,9 +119,11 @@ export class DashboardMeetingCardComponent {
 
   /** Set only by past-meeting reads that asked for artifacts. */
   public readonly hasTranscriptLink: Signal<boolean> = computed(() => {
+    if (!this.pastMeeting()) return false;
     const meeting = this.meeting() as PastMeeting;
-    // A delete made this session outranks a read the index has not caught up with.
-    return this.pastMeeting() && meeting.has_transcript === true && this.transcriptState.changeOf(getPastMeetingResourceId(meeting)) !== 'deleted';
+    // A change made this session outranks a read the index has not caught up with.
+    const change = this.transcriptState.changeOf(getPastMeetingResourceId(meeting));
+    return change ? change === 'restored' : meeting.has_transcript === true;
   });
 
   // New signals for the Figma card design

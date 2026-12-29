@@ -72,7 +72,9 @@ export class MeetingHomeArtifactsComponent {
   });
   protected readonly hasTranscript: Signal<boolean> = computed(() => {
     const meeting: Partial<PastMeeting> = this.row().meeting;
-    if (this.transcriptState.changeOf(this.row().key) === 'deleted') return false;
+    // A change made this session outranks the feed flag and any deletion marker.
+    const change = this.transcriptState.changeOf(this.row().key);
+    if (change) return change === 'restored';
     return meeting.has_transcript === true && !this.store.isArtifactDeleted(this.row(), 'transcript');
   });
   /** Only the organizer (write access) may delete; upstream enforces it too. */

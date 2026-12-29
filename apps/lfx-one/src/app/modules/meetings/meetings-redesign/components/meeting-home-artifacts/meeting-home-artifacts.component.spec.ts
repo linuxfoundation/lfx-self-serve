@@ -126,6 +126,15 @@ describe('MeetingHomeArtifactsComponent', () => {
     expect(query('meetings-home-row-transcript')).toBeNull();
   });
 
+  it('offers a transcript restored this session over a stale flag and deletion marker', async () => {
+    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['transcript'])]]));
+    await render(row({ has_transcript: false }));
+    TestBed.inject(PastMeetingTranscriptStateService).record('synthetic-past-key', 'restored');
+    fixture.detectChanges();
+
+    expect(query('meetings-home-row-transcript')).not.toBeNull();
+  });
+
   it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
     await render(row({ has_recording: true, recording_share_url: SHARE_URL, has_transcript: hasTranscript }));
 
