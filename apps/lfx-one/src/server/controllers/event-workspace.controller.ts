@@ -13,6 +13,7 @@ import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { EventWorkspaceService } from '../services/event-workspace.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+import { isImpersonating } from '../utils/auth-helper';
 
 /**
  * Foundation lens event workspace (#6720): `GET /api/foundations/:foundationSlug/events/:eventId/workspace`.
@@ -35,6 +36,12 @@ export class EventWorkspaceController {
 
       const enabled = await this.flags.isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false);
       if (!enabled) {
+        // The answer reads like a missing event, so the log says it was the flag, and whose evaluation it was (#7893).
+        logger.info(req, operation, 'Event workspace not offered: the flag is off for this request', {
+          flag: EVENT_WORKSPACE_FLAG,
+          impersonating: isImpersonating(req),
+          flags_ready: this.flags.isReady?.(),
+        });
         throw new ResourceNotFoundError('Event workspace', undefined, { operation, service: 'event_workspace_controller', path: req.path });
       }
 
