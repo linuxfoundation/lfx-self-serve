@@ -63,6 +63,11 @@ export class LaunchDarklyServerService {
     LaunchDarklyServerService.instance = null;
   }
 
+  /** Whether the SDK has connected, so evaluations are answered by flag data rather than the caller's default. */
+  public isReady(): boolean {
+    return this.client?.initialized() ?? false;
+  }
+
   /**
    * Whether `flagKey` is on for the authenticated user. Returns `defaultValue` when there is no
    * username on the session, no SDK key, LaunchDarkly has not connected in time, or evaluation
