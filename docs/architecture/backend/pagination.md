@@ -241,9 +241,11 @@ until the rollout finishes.
 repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
 verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
 Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
-Before any upstream call both endpoints require `filters_or` to be 1 to `VOTE_GROUP_FILTER_MAX` (20) nonblank
-`field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry, a
-blank field or value, or more than 20 clauses is a 400, never an `[object Object]` upstream term.
+Before any upstream call both endpoints require `filters_or` to be 1 to `VOTE_GROUP_FILTER_MAX` (20) distinct nonblank
+`field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry or a
+blank field or value is a 400, never an `[object Object]` upstream term. Clauses are compared after trimming, so
+duplicates count once and a 21st distinct clause is a 400. This matches the limit on `group` for the summary and
+status-counts endpoints. Accepted clauses are forwarded as sent.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
 `disabled`, `ended`) is evaluated locally with normalized status for both `GET /api/votes` and

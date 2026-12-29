@@ -256,8 +256,8 @@ export class VoteService {
    * service ORs those clauses and ANDs them with every other filter, so status and Voting Type
    * stripping still apply. `filters_or` must be one clause or a list of nonblank `field:value` clauses:
    * an object-shaped value (bracketed keys such as `filters_or[a]=`) is a 400 rather than an
-   * `[object Object]` term upstream. The votes page selects at most `VOTE_GROUP_FILTER_MAX` groups, but
-   * this endpoint checks only the clause format, not the number of clauses.
+   * `[object Object]` term upstream. More than `VOTE_GROUP_FILTER_MAX` distinct clauses, counted after
+   * trimming, is also a 400, the same limit status-counts and the summary put on groups (#7736).
    */
   public async getVotes(req: Request, query: Record<string, unknown> = {}, options: { includeProject?: boolean } = {}): Promise<VoteListResponse> {
     const { includeProject = true } = options;
@@ -485,7 +485,8 @@ export class VoteService {
 
   /**
    * Fetches the count of votes based on query parameters. Accepts the same multi-group
-   * `filters_or` clauses and shape guard as `getVotes` (#6971).
+   * `filters_or` clauses as `getVotes` (#6971), with the same format check and limit of
+   * `VOTE_GROUP_FILTER_MAX` distinct clauses (#7736).
    */
   public async getVotesCount(req: Request, query: Record<string, unknown> = {}): Promise<number> {
     logger.debug(req, 'get_votes_count', 'Fetching vote count', {
@@ -1933,20 +1934,24 @@ export class VoteService {
   /**
    * Rejects a pass-through clause list that is neither one clause nor a list of nonblank `field:value`
    * clauses (#6971). Express parses bracketed keys (`filters_or[a]=`) as an object, and the upstream
-   * client would serialize that as `[object Object]`, so it must fail loudly instead. Only the format is
-   * checked: the number of clauses is not limited here, although the votes page selects at most
-   * `VOTE_GROUP_FILTER_MAX` groups.
+   * client would serialize that as `[object Object]`, so it must fail loudly instead. Also rejects more than
+   * `VOTE_GROUP_FILTER_MAX` distinct clauses, counted after trimming as status-counts and the summary count
+   * groups (#7736). Only the count is normalized: `query` is forwarded upstream unchanged.
    */
   private assertFilterClauseList(query: Record<string, unknown>, key: 'filters_or', operation: string): void {
     const value = query[key];
     if (value === undefined) return;
     const clauses: unknown[] = Array.isArray(value) ? value : [value];
-    const isClause = (clause: unknown): boolean => {
-      if (typeof clause !== 'string') return false;
+    const toTrimmedClause = (clause: unknown): string | null => {
+      if (typeof clause !== 'string') return null;
       const separator = clause.indexOf(':');
-      return separator > 0 && !!clause.slice(0, separator).trim() && !!clause.slice(separator + 1).trim();
+      if (separator < 0) return null;
+      const field = clause.slice(0, separator).trim();
+      const fieldValue = clause.slice(separator + 1).trim();
+      return field && fieldValue ? `${field}:${fieldValue}` : null;
     };
-    if (clauses.length === 0 || clauses.length > VOTE_GROUP_FILTER_MAX || !clauses.every(isClause)) {
+    const distinctClauses = new Set(clauses.map(toTrimmedClause));
+    if (distinctClauses.size === 0 || distinctClauses.has(null) || distinctClauses.size > VOTE_GROUP_FILTER_MAX) {
       throw ServiceValidationError.forField(key, `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonblank field:value clauses`, { operation, service: 'vote_service' });
     }
   }
