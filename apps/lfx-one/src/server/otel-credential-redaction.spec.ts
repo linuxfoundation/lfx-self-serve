@@ -204,6 +204,14 @@ describe('otel.mjs invite-token redaction', () => {
     });
   });
 
+  describe('Company Lens audit log search spans (#7608)', () => {
+    it('redacts the search text from the inbound span URL and keeps the other params', () => {
+      expect(redactCredentialUrl('/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=Ada%20Lovelace&page=1')).toBe(
+        '/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=redacted&page=1'
+      );
+    });
+  });
+
   describe('Project Lens activity search spans (#7769)', () => {
     const GROUP = '00000000-0000-4000-8000-0000000000c1';
 
