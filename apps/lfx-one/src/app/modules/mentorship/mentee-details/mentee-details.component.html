@@ -1,7 +1,9 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="mentorship-mentee-details">
+<!-- data-dd-privacy="mask": the page holds the mentee's email, country, private answers and the reviewer note; keep them out of
+     Session Replay. data-dd-action-name: RUM names a click after the text under it unless the nearest name says otherwise. -->
+<div class="container mx-auto px-4 sm:px-6 lg:px-8" data-dd-privacy="mask" data-dd-action-name="Mentee details" data-testid="mentorship-mentee-details">
   <div class="flex flex-col gap-6 pb-8">
     <lfx-button
       [label]="backLabel()"
@@ -12,6 +14,7 @@
       styleClass="!text-blue-600 !px-0 self-start mt-3"
       [routerLink]="backPath()"
       [queryParams]="backQueryParams()"
+      data-dd-action-name="Mentee details back"
       data-testid="mentorship-mentee-details-back" />
 
     @if (isLoading()) {
@@ -39,7 +42,12 @@
                 <li class="flex min-w-0 items-center gap-1.5" data-testid="mentorship-mentee-details-email">
                   <i class="fa-light fa-envelope text-gray-400" aria-hidden="true"></i>
                   @if (emailUrl(); as url) {
-                    <a class="break-all text-blue-600 transition-colors hover:text-blue-700 hover:underline" [href]="url">{{ mentee.email }}</a>
+                    <a
+                      class="break-all text-blue-600 transition-colors hover:text-blue-700 hover:underline"
+                      [href]="url"
+                      data-dd-action-name="Mentee details email">
+                      {{ mentee.email }}
+                    </a>
                   } @else {
                     <span class="break-all">{{ mentee.email }}</span>
                   }
@@ -75,6 +83,7 @@
                 [href]="publicUrl"
                 target="_blank"
                 rel="noopener noreferrer"
+                data-dd-action-name="Mentee details public page"
                 data-testid="mentorship-mentee-details-public-page" />
             }
           }
@@ -85,6 +94,7 @@
             [ariaExpanded]="tasksExpanded()"
             [ariaLabel]="(tasksExpanded() ? minimizeTasksLabel : viewTasksLabel) + ' for ' + mentee.name"
             (onClick)="onToggleTasks()"
+            data-dd-action-name="Mentee details view tasks"
             data-testid="mentorship-mentee-details-view-tasks" />
         </div>
       </header>
@@ -96,7 +106,13 @@
           } @else if (tasksState()?.status === 'failed') {
             <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="mentorship-mentee-details-tasks-error">
               <p class="text-sm text-red-600">{{ tasksLoadErrorMessage }}</p>
-              <lfx-button label="Retry" size="small" [text]="true" (onClick)="loadTasks()" data-testid="mentorship-mentee-details-tasks-retry" />
+              <lfx-button
+                label="Retry"
+                size="small"
+                [text]="true"
+                (onClick)="loadTasks()"
+                data-dd-action-name="Mentee details tasks retry"
+                data-testid="mentorship-mentee-details-tasks-retry" />
             </div>
           } @else if (taskRows().length > 0) {
             <!-- The table keeps a readable width and scrolls sideways on a narrow screen. -->
@@ -125,13 +141,13 @@
                 size="small"
                 [ariaLabel]="(mentee.note ? 'Edit' : 'Add') + ' reviewer note for ' + mentee.name"
                 (onClick)="onEditNote()"
+                data-dd-action-name="Mentee details reviewer note"
                 data-testid="mentorship-mentee-details-note-edit" />
             </div>
             @if (mentee.note) {
-              <!-- The reviewer note is private; keep it out of Session Replay. Bound as text, since the template's own spaces would show. -->
+              <!-- Bound as text, since the template's own spaces would show. -->
               <p
                 class="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700"
-                data-dd-privacy="mask"
                 [textContent]="mentee.note"
                 data-testid="mentorship-mentee-details-note-text"></p>
             } @else {
@@ -149,7 +165,13 @@
     } @else if (loadError() === 'failed') {
       <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="mentorship-mentee-details-load-error">
         <p class="text-sm text-red-600">{{ loadErrorMessage }}</p>
-        <lfx-button label="Retry" size="small" [text]="true" (onClick)="onRetry()" data-testid="mentorship-mentee-details-retry" />
+        <lfx-button
+          label="Retry"
+          size="small"
+          [text]="true"
+          (onClick)="onRetry()"
+          data-dd-action-name="Mentee details retry"
+          data-testid="mentorship-mentee-details-retry" />
       </div>
     } @else {
       <lfx-empty-state icon="fa-light fa-user-slash" [title]="notFoundTitle" [subtitle]="notFoundMessage" data-testid="mentorship-mentee-details-not-found" />

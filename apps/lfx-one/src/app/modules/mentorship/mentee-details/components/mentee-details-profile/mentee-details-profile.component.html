@@ -53,7 +53,6 @@
       @if (details().additionalNotes; as notes) {
         <p
           class="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700"
-          data-dd-privacy="mask"
           [textContent]="notes"
           data-testid="mentorship-mentee-details-additional-notes"></p>
       } @else {
@@ -72,6 +71,7 @@
             [href]="url"
             target="_blank"
             rel="noopener noreferrer"
+            data-dd-action-name="Mentee details LinkedIn"
             data-testid="mentorship-mentee-details-linkedin">
             <i class="fa-brands fa-linkedin" aria-hidden="true"></i>
             LinkedIn
@@ -83,6 +83,7 @@
             [href]="url"
             target="_blank"
             rel="noopener noreferrer"
+            data-dd-action-name="Mentee details GitHub"
             data-testid="mentorship-mentee-details-github">
             <i class="fa-brands fa-github" aria-hidden="true"></i>
             GitHub

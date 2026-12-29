@@ -264,6 +264,96 @@ describe('MenteeDetailsComponent', () => {
     expect(text('-name')).toBe('Test Mentee');
   });
 
+  it('keeps the page out of Session Replay, and what is clicked out of the action names', () => {
+    build();
+    const root = byId('')!;
+    expect(root.getAttribute('data-dd-privacy')).toBe('mask');
+
+    // RUM takes the name of the nearest element that has one.
+    const actionName = (id: string): string | null | undefined => byId(id)?.closest('[data-dd-action-name]')?.getAttribute('data-dd-action-name');
+    for (const id of ['-name', '-note-text', '-introduction', '-additional-notes']) expect(actionName(id)).toBe('Mentee details');
+    for (const control of root.querySelectorAll('a, button')) {
+      const name = control.closest('[data-dd-action-name]')?.getAttribute('data-dd-action-name');
+      expect(name).toMatch(/^Mentee details .+/);
+    }
+  });
+
+  describe('reads that overlap', () => {
+    /** Answers each details read by hand, in the order asked. */
+    const queueReads = (): Subject<MentorshipMenteeDetails>[] => {
+      const reads: Subject<MentorshipMenteeDetails>[] = [];
+      getMenteeDetails.mockImplementation(() => {
+        const read = new Subject<MentorshipMenteeDetails>();
+        reads.push(read);
+        return read;
+      });
+      return reads;
+    };
+    const answer = (read: Subject<MentorshipMenteeDetails>, value: MentorshipMenteeDetails): void => {
+      read.next(value);
+      read.complete();
+      settle();
+    };
+
+    it('drops a first read that answers after the refresh for an ended mentorship', () => {
+      const first = new Subject<MentorshipMenteeDetails>();
+      build({ read: first });
+      const reads = queueReads();
+      const noteSave = TestBed.inject(AdminNoteSaveService);
+      noteSave.lock('app_1');
+      noteSave.markLanded('app_1');
+
+      answer(reads[0], details({ note: 'Dropped out.' }));
+      answer(first, details({ note: 'before' }));
+
+      expect(byId('-loading')).toBeNull();
+      expect(text('-note-text')).toBe('Dropped out.');
+      expect(noteSave.isLocked('app_1')).toBe(false);
+    });
+
+    it('settles the page when the refresh that replaced its first read fails', () => {
+      build({ read: new Subject<MentorshipMenteeDetails>() });
+      const reads = queueReads();
+      TestBed.inject(AdminNoteSaveService).markLanded('app_1');
+
+      reads[0].error(new HttpErrorResponse({ status: 500 }));
+      settle();
+
+      expect(byId('-load-error')).not.toBeNull();
+    });
+
+    it('shows the status of the latest of two refreshes, whichever answers first', () => {
+      build();
+      const reads = queueReads();
+      const patch = fixture.componentInstance['patchSavedTask'];
+      patch('app_1', task({ status: 'pending' }));
+      patch('app_1', task({ status: 'submitted' }));
+
+      answer(reads[1], details({ application: { ...details().application, prerequisitesDone: true } }));
+      answer(reads[0], details({ application: { ...details().application, prerequisitesDone: false } }));
+
+      expect(text('-status')).toBe('Tasks Completed');
+    });
+
+    it('reads again from Edit when the read that unlocks the note failed', () => {
+      build();
+      const noteSave = TestBed.inject(AdminNoteSaveService);
+      noteSave.lock('app_1');
+      getMenteeDetails.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+      noteSave.markLanded('app_1');
+      settle();
+      expect(text('-note-text')).toBe('Strong screening call.');
+
+      getMenteeDetails.mockReturnValue(of(details({ note: 'Dropped out.' })));
+      click('-note-edit');
+      expect(dialogOpen).not.toHaveBeenCalled();
+      expect(text('-note-text')).toBe('Dropped out.');
+
+      click('-note-edit');
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('reviewer note', () => {
     it.each(['admin', 'mentor'] as const)('saves through the %s note route and shows the saved note', (side) => {
       build({ side, dialogResult: 'Accept.' });

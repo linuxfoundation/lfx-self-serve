@@ -51,7 +51,7 @@ import { MentorshipService } from '@services/mentorship.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, defer, filter, map, Observable, of, switchMap, take, tap } from 'rxjs';
+import { catchError, defer, filter, map, merge, Observable, of, Subject, switchMap, take, tap } from 'rxjs';
 
 import { ApplicantTasksPanelComponent } from '../components/applicant-tasks-panel/applicant-tasks-panel.component';
 import { MenteeNoteDialogComponent } from '../components/mentee-note-dialog/mentee-note-dialog.component';
@@ -117,6 +117,10 @@ export class MenteeDetailsComponent {
   private readonly applicationId = toSignal(this.route.paramMap.pipe(map((params) => params.get('applicationId') ?? '')), { initialValue: '' });
   private readonly tab = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('tab') ?? '')), { initialValue: '' });
   private readonly reloadCount = signal(0);
+  /** Silent reads of the same application, which leave the page on screen while they run. */
+  private readonly refreshes = new Subject<void>();
+  /** A read is running; a new one would replace it. */
+  private isReading = false;
 
   /** The program page the mentee was opened from, on the tab it was opened from. */
   protected readonly backPath = computed(() => `${this.programsPath}/${this.programId()}`);
@@ -175,6 +179,8 @@ export class MenteeDetailsComponent {
     if (!details || this.noteSave.isSaving(details.application.id)) return;
     if (this.adminNoteSave.isLocked(details.application.id)) {
       this.messageService.add({ severity: 'info', summary: 'Please wait', detail: MENTORSHIP_ADMIN_DECISION_IN_FLIGHT_MESSAGE, life: 3000 });
+      // The read that unlocks the note may have failed; without another one it would stay shut.
+      if (!this.isReading) this.refreshDetails();
       return;
     }
     const dialogRef: DynamicDialogRef | null = this.dialogService.open(MenteeNoteDialogComponent, {
@@ -218,15 +224,22 @@ export class MenteeDetailsComponent {
     if (this.tasksState() === loading) this.tasksState.set(state);
   }
 
+  /**
+   * The first read and every silent refresh share one `switchMap`, so only the latest read answers: an older one can neither
+   * overwrite a newer one nor unlock a note it does not carry.
+   */
   private initDetails(): void {
     const query = computed(() => ({ programId: this.programId(), applicationId: this.applicationId(), reload: this.reloadCount() }));
-    toObservable(query)
+    const firstReads = toObservable(query).pipe(
+      tap(() => {
+        this.isLoading.set(true);
+        this.loadError.set(null);
+        this.details.set(null);
+      })
+    );
+    merge(firstReads, this.refreshes.pipe(map(() => query())))
       .pipe(
-        tap(() => {
-          this.isLoading.set(true);
-          this.loadError.set(null);
-          this.details.set(null);
-        }),
+        tap(() => (this.isReading = true)),
         switchMap(({ programId, applicationId }) =>
           this.readDetails(applicationId).pipe(
             // A URL that pairs the application with another program would send Back to the wrong program.
@@ -239,6 +252,9 @@ export class MenteeDetailsComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(({ details, error }) => {
+        this.isReading = false;
+        // A refresh that failed keeps what is on screen; one that replaced an unfinished first read settles the page.
+        if (error && this.details()) return;
         this.details.set(details);
         this.loadError.set(error);
         this.isLoading.set(false);
@@ -263,15 +279,7 @@ export class MenteeDetailsComponent {
 
   /** Reads the details again without the loading state; a failed read keeps what is on screen. */
   private refreshDetails(): void {
-    const applicationId = this.applicationId();
-    this.readDetails(applicationId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (details) => {
-          if (applicationId === this.applicationId() && this.details()) this.details.set(details);
-        },
-        error: () => undefined,
-      });
+    this.refreshes.next();
   }
 
   /** One read, with a note saved while it was in flight laid over its answer, which may be older. */
