@@ -1,13 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NO_COMPANY_LABEL, NO_COMPANY_ORGANIZATION_NAME } from '../constants/committees.constants';
+import { NO_COMPANY_LABEL } from '../constants/committees.constants';
+import { FORMATION_NO_COMPANY_NAMES } from '../constants/formation-companies.constants';
 import { PENDING_ACTION_BUTTON_ICON, PENDING_ACTION_SEVERITY } from '../constants/pending-action.constants';
 import { PendingActionItem } from '../interfaces/components.interface';
 import type { CommitteeOrganizationFormValue, CommitteeOrganizationReference, PendingInvitation } from '../interfaces/committee.interface';
 import type { WorkExperienceEntry } from '../interfaces/profile.interface';
 import { committeeRouteIdMatches } from './committee.utils';
-import { isPlaceholderAccountId } from './formation-companies.utils';
+import { isPlaceholderAccountId, normalizeCompanyName } from './formation-companies.utils';
 
 /**
  * Returns true when a committee requires organization on invite create/accept.
@@ -108,16 +109,20 @@ export function committeeOrganizationFormComplete(formValue: Pick<CommitteeOrgan
 
 /**
  * Whether a member is explicitly recorded as having no company, as opposed to the company being unknown.
- * It is the placeholder name with no real account id, or the v1 placeholder id with no name. A real name next to the
- * placeholder id is still that company, just without a linked account.
+ * It is a "no account" name (see `FORMATION_NO_COMPANY_NAMES`) with no real account id, or any placeholder account id with
+ * no name or the name "Individual". Any other name next to a placeholder id is still that company, just without a linked
+ * account.
  */
 export function isNoCompanyOrganization(organization: CommitteeOrganizationReference | null | undefined): boolean {
   const id = organization?.id?.trim();
   if (id && !isPlaceholderAccountId(id)) {
     return false;
   }
-  const name = organization?.name?.trim().toLowerCase() ?? '';
-  return name ? name === NO_COMPANY_ORGANIZATION_NAME.toLowerCase() : !!id;
+  const name = normalizeCompanyName(organization?.name);
+  if (FORMATION_NO_COMPANY_NAMES.has(name)) {
+    return true;
+  }
+  return !!id && (!name || name === NO_COMPANY_LABEL.toLowerCase());
 }
 
 /** The company to show for a member: its name, "Individual" when explicitly none, or `''` when unknown. */
