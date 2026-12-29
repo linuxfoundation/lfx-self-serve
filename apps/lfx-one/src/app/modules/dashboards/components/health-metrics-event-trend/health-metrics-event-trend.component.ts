@@ -131,10 +131,17 @@ export class HealthMetricsEventTrendComponent {
     return !!(navigator.currentPath || navigator.lastYearPath || navigator.predictedPath);
   });
   /**
-   * A held event with no curve and no registrations says it has no registration data, as the design draws it; one with a
-   * count but no history keeps the plain note, since "no registrations recorded" would not be true of it.
+   * A held event with no registrations, neither a count nor any on its own line in any format, says it has no
+   * registration data in place of the chart, as the design draws it: a line of zeros or last year's alone is no history
+   * of its own. A line that does count registrations is charted, as is one whose count is missing (the line is the data);
+   * an event with a count but no history keeps the plain note, since "no registrations recorded" would not be true of it.
    */
-  protected readonly noRegistrations = computed(() => this.isPast() && !hasHealthMetricsEventRegistrations(this.event().registrations));
+  protected readonly noRegistrations = computed(() => {
+    if (!this.isPast() || hasHealthMetricsEventRegistrations(this.event().registrations)) return false;
+
+    const formats = this.reads()?.curve.formats ?? [];
+    return !formats.some((format) => format.points.some((point) => (point.actual ?? 0) > 0));
+  });
   protected readonly noDataCopy = HEALTH_METRICS_OVERVIEW_TREND_NO_DATA;
 
   private drag: HealthMetricsOverviewTrendDrag | null = null;

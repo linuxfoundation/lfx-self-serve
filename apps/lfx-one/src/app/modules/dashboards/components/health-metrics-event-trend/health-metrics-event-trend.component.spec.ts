@@ -299,6 +299,22 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-no-data')?.querySelector('[data-testid="ui-empty-state-description"]')?.textContent).toContain(
       'Sponsorship and revenue are on the Snapshot tab.'
     );
+
+    // Last year's line alone, or a line of zeros, is no history of its own: still no chart.
+    const reads = (points: ReturnType<typeof point>[]) => ({
+      forecast: null,
+      curve: { eventId: 'e1', isNewEvent: false, formats: [{ format: 'In Person', points }] },
+    });
+    fixture.componentRef.setInput('reads', reads([point(-30, 0, 120), point(0, 0, 300)]));
+    fixture.detectChanges();
+    expect(query('overview-trend-no-data')).not.toBeNull();
+    expect(query('overview-trend-chart')).toBeNull();
+
+    // A line that counts registrations is charted though the count reads none: the line is the data.
+    fixture.componentRef.setInput('reads', reads([point(-30, 40, 120), point(0, 90, 300)]));
+    fixture.detectChanges();
+    expect(query('overview-trend-no-data')).toBeNull();
+    expect(query('overview-trend-chart')).not.toBeNull();
   });
 
   it('holds a skeleton while the dialog reads, and says so when the read failed', async () => {
