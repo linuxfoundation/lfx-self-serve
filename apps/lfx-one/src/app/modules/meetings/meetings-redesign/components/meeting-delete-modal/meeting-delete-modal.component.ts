@@ -128,12 +128,7 @@ export class MeetingDeleteModalComponent {
           variant: 'error',
           position: 'bottom-center',
           message: scope === 'all' ? 'Delete Failed' : 'Error',
-          description:
-            scope === 'all'
-              ? this.describeDeleteFailure(status)
-              : scope === 'following'
-                ? this.describeFollowingFailure(status)
-                : this.describeCancelFailure(error, status),
+          description: this.describeFailure(scope, error, status),
         });
       },
     });
@@ -149,6 +144,12 @@ export class MeetingDeleteModalComponent {
     if (this.recurring) return 'This will permanently delete the whole series, including every upcoming date.';
     if (isPastMeetingCalendarRow(this.data.row.meeting)) return 'This will permanently delete this meeting, and every upcoming date if it repeats.';
     return 'This will permanently delete this meeting.';
+  }
+
+  private describeFailure(scope: MeetingCancelScope, error: unknown, status: number | null): string {
+    if (scope === 'all') return this.describeDeleteFailure(status);
+    if (scope === 'following') return this.describeFollowingFailure(status);
+    return this.describeCancelFailure(error, status);
   }
 
   private describeDeleteFailure(status: number | null): string {
