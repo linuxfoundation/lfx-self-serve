@@ -1710,10 +1710,13 @@ function snapshotRow(
   };
 }
 
-/** "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. */
+/**
+ * "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. The change is
+ * formatted from the exact difference, so a shortened money change rounds once, as its levels do.
+ */
 function snapshotChange(start: number, end: number, format: (value: number) => string): HealthMetricsOverviewSnapshotChangeView {
-  const change = Math.round(end - start);
-  if (change === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
+  const change = end - start;
+  if (Math.round(change) === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
 
   const share = start > 0 ? ` (${Math.abs(Math.round((change / start) * 100))}%)` : '';
   return change > 0

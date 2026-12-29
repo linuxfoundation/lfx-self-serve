@@ -1868,6 +1868,13 @@ describe('buildHealthMetricsOverviewSnapshotView', () => {
 
     expect(sponsorship.emptyCopy).toBe('No sponsorship packages sold yet.');
     expect(rowsOf(sponsorship)).toEqual([['Sponsorship revenue', '$0', '$5K', '+$5K']]);
+
+    // A change in cents rounds once, as its levels do: never "+$1.3K" beside an end of "$1.2K".
+    const [, cents] = buildHealthMetricsOverviewSnapshotView(
+      { ...snapshot, packages: [], sponsorshipRevenueUsd: 1249.6, sponsorshipRevenueInPeriodUsd: { '7d': 1249.6, '30d': 1249.6, '90d': 1249.6 } },
+      '7d'
+    );
+    expect(rowsOf(cents)).toEqual([['Sponsorship revenue', '$0', '$1.2K', '+$1.2K']]);
   });
 
   it('starts from zero when the only week read is the newest, which runs past its own change', () => {
