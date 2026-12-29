@@ -9,6 +9,7 @@ import { NextFunction, Request, Response } from 'express';
 import { AuthenticationError } from '../errors';
 import { logger } from '../services/logger.service';
 import { clearImpersonationSession, decodeJwtPayload, hasActiveImpersonationSession } from '../utils/auth-helper';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 import { populateApiGatewayToken } from '../utils/refresh-token-exchange.util';
 
 // OIDC middleware already provides req.oidc with authentication context
@@ -258,7 +259,7 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
           req.impersonationActive = true;
 
           logger.debug(req, 'impersonation_request', 'Request under impersonation', {
-            path: req.path,
+            path: redactPersonPath(req.path),
             impersonator_sub: req.appSession?.['impersonator']?.sub,
             target_sub: req.appSession?.['impersonationUser']?.sub,
           });

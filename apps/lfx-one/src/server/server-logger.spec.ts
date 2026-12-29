@@ -186,6 +186,16 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
   });
 
+  it('redacts the username or email that ends a permission or company CLA manager path', () => {
+    const url = (originalUrl: string) =>
+      reqSerializer({ method: 'DELETE', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0]).url;
+
+    expect(url('/api/projects/p-1/permissions/synthetic-user')).toBe('/api/projects/p-1/permissions/[redacted]');
+    expect(url('/api/Projects/p-1/Permissions/person%40example.com/?x=1')).toBe('/api/Projects/p-1/Permissions/[redacted]/?x=1');
+    expect(url('/api/orgs/o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs/o-1/lens/cla-groups/s-1/managers/[redacted]');
+    expect(url('/api/projects/p-1/permissions')).toBe('/api/projects/p-1/permissions');
+  });
+
   it('redacts every people-search name or email term before logging the request URL', () => {
     const originalUrl = '/api/search/users?type=committee_member&tags=email%3Aada%40example.com&ta%67s=email%3Aother%40example.com&name=Ada';
     const req = { method: 'GET', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0];

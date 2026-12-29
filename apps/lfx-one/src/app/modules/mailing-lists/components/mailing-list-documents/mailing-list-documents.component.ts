@@ -12,6 +12,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { DocumentUpdateDialogData, GroupsIOArtifact, GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
 import { compareDocumentsByRecency, getArtifactId } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -37,6 +38,9 @@ export class MailingListDocumentsComponent {
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** Mailing list document writes are refused while impersonating (#7869). */
+  protected readonly impersonating = inject(UserService).impersonating;
+
   // === Inputs ===
   public readonly mailingList = input<GroupsIOMailingList | null>(null);
 
@@ -58,6 +62,8 @@ export class MailingListDocumentsComponent {
   protected readonly documents: Signal<MyDocumentItem[]> = this.initDocuments();
   protected readonly searchQuery: Signal<string> = this.initSearchQuery();
   protected readonly filteredDocuments: Signal<MyDocumentItem[]> = this.initFilteredDocuments();
+  /** Shown only to a viewer who would otherwise have a Rename or Delete here. */
+  protected readonly showImpersonationNote = computed(() => this.impersonating() && this.documents().some((doc) => !!doc.manageableType));
 
   // === Protected Methods ===
   /** Removes a document from LFX after the user confirmed it in the table. The Groups.io message is untouched. */

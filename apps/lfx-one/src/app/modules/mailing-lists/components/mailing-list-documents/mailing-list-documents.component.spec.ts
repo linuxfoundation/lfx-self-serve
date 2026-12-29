@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -33,13 +35,16 @@ describe('MailingListDocumentsComponent', () => {
   const deleteArtifact = vi.fn();
   const add = vi.fn();
   const open = vi.fn();
+  const impersonating = signal(false);
 
   beforeEach(() => {
     vi.clearAllMocks();
+    impersonating.set(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: MailingListService, useValue: { getArtifacts, deleteArtifact } },
         { provide: MessageService, useValue: { add } },
+        { provide: UserService, useValue: { impersonating } },
         provideRouter([]),
         provideNoopAnimations(),
       ],
@@ -79,6 +84,29 @@ describe('MailingListDocumentsComponent', () => {
 
     const byId = Object.fromEntries(component.documents().map((doc) => [doc.id, doc.manageableType]));
     expect(byId).toEqual({ 'groupsio_artifact:w': 'file', 'groupsio_artifact:r': undefined, 'groupsio_artifact:n': undefined });
+  });
+
+  it.each([true, false])('disables Delete and says why only while viewing as someone else: %s (#7869)', async (viewingAs) => {
+    impersonating.set(viewingAs);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+    const { fixture, element } = await mount();
+
+    element.querySelector<HTMLElement>('[data-testid="mailing-list-documents-actions-groupsio_artifact:a1"] button')?.click();
+    await fixture.whenStable();
+
+    const deleteItem = Array.from(document.body.querySelectorAll('li[role="menuitem"]')).find((item) => item.textContent?.trim() === 'Delete');
+    expect(deleteItem).toBeTruthy();
+    expect(deleteItem?.getAttribute('aria-disabled') === 'true').toBe(viewingAs);
+    const note = element.querySelector('[data-testid="mailing-list-documents-impersonating"]');
+    expect(note?.textContent?.trim()).toBe(viewingAs ? 'Editing is not available while viewing as someone else' : undefined);
+  });
+
+  it('shows no impersonation note to a viewer who has nothing to edit (#7869)', async () => {
+    impersonating.set(true);
+    getArtifacts.mockReturnValue(of([row('a1', { mailingListWritable: false })]));
+    const { element } = await mount();
+
+    expect(element.querySelector('[data-testid="mailing-list-documents-impersonating"]')).toBeNull();
   });
 
   it('shows an alert rather than the empty message when the documents cannot be loaded', async () => {

@@ -270,7 +270,7 @@ These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_O
 - `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
 - `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them). On a formation that is not live, the lifecycle gate runs first and answers **409 `CHECKLIST_READ_ONLY`**.
 
-The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog and the Documents page disable them too. Committee documents are not project writes and are unchanged.
+The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog, the Documents page and the Documents section of a mailing list's own page disable them too. Committee documents are not project writes and are unchanged.
 
 ### Every project and formation write
 
@@ -368,6 +368,8 @@ impersonation_request: Request under impersonation
   target_sub: auth0|jdoe
   path: /api/user/meetings
 ```
+
+A request path can name a person by username or email, on the project permission and company CLA manager routes. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in this line, in the request URL on every request log line, and in the error handler's `path` and operation name. `blockDuringImpersonation` logs the route pattern, such as `/api/projects/:uid/permissions/:username`, never the path.
 
 Impersonation start/stop events are logged at INFO level:
 

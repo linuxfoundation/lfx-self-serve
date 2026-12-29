@@ -5,6 +5,7 @@ import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, BaseApiError, isBaseApiError, MicroserviceError, ServiceValidationError } from '../errors';
 import { logger } from '../services/logger.service';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 
 /**
  * Derives operation name from request path for logging context
@@ -61,7 +62,9 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   // Controllers register operations via logger.startOperation(req, 'get_meetings', ...),
   // which won't match the path-derived name (e.g., 'api_meetings').
   const lastOp = logger.getLastOperation(req);
-  const operation = lastOp?.operation || getOperationFromPath(req.path);
+  // Logged in place of `req.path`, which can name a person; the response body still carries the path as sent.
+  const loggedPath = redactPersonPath(req.path);
+  const operation = lastOp?.operation || getOperationFromPath(loggedPath);
   const startTime = lastOp?.startTime || Date.now();
   // Errors raised before pino-http have no request logger; use LoggerService's infrastructure mode for those.
   const logRequest = req.log ? req : undefined;
@@ -88,7 +91,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
       status_code: error.statusCode,
       ...error.getLogContext(),
       request_id: req.id,
-      path: req.path,
+      path: loggedPath,
       method: req.method,
       user_agent: req.get('User-Agent'),
     };
@@ -122,7 +125,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
     error,
     {
       error_type: 'unhandled',
-      path: req.path,
+      path: loggedPath,
       method: req.method,
       user_agent: req.get('User-Agent'),
     },

@@ -6,6 +6,7 @@ import { NextFunction, Request, Response } from 'express';
 import { AuthorizationError } from '../errors';
 import { logger } from '../services/logger.service';
 import { isImpersonating } from '../utils/auth-helper';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 
 // Guards three distinct classes of write during impersonation, all of which produce a result
 // wrongly attributed to (or wrongly stored against) an account other than the one that actually
@@ -35,9 +36,15 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     return;
   }
 
-  const action = req.path.split('/').filter(Boolean).at(-1) ?? req.method.toLowerCase();
+  // The route pattern, never the request path: a permission path ends in a username or email. A `router.use` guard has no route.
+  const path = req.route ? `${req.baseUrl}${req.route.path}` : redactPersonPath(`${req.baseUrl}${req.path}`);
+  const action =
+    path
+      .split('/')
+      .filter((segment) => segment && !segment.startsWith(':'))
+      .at(-1) ?? req.method.toLowerCase();
   logger.warning(req, 'impersonation_readonly', 'Blocked write during impersonation', {
-    path: req.path,
+    path,
     method: req.method,
     action,
     outcome: 'blocked',
@@ -49,7 +56,7 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     new AuthorizationError('This action is not available while impersonating a user', {
       operation: 'impersonation_readonly',
       service: 'authorization',
-      path: req.path,
+      path,
       code: 'IMPERSONATION_READ_ONLY',
     })
   );

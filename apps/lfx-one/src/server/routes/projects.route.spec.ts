@@ -77,6 +77,7 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 const router = (await import('./projects.route')).default;
+const { logger } = await import('../services/logger.service');
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 
 let server: Server;
@@ -203,5 +204,22 @@ describe('project writes while impersonating (#7869)', () => {
   it.each(WRITES)('%s %s reaches the controller otherwise', async (method, path, handler) => {
     expect((await send(method, path)).status).toBe(200);
     expect(writes[handler]).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['PUT', 'synthetic-user'],
+    ['PUT', 'synthetic.person%40example.com'],
+    ['DELETE', 'synthetic-user'],
+    ['DELETE', 'synthetic.person%40example.com'],
+  ])('%s /permissions/%s logs the route pattern and no username or email', async (method, person) => {
+    isImpersonating.mockReturnValueOnce(true);
+
+    expect((await send(method, `/permissions/${person}`)).status).toBe(403);
+
+    // Everything each logger call was given, apart from the request itself; `req.url` is `reqSerializer`'s to redact.
+    const logged = JSON.stringify(Object.values(logger).flatMap((log) => vi.mocked(log).mock.calls.map((call: unknown[]) => call.slice(1))));
+    expect(logged).toContain('/api/projects/:uid/permissions/:username');
+    expect(logged).toContain('/api/projects/synthetic-uid/permissions/[redacted]');
+    expect(logged).not.toMatch(/synthetic-user|synthetic\.person|example\.com/);
   });
 });
