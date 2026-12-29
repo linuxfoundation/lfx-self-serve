@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-12-21
+last_updated: 2026-12-29
 intercom_collection: Account
 ---
 
@@ -65,9 +65,9 @@ The **Maintainer** and **Contributor** labels on your projects describe your inv
 
 ## Why don't my GitHub contributions show up?
 
-LFX shows contributions to open source projects that LFX tracks, such as the projects you can find in LFX Insights. Commits, pull requests and issues in a personal repository, or in any project LFX doesn't track, are not counted, even when your GitHub account is linked and verified.
+**Project Involvement** lists only Linux Foundation projects that LFX tracks. Other open source projects aren't listed, even if you can see your contributions to them in LFX Insights. Commits, pull requests and issues in a personal repository aren't shown either, even when your GitHub account is linked and verified.
 
-For contributions to a tracked project to appear, the GitHub account or email address you contributed with must be a **verified** identity on [**Identities**](https://app.lfx.dev/account/identities). Your contributions are listed under **Project Involvement** on [**Work history & Affiliations**](https://app.lfx.dev/account/work-history).
+For contributions to a Linux Foundation project to appear, the GitHub account or email address you contributed with must be a **verified** identity on [**Identities**](https://app.lfx.dev/account/identities). Your contributions are listed under **Project Involvement** on [**Work history & Affiliations**](https://app.lfx.dev/account/work-history).
 
 Your public profile settings don't affect this. They only control what other people see at `app.lfx.dev/u/<username>`. See [Do I need a public profile to see my own contributions?](../../profile/faq/#do-i-need-a-public-profile-to-see-my-own-contributions).
 
