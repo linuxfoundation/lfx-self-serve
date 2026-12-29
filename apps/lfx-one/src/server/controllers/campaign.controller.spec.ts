@@ -2178,7 +2178,8 @@ describe('CampaignController.createCampaign cutover', () => {
       linkedInConfig: { budgetUsd: 100, bidding },
       metaConfig: { budgetUsd: 250, lifetimeBudget: false, objective: 'traffic', geoTargets: ['US'], variants: [{ primaryText: 'p', headline: 'h' }], bidding },
       microsoftConfig: microsoftConfig({ bidding }),
-      redditConfig: { budgetUsd: 50, objective: 'traffic', bidding },
+      // Per-ad-group budgets, which a manual Reddit bid needs (#7861).
+      redditConfig: { budgetUsd: 50, objective: 'traffic', adGroupBudgets: { adGroup: 50 }, bidding },
     });
 
     const flagsWith = (bidding: boolean, cutover: boolean): void => {

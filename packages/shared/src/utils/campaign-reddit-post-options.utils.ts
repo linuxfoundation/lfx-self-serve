@@ -7,6 +7,7 @@ import {
   REDDIT_ATTRIBUTION_WINDOWS,
   REDDIT_DISPLAY_URL_MAX_LENGTH,
   REDDIT_OBJECTIVE_LABELS,
+  REDDIT_REFUSED_TRAFFIC_GOAL,
   REDDIT_TRAFFIC_GOALS,
 } from '../constants/campaign.constants';
 import type {
@@ -18,7 +19,6 @@ import type {
   RedditPostOptionsDraft,
   RedditPostOptionsField,
   RedditPostOptionsOffered,
-  RedditTrafficGoal,
 } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
@@ -26,10 +26,11 @@ import { goTrimSpace } from './campaign-linkedin.utils';
 /**
  * The Reddit post options on create (#7477): comments on the authored post (`redditConfig.allowComments`), the display URL
  * shown in place of the destination (`displayUrl`) and the conversions attribution window (`attributionWindow`); and the
- * traffic objective's optimization goal (`trafficGoal`, #7560). Held to campaign-service's `checkRedditAllowComments`,
- * `checkRedditDisplayURL`, `checkRedditAttributionWindow` and `checkRedditTrafficGoal`
- * (`internal/dispatch/reddit_allow_comments.go`, `reddit_display_url.go`, `reddit_attribution_window.go`,
- * `reddit_traffic_goal.go`, #853, #859, #855, #942), so a create campaign-service would refuse is refused here first.
+ * traffic objective's optimization goal (`trafficGoal`, #7560), which only the create route reads. Held to
+ * campaign-service's `checkRedditAllowComments`, `checkRedditDisplayURL`, `checkRedditAttributionWindow` and
+ * `checkRedditTrafficGoal` (`internal/dispatch/reddit_allow_comments.go`, `reddit_display_url.go`,
+ * `reddit_attribution_window.go`, `reddit_traffic_goal.go`, #853, #859, #855, #942), so a create campaign-service would
+ * refuse is refused here first.
  * Messages never echo a caller value.
  */
 
@@ -52,10 +53,6 @@ function hasPostUrl(config: Record<string, unknown>): boolean {
 
 function isAttributionWindow(value: string): value is RedditAttributionWindow {
   return (REDDIT_ATTRIBUTION_WINDOWS as readonly string[]).includes(value);
-}
-
-function isTrafficGoal(value: string): value is RedditTrafficGoal {
-  return (REDDIT_TRAFFIC_GOALS as readonly string[]).includes(value);
 }
 
 /** The objective a create resolves to, as campaign-service reads it: blank is the default; `null` when it is not one it knows. */
@@ -181,8 +178,13 @@ function trafficGoalRefusalOf(config: Record<string, unknown>, enabled: boolean)
   const value = config['trafficGoal'];
   if (typeof value !== 'string') return { field, message: `The traffic goal must be text, one of ${GOAL_LIST}.` };
   if (goTrimSpace(value) === '') return { field, message: 'An empty traffic goal is refused. Omit it for the default, CLICKS.' };
+  const goal = goTrimSpace(value).toUpperCase();
+  // Before the flag, as campaign-service checks it: turning the flag on would not help (cs#1175).
+  if (goal === REDDIT_REFUSED_TRAFFIC_GOAL) {
+    return { field, message: 'Reddit refuses the landing-page visits goal on every traffic campaign. Omit it for the default, CLICKS.' };
+  }
   if (!enabled) return { field, message: 'Reddit traffic goals are not enabled on this deployment. Reload the page and create again.' };
-  if (!isTrafficGoal(goTrimSpace(value).toUpperCase())) return { field, message: `The traffic goal must be one of ${GOAL_LIST}.` };
+  if (!(REDDIT_TRAFFIC_GOALS as readonly string[]).includes(goal)) return { field, message: `The traffic goal must be one of ${GOAL_LIST}.` };
   // A case variant of "objective" is the objective campaign-service checks the goal against.
   if (hasCaseVariant(config, 'objective')) return { field, message: 'Send the objective as "objective", spelled exactly, with a traffic goal.' };
   if (resolvedObjective(config) !== 'traffic') {
@@ -239,7 +241,7 @@ export function redditTrafficGoalRefusal(raw: unknown, enabled: boolean): Reddit
 
 /**
  * Which post options the Implement tab offers: each on its explicit yes; comments and the display URL only for an authored
- * post, the window only for conversions, the traffic goal only for traffic.
+ * post, the window only for conversions.
  */
 export function redditPostOptionsOffered(can: RedditPostOptionsCapabilities, context: RedditPostOptionsContext): RedditPostOptionsOffered {
   const authored = goTrimSpace(context.postUrl) === '';
@@ -247,7 +249,6 @@ export function redditPostOptionsOffered(can: RedditPostOptionsCapabilities, con
     allowComments: can.allowComments === true && authored,
     displayUrl: can.displayUrl === true && authored,
     attributionWindow: can.attributionWindow === true && context.objective === 'conversions',
-    trafficGoal: can.trafficGoal === true && context.objective === 'traffic',
   };
 }
 
@@ -265,8 +266,6 @@ export function redditPostOptionsField(
     ...(offered.attributionWindow && draft.attributionWindow !== DEFAULT_REDDIT_POST_OPTIONS.attributionWindow
       ? { attributionWindow: draft.attributionWindow }
       : {}),
-    // Only a picked goal other than the default (CLICKS, which an absent key keeps), and only where it is offered (#7560).
-    ...(offered.trafficGoal && draft.trafficGoal !== DEFAULT_REDDIT_POST_OPTIONS.trafficGoal ? { trafficGoal: draft.trafficGoal } : {}),
   };
 }
 
@@ -292,21 +291,21 @@ export function redditPostOptionsHeld(draft: RedditPostOptionsDraft): boolean {
   return (
     draft.allowComments !== DEFAULT_REDDIT_POST_OPTIONS.allowComments ||
     draft.displayUrl !== DEFAULT_REDDIT_POST_OPTIONS.displayUrl ||
-    draft.attributionWindow !== DEFAULT_REDDIT_POST_OPTIONS.attributionWindow ||
-    draft.trafficGoal !== DEFAULT_REDDIT_POST_OPTIONS.trafficGoal
+    draft.attributionWindow !== DEFAULT_REDDIT_POST_OPTIONS.attributionWindow
   );
 }
 
-/** A stored draft value as the controls hold it, each unreadable field at its default; `undefined` when it is not an object. */
+/**
+ * A stored draft value as the controls hold it, each unreadable field at its default; `undefined` when it is not an object.
+ * A traffic goal an older draft saved is dropped, so the campaign optimizes for clicks, the default (#7861).
+ */
 export function redditPostOptionsFromDraft(value: unknown): RedditPostOptionsDraft | undefined {
   const stored = plainRecord(value);
   if (!stored) return undefined;
   const window = stored['attributionWindow'];
-  const goal = stored['trafficGoal'];
   return {
     allowComments: stored['allowComments'] === true,
     displayUrl: typeof stored['displayUrl'] === 'string' ? stored['displayUrl'] : DEFAULT_REDDIT_POST_OPTIONS.displayUrl,
     attributionWindow: typeof window === 'string' && isAttributionWindow(window) ? window : DEFAULT_REDDIT_POST_OPTIONS.attributionWindow,
-    trafficGoal: typeof goal === 'string' && isTrafficGoal(goal) ? goal : DEFAULT_REDDIT_POST_OPTIONS.trafficGoal,
   };
 }

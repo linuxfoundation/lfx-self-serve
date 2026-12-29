@@ -107,7 +107,6 @@ import type {
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
   RedditAttributionWindow,
-  RedditTrafficGoal,
   RedditEventTrackerType,
   RedditAdGroupBudgetsDraft,
   RedditPostOptionsDraft,
@@ -122,6 +121,7 @@ import type {
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
   RedditBidStrategy,
+  RedditBidStrategyOption,
   RedditManualBidType,
   RedditObjective,
   RedditObjectiveParams,
@@ -2407,9 +2407,9 @@ export const CAMPAIGN_BIDDING_RULES: Readonly<Record<CampaignBiddingPlatform, Ca
     dailyBudgetMultiple: null,
     bidAtMostDailyBudget: false,
     automaticDescription: 'Reddit sets every bid.',
-    manualDescription: 'Bids a manual cost per click on the campaign and ad group.',
+    manualDescription: 'Bids a manual cost per click on each ad group.',
     currencyHint: "In the ad account's currency. Not converted from USD.",
-    limitText: 'Needs the Traffic objective — the other objectives bid per thousand impressions.',
+    limitText: 'Needs the Traffic objective and per-ad-group budgets.',
   },
   'twitter-ads': {
     label: 'X',
@@ -5360,13 +5360,20 @@ export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversion
  */
 export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
 
-/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
-export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+/**
+ * The objectives each Reddit bid strategy may go with (`campaignBidStrategyObjectives` in campaign-service's
+ * `reddit/bid_strategy.go`). Reddit refuses a target cost on Traffic (lfx-v2-campaign-service#1192) and a cost cap on
+ * Conversions (#1196); campaign-service refuses both on Video Views and Lead Generation.
+ */
+export const REDDIT_BID_STRATEGY_OBJECTIVES: Readonly<Record<RedditBidStrategy, readonly RedditObjective[]>> = {
+  targetCost: ['awareness', 'conversions'],
+  costCap: ['awareness', 'traffic'],
+};
 
 /**
- * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943): `CPC` on the
- * Traffic objective, and, with per-ad-group budgets and `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on Awareness and `CPV15`
- * on Video Views with the 15-second goal.
+ * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943), each only with
+ * per-ad-group budgets (#881): `CPC` on the Traffic objective, and, with `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on
+ * Awareness and `CPV15` on Video Views with the 15-second goal.
  */
 export const REDDIT_MANUAL_BID_TYPES = ['CPC', 'CPM', 'CPV15'] as const;
 
@@ -5396,10 +5403,10 @@ export const REDDIT_MANUAL_BID_KINDS: Readonly<Record<Exclude<RedditManualBidTyp
 
 /** The Reddit Bidding control's limits line while manual CPM and CPV bids are offered and the choices make a max CPC (#7562). */
 export const REDDIT_MANUAL_BID_LIMIT_TEXT =
-  'Needs the Traffic objective, or, with per-ad-group budgets, Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
+  'Needs per-ad-group budgets, with the Traffic objective (per click), Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
 
 /** The Reddit bid strategy choices, with what each does, in picker order. */
-export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
+export const REDDIT_BID_STRATEGY_OPTIONS: readonly RedditBidStrategyOption[] = [
   { value: 'targetCost', label: 'Target cost', description: 'Reddit aims for this average cost per result.' },
   { value: 'costCap', label: 'Cost cap', description: 'Reddit gets as many results as it can without paying more than this per result.' },
 ];
@@ -6279,27 +6286,22 @@ export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttribution
   SEVEN_DAY_CLICKS: '7 days after a click only',
 };
 /**
- * The optimization goals a Reddit traffic create may choose (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
- * campaign-service's `reddit.TrafficGoals` lists them: the first is the traffic objective's default.
+ * The optimization goals a Reddit traffic create may carry (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
+ * campaign-service's `reddit.TrafficGoals` lists them: only the default, so the Implement tab offers no choice.
  */
-export const REDDIT_TRAFFIC_GOALS = ['CLICKS', 'LANDING_PAGE_VISIT'] as const;
-/** What the Implement tab calls each Reddit traffic goal (#7560). */
-export const REDDIT_TRAFFIC_GOAL_LABELS: Readonly<Record<RedditTrafficGoal, string>> = {
-  CLICKS: 'Clicks',
-  LANDING_PAGE_VISIT: 'Landing-page visits',
-};
+export const REDDIT_TRAFFIC_GOALS = ['CLICKS'] as const;
+/** In Reddit's enum, but Reddit refuses it on every traffic campaign (lfx-v2-campaign-service#1175), so it has its own refusal. */
+export const REDDIT_REFUSED_TRAFFIC_GOAL = 'LANDING_PAGE_VISIT';
 /** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
 export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
 /**
- * The Reddit post options a fresh form starts from (#7477, #7560): comments off, no display URL, Reddit's default
- * attribution window and the traffic objective's default goal, which is what campaign-service sends when a create carries
- * none of them.
+ * The Reddit post options a fresh form starts from (#7477): comments off, no display URL and Reddit's default
+ * attribution window, which is what campaign-service sends when a create carries none of them.
  */
 export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
   allowComments: false,
   displayUrl: '',
   attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
-  trafficGoal: 'CLICKS',
 };
 /** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
 export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;

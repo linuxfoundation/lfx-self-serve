@@ -514,11 +514,19 @@ describe('ImplementationTabComponent bidding control', () => {
       expect(request['metaConfig']['bidding']).toEqual({ strategy: 'automatic' });
     });
 
+    /** Per-ad-group budgets, which every Reddit manual bid needs (#7861). */
+    const budgetRedditAdGroups = (): void => {
+      fixture.componentRef.setInput('redditAdGroupBudgetsEnabled', true);
+      component()['redditAdGroupBudgets'].set({ enabled: true, communitiesUsd: component()['redditBudgetUsd']() / 2 });
+      fixture.detectChanges();
+    };
+
     it('never puts null or an empty string on the wire', async () => {
       await pickStrategy('microsoft-ads', 'manual');
       await typeBid('microsoft-ads', '1.25');
       await pickStrategy('reddit-ads', 'manual');
       component()['redditObjective'].set('traffic');
+      budgetRedditAdGroups();
       await typeBid('reddit-ads', '0.75');
       // Picked and then put back: the typed amount must not travel with automatic.
       await pickStrategy('meta-ads', 'manual');
@@ -597,7 +605,7 @@ describe('ImplementationTabComponent bidding control', () => {
       expect(component()['canSubmit']()).toBe(true);
     });
 
-    it('refuses manual Reddit under the default conversions objective, and accepts it under traffic', async () => {
+    it('refuses manual Reddit under the default conversions objective, and accepts it under traffic with per-ad-group budgets', async () => {
       await pickStrategy('reddit-ads', 'manual');
       await typeBid('reddit-ads', '0.5');
 
@@ -606,7 +614,10 @@ describe('ImplementationTabComponent bidding control', () => {
 
       component()['redditObjective'].set('traffic');
       fixture.detectChanges();
+      expect(component()['canSubmit']()).toBe(false);
+      expect(query('implementation-bidding-reddit-ads-error')?.textContent).toContain('needs per-ad-group budgets');
 
+      budgetRedditAdGroups();
       expect(component()['canSubmit']()).toBe(true);
     });
 

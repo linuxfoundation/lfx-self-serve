@@ -6,10 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { REDDIT_MANUAL_BID_KINDS, REDDIT_MANUAL_BID_LIMIT_TEXT } from '../constants/campaign.constants';
 import type {
   CampaignBiddingControlView,
+  RedditBidStrategy,
   RedditBidStrategyInput,
   RedditCreateConfigCapabilities,
   RedditManualBidInput,
   RedditManualBidType,
+  RedditObjective,
 } from '../interfaces/campaign.interface';
 
 import { campaignBiddingError, campaignBiddingPayload } from './campaign-bidding.utils';
@@ -20,7 +22,9 @@ import {
   redditManualBidType,
   redditBiddingWithStrategy,
   redditBidStrategyAmountError,
+  redditBidStrategyForObjective,
   redditBidStrategyFromDraft,
+  redditBidStrategyOptions,
   redditBidStrategyRefusal,
   redditBidStrategyShown,
 } from './campaign-reddit-bid-strategy.utils';
@@ -30,19 +34,49 @@ const HELD: RedditBidStrategyInput = {
   draft: { strategy: 'targetCost', amount: 2.5 },
   enabled: true,
   baseStrategy: 'automatic',
-  objective: 'traffic',
+  objective: 'conversions',
 };
 const NONE: RedditBidStrategyInput = { ...HELD, draft: { strategy: null, amount: null } };
 
 describe('redditBidStrategyShown', () => {
   it.each<[string, RedditBidStrategyInput, boolean]>([
-    ['offered: capability, Automatic, Traffic', NONE, true],
+    ['offered: capability, Automatic, Conversions', NONE, true],
+    ['offered on Traffic, for the cost cap', { ...NONE, objective: 'traffic' }, true],
     ['not before the capability answers', { ...NONE, enabled: null }, false],
     ['not with a manual bid', { ...NONE, baseStrategy: 'manual' }, false],
     ['not with Video Views', { ...NONE, objective: 'video_views' }, false],
     ['a held one stays shown, so it can be cleared', { ...HELD, enabled: false, objective: 'video_views' }, true],
   ])('%s', (_name, input, shown) => {
     expect(redditBidStrategyShown(input)).toBe(shown);
+  });
+});
+
+// Reddit refused a target cost on Traffic (cs#1192) and a cost cap on Conversions (cs#1196).
+describe('which strategies fit an objective (#7861)', () => {
+  it.each<[RedditObjective, RedditBidStrategy | null, RedditBidStrategy[]]>([
+    ['awareness', null, ['targetCost', 'costCap']],
+    ['traffic', null, ['costCap']],
+    ['conversions', null, ['targetCost']],
+    ['video_views', null, []],
+    ['lead_generation', null, []],
+    // A restored draft's strategy stays listed, so it can be seen and cleared.
+    ['traffic', 'targetCost', ['targetCost', 'costCap']],
+  ])('%s, holding %j, offers %j (redditBidStrategyOptions)', (objective, held, offered) => {
+    expect(redditBidStrategyOptions(objective, held).map(({ value }) => value)).toEqual(offered);
+  });
+
+  it.each<[RedditBidStrategy, RedditObjective, boolean]>([
+    ['targetCost', 'awareness', true],
+    ['targetCost', 'conversions', true],
+    ['targetCost', 'traffic', false],
+    ['costCap', 'awareness', true],
+    ['costCap', 'traffic', true],
+    ['costCap', 'conversions', false],
+    ['costCap', 'video_views', false],
+  ])('%s on %s: kept %j (redditBidStrategyForObjective, redditBidStrategyRefusal)', (strategy, objective, kept) => {
+    const draft = { strategy, amount: 2.5 };
+    expect(redditBidStrategyForObjective(draft, objective)).toEqual(kept ? draft : { strategy: null, amount: null });
+    expect(redditBidStrategyRefusal({ ...HELD, draft, objective }) === null).toBe(kept);
   });
 });
 
@@ -68,9 +102,14 @@ describe('redditBidStrategyRefusal', () => {
     ['not confirmed', { ...HELD, enabled: null }, 'Target cost and cost cap are not available on this deployment yet. Choose No target.'],
     ['beside a manual bid', { ...HELD, baseStrategy: 'manual' }, 'Target cost and cost cap need Automatic bidding. Choose Automatic, or No target.'],
     [
-      'with Video Views',
-      { ...HELD, objective: 'video_views' },
-      'Target cost and cost cap work with the Awareness, Traffic or Conversions objective. Choose one of those, or No target.',
+      'a target cost on Traffic',
+      { ...HELD, objective: 'traffic' },
+      'Reddit takes a target cost only with the Awareness or Conversions objective. Choose one of those, or No target.',
+    ],
+    [
+      'a cost cap on Conversions',
+      { ...HELD, draft: { strategy: 'costCap', amount: 2.5 } },
+      'Reddit takes a cost cap only with the Awareness or Traffic objective. Choose one of those, or No target.',
     ],
     ['with no amount', { ...HELD, draft: { strategy: 'targetCost', amount: null } }, 'Enter a target cost per result, or choose No target.'],
   ])('%s', (_name, input, refusal) => {
@@ -148,11 +187,11 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     expect(redditCreateConfigRefusal(['reddit-ads'], config, can(enabled))?.field ?? null).toBe(field);
   });
 
-  it('leaves automatic and a manual max CPC on Traffic alone with the flag off', () => {
+  it('leaves automatic alone with the flag off, and refuses a manual max CPC on Traffic without per-ad-group budgets', () => {
     expect(redditCreateConfigRefusal(['reddit-ads'], { budgetUsd: 50, bidding: { strategy: 'automatic' } }, can(false))).toBeNull();
     expect(
-      redditCreateConfigRefusal(['reddit-ads'], { budgetUsd: 50, objective: 'traffic', bidding: { strategy: 'manual', bidAmount: 1 } }, can(false))
-    ).toBeNull();
+      redditCreateConfigRefusal(['reddit-ads'], { budgetUsd: 50, objective: 'traffic', bidding: { strategy: 'manual', bidAmount: 1 } }, can(false))?.field
+    ).toBe('redditConfig.bidding');
   });
 
   it('checks a manual bid in the bid plan, before the fields campaign-service checks after it', () => {
@@ -162,15 +201,17 @@ describe('the create route (redditCreateConfigRefusal)', () => {
 });
 
 describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
-  const CPC_ONLY = 'manual bidding sets a cost-per-click bid, which needs objective "traffic"; use automatic bidding for this objective';
+  const CPC_ONLY = 'manual bidding sets a cost-per-click bid, which needs objective "traffic" and adGroupBudgets; use automatic bidding for this objective';
   const UNSUPPORTED =
-    'manual bidding needs objective "traffic" (cost per click), or, with adGroupBudgets, objective "awareness" (cost per thousand impressions) or "video_views" with videoGoal VIDEO_VIEW_15S (cost per 15-second view); use automatic bidding for this objective';
+    'manual bidding needs adGroupBudgets, with objective "traffic" (cost per click), "awareness" (cost per thousand impressions) or "video_views" with videoGoal VIDEO_VIEW_15S (cost per 15-second view); use automatic bidding for this objective';
+  const NEEDS_BUDGETS =
+    'a manual bid needs adGroupBudgets: Reddit takes it only on the ad groups, with campaign budget optimization off; set adGroupBudgets or use automatic bidding';
   const RANGE = 'a manual cost-per-thousand-impressions bid must be between 3.50 and 100 in the account currency (Reddit documents $3.50 to $100)';
   const budgets = { adGroupBudgets: { adGroup: 50 } };
   const manual = (bidAmount: unknown): Record<string, unknown> => ({ bidding: { strategy: 'manual', bidAmount } });
 
   it.each<[string, string, string, boolean, RedditManualBidType | null]>([
-    ['traffic bids CPC without budgets', 'traffic', '', false, 'CPC'],
+    ['traffic needs budgets', 'traffic', '', false, null],
     ['traffic bids CPC with budgets', 'traffic', '', true, 'CPC'],
     ['no objective is conversions', '', '', true, null],
     ['awareness needs budgets', 'awareness', '', false, null],
@@ -185,7 +226,10 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
   });
 
   it.each<[string, Record<string, unknown>, boolean, string | null]>([
-    ['a manual bid on Traffic is never this check', { objective: 'traffic', ...manual(0.5) }, false, null],
+    ['traffic with adGroupBudgets, the flag off', { objective: 'traffic', ...budgets, ...manual(0.5) }, false, null],
+    ['traffic with adGroupBudgets, the flag on', { objective: 'traffic', ...budgets, ...manual(0.5) }, true, null],
+    ['traffic without adGroupBudgets, the flag off', { objective: 'traffic', ...manual(0.5) }, false, NEEDS_BUDGETS],
+    ['traffic without adGroupBudgets, the flag on', { objective: 'traffic', ...manual(0.5) }, true, NEEDS_BUDGETS],
     ['the flag off refuses awareness with the CPC-only sentence', { objective: 'awareness', ...budgets, ...manual(5) }, false, CPC_ONLY],
     ['the flag off refuses no objective', manual(5), false, CPC_ONLY],
     ['awareness without adGroupBudgets', { objective: 'awareness', ...manual(5) }, true, UNSUPPORTED],
@@ -205,8 +249,8 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
       false,
       null,
     ],
-    ['spellings resolve in Go key order: traffic then Awareness', { objective: 'traffic', Objective: 'awareness', ...manual(5) }, false, null],
-    ['spellings resolve in Go key order: Awareness then traffic', { Objective: 'awareness', objective: 'traffic', ...manual(5) }, false, null],
+    ['spellings resolve in Go key order: traffic then Awareness', { objective: 'traffic', Objective: 'awareness', ...budgets, ...manual(5) }, false, null],
+    ['spellings resolve in Go key order: Awareness then traffic', { Objective: 'awareness', objective: 'traffic', ...budgets, ...manual(5) }, false, null],
     [
       'the video goal resolves in Go key order too',
       { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S', VideoGoal: 'VIDEO_VIEW_15S', ...budgets, ...manual(0.02) },
@@ -241,7 +285,9 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
   it.each<[string, Partial<RedditManualBidInput>, 'cpm' | 'cpv' | 'objective' | 'budgets' | 'goal' | 'goalAndBudgets' | 'cpc']>([
     ['not offered: the max CPC rule stands', { enabled: false }, 'cpc'],
     ['unanswered: the max CPC rule stands', { enabled: null }, 'cpc'],
-    ['traffic: the max CPC rule stands', { objective: 'traffic', adGroupBudgets: false }, 'cpc'],
+    ['traffic with budgets: the max CPC rule stands', { objective: 'traffic' }, 'cpc'],
+    ['traffic without budgets', { objective: 'traffic', adGroupBudgets: false }, 'budgets'],
+    ['traffic without budgets, CPM and CPV not offered', { objective: 'traffic', adGroupBudgets: false, enabled: false }, 'budgets'],
     ['awareness with budgets: CPM', {}, 'cpm'],
     ['15-second views with budgets: CPV', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_15S' }, 'cpv'],
     ['awareness without budgets', { adGroupBudgets: false }, 'budgets'],
@@ -259,7 +305,7 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
       budgets: { manualBid: undefined, manualRefusal: expect.stringContaining('needs per-ad-group budgets') },
       goal: { manualBid: undefined, manualRefusal: 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.' },
       goalAndBudgets: { manualBid: undefined, manualRefusal: expect.stringContaining('15-second view goal and per-ad-group budgets') },
-      objective: { manualBid: undefined, manualRefusal: expect.stringContaining('needs the Traffic objective') },
+      objective: { manualBid: undefined, manualRefusal: expect.stringContaining('needs the Traffic or Awareness objective') },
     }[expected];
     expect({ manualBid: context.manualBid, manualRefusal: context.manualRefusal }).toEqual(outcome);
   });

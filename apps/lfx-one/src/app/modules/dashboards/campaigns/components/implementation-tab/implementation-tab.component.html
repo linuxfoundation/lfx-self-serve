@@ -7311,7 +7311,11 @@
           <!-- Target cost or cost cap (D11): offered with Automatic bidding while the deployment sends one, and kept shown while one is held. -->
           @if (redditBidStrategyShown()) {
             <div class="mb-4">
-              <lfx-reddit-bid-strategy [draft]="redditBidStrategy()" (draftChange)="onRedditBidStrategyChange($event)" [refusal]="redditBidStrategyRefusal()" />
+              <lfx-reddit-bid-strategy
+                [options]="redditBidStrategyOptions()"
+                [draft]="redditBidStrategy()"
+                (draftChange)="onRedditBidStrategyChange($event)"
+                [refusal]="redditBidStrategyRefusal()" />
             </div>
           }
 

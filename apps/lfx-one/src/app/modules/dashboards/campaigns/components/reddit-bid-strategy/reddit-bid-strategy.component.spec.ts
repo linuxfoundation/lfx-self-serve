@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { REDDIT_BID_STRATEGY_OPTIONS } from '@lfx-one/shared/constants';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { RedditBidStrategyComponent } from './reddit-bid-strategy.component';
@@ -20,6 +21,7 @@ describe('RedditBidStrategyComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [RedditBidStrategyComponent] }).compileComponents();
     fixture = TestBed.createComponent(RedditBidStrategyComponent);
+    fixture.componentRef.setInput('options', REDDIT_BID_STRATEGY_OPTIONS);
     fixture.componentRef.setInput('draft', { strategy: null, amount: null });
     fixture.detectChanges();
   });

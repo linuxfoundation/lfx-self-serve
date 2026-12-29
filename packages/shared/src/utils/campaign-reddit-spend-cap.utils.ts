@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { REDDIT_MAX_BUDGET_USD, REDDIT_MICROS_PER_UNIT, REDDIT_SPEND_CAP_FIELD } from '../constants/campaign.constants';
-import type { RedditConfigRefusal } from '../interfaces/campaign.interface';
+import type { RedditConfigRefusal, RedditSpendCapBudget } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
+import { normalizeRedditBudgetType } from './campaign-reddit-delivery.utils';
 
 /**
  * The Reddit campaign spend cap at create (cs#902): `redditConfig.spendCap`, in the ad account's currency. Held to
  * campaign-service's `checkRedditSpendCap` and `SpendCapMicros`: a number above zero, at most 1e9, and a whole number of
- * micro-units (refused, never rounded). It goes with or without per-ad-group budgets.
+ * micro-units (refused, never rounded). Without per-ad-group budgets it needs a daily budget (`CheckSpendCapBudget`,
+ * cs#1176): Reddit takes no cap on a campaign with one lifetime budget.
  */
 
 const KEY = 'spendCap';
@@ -26,7 +28,8 @@ export function redditSpendCapAmountRefusal(amount: number): string | null {
 /**
  * Why the create route refuses `raw`'s spend cap, or `null`: a case variant of the key, whatever the flag; a value that is
  * not a number (`null` included); the field while this deployment cannot send it (`enabled`), refused, never dropped;
- * then the amount ({@link redditSpendCapAmountRefusal}). Absent, nothing is checked.
+ * then the amount ({@link redditSpendCapAmountRefusal}); then the budget it goes with. `budgetType` and `adGroupBudgets`
+ * are read by their exact keys, because the create route runs their own checks first. Absent, nothing is checked.
  */
 export function redditSpendCapRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -40,7 +43,11 @@ export function redditSpendCapRefusal(raw: unknown, enabled: boolean): RedditCon
   if (typeof value !== 'number') return { field, message: "Send the spend cap as a number in the ad account's currency, or omit it for no cap." };
   if (!enabled) return { field, message: 'A Reddit spend cap is not enabled on this deployment. Remove it and create again.' };
   const refusal = redditSpendCapAmountRefusal(value);
-  return refusal === null ? null : { field, message: refusal };
+  if (refusal !== null) return { field, message: refusal };
+  const budgetType = config['budgetType'];
+  const daily = typeof budgetType === 'string' && normalizeRedditBudgetType(budgetType) === 'daily';
+  if (daily || (config['adGroupBudgets'] ?? null) !== null) return null;
+  return { field, message: 'A Reddit spend cap needs budgetType "daily" or adGroupBudgets: Reddit takes none on a campaign with one lifetime budget.' };
 }
 
 // === The Implement tab's spend cap (cs#902) ===
@@ -50,13 +57,19 @@ export function redditSpendCapField(capUsd: number | null, enabled: boolean | nu
   return enabled === true && capUsd !== null ? { spendCap: capUsd } : {};
 }
 
-/** Why Create is held for the spend cap, or `null`: one held while this deployment cannot send it, else the amount's refusal. */
-export function redditSpendCapDraftRefusal(capUsd: number | null, enabled: boolean | null): string | null {
+/**
+ * Why Create is held for the spend cap, or `null`: one held while this deployment cannot send it, the amount's refusal, or
+ * one lifetime budget for the whole campaign, which takes no cap.
+ */
+export function redditSpendCapDraftRefusal(capUsd: number | null, enabled: boolean | null, budget: RedditSpendCapBudget): string | null {
   if (capUsd === null) return null;
   if (enabled !== true) return 'This draft holds a Reddit spend cap, which this deployment cannot send now. Remove it to create without a cap.';
   // A box that did not read as a number; after a tab round-trip its text is gone, so the box offers Clear.
   if (Number.isNaN(capUsd)) return 'The spend cap is not a number. Type an amount, or clear it for no cap.';
-  return redditSpendCapAmountRefusal(capUsd);
+  const refusal = redditSpendCapAmountRefusal(capUsd);
+  if (refusal !== null) return refusal;
+  if (budget.adGroupBudgets || budget.budgetType === 'daily') return null;
+  return 'Reddit takes a spend cap only with a daily budget or per-ad-group budgets. Choose one of those, or clear the cap.';
 }
 
 /** An amount box's text (the spend cap, an ad group's share) as the draft holds it: blank is none; anything else is read as a number (`NaN` if unreadable, which is refused). */
