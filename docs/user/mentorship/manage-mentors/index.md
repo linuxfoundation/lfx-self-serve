@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentors, invite, approve, decline, requests]
 last_generated: 2026-10-26
-last_updated: 2026-12-16
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -21,7 +21,7 @@ The switch does not affect invitations: you can always invite mentors. Requests 
 
 ## Before you begin
 
-- You must be a Program Admin on the program.
+- You must be a Program Admin on the program, or have **Manage** access on its project or foundation.
 - The program must be approved. You can invite mentors only while it is **Accepting**, **In Progress**, **Upcoming** or **Completed**.
 
 ## Steps

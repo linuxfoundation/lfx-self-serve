@@ -12,20 +12,8 @@ export const WG_ENGAGEMENT_METRICS_FLAG = 'wg-engagement-metrics';
 export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
 export const ORG_LENS_AUDIT_LOG_FLAG = 'org-lens-audit-log';
 /**
- * Dark-launch gate for the Projects and Foundation lens **Mentorship Programs** sidebar entries (lfx-mentorship#398).
- * Default false. **Sidebar only**: the `/project/mentorship` and `/foundation/mentorship` routes stay reachable by URL, the
- * BFF stays open, and the gateway's `mentorship_program_creator` check on the project (its writers, or its mentorship
- * program admins) is the authorization boundary.
- *
- * **Reused key.** `mentorship-enabled` once gated the whole Mentorship module; #4882 removed that gate when Mentorship went
- * on for everyone in prod, and planned to delete the LaunchDarkly flag afterwards. This gate takes the key over, so before
- * this ships the flag must be retargeted to what these entries should show (off, or the rollout audience), and it must not
- * be deleted while this constant exists: a missing flag reads as `false` and hides both entries.
- */
-export const MENTORSHIP_ENABLED_FLAG = 'mentorship-enabled';
-/**
  * Dark-launch gate for the **Activity** tab on the Mentorship program admin page (lfx-mentorship#503). Default false.
- * **Tab only**, like `MENTORSHIP_ENABLED_FLAG`: the activity routes stay open, and the `mentorship_program#auditor` check
+ * **Tab only**: the activity routes stay open, and the `mentorship_program#auditor` check
  * on each is the authorization boundary. Turn it on only once Mentorship's audit events are live in that environment
  * (lfx-mentorship#502); remove it after the prod rollout.
  */

@@ -90,4 +90,36 @@ describe('Marketing OS foundation tickets', () => {
     expect((await requestTicket('pytorch')).json).not.toHaveBeenCalled();
     expect(requestMembership).not.toHaveBeenCalled();
   });
+
+  it('requires LFX project access in /access even when impersonating or missing a username', async () => {
+    project.mockResolvedValueOnce(null);
+    const req = {
+      query: { project: 'tlf' },
+      path: '/access',
+      impersonationActive: true,
+      oidc: { user: { sub: 'auth0|example', 'https://sso.linuxfoundation.org/claims/username': 'Example' } },
+    } as unknown as Request;
+    const json = vi.fn();
+    const next = vi.fn();
+    await new MktgOsEmbedController().access(req, { json } as unknown as ServerResponse, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(project).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    expect(json).toHaveBeenCalledWith({ member: false, reachable: true, org: null, origin: null });
+    expect(requestMembership).not.toHaveBeenCalled();
+  });
+
+  it('returns IDENTITY_REQUIRED when /ticket is called without an accepted LFID username', async () => {
+    const req = {
+      query: { project: 'tlf' },
+      path: '/ticket',
+      impersonationActive: false,
+      oidc: { user: { sub: 'auth0|example' } },
+    } as unknown as Request;
+    const json = vi.fn();
+    const next = vi.fn();
+    await new MktgOsEmbedController().ticket(req, { json } as unknown as ServerResponse, next);
+    expect(json).not.toHaveBeenCalled();
+    expect(requestMembership).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'MKTG_OS_EMBED_IDENTITY_REQUIRED' }));
+  });
 });

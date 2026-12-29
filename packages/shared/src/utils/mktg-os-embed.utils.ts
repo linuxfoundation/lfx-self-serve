@@ -43,7 +43,13 @@ export function isMktgOsEmbedPath(path: unknown): path is string {
 }
 
 function parseNavLink(value: unknown): MktgOsEmbedNavLink | null {
-  if (!isRecord(value) || typeof value['label'] !== 'string' || !isMktgOsEmbedPath(value['path'])) {
+  if (
+    !isRecord(value) ||
+    typeof value['label'] !== 'string' ||
+    !isMktgOsEmbedPath(value['path']) ||
+    value['path'].includes('?') ||
+    value['path'].includes('#')
+  ) {
     return null;
   }
 
@@ -245,6 +251,10 @@ export function mktgOsEmbedTicketFailureScreen(
 ): MktgOsEmbedDenialScreenKey | null {
   if (failure.code === MKTG_OS_EMBED_ERROR_CODES.IMPERSONATION_BLOCKED) {
     return 'impersonating';
+  }
+
+  if (failure.code === MKTG_OS_EMBED_ERROR_CODES.IDENTITY_REQUIRED) {
+    return 'sign-in-failed';
   }
 
   if (failure.status === 429 || !answer || !answer.reachable) {

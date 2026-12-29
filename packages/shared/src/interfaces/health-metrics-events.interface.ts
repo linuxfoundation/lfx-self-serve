@@ -115,6 +115,8 @@ export interface HealthMetricsEventsForecastCurveSeries {
 export interface HealthMetricsEventsForecastCurve {
   eventId: string;
   formats: HealthMetricsEventsForecastCurveSeries[];
+  /** True only when every format is a first edition, as the headline's flag reads it; its last-year figures are then not shown. */
+  isNewEvent: boolean;
 }
 
 /** The forecast verdict: its case, its note's tone, and the figures its copy quotes. */

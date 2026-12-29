@@ -2,11 +2,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Full-bleed: the negative margins cancel the layout's own padding (px-5 md:px-8 py-6) and the
-     frame takes the whole viewport height, so the embedded app meets the navbar with no card edge
-     around it and the page itself never scrolls. The server render draws nothing here: the route
-     guard only decides in the browser whether this page or the built-in kit is the one shown. -->
-<div class="relative -mx-5 -my-6 flex h-screen flex-col overflow-hidden md:-mx-8" data-testid="mktg-os-embed-page">
-  @if (isBrowser && screen(); as denied) {
+     shell fills the remaining viewport height below any mobile header or impersonation banner so
+     the embedded app meets the navbar with no card edge around it and the page itself never
+     scrolls. The server render and initial hydration render draw nothing here; content mounts
+     after `afterNextRender` so SSR and browser hydration match. -->
+<div class="relative -mx-5 -my-6 flex flex-col overflow-hidden md:-mx-8" [class]="shellHeightClass()" data-testid="mktg-os-embed-page">
+  @if (rendered() && screen(); as denied) {
     <!-- A refusal takes the frame's place; announced when it appears. -->
     <div class="flex h-full items-center justify-center px-5 md:px-8" role="status" aria-live="polite" data-testid="mktg-os-embed-denied">
       <div class="w-full max-w-xl">
@@ -25,13 +26,14 @@
         </lfx-empty-state>
       </div>
     </div>
-  } @else if (isBrowser && frameUrl(); as url) {
+  } @else if (rendered() && frameUrl(); as url) {
     @for (attempt of [frameAttempt()]; track 'attempt-' + attempt) {
       <iframe
         #frame
         class="h-full w-full border-0"
         [src]="url"
         [title]="'Marketing OS for ' + projectName()"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
         allow="clipboard-write; microphone"
         referrerpolicy="strict-origin"
         data-testid="mktg-os-embed-frame"></iframe>
@@ -48,7 +50,11 @@
         </div>
       }
     </div>
-  } @else if (isBrowser) {
+  } @else if (rendered() && accessPending()) {
+    <div class="flex h-full items-center justify-center text-sm text-gray-500" role="status" aria-live="polite" data-testid="mktg-os-embed-loading">
+      Loading Marketing OS...
+    </div>
+  } @else if (rendered()) {
     <div class="flex h-full items-center justify-center text-sm text-gray-500" data-testid="mktg-os-embed-empty">Select a project to open Marketing OS.</div>
   }
 </div>

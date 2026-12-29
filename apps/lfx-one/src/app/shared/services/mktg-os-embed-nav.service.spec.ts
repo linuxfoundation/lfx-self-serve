@@ -81,4 +81,33 @@ describe('MktgOsEmbedNavService', () => {
     const alice = createService('alice.user');
     expect(alice.itemsFor('aaif', ORIGIN)).toEqual([{ kind: 'page', label: 'Good', path: '/files' }]);
   });
+
+  it('loads remembered navigation when viewer identity arrives late and resets on user switch', () => {
+    window.localStorage.setItem(`${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}alice.user`, JSON.stringify({ [`${ORIGIN} aaif`]: SAMPLE_NAV }));
+    window.localStorage.setItem(
+      `${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}bob.user`,
+      JSON.stringify({ [`${ORIGIN} aaif`]: [{ kind: 'page', label: 'Files', path: '/files' }] })
+    );
+
+    TestBed.resetTestingModule();
+    const viewerUsername = signal<string | null>(null);
+    TestBed.configureTestingModule({
+      providers: [{ provide: UserService, useValue: { viewerUsername } }],
+    });
+    const service = TestBed.inject(MktgOsEmbedNavService);
+    TestBed.tick();
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual([]);
+
+    viewerUsername.set('alice.user');
+    TestBed.tick();
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual(SAMPLE_NAV);
+
+    viewerUsername.set('bob.user');
+    TestBed.tick();
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual([{ kind: 'page', label: 'Files', path: '/files' }]);
+
+    viewerUsername.set(null);
+    TestBed.tick();
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual([]);
+  });
 });

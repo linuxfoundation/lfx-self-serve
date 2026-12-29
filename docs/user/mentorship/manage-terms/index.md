@@ -5,17 +5,17 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, terms, schedule, open, closed, application window]
 last_generated: 2026-10-26
-last_updated: 2026-12-21
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
-A **term** is a dated run of a program. Applications are always made to a term, not to the program as a whole. Only a Program Admin can create or change a term.
+A **term** is a dated run of a program. Applications are always made to a term, not to the program as a whole. Only a Program Admin, or someone with **Manage** access on the program's project or foundation, can create or change a term.
 
 ![A program’s Terms tab, with each term’s status, application counts and dates](/images/docs/mentorship/manage-terms.png)
 
 ## Before you begin
 
-- You must be a Program Admin on the program.
+- You must be a Program Admin on the program, or have **Manage** access on its project or foundation.
 - A program may have at most **4 open terms** at once.
 
 ## Steps

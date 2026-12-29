@@ -221,7 +221,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP = 200;
 export const HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED: HealthMetricsEventsForecast = { events: [] };
 
 /** Read-failed / no-event value for the curve: no formats, which the chart renders as no curve. */
-export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [] };
+export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [], isNewEvent: false };
 
 /** Status pills for a closed event, as design-system badges, by its registrations against its goal; `unmeasured` has no count. */
 export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {

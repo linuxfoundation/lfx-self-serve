@@ -226,7 +226,8 @@ export function resolveHealthMetricsEventsForecastVerdict(event: HealthMetricsEv
 
 /**
  * The selected event's metrics row (Current, Goal, Predicted, Days left) and its verdict note. Every unmeasured value
- * reads "—", and Predicted drops its range with no forecast. A started event shows its registrations against the goal
+ * reads "—"; with no forecast, Predicted says "No forecast yet" and drops its range, and a first edition's last year
+ * reads "— · First edition". A started event shows its registrations against the goal
  * instead; see `buildStartedForecastView`.
  */
 export function buildHealthMetricsEventsForecastView(
@@ -247,13 +248,17 @@ export function buildHealthMetricsEventsForecastView(
         key: 'current',
         label: 'Current',
         value: formatHealthMetricsEventsCount(event.registrationsNow),
-        description: `Same point last year: ${formatHealthMetricsEventsCount(event.isNewEvent ? null : event.priorYearSamePoint)}`,
+        // A first edition has no last year, so it reads "— · First edition", never 0.
+        description: event.isNewEvent
+          ? 'Same point last year: — · First edition'
+          : `Same point last year: ${formatHealthMetricsEventsCount(event.priorYearSamePoint)}`,
       },
       { key: 'goal', label: 'Goal', value: formatHealthMetricsEventsCount(goal) },
       {
         key: 'predicted',
         label: 'Predicted',
         value: formatHealthMetricsEventsCount(event.forecastAvg),
+        ...(event.forecastAvg === null ? { description: 'No forecast yet' } : {}),
         ...(range ? { description: range } : {}),
         tip: HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP,
       },

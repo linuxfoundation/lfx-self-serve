@@ -20,6 +20,7 @@ const checkProjectWriter = vi.fn();
 const listCompanyCodes = vi.fn();
 const createCompanyCode = vi.fn();
 const addCompanyCodeUses = vi.fn();
+const extendCompanyCodeExpiry = vi.fn();
 
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { getPersonas, checkProjectWriter },
@@ -37,6 +38,7 @@ vi.mock('../services/event-company-codes.service', () => ({
     public list = listCompanyCodes;
     public create = createCompanyCode;
     public addUses = addCompanyCodeUses;
+    public extendExpiry = extendCompanyCodeExpiry;
   },
 }));
 vi.mock('../services/project.service', () => ({ ProjectService: class {} }));
@@ -256,5 +258,35 @@ describe('/api/foundations/:foundationSlug/events/:eventId/company-codes/:codeUi
 
     expect((await raise()).status).toBe(200);
     expect(addCompanyCodeUses).toHaveBeenCalled();
+  });
+});
+
+describe('/api/foundations/:foundationSlug/events/:eventId/company-codes/:codeUid/expiry (#7866)', () => {
+  const extend = (headers: Record<string, string> = {}) =>
+    fetch(`${baseUrl}/api/foundations/acme/events/evt-1/company-codes/0b5a9f3e-2c4d-4e6f-8a1b-3c5d7e9f1a2b/expiry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '1b5a9f3e-2c4d-4e6f-8a1b-3c5d7e9f1a2b', ...headers },
+      body: JSON.stringify({ expiresOn: '2027-04-30' }),
+    });
+
+  it('404s without the flag', async () => {
+    isFlagEnabled.mockResolvedValue(false);
+
+    expect((await extend()).status).toBe(404);
+    expect(extendCompanyCodeExpiry).not.toHaveBeenCalled();
+  });
+
+  it('403s another foundation and an impersonated session', async () => {
+    expect((await extend({ 'x-test-impersonating': 'true' })).status).toBe(403);
+    getPersonas.mockResolvedValue(edFor('other'));
+    expect((await extend()).status).toBe(403);
+    expect(extendCompanyCodeExpiry).not.toHaveBeenCalled();
+  });
+
+  it('extends for an ED of the foundation', async () => {
+    extendCompanyCodeExpiry.mockResolvedValue({ uid: 'c1', expiresOn: '2027-04-30' });
+
+    expect((await extend()).status).toBe(200);
+    expect(extendCompanyCodeExpiry).toHaveBeenCalled();
   });
 });

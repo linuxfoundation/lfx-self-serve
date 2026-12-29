@@ -16,7 +16,9 @@ import type { MktgOsEmbedAccessResponse, MktgOsEmbedTicketResponse } from '@lfx-
 import { AppService } from '@services/app.service';
 import { MktgOsEmbedAccessService } from '@services/mktg-os-embed-access.service';
 import { MktgOsEmbedNavService } from '@services/mktg-os-embed-nav.service';
+import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { UserService } from '@services/user.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +34,7 @@ const UNREACHABLE: MktgOsEmbedAccessResponse = { member: false, reachable: false
 describe('MktgOsEmbedComponent', () => {
   const origin = signal(FRAME_ORIGIN);
   const answer = signal<MktgOsEmbedAccessResponse | null>(MEMBER);
-  const activeContext = signal({ slug: 'aaif-labs', name: 'AAIF Labs' });
+  const activeContext = signal<{ slug: string; name: string } | null>({ slug: 'aaif-labs', name: 'AAIF Labs' });
   let ticket: ReturnType<typeof vi.fn<(slug: string) => Observable<MktgOsEmbedTicketResponse>>>;
   let refresh: ReturnType<typeof vi.fn<(slug: string, live?: boolean) => Observable<MktgOsEmbedAccessResponse | null>>>;
   const searchMembers = vi.fn();
@@ -106,6 +108,8 @@ describe('MktgOsEmbedComponent', () => {
         },
         { provide: MktgOsEmbedNavService, useValue: { report: vi.fn() } },
         { provide: AppService, useValue: { claimFooter: () => () => undefined } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
+        { provide: NavbarCollapseService, useValue: { railAtAnyWidth: signal(false) } },
       ],
     });
     await TestBed.inject(Router).navigateByUrl('/project/mktg-os-agents?project=aaif-labs');
@@ -295,10 +299,14 @@ describe('MktgOsEmbedComponent', () => {
     expect(changedReply.postMessage).toHaveBeenCalledWith({ ok: false });
   });
 
-  it('grants the embedded iframe only the browser permissions the instance app uses and sends strict-origin referrer (M3)', () => {
+  it('grants the embedded iframe only the browser permissions the instance app uses, blocks top navigation via sandbox, and sends strict-origin referrer (M3)', () => {
     const element = find('mktg-os-embed-frame') as HTMLIFrameElement | null;
     expect(element?.getAttribute('allow')).toBe('clipboard-write; microphone');
     expect(element?.getAttribute('referrerpolicy')).toBe('strict-origin');
+    const sandbox = element?.getAttribute('sandbox') ?? '';
+    expect(sandbox).toContain('allow-scripts');
+    expect(sandbox).toContain('allow-same-origin');
+    expect(sandbox).not.toContain('allow-top-navigation');
   });
 
   it("posts the ticket to the frame's origin, and only there, when the server signed it for that origin", () => {
@@ -1060,6 +1068,36 @@ describe('MktgOsEmbedComponent', () => {
 
       elapse(MKTG_OS_EMBED_LOAD_TIMEOUT_MS);
       expect(find('mktg-os-embed-timeout')).not.toBeNull();
+    });
+
+    it('reloads at the current host URL on retry after navigating during a denial', async () => {
+      const { frameWindow: source } = frame();
+      frameNavigated(source, '/files');
+      askForTicket(source);
+      frameRefused(source, 'unavailable');
+      expect(find('mktg-os-embed-denied')).not.toBeNull();
+
+      await TestBed.inject(Router).navigateByUrl('/project/mktg-os-agents/approvals?project=aaif-labs');
+      fixture.detectChanges();
+
+      (find('mktg-os-embed-denied-retry')?.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(element()?.getAttribute('src')).toBe(`${FRAME_ORIGIN}/approvals?project=aaif-labs&nav=host`);
+    });
+
+    it('shows a loading state instead of the empty project prompt while access is pending', () => {
+      origin.set('');
+      answer.set(null);
+      fixture.detectChanges();
+
+      expect(find('mktg-os-embed-loading')).not.toBeNull();
+      expect(find('mktg-os-embed-empty')).toBeNull();
+
+      activeContext.set(null);
+      fixture.detectChanges();
+      expect(find('mktg-os-embed-loading')).toBeNull();
+      expect(find('mktg-os-embed-empty')).not.toBeNull();
     });
   });
 });

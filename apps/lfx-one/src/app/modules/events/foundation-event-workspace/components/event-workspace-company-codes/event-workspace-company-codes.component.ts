@@ -44,8 +44,9 @@ export class EventWorkspaceCompanyCodesComponent {
   /** The event service's details, when a read carries them: the heading of an unlisted event (#7626). */
   public readonly details = output<EventServiceEventSummary>();
 
-  /** The default expiry of a new code. */
+  /** The event's last day: the default expiry of a new code and the latest an extension can reach. */
   private readonly eventEndDate = signal<string | undefined>(undefined);
+  private readonly eventTimezone = signal<string | undefined>(undefined);
 
   /** Null until the list answers, and after any error: the panel is then not shown. */
   private readonly listed = signal<EventCompanyCodeStaffRow[] | null>(null);
@@ -55,8 +56,10 @@ export class EventWorkspaceCompanyCodesComponent {
     const listed = this.listed();
     if (!listed) return null;
     const here = this.issuedHere();
-    // Uses only go up, so a listed row with fewer than this page saw is an index that has not caught up.
-    const merged = listed.map((row) => here.find((issued) => issued.uid === row.uid && issued.capacity > row.capacity) ?? row);
+    // Uses and the expiry only go up, so a listed row behind what this page saw is an index that has not caught up.
+    const merged = listed.map(
+      (row) => here.find((issued) => issued.uid === row.uid && (issued.capacity > row.capacity || issued.expiresOn > row.expiresOn)) ?? row
+    );
     return [...here.filter((issued) => !listed.some((row) => row.uid === issued.uid)), ...merged];
   });
   private readonly reload$ = new Subject<void>();
@@ -70,6 +73,7 @@ export class EventWorkspaceCompanyCodesComponent {
           this.listed.set(null);
           this.issuedHere.set([]);
           this.eventEndDate.set(undefined);
+          this.eventTimezone.set(undefined);
         }),
         switchMap(({ slug, eventId }) =>
           this.reload$.pipe(
@@ -91,6 +95,7 @@ export class EventWorkspaceCompanyCodesComponent {
         this.listed.set(list?.codes ?? null);
         if (list?.event) {
           this.eventEndDate.set(list.event.endDate);
+          this.eventTimezone.set(list.event.timezone);
           this.details.emit(list.event);
         }
         this.offer.emit(this.offerOf(list));
@@ -102,6 +107,7 @@ export class EventWorkspaceCompanyCodesComponent {
       foundationSlug: this.foundationSlug(),
       eventId: this.eventId(),
       eventEndDate: this.eventEndDate(),
+      eventTimezone: this.eventTimezone(),
       codes: this.codes() ?? [],
     };
     const ref = this.dialogService.open(CompanyCodeDialogComponent, {

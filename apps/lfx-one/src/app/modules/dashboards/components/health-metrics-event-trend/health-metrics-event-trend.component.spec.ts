@@ -22,6 +22,7 @@ const EVENT: HealthMetricsOverviewEvent = {
   acceptedTalks: 0,
   totalProposals: 185,
   cfpStatus: 'Review Complete',
+  registrationRevenueUsd: null,
   ranges: [],
 };
 const HEADLINE = {
@@ -74,6 +75,7 @@ describe('HealthMetricsEventTrendComponent', () => {
 
   const oneFormat: HealthMetricsEventsForecastCurve = {
     eventId: 'e1',
+    isNewEvent: false,
     formats: [{ format: 'In Person', points: [point(-90, 100, null), point(-46, 330, null), point(0, null, 620)] }],
   };
 
@@ -93,6 +95,7 @@ describe('HealthMetricsEventTrendComponent', () => {
   // A prediction near the 1,000 goal, so the goal sits on the scale.
   const nearGoal: HealthMetricsEventsForecastCurve = {
     eventId: 'e1',
+    isNewEvent: false,
     formats: [{ format: 'In Person', points: [point(-90, 100, null), point(-46, 330, null), point(0, null, 900)] }],
   };
 
@@ -153,6 +156,7 @@ describe('HealthMetricsEventTrendComponent', () => {
   it('offers no format filter, charting the format with the most registrations when the event has both', async () => {
     await render({
       eventId: 'e1',
+      isNewEvent: false,
       formats: [
         { format: 'Virtual', points: [point(-46, 30, null)] },
         { format: 'In Person', points: [point(-46, 300, null)] },
@@ -198,10 +202,23 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-grid')?.className).not.toContain('max-[640px]:grid-rows');
   });
 
-  it("shows a past event's history with its final count and no forecast", async () => {
-    await render({ eventId: 'e1', formats: [{ format: 'In Person', points: [point(-90, 100, null), point(0, 328, null)] }] }, true);
+  it("shows a past event's registrations against the edition before, in green, its revenue and the edition years, with no forecast", async () => {
+    await render({ eventId: 'e1', isNewEvent: false, formats: [{ format: 'In Person', points: [point(-90, 100, null), point(0, 328, null)] }] }, true);
 
-    expect(query('overview-trend-kpi-final')?.textContent).toContain('328');
+    expect(query('overview-trend-kpi-registrations-value')?.textContent?.trim()).toBe('328');
+    expect(query('overview-trend-kpi-vs-last-year')?.textContent).toContain('vs 2025');
+    expect(query('overview-trend-kpi-vs-last-year-value')?.textContent?.trim()).toBe('+228%');
+    expect(query('overview-trend-kpi-vs-last-year-value')?.className).toContain('text-emerald-700');
+    expect(query('overview-trend-kpi-vs-last-year-value')?.className).not.toContain('text-gray-900');
+    expect(query('overview-trend-kpi-vs-last-year-aside')?.textContent?.trim()).toBe('100 in 2025');
+    expect(query('overview-trend-kpi-registration-revenue-value')?.textContent?.trim()).toBe('—');
+    expect(labels('overview-trend-legend')).toEqual(['2026', '2025']);
+    // A phone hides the change and reads the edition before under Registrations instead.
+    expect(query('overview-trend-kpi-vs-last-year')?.className).toContain('max-[640px]:hidden');
+    expect(query('overview-trend-kpi-registrations')?.className).not.toContain('max-[640px]:hidden');
+    expect(query('overview-trend-kpi-registrations-phone-sub')?.textContent?.trim()).toBe('2025: 100');
+    expect(query('overview-trend-kpi-registrations-phone-sub')?.classList).toContain('hidden');
+    expect(query('overview-trend-kpi-registrations-phone-sub')?.classList).toContain('max-[640px]:block');
     expect(query('overview-trend-kpi-predicted')).toBeNull();
     expect(query('overview-trend')?.textContent).not.toContain('Predicted');
     expect(query('overview-trend-band')?.getAttribute('d')).toBe('');
@@ -221,12 +238,20 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-kpi-goal-progress-aside')?.textContent?.trim()).toBe('of goal');
   });
 
+  it('shows a first edition "— · First edition" with no last-year line or legend entry', async () => {
+    await render({ eventId: 'e1', isNewEvent: true, formats: [{ format: 'In Person', points: [point(-90, 100, null), point(0, 328, null)] }] }, true);
+
+    expect(query('overview-trend-kpi-vs-last-year-value')?.textContent?.trim()).toBe('—');
+    expect(query('overview-trend-kpi-vs-last-year-aside')?.textContent?.trim()).toBe('First edition');
+    expect(labels('overview-trend-legend')).toEqual(['2026']);
+  });
+
   it('says so in place of an empty chart when a past event has no history', async () => {
-    await render({ eventId: '', formats: [] }, true);
+    await render({ eventId: '', formats: [], isNewEvent: false }, true);
 
     expect(query('overview-trend-empty')?.textContent).toContain('No registration history for this event yet.');
     expect(query('overview-trend-chart')).toBeNull();
-    expect(query('overview-trend-kpi-final')).not.toBeNull();
+    expect(query('overview-trend-kpi-registrations')).not.toBeNull();
   });
 
   it('holds a skeleton while the dialog reads, and says so when the read failed', async () => {

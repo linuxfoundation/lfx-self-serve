@@ -138,7 +138,8 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
     expect(sql).not.toContain('event_start_date >= CURRENT_DATE()');
     expect(sql).toContain(`LIMIT ${HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP + 1}`);
     expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY f.event_id');
-    expect(sql).toContain('BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id)');
+    // An unknown flag reads as not new, so it never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(f.is_new_event, FALSE)) OVER (PARTITION BY f.event_id)');
   });
 
   it("joins the registrations view's city, location and last day, one row per event so the headline never repeats", async () => {
@@ -266,6 +267,18 @@ describe('HealthMetricsEventsService.getRegistrationForecastCurve', () => {
     expect(curve.formats[1].points[0]).toMatchObject({ actual: 90, priorYear: null });
   });
 
+  it('reads the event as a first edition only when every format is one', async () => {
+    const read = async (flags: (boolean | null)[]) => {
+      execute.mockResolvedValueOnce({ rows: flags.map((isNew, index) => curveRow({ EVENT_REGISTRATION_TYPE: `F${index}`, IS_NEW_EVENT: isNew })) });
+      return (await new HealthMetricsEventsService().getRegistrationForecastCurve(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent;
+    };
+
+    expect(await read([true, true])).toBe(true);
+    expect(await read([true, false])).toBe(false);
+    expect(await read([true, null])).toBe(false);
+    expect(execute.mock.calls[0][0]).toContain('is_new_event');
+  });
+
   it('draws known days as this year and predicted days as the forecast, joined at the last known day', async () => {
     execute.mockResolvedValue({
       rows: [
@@ -320,6 +333,17 @@ describe('HealthMetricsEventsService.getRegistrationHistory', () => {
     // Blank or padded formats fold into one series rather than splitting the curve.
     expect(sql).toContain("NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type");
     expect(sql).toContain("GROUP BY NULLIF(TRIM(h.event_registration_type), ''), h.days_to_event");
+    // An unknown flag reads as not new, so a null never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(h.is_new_event, FALSE)) AS is_new_event');
+  });
+
+  it('reads a past event as a first edition only when every format and day is one', async () => {
+    execute.mockResolvedValueOnce({ rows: [historyRow({ IS_NEW_EVENT: true }), historyRow({ DAYS_TO_EVENT: 0, IS_NEW_EVENT: true })] });
+    execute.mockResolvedValueOnce({ rows: [historyRow({ IS_NEW_EVENT: true }), historyRow({ EVENT_REGISTRATION_TYPE: 'Virtual', IS_NEW_EVENT: false })] });
+    const service = new HealthMetricsEventsService();
+
+    expect((await service.getRegistrationHistory(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent).toBe(true);
+    expect((await service.getRegistrationHistory(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent).toBe(false);
   });
 
   it('maps every day as measured, by format, with no forecast', async () => {

@@ -39,17 +39,17 @@ export class MktgOsEmbedService {
     return Object.keys(configuredMktgOsEmbedInstances()).length > 0;
   }
 
-  /** Only explicit project mappings. Never infer a tenant from a parent or the request origin. */
+  /** Only explicit project mappings, verified against the caller's LFX project access. Never infer a tenant from a parent or the request origin. */
   public async resolveOrg(req: Request, project: string): Promise<MktgOsEmbedOrg | null> {
     const slug = project.toLowerCase();
     const origin = resolveMktgOsEmbedOrigin(configuredMktgOsEmbedInstances(), slug);
     if (!origin || !(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MKTG_OS_AGENTS_ENABLED_FLAG, false))) return null;
+    const resolved = await this.projects.getProjectBySlug(req, slug);
+    if (!resolved?.slug || resolved.slug.toLowerCase() !== slug) return null;
     return { slug, origin };
   }
 
   public async membership(req: Request, org: MktgOsEmbedOrg, person: MktgOsEmbedPerson, project: string): Promise<MktgOsEmbedMembershipAnswer> {
-    const resolved = await this.projects.getProjectBySlug(req, org.slug);
-    if (!resolved?.slug || resolved.slug.toLowerCase() !== org.slug) return 'none';
     return this.provider.membership(req, { org, person, project });
   }
 

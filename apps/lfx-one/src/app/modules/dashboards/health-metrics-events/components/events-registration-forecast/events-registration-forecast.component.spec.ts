@@ -54,6 +54,7 @@ function curve(overrides: Partial<HealthMetricsEventsForecastCurve> = {}): Healt
   return {
     eventId: 'evt-1',
     formats: [{ format: 'In Person', points: [point(-41, 240), point(-40, 250), point(-20, null, { forecastAvg: 400, forecastLow: 350, forecastHigh: 450 })] }],
+    isNewEvent: false,
     ...overrides,
   };
 }
