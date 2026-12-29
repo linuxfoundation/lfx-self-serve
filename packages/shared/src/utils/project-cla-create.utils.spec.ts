@@ -29,6 +29,10 @@ describe('projectClaCreateState', () => {
     expect(projectClaCreateState(access(claGroupCreate, isLfStaff), impersonating)).toBe(expected);
   });
 
+  it('hides Create from LF staff who may create but may not view EasyCLA, as the page shows them no access', () => {
+    expect(projectClaCreateState({ permissions: permissions({ claGroupView: false, claGroupCreate: true }), isLfStaff: true }, false)).toBe('hidden');
+  });
+
   it('does not let another permission stand in for create', () => {
     const everythingButCreate = Object.fromEntries(
       Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, key !== 'claGroupCreate'])

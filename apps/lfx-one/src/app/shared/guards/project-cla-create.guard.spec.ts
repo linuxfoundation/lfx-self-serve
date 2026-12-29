@@ -18,9 +18,9 @@ import { projectClaCreateGuard } from './project-cla-create.guard';
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const SLUG = 'test-project';
 
-function access(claGroupCreate: boolean, isLfStaff: boolean): ProjectClaAccess {
+function access(claGroupCreate: boolean, isLfStaff: boolean, claGroupView = true): ProjectClaAccess {
   const permissions = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
-  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView: true, claGroupCreate }, isLfStaff };
+  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView, claGroupCreate }, isLfStaff };
 }
 
 describe('projectClaCreateGuard', () => {
@@ -69,6 +69,7 @@ describe('projectClaCreateGuard', () => {
     ['a user who may create but is not LF staff', access(true, false), false],
     ['a user who may not create', access(false, true), false],
     ['LF staff who may create, while impersonating', access(true, true), true],
+    ['LF staff who may create but may not view EasyCLA', access(true, true, false), false],
   ])('sends %s back to the EasyCLA page', async (_label, answer, isImpersonating) => {
     getAccess.mockReturnValue(of(answer));
     impersonating.set(isImpersonating);
