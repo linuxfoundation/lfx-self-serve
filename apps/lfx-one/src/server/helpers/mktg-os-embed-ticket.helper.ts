@@ -3,8 +3,21 @@
 
 import { createPrivateKey, KeyObject, randomUUID, sign } from 'node:crypto';
 
-import { MKTG_OS_EMBED_TICKET_ISSUER, MKTG_OS_EMBED_TICKET_TTL_SECONDS, MKTG_OS_EMBED_TICKET_VERSION } from '@lfx-one/shared/constants';
-import type { MktgOsEmbedTicketClaims, MktgOsEmbedTicketRefusal, MktgOsEmbedTicketResult, MktgOsEmbedTicketUse } from '@lfx-one/shared/interfaces';
+import {
+  MKTG_OS_EMBED_TICKET_ISSUER,
+  MKTG_OS_EMBED_TICKET_TTL_SECONDS,
+  MKTG_OS_EMBED_TICKET_VERSION,
+  MKTG_OS_SUMMARY_ORIGINS,
+} from '@lfx-one/shared/constants';
+import type {
+  MktgOsDashboardRequest,
+  MktgOsEmbedTicketClaims,
+  MktgOsEmbedTicketRefusal,
+  MktgOsEmbedTicketResult,
+  MktgOsEmbedTicketUse,
+  MktgOsMemberEngagement,
+  MktgOsMemberSummary,
+} from '@lfx-one/shared/interfaces';
 import { normalizeMktgOsEmbedLegacySub, normalizeMktgOsEmbedUsername, normalizeMktgOsPlatformEmail, parseMktgOsEmbedInstances } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
@@ -153,4 +166,26 @@ function ticketKey(): KeyObject | null {
 
   cachedKey = { raw, key };
   return key;
+}
+
+/** A single snapshot, never an embed login. MOS consumes the private channel challenge once. */
+export function signDashboardProof(sub: string, request: MktgOsDashboardRequest, summary: MktgOsMemberSummary | MktgOsMemberEngagement): string | null {
+  const key = ticketKey();
+  const { project, challenge, type: use } = request;
+  const aud = configuredMktgOsEmbedInstances()[project];
+  if (
+    !key ||
+    !aud ||
+    aud !== MKTG_OS_SUMMARY_ORIGINS[project] ||
+    sub !== request.username ||
+    normalizeMktgOsEmbedUsername(sub) !== sub ||
+    summary.project !== project ||
+    (use === 'lfx-member-summary' ? summary.visibility !== 'caller' || summary.days !== request.days : summary.visibility !== 'staff')
+  ) {
+    return null;
+  }
+  const iat = Math.floor(Date.now() / 1000);
+  const payload = { ver: 2, iss: MKTG_OS_EMBED_TICKET_ISSUER, aud, sub, org: project, use, iat, exp: iat + 30, jti: randomUUID(), challenge, summary };
+  const data = base64Url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })) + '.' + base64Url(JSON.stringify(payload));
+  return data + '.' + sign(null, Buffer.from(data), key).toString('base64url');
 }

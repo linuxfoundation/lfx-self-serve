@@ -563,3 +563,13 @@ function createMktgOsEmbedRateLimiter() {
 
 export const mktgOsEmbedAccessRateLimiter = createMktgOsEmbedRateLimiter();
 export const mktgOsEmbedTicketRateLimiter = createMktgOsEmbedRateLimiter();
+
+// A Bot's tool budget must never exhaust its user's sign-in budget.
+export const mktgOsMemberSearchRateLimiter = rateLimit({
+  windowMs: MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
+  max: MKTG_OS_EMBED_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});

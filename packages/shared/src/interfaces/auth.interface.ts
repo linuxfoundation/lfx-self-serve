@@ -217,6 +217,8 @@ export interface TokenRequestParams {
  * @description Configuration for the OIDC refresh token exchange flow.
  */
 export interface RefreshTokenExchangeOptions {
+  /** The requesting operation may have an earlier deadline than the token endpoint. */
+  signal?: AbortSignal;
   issuerBaseUrl: string;
   clientId: string;
   clientSecret: string;

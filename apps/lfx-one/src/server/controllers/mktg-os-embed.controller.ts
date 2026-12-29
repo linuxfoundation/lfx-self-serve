@@ -1,18 +1,148 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MKTG_OS_EMBED_ERROR_CODES, MKTG_OS_EMBED_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import { isDeepStrictEqual } from 'node:util';
+
+import { MKTG_OS_EMBED_ERROR_CODES, MKTG_OS_EMBED_FRAME_SOURCE, MKTG_OS_EMBED_SLUG_PATTERN, MKTG_OS_SUMMARY_ORIGINS } from '@lfx-one/shared/constants';
 import type { MktgOsEmbedAccessResponse, MktgOsEmbedMembershipAnswer, MktgOsEmbedOrg } from '@lfx-one/shared/interfaces';
+import { isMktgOsMemberPilot, parseMktgOsEmbedFrameMessage } from '@lfx-one/shared/utils/mktg-os-embed.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError, ResourceNotFoundError } from '../errors';
+import { DashboardDiagnostic } from '../helpers/mktg-os-dashboard-diagnostic.helper';
+import { signDashboardProof } from '../helpers/mktg-os-embed-ticket.helper';
 import { logger } from '../services/logger.service';
 import { MktgOsEmbedService } from '../services/mktg-os-embed.service';
+import { MktgOsMemberService } from '../services/mktg-os-member.service';
 import { isImpersonating } from '../utils/auth-helper';
 
 /** Sign-in for the embedded Marketing OS app. See `MktgOsEmbedService`. */
 export class MktgOsEmbedController {
   private readonly service = new MktgOsEmbedService();
+  private readonly memberService = new MktgOsMemberService();
+
+  public async members(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'search_mktg_os_members';
+    const dashboard = req.body?.type === 'lfx-member-summary' || req.body?.type === 'lfx-member-engagement';
+    const diagnostic = dashboard ? new DashboardDiagnostic() : undefined;
+    const startTime = diagnostic ? 0 : logger.startOperation(req, operation);
+    if (!this.memberService.enabled() || !this.service.hasInstances()) {
+      diagnostic?.finish('disabled');
+      next(this.notFound(req, operation));
+      return;
+    }
+    const { origin, ...payload } = req.body ?? {};
+    const message = parseMktgOsEmbedFrameMessage({ ...payload, source: MKTG_OS_EMBED_FRAME_SOURCE });
+    if (
+      (message?.type !== 'lfx-member-search' && message?.type !== 'lfx-member-summary' && message?.type !== 'lfx-member-engagement') ||
+      typeof origin !== 'string' ||
+      (message.type !== 'lfx-member-search' && Object.hasOwn(payload, 'source'))
+    ) {
+      diagnostic?.finish('invalid');
+      res.status(400).json({ ok: false });
+      return;
+    }
+    const cancellation = new AbortController();
+    const abort = () => cancellation.abort();
+    const { signal } = cancellation;
+    const disconnected = () => {
+      diagnostic?.finish('disconnect');
+      abort();
+    };
+    res.once('close', disconnected);
+    const timer = setTimeout(
+      () => {
+        diagnostic?.finish('timeout');
+        abort();
+        if (!res.destroyed && !res.headersSent) res.status(503).json({ ok: false });
+      },
+      dashboard ? 28_000 : 22_000
+    );
+    try {
+      diagnostic?.at('binding');
+      const person = this.service.person(req);
+      const bearer = req.bearerToken;
+      const bound = () => {
+        if (message.type === 'lfx-member-search') return isMktgOsMemberPilot(message.project, origin);
+        return (
+          MKTG_OS_SUMMARY_ORIGINS[message.project] === origin &&
+          !!bearer &&
+          bearer === req.bearerToken &&
+          req.oidc?.isAuthenticated() === true &&
+          req.oidc.user?.['sub'] === person?.legacySub &&
+          isDeepStrictEqual(JSON.parse(process.env['MKTG_OS_EMBED_INSTANCES'] ?? '{}'), MKTG_OS_SUMMARY_ORIGINS)
+        );
+      };
+      if (!bound() || !person || person.username !== message.username || isImpersonating(req) || req.oidc?.user?.['sub'] !== person.legacySub) {
+        diagnostic?.finish('denied');
+        res.status(403).json({ ok: false });
+        return;
+      }
+      const refresh = req.appSession?.['refresh_token'];
+      const current = () => {
+        const actor = this.service.person(req);
+        return (
+          !signal.aborted &&
+          bound() &&
+          this.memberService.enabled() &&
+          !isImpersonating(req) &&
+          actor?.legacySub === person.legacySub &&
+          actor.username === person.username &&
+          !!refresh &&
+          req.appSession?.['refresh_token'] === refresh
+        );
+      };
+      diagnostic?.at('membership');
+      const org = await this.service.resolveOrg(req, message.project);
+      signal.throwIfAborted();
+      const allowed =
+        current() &&
+        org?.slug === message.project &&
+        org.origin === req.body.origin &&
+        (await this.service.membership(req, org, person, message.project)) === 'active';
+      signal.throwIfAborted();
+      if (!org || !allowed || !current()) {
+        diagnostic?.finish('denied');
+        res.status(403).json({ ok: false });
+        return;
+      }
+      const result =
+        message.type !== 'lfx-member-search'
+          ? await this.memberService.summary(req, person, message, signal, diagnostic)
+          : await this.memberService.search(req, person, message.project, message.searchName, signal);
+      signal.throwIfAborted();
+      if (result.ok) diagnostic?.at('access-recheck');
+      if (result.ok && current() && (await this.service.membership(req, org, person, message.project)) === 'active' && current()) {
+        signal.throwIfAborted();
+        if (message.type !== 'lfx-member-search') {
+          diagnostic?.at('signing');
+          if (!('visibility' in result)) throw new Error('Missing summary');
+          const ticket = signDashboardProof(person.username, message, result);
+          if (!ticket) throw new Error('Missing proof');
+          diagnostic?.at('delivery');
+          res.json({ ok: true, ticket });
+          diagnostic?.finish('success');
+        } else {
+          res.json(result);
+          logger.success(req, operation, startTime, { project: message.project });
+        }
+        return;
+      }
+      diagnostic?.finish(result.ok ? 'denied' : 'unavailable');
+    } catch (error) {
+      diagnostic?.fail(error);
+      // The deadline and disconnect handlers may already have ended the request.
+      if (!signal.aborted && !res.destroyed && !res.headersSent) res.status(503).json({ ok: false });
+      abort();
+      // Do not include tokens, tool output, user input, or upstream exception text in logs.
+    } finally {
+      clearTimeout(timer);
+      res.off('close', disconnected);
+    }
+    if (signal.aborted) return;
+    if (!diagnostic) logger.warning(req, operation, 'Delegated member search unavailable');
+    res.status(503).json({ ok: false });
+  }
 
   /** Membership is verified on the instance for every request, including renewals. */
   public async access(req: Request, res: Response, next: NextFunction): Promise<void> {

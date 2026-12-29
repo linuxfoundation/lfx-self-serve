@@ -17,6 +17,7 @@ import {
   MKTG_OS_EMBED_NAV_HOST,
   MKTG_OS_EMBED_NAV_PARAM,
   MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS,
+  MKTG_OS_SUMMARY_ORIGINS,
 } from '@lfx-one/shared/constants';
 import type {
   MktgOsEmbedDenial,
@@ -29,6 +30,7 @@ import type {
 import {
   isMktgOsEmbedFinalDenialReason,
   isMktgOsEmbedTransientTicketFailure,
+  isMktgOsMemberPilot,
   mktgOsEmbedBasePath,
   mktgOsEmbedDenialScreenKey,
   mktgOsEmbedTicketFailureScreen,
@@ -116,7 +118,7 @@ export class MktgOsEmbedComponent {
   /** The frame is a browser-only surface; the server render leaves its place empty. */
   protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   /** The project and instance for which this frame has been posted a ticket, awaiting proof of sign-in. */
-  private ticketPosted: { slug: string; origin: string } | null = null;
+  private ticketPosted: { slug: string; origin: string; subject: string | null } | null = null;
   /** The project and instance for which this frame has proven a session (first `nav` after a posted ticket). */
   private readonly signedIn = signal<{ slug: string; origin: string } | null>(null);
   /** The last refusal, for the project and instance it was for. */
@@ -247,6 +249,74 @@ export class MktgOsEmbedComponent {
       this.loadTimer = null;
     }
 
+    if (message.type === 'lfx-member-summary' || message.type === 'lfx-member-engagement') {
+      const port = event.ports[0];
+      if (!port || event.ports.length !== 1) return;
+      const active = this.signedIn();
+      const ticket = this.ticketPosted;
+      const current = () =>
+        ticket?.subject === message.username &&
+        ticket.slug === message.project &&
+        ticket.origin === origin &&
+        this.ticketPosted === ticket &&
+        active?.slug === message.project &&
+        active.origin === origin &&
+        this.signedIn() === active &&
+        MKTG_OS_SUMMARY_ORIGINS[message.project] === origin &&
+        this.context.activeContext()?.slug === message.project &&
+        this.embedOrigin() === origin &&
+        event.source === this.frame()?.nativeElement.contentWindow;
+      if (!current()) {
+        port.postMessage({ ok: false });
+        port.close();
+        return;
+      }
+      this.embedAccess
+        .memberSummary(message, origin)
+        .pipe(
+          takeUntilDestroyed(this.destroyRef),
+          finalize(() => port.close())
+        )
+        .subscribe((result) => port.postMessage(current() ? result : { ok: false }));
+      return;
+    }
+
+    if (message.type === 'lfx-member-search') {
+      // A dedicated reply port cannot deliver a late result to a newly navigated frame.
+      const port = event.ports[0];
+      if (!port || event.ports.length !== 1) return;
+      const active = this.signedIn();
+      const ticket = this.ticketPosted;
+      if (
+        !ticket ||
+        !isMktgOsMemberPilot(message.project, origin) ||
+        !active ||
+        active.slug !== message.project ||
+        active.origin !== origin ||
+        this.context.activeContext()?.slug !== message.project
+      ) {
+        port.postMessage({ ok: false });
+        port.close();
+        return;
+      }
+      this.embedAccess
+        .searchMembers(message, origin)
+        .pipe(
+          takeUntilDestroyed(this.destroyRef),
+          finalize(() => port.close())
+        )
+        .subscribe((result) => {
+          const current =
+            this.ticketPosted === ticket &&
+            this.signedIn() === active &&
+            this.context.activeContext()?.slug === active.slug &&
+            this.embedOrigin() === origin &&
+            event.source === this.frame()?.nativeElement.contentWindow;
+          port.postMessage(current ? result : { ok: false });
+        });
+      return;
+    }
+
     if (message.type === 'nav') {
       const slug = this.context.activeContext()?.slug;
       if (slug) {
@@ -351,7 +421,9 @@ export class MktgOsEmbedComponent {
           }
 
           if (audience === origin) {
-            this.ticketPosted = { slug, origin };
+            const subject = this.loginSubject(ticket, slug, origin);
+            if (this.ticketPosted?.subject !== subject) this.signedIn.set(null);
+            this.ticketPosted = { slug, origin, subject };
             this.post({ type: 'ticket', ticket }, audience);
             return;
           }
@@ -526,6 +598,25 @@ export class MktgOsEmbedComponent {
   private isFrameSignedIn(slug: string, origin: string): boolean {
     const active = this.signedIn();
     return active?.slug === slug && active.origin === origin;
+  }
+
+  // The parent already received this login from LFX One. Its subject is only a
+  // constraint on disclosure. The server verifies the caller independently.
+  private loginSubject(ticket: string, slug: string, origin: string): string | null {
+    try {
+      const claims = JSON.parse(atob(ticket.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return claims.ver === 2 &&
+        claims.use === 'sign-in' &&
+        claims.iss === 'lfx-one' &&
+        claims.aud === origin &&
+        claims.org === slug &&
+        claims.project === slug &&
+        typeof claims.sub === 'string'
+        ? claims.sub
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /** What the browser saw of a failed `/ticket`: its status and error code, when it had them. */

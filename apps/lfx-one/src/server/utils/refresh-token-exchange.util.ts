@@ -4,10 +4,13 @@
 import { Request } from 'express';
 
 import { RefreshTokenExchangeOptions, TokenRequestParams } from '@lfx-one/shared/interfaces';
+import type { DashboardDiagnostic, DashboardFailure } from '../helpers/mktg-os-dashboard-diagnostic.helper';
+import { readBoundedBody } from '../helpers/mktg-os-instance-call.helper';
 import { logger } from '../services/logger.service';
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 300;
 const TOKEN_EXCHANGE_TIMEOUT_MS = 10_000;
+const DASHBOARD_EXCHANGE_TIMEOUT_MS = 21_000;
 
 /**
  * Populates `req.apiGatewayToken` with a user-scoped access token for the API Gateway
@@ -52,9 +55,20 @@ export async function populateApiGatewayToken(req: Request): Promise<void> {
  * Returns null (non-throwing) when the refresh token is missing or the
  * exchange fails, so callers can degrade gracefully.
  */
-export async function exchangeRefreshTokenForAudience(req: Request, options: RefreshTokenExchangeOptions): Promise<string | null> {
+export async function exchangeRefreshTokenForAudience(
+  req: Request,
+  options: RefreshTokenExchangeOptions,
+  diagnostic?: DashboardDiagnostic
+): Promise<string | null> {
+  // Only the uncached dashboard passes its existing single terminal sink.
+  const dashboard = options.sessionKey ? undefined : diagnostic;
+  const unavailable = (reason: (typeof DashboardFailure.exchangeReasons)[number]): null => {
+    dashboard?.finish(reason);
+    return null;
+  };
   const issuerBaseUrl = options.issuerBaseUrl.replace(/\/+$/, '');
   if (!issuerBaseUrl) {
+    if (dashboard) return unavailable('missing-prerequisite');
     logger.warning(req, 'exchange_refresh_token', 'issuerBaseUrl is not configured — skipping token exchange', { audience: options.audience });
     return null;
   }
@@ -74,19 +88,46 @@ export async function exchangeRefreshTokenForAudience(req: Request, options: Ref
 
   const refreshToken = req.appSession?.['refresh_token'] as string | undefined;
   if (!refreshToken) {
+    if (dashboard) return unavailable('missing-prerequisite');
     logger.warning(req, 'exchange_refresh_token', 'No refresh_token in OIDC session — ensure offline_access scope is requested', { audience });
     return null;
   }
 
+  let deadline: AbortSignal | undefined;
+  let signal: AbortSignal | undefined;
   try {
     const config = createTokenRequest({ issuerBaseUrl, clientId, clientSecret, refreshToken, audience, scope });
+    // Only the uncached dashboard supplies this sink and the controller's 28s cancellation signal.
+    const timeout = dashboard && options.signal && scope === 'read:all' ? DASHBOARD_EXCHANGE_TIMEOUT_MS : TOKEN_EXCHANGE_TIMEOUT_MS;
+    deadline = AbortSignal.timeout(timeout);
+    signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
 
     const response = await fetch(config.endpoint, {
       method: config.method,
+      ...(!sessionKey && { redirect: 'error' as const }),
       headers: config.createHeaders(),
       body: config.createBody(),
-      signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
+      signal,
     });
+
+    // The short-lived member lookup never caches credentials or logs a provider response.
+    if (!sessionKey) {
+      if (!response.ok) {
+        // Cleanup failure must not obscure a known HTTP result. Never read the error body.
+        await response.body?.cancel().catch(() => undefined);
+        if (response.status === 401 || response.status === 403) return unavailable('http-denied');
+        if (response.status === 429) return unavailable('rate-limit');
+        return unavailable('other-http');
+      }
+      const body = await readBoundedBody(response, 64 * 1024);
+      let token: unknown;
+      try {
+        token = body && JSON.parse(body)?.access_token;
+      } catch {
+        return unavailable('unusable-body');
+      }
+      return typeof token === 'string' && token ? token : unavailable('unusable-body');
+    }
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => null);
@@ -125,6 +166,14 @@ export async function exchangeRefreshTokenForAudience(req: Request, options: Ref
     logger.debug(req, 'exchange_refresh_token', 'Token exchange successful', { audience, sessionKey });
     return data.access_token;
   } catch (error) {
+    if (!sessionKey) {
+      // Use the first abort source, never the exception name, message or provider text.
+      if (signal?.aborted) {
+        if (deadline?.aborted && signal.reason === deadline.reason) return unavailable('timeout');
+        return unavailable('cancelled');
+      }
+      return unavailable('transport');
+    }
     logger.warning(req, 'exchange_refresh_token', 'Token exchange failed, returning null', {
       audience,
       error: error instanceof Error ? error.message : 'Unknown error',

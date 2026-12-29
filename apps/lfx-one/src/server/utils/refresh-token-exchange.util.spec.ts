@@ -14,7 +14,129 @@ vi.mock('../services/logger.service', () => ({
   logger: { warning: loggerWarningMock, debug: loggerDebugMock, error: loggerErrorMock },
 }));
 
-import { populateApiGatewayToken } from './refresh-token-exchange.util';
+import { DashboardDiagnostic } from '../helpers/mktg-os-dashboard-diagnostic.helper';
+import { exchangeRefreshTokenForAudience, populateApiGatewayToken } from './refresh-token-exchange.util';
+
+describe('uncached dashboard exchange outcome', () => {
+  const options = {
+    issuerBaseUrl: 'https://issuer.invalid/',
+    audience: 'https://audience.invalid/mcp',
+    clientId: 'fixture',
+    clientSecret: 'fixture',
+    scope: 'read:all',
+  };
+  const request = () => ({ appSession: { refresh_token: 'fixture' } }) as unknown as Request;
+  const fetchMock = vi.fn();
+  const events: string[] = [];
+  let diagnostic: DashboardDiagnostic;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    events.length = 0;
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      events.push(String(chunk));
+      return true;
+    });
+    diagnostic = new DashboardDiagnostic();
+    diagnostic.at('exchange');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    expect(loggerWarningMock).not.toHaveBeenCalled();
+    expect(loggerErrorMock).not.toHaveBeenCalled();
+    expect(loggerDebugMock).not.toHaveBeenCalled();
+  });
+
+  function expectTerminal(reason: string): void {
+    diagnostic.finish('unavailable');
+    expect(events).toEqual([JSON.stringify({ dashboardStage: 'exchange', reason }) + '\n']);
+  }
+
+  it.each(['issuer', 'refresh'])('has no request or extra log for missing %s', async (missing) => {
+    const req = missing === 'refresh' ? ({} as Request) : request();
+    const config = missing === 'issuer' ? { ...options, issuerBaseUrl: '' } : options;
+    await expect(exchangeRefreshTokenForAudience(req, config, diagnostic)).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expectTerminal('missing-prerequisite');
+  });
+
+  it.each([
+    [401, 'http-denied'],
+    [403, 'http-denied'],
+    [429, 'rate-limit'],
+    [400, 'other-http'],
+    [503, 'other-http'],
+  ] as const)('classifies HTTP %i without inspecting error content', async (status, reason) => {
+    const response = new Response('private', { status });
+    const cancel = vi.spyOn(response.body!, 'cancel').mockRejectedValue(new Error('private'));
+    const read = vi.spyOn(response.body!, 'getReader');
+    fetchMock.mockResolvedValue(response);
+    await expect(exchangeRefreshTokenForAudience(request(), options, diagnostic)).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(read).not.toHaveBeenCalled();
+    expectTerminal(reason);
+  });
+
+  it.each(['', 'private', '{}', '{"access_token":""}', '{"access_token":1}', 'x'.repeat(65537)])('rejects unusable body %#', async (body) => {
+    fetchMock.mockResolvedValue(new Response(body));
+    await expect(exchangeRefreshTokenForAudience(request(), options, diagnostic)).resolves.toBeNull();
+    expectTerminal('unusable-body');
+  });
+
+  it('does not infer a timeout from a thrown message or name', async () => {
+    fetchMock.mockRejectedValue(new DOMException('private', 'TimeoutError'));
+    await expect(exchangeRefreshTokenForAudience(request(), options, diagnostic)).resolves.toBeNull();
+    expectTerminal('transport');
+  });
+
+  it.each(['timeout', 'cancelled'])('keeps the first abort source for %s', async (reason) => {
+    const timer = new AbortController();
+    const caller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal);
+    fetchMock.mockImplementation(async (_input, init: RequestInit) => {
+      const sources = reason === 'timeout' ? [timer, caller] : [caller, timer];
+      for (const source of sources) source.abort(new Error('private'));
+      init.signal?.throwIfAborted();
+    });
+    await expect(exchangeRefreshTokenForAudience(request(), { ...options, signal: caller.signal }, diagnostic)).resolves.toBeNull();
+    expect(timeout).toHaveBeenCalledWith(21_000);
+    expectTerminal(reason);
+  });
+
+  it('retains ten seconds without a parent deadline, a dashboard or the read scope', async () => {
+    const timer = vi.spyOn(AbortSignal, 'timeout');
+    const signal = new AbortController().signal;
+    fetchMock.mockImplementation(async () => Response.json({ access_token: 'fixture-result' }));
+    await exchangeRefreshTokenForAudience(request(), options, diagnostic);
+    await exchangeRefreshTokenForAudience(request(), { ...options, signal });
+    await exchangeRefreshTokenForAudience(request(), { ...options, signal, scope: undefined }, diagnostic);
+    expect(timer.mock.calls).toEqual([[10_000], [10_000], [10_000]]);
+    expect(events).toEqual([]);
+  });
+
+  it('retains the real controller outcome when disconnect wins', async () => {
+    const caller = new AbortController();
+    fetchMock.mockImplementation(async () => {
+      diagnostic.finish('disconnect');
+      caller.abort();
+      throw new Error('private');
+    });
+    await expect(exchangeRefreshTokenForAudience(request(), { ...options, signal: caller.signal }, diagnostic)).resolves.toBeNull();
+    expectTerminal('disconnect');
+  });
+
+  it('returns an uncached successful result without ending the dashboard or changing the session', async () => {
+    const req = request();
+    fetchMock.mockResolvedValue(Response.json({ access_token: 'fixture-result' }));
+    await expect(exchangeRefreshTokenForAudience(req, options, diagnostic)).resolves.toBe('fixture-result');
+    expect(req.appSession).toEqual({ refresh_token: 'fixture' });
+    expect(events).toEqual([]);
+  });
+});
 
 // populateApiGatewayToken is the single owner of the API_GW_AUDIENCE / PCC_AUTH0_* wiring and the
 // 'apiGatewayToken' session-key contract shared by the auth middleware and routes that skip it.
@@ -98,12 +220,17 @@ describe('populateApiGatewayToken', () => {
   });
 
   it('fails open (no throw, no token) when the exchange errors', async () => {
+    const timer = vi.spyOn(AbortSignal, 'timeout');
     fetchMock.mockRejectedValue(new Error('network down'));
     const req = buildReq();
 
-    await expect(populateApiGatewayToken(req)).resolves.toBeUndefined();
-
-    expect(req.apiGatewayToken).toBeUndefined();
+    try {
+      await expect(populateApiGatewayToken(req)).resolves.toBeUndefined();
+      expect(req.apiGatewayToken).toBeUndefined();
+      expect(timer.mock.calls).toEqual([[10_000]]);
+    } finally {
+      timer.mockRestore();
+    }
   });
 
   it('fails open (no throw, no token) when the exchange returns a non-OK status', async () => {

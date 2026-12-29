@@ -12,7 +12,14 @@ import {
   MKTG_OS_EMBED_NO_INSTANCE_ACCESS,
   MKTG_OS_EMBED_ROUTE_DATA_KEY,
 } from '@lfx-one/shared/constants';
-import type { MktgOsEmbedAccessResponse, MktgOsEmbedTicketResponse } from '@lfx-one/shared/interfaces';
+import type {
+  MktgOsDashboardProof,
+  MktgOsDashboardRequest,
+  MktgOsEmbedAccessResponse,
+  MktgOsEmbedTicketResponse,
+  MktgOsMemberResult,
+  MktgOsMemberSearch,
+} from '@lfx-one/shared/interfaces';
 import { mktgOsEmbedRematchPath } from '@lfx-one/shared/utils';
 import { catchError, EMPTY, filter, finalize, map, merge, Observable, of, shareReplay, switchMap, tap, timeout } from 'rxjs';
 
@@ -164,6 +171,31 @@ export class MktgOsEmbedAccessService {
       this.inFlight.delete(key);
       this.inFlight.delete(`${key}|live`);
     }
+  }
+
+  public memberSummary(message: MktgOsDashboardRequest, origin: string): Observable<MktgOsDashboardProof> {
+    return this.http.post<MktgOsDashboardProof>(`${this.baseUrl}/members`, { ...message, origin }).pipe(
+      timeout(30_000),
+      map((result): MktgOsDashboardProof => {
+        if (
+          result?.ok !== true ||
+          typeof result.ticket !== 'string' ||
+          result.ticket.length > 4096 ||
+          !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(result.ticket)
+        ) {
+          return { ok: false };
+        }
+        return { ok: true, ticket: result.ticket };
+      }),
+      catchError(() => of({ ok: false as const }))
+    );
+  }
+
+  public searchMembers(message: MktgOsMemberSearch, origin: string): Observable<MktgOsMemberResult> {
+    return this.http.post<MktgOsMemberResult>(`${this.baseUrl}/members`, { ...message, origin }).pipe(
+      timeout(25_000),
+      catchError(() => of({ ok: false as const }))
+    );
   }
 
   /** A signed ticket for the instance that serves the project. Errors when the person is not a member there. */

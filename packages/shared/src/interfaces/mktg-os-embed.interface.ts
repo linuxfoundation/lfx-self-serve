@@ -6,6 +6,7 @@ import type {
   MKTG_OS_EMBED_DENIAL_SCREENS,
   MKTG_OS_EMBED_MEMBERSHIP_STATUSES,
   MKTG_OS_EMBED_TICKET_USES,
+  MKTG_OS_SUMMARY_ORIGINS,
 } from '../constants/mktg-os-embed.constants';
 
 /**
@@ -74,7 +75,58 @@ export interface MktgOsEmbedFrameTicketDeniedMessage {
   reason: MktgOsEmbedDenialReason | null;
 }
 
+export interface MktgOsMemberSummaryRequest {
+  type: 'lfx-member-summary';
+  challenge: string;
+  project: keyof typeof MKTG_OS_SUMMARY_ORIGINS;
+  username: string;
+  days: 7 | 30 | 90;
+}
+
+export interface MktgOsMemberSummary {
+  ok: true;
+  project: MktgOsMemberSummaryRequest['project'];
+  days: MktgOsMemberSummaryRequest['days'];
+  visibility: 'caller';
+  activeMemberships: number;
+  started: number;
+  ending: number;
+  created: number;
+  updated: number;
+  asOf: string;
+}
+
+export interface MktgOsEngagementRequest extends Omit<MktgOsMemberSummaryRequest, 'days' | 'type'> {
+  type: 'lfx-member-engagement';
+}
+
+export interface MktgOsMemberEngagement {
+  ok: true;
+  project: MktgOsMemberSummaryRequest['project'];
+  visibility: 'staff';
+  month: string;
+  activeCompanies: number;
+  engagedCompanies: number;
+  inactiveCompanies: number;
+  asOf: string;
+}
+
+export type MktgOsDashboardRequest = MktgOsMemberSummaryRequest | MktgOsEngagementRequest;
+export type MktgOsDashboardProof = { ok: true; ticket: string } | { ok: false };
+export type MktgOsMemberSummaryResult = MktgOsMemberSummary | { ok: false };
+
+export interface MktgOsMemberSearch {
+  type: 'lfx-member-search';
+  project: string;
+  username: string;
+  searchName: string;
+}
+
+export type MktgOsMemberResult = { ok: false } | { ok: true; companies: { name: string; tier?: string }[]; hasMore: boolean };
+
 export type MktgOsEmbedFrameMessage =
+  | MktgOsDashboardRequest
+  | MktgOsMemberSearch
   | MktgOsEmbedLocationMessage
   | MktgOsEmbedNavMessage
   | MktgOsEmbedTicketRequestMessage

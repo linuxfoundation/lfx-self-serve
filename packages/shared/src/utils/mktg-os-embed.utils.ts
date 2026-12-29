@@ -15,6 +15,7 @@ import {
   MKTG_OS_EMBED_USERNAME_MAX_LENGTH,
   MKTG_OS_EMBED_USERNAME_PATTERN,
   MKTG_OS_ROUTE_SEGMENT,
+  MKTG_OS_SUMMARY_ORIGINS,
 } from '../constants/mktg-os-embed.constants';
 import type {
   MktgOsEmbedAccessResponse,
@@ -25,6 +26,8 @@ import type {
   MktgOsEmbedNavLink,
   MktgOsEmbedNavNode,
   MktgOsEmbedTicketFailure,
+  MktgOsMemberSummaryRequest,
+  MktgOsMemberSummaryResult,
 } from '../interfaces/mktg-os-embed.interface';
 
 /** Only used to parse root-relative addresses; never appears in a result. */
@@ -84,6 +87,41 @@ export function parseMktgOsEmbedNav(value: unknown): MktgOsEmbedNavNode[] {
   return Array.isArray(value) ? value.map(parseNavNode).filter((node): node is MktgOsEmbedNavNode => node !== null) : [];
 }
 
+/** Only the local LF pilot. Never include other foundations or child projects. */
+export function isMktgOsMemberPilot(project: string, origin: string): boolean {
+  return project === 'tlf' && origin === 'http://localhost:9301';
+}
+
+function summaryProject(value: unknown): value is MktgOsMemberSummaryRequest['project'] {
+  return typeof value === 'string' && Object.hasOwn(MKTG_OS_SUMMARY_ORIGINS, value);
+}
+
+/** The host signs only a complete set of validated counts for the requested scope. */
+export function parseMemberSummary(value: unknown, request: MktgOsMemberSummaryRequest): MktgOsMemberSummaryResult {
+  if (!isRecord(value) || Array.isArray(value) || Object.keys(value).length !== 10) return { ok: false };
+  const { ok, project, days, visibility, activeMemberships, started, ending, created, updated, asOf } = value;
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 2147483647;
+  if (
+    ok !== true ||
+    project !== request.project ||
+    days !== request.days ||
+    visibility !== 'caller' ||
+    !count(activeMemberships) ||
+    !count(started) ||
+    !count(ending) ||
+    !count(created) ||
+    !count(updated) ||
+    Math.max(started, ending, created, updated) > activeMemberships ||
+    typeof asOf !== 'string' ||
+    asOf.length !== 24 ||
+    !Number.isFinite(Date.parse(asOf)) ||
+    new Date(asOf).toISOString() !== asOf
+  ) {
+    return { ok: false };
+  }
+  return { ok, project: request.project, days: request.days, visibility, activeMemberships, started, ending, created, updated, asOf };
+}
+
 /**
  * Read a `postMessage` payload as a message from the embedded Marketing OS app.
  *
@@ -101,6 +139,43 @@ export function parseMktgOsEmbedFrameMessage(data: unknown): MktgOsEmbedFrameMes
 
   if (data['type'] === 'nav' && Array.isArray(data['items'])) {
     return { type: 'nav', items: parseMktgOsEmbedNav(data['items']) };
+  }
+
+  if (data['type'] === 'lfx-member-summary' || data['type'] === 'lfx-member-engagement') {
+    const { project, username, days, challenge } = data;
+    if (
+      Array.isArray(data) ||
+      typeof challenge !== 'string' ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(challenge) ||
+      !summaryProject(project) ||
+      typeof username !== 'string' ||
+      username !== normalizeMktgOsEmbedUsername(username)
+    ) {
+      return null;
+    }
+    if (data['type'] === 'lfx-member-engagement') {
+      return Object.keys(data).length === 5 ? { type: 'lfx-member-engagement', project, username, challenge } : null;
+    }
+    if (Object.keys(data).length !== 6 || (days !== 7 && days !== 30 && days !== 90)) {
+      return null;
+    }
+    return { type: 'lfx-member-summary', project, username, days, challenge };
+  }
+
+  if (data['type'] === 'lfx-member-search') {
+    const { project, username, searchName } = data;
+    if (
+      typeof project !== 'string' ||
+      !MKTG_OS_EMBED_SLUG_PATTERN.test(project) ||
+      typeof username !== 'string' ||
+      username !== normalizeMktgOsEmbedUsername(username) ||
+      typeof searchName !== 'string' ||
+      searchName.length > 100 ||
+      [...searchName].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+    ) {
+      return null;
+    }
+    return { type: 'lfx-member-search', project, username, searchName: searchName.trim() };
   }
 
   if (data['type'] === 'ticket-request') {

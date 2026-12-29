@@ -4,6 +4,13 @@
 /** `source` on every message the embedded Marketing OS app sends to LFX One. */
 export const MKTG_OS_EMBED_FRAME_SOURCE = 'openbot-embed';
 
+/** Exact pilot origins. A child project does not inherit access to the foundation's metrics. */
+export const MKTG_OS_SUMMARY_ORIGINS = {
+  tlf: 'http://localhost:9301',
+  'agentic-ai-foundation': 'http://localhost:9302',
+  pytorch: 'http://localhost:9303',
+} as const;
+
 /** `source` on every message LFX One sends to the embedded Marketing OS app. */
 export const MKTG_OS_EMBED_HOST_SOURCE = 'openbot-host';
 

@@ -83,6 +83,27 @@ describe('MktgOsEmbedAccessService', () => {
     http.verify();
   });
 
+  it('keeps the dashboard HTTP deadline separate from member search', async () => {
+    const service = boot();
+    vi.useFakeTimers();
+    const actor = { username: 'demo', project: 'tlf' } as const;
+    const endpoint = '/api/mktg-os-embed/members';
+    const search = firstValueFrom(service.searchMembers({ ...actor, type: 'lfx-member-search', searchName: 'Sample' }, ORIGIN));
+    const lookup = http.expectOne(endpoint);
+    const dashboard = firstValueFrom(service.memberSummary({ ...actor, type: 'lfx-member-summary', challenge: 'fixture', days: 30 }, ORIGIN));
+    const report = http.expectOne(endpoint);
+    vi.advanceTimersByTime(24_999);
+    expect(lookup.cancelled).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(lookup.cancelled).toBe(true);
+    await expect(search).resolves.toEqual({ ok: false });
+    vi.advanceTimersByTime(4_999);
+    expect(report.cancelled).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(report.cancelled).toBe(true);
+    await expect(dashboard).resolves.toEqual({ ok: false });
+  });
+
   /** Every `/access` request still open for `project`. */
   function requestsFor(project: string) {
     return http.match((req) => req.url === ACCESS_URL && req.params.get('project') === project);

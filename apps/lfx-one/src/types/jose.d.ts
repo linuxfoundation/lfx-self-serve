@@ -13,7 +13,15 @@ declare module 'jose' {
     asKey: (key: Buffer) => JoseKey;
   };
 
+  export const JWKS: {
+    asKeyStore: (jwks: { keys: JoseKey[] }) => JoseKey;
+  };
+
   export const JWT: {
-    verify: <TPayload = Record<string, unknown>>(token: string, key: JoseKey, options?: { algorithms?: string[] }) => TPayload;
+    verify: <TPayload = Record<string, unknown>>(
+      token: string,
+      key: JoseKey,
+      options?: { algorithms?: string[]; subject?: string; issuer?: string; audience?: string }
+    ) => TPayload;
   };
 }

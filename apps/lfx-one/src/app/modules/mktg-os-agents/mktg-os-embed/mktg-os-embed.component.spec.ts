@@ -35,6 +35,8 @@ describe('MktgOsEmbedComponent', () => {
   const activeContext = signal({ slug: 'aaif-labs', name: 'AAIF Labs' });
   let ticket: ReturnType<typeof vi.fn<(slug: string) => Observable<MktgOsEmbedTicketResponse>>>;
   let refresh: ReturnType<typeof vi.fn<(slug: string, live?: boolean) => Observable<MktgOsEmbedAccessResponse | null>>>;
+  const searchMembers = vi.fn();
+  const memberSummary = vi.fn();
   let fixture: ComponentFixture<MktgOsEmbedComponent>;
 
   /** The element with `testId`, or null. */
@@ -78,6 +80,8 @@ describe('MktgOsEmbedComponent', () => {
   }
 
   beforeEach(async () => {
+    searchMembers.mockReset();
+    memberSummary.mockReset();
     origin.set(FRAME_ORIGIN);
     answer.set(MEMBER);
     activeContext.set({ slug: 'aaif-labs', name: 'AAIF Labs' });
@@ -92,6 +96,8 @@ describe('MktgOsEmbedComponent', () => {
         {
           provide: MktgOsEmbedAccessService,
           useValue: {
+            searchMembers,
+            memberSummary,
             originFor: () => origin(),
             answerFor: () => answer(),
             ticket: (slug: string) => ticket(slug),
@@ -112,6 +118,84 @@ describe('MktgOsEmbedComponent', () => {
     fixture.destroy();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['tlf', 9301],
+    ['agentic-ai-foundation', 9302],
+    ['pytorch', 9303],
+  ] as const)('binds summary delivery to the signed-in %s frame, subject, reply port and current project', (project, port) => {
+    const workspace = 'http://localhost:' + port;
+    origin.set(workspace);
+    activeContext.set({ slug: project, name: project });
+    answer.set({ member: true, reachable: true, origin: workspace, org: project });
+    const claims = { ver: 2, use: 'sign-in', iss: 'lfx-one', aud: workspace, project, org: project, sub: 'test-user' };
+    ticket.mockReturnValue(of({ ticket: 'header.' + btoa(JSON.stringify(claims)) + '.sig', expiresAt: '2030-01-01T00:00:00.000Z', audience: workspace }));
+    fixture.detectChanges();
+    const { frameWindow, posted } = frame();
+    const reply = { postMessage: vi.fn(), close: vi.fn() };
+    const message = { type: 'lfx-member-summary', project, username: 'test-user', days: 30, challenge: '3dd61ace-9381-49ee-a77c-a85956391c77' };
+    const ask = (params: object = {}, from = workspace, ports = [reply as unknown as MessagePort]) =>
+      window.dispatchEvent(
+        new MessageEvent('message', { origin: from, source: frameWindow, ports, data: { source: MKTG_OS_EMBED_FRAME_SOURCE, ...message, ...params } })
+      );
+    ask();
+    askForTicket(frameWindow, workspace);
+    frameProvesSession(frameWindow, workspace);
+    ask({ username: 'different' });
+    ask({ project: 'other' });
+    ask({ searchName: 'x' });
+    ask({}, workspace, []);
+    ask({}, FRAME_ORIGIN);
+    expect(memberSummary).not.toHaveBeenCalled();
+    const result = { ok: true, ticket: 'signed.summary.proof' };
+    memberSummary.mockReturnValueOnce(of(result));
+    ask();
+    expect(memberSummary).toHaveBeenCalledWith(message, workspace);
+    expect(reply.postMessage).toHaveBeenLastCalledWith(result);
+    expect(posted).toHaveBeenCalledTimes(1);
+    const pending = new Subject();
+    memberSummary.mockReturnValueOnce(pending);
+    ask();
+    activeContext.set({ slug: 'other', name: 'Other' });
+    pending.next(result);
+    pending.complete();
+    expect(reply.postMessage).toHaveBeenLastCalledWith({ ok: false });
+    expect(searchMembers).not.toHaveBeenCalled();
+  });
+
+  it('answers a member search only on the requesting port, after sign-in and while the same project remains selected', () => {
+    const lf = 'http://localhost:9301';
+    origin.set(lf);
+    activeContext.set({ slug: 'tlf', name: 'LF' });
+    answer.set({ member: true, reachable: true, origin: lf, org: 'tlf' });
+    ticket.mockReturnValue(of({ ticket: 'header.payload.signature', expiresAt: '2030-01-01T00:00:00.000Z', audience: lf }));
+    fixture.detectChanges();
+    const { frameWindow, posted } = frame();
+    const reply = { postMessage: vi.fn(), close: vi.fn() };
+    const data = { source: MKTG_OS_EMBED_FRAME_SOURCE, type: 'lfx-member-search', project: 'tlf', username: 'test-user', searchName: 'Acme' };
+    const ask = (from = lf) =>
+      window.dispatchEvent(new MessageEvent('message', { origin: from, source: frameWindow, data, ports: [reply as unknown as MessagePort] }));
+    ask();
+    expect(searchMembers).not.toHaveBeenCalled();
+    askForTicket(frameWindow, lf);
+    frameProvesSession(frameWindow, lf);
+    ask('https://invalid.example.org');
+    expect(searchMembers).not.toHaveBeenCalled();
+    const result = { ok: true, companies: [{ name: 'Acme' }], hasMore: false };
+    searchMembers.mockReturnValueOnce(of(result));
+    ask();
+    expect(searchMembers).toHaveBeenCalledWith(expect.objectContaining({ project: data.project, searchName: data.searchName }), lf);
+    expect(reply.postMessage).toHaveBeenLastCalledWith(result);
+    expect(posted).toHaveBeenCalledTimes(1);
+    const pending = new Subject();
+    searchMembers.mockReturnValueOnce(pending);
+    ask();
+    activeContext.set({ slug: 'other', name: 'Other' });
+    pending.next(result);
+    pending.complete();
+    expect(reply.postMessage).toHaveBeenLastCalledWith({ ok: false });
+    expect(reply.close).toHaveBeenCalledTimes(3);
   });
 
   it('grants the embedded iframe only the browser permissions the instance app uses and sends strict-origin referrer (M3)', () => {
