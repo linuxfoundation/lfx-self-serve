@@ -96,6 +96,7 @@ describe('MktgOsEmbedComponent', () => {
           useValue: {
             originFor: () => origin(),
             answerFor: () => answer(),
+            decisionFor: () => answer(),
             ticket: (slug: string) => ticket(slug),
             refresh: (slug: string, live?: boolean) => (live === undefined ? refresh(slug) : refresh(slug, live)),
           },
@@ -917,6 +918,31 @@ describe('MktgOsEmbedComponent', () => {
       fixture.detectChanges();
       expect(find('mktg-os-embed-loading')).toBeNull();
       expect(find('mktg-os-embed-empty')).not.toBeNull();
+    });
+
+    it('ignores a stale retry completion after switching to another project', () => {
+      const { frameWindow: source } = frame();
+      askForTicket(source);
+      frameRefused(source, 'unavailable');
+      expect(find('mktg-os-embed-denied')).not.toBeNull();
+
+      const pendingRefresh = new Subject<MktgOsEmbedAccessResponse | null>();
+      refresh.mockReturnValueOnce(pendingRefresh);
+      (find('mktg-os-embed-denied-retry')?.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      activeContext.set({ slug: 'cncf', name: 'CNCF' });
+      origin.set(OTHER_ORIGIN);
+      answer.set({ member: true, reachable: true, org: 'cncf', origin: OTHER_ORIGIN });
+      fixture.detectChanges();
+      const cncfFrame = element();
+      expect(cncfFrame).not.toBeNull();
+
+      pendingRefresh.next(MEMBER);
+      pendingRefresh.complete();
+      fixture.detectChanges();
+
+      expect(element()).toBe(cncfFrame);
     });
   });
 });

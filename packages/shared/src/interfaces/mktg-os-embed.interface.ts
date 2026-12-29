@@ -134,8 +134,8 @@ export interface MktgOsEmbedTicketDeniedMessage {
 export type MktgOsEmbedHostMessage = MktgOsEmbedNavigateMessage | MktgOsEmbedTicketMessage | MktgOsEmbedTicketDeniedMessage;
 
 /**
- * The foundation whose embedded instance serves a project: the project itself when
- * `MKTG_OS_EMBED_INSTANCES` lists it, otherwise its nearest listed ancestor.
+ * The configured project whose embedded instance serves it when `MKTG_OS_EMBED_INSTANCES` lists
+ * that exact slug (no parent or foundation lookup).
  */
 export interface MktgOsEmbedOrg {
   /** The listed project slug, lower-cased as `MKTG_OS_EMBED_INSTANCES` keys are. */

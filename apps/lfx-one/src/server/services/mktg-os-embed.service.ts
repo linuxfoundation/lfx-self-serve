@@ -44,9 +44,17 @@ export class MktgOsEmbedService {
     const slug = project.toLowerCase();
     const origin = resolveMktgOsEmbedOrigin(configuredMktgOsEmbedInstances(), slug);
     if (!origin || !(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MKTG_OS_AGENTS_ENABLED_FLAG, false))) return null;
-    const resolved = await this.projects.getProjectBySlug(req, slug);
-    if (!resolved?.slug || resolved.slug.toLowerCase() !== slug) return null;
-    return { slug, origin };
+    try {
+      const resolved = await this.projects.getProjectBySlug(req, slug);
+      if (!resolved?.slug || resolved.slug.toLowerCase() !== slug) return null;
+      return { slug, origin };
+    } catch (error) {
+      logger.debug(req, 'mktg_os_embed_resolve_org', 'LFX project lookup failed; treating project as unserved', {
+        project: slug,
+        err: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
   }
 
   public async membership(req: Request, org: MktgOsEmbedOrg, person: MktgOsEmbedPerson, project: string): Promise<MktgOsEmbedMembershipAnswer> {

@@ -108,6 +108,22 @@ describe('Marketing OS foundation tickets', () => {
     expect(requestMembership).not.toHaveBeenCalled();
   });
 
+  it('returns no-instance access when getProjectBySlug throws during /access (including impersonation)', async () => {
+    project.mockRejectedValueOnce(new Error('Forbidden'));
+    const req = {
+      query: { project: 'tlf' },
+      path: '/access',
+      impersonationActive: true,
+      oidc: { user: { sub: 'auth0|example', 'https://sso.linuxfoundation.org/claims/username': 'Example' } },
+    } as unknown as Request;
+    const json = vi.fn();
+    const next = vi.fn();
+    await new MktgOsEmbedController().access(req, { json } as unknown as ServerResponse, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(json).toHaveBeenCalledWith({ member: false, reachable: true, org: null, origin: null });
+    expect(requestMembership).not.toHaveBeenCalled();
+  });
+
   it('returns IDENTITY_REQUIRED when /ticket is called without an accepted LFID username', async () => {
     const req = {
       query: { project: 'tlf' },
