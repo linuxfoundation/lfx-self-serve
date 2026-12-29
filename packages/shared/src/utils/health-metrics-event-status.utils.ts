@@ -13,8 +13,9 @@ export function hasHealthMetricsEventsGoal(goal: number | null): goal is number 
 }
 
 /**
- * Whether an event has registration data: a count above zero. A held event without it opens its dialog on Snapshot, and
- * its trend says there is no registration data rather than drawing an empty chart, as the design decides it.
+ * Whether an event has registration data: a count above zero. Opening the row of a held event without it opens the dialog
+ * on Snapshot (the split button still opens the tab it names), and its trend says there is no registration data rather
+ * than drawing an empty chart.
  */
 export function hasHealthMetricsEventRegistrations(registrations: number | null): boolean {
   return registrations !== null && registrations > 0;

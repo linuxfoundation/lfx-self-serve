@@ -438,7 +438,7 @@ export const HEALTH_METRICS_OVERVIEW_TREND_COLORS = {
 export const HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP =
   "Where registrations are expected to land by the event day, projected from the current pace and how last year's registrations built up. High and low are the likely range.";
 
-/** The trend tab of a held event with no registration data, in place of an empty chart; the dialog opens such an event on Snapshot. */
+/** The trend tab of a held event with no registration data, in place of an empty chart; opening such an event's row opens it on Snapshot. */
 export const HEALTH_METRICS_OVERVIEW_TREND_NO_DATA = {
   heading: 'No registration data',
   description: 'This event has no registrations recorded, so there is no history to chart. Sponsorship and revenue are on the Snapshot tab.',

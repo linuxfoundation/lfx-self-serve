@@ -112,7 +112,7 @@ export class OverviewEventsCardComponent {
     return this.showAll() ? rows : rows.slice(0, HEALTH_METRICS_OVERVIEW_EVENTS_PAGE_SIZE);
   });
   protected readonly hiddenCount = computed(() => (this.view()?.rows.length ?? 0) - this.visibleRows().length);
-  /** The table hides its actions, so each row's event name becomes a button that opens the trend. */
+  /** The table hides its actions, so each row's event name becomes a button that opens the event on its row's tab: Snapshot for a held event with no registration data, else the trend. */
   protected readonly narrow = computed(() => {
     const width = this.tableWidth();
     return width !== null && width < HEALTH_METRICS_OVERVIEW_EVENTS_ACTIONS_MIN_WIDTH_PX;
