@@ -32,7 +32,7 @@ import { claLegalEntityOf, claWizardBlockReason, claWizardFilingParent, claWizar
 import type { Request } from 'express';
 
 import type { EasyClaGroupCreateInput, EasyClaGroupSummary, EasyClaGroupValidation, EasyClaTemplate, EasyClaTemplateMetaField } from '../types/cla.types';
-import { MicroserviceError } from '../errors';
+import { MicroserviceError, ServiceValidationError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { gatewayFetchBinary } from '../helpers/gateway-fetch-binary.helper';
@@ -106,11 +106,20 @@ export function toClaGroupCreateError(error: unknown, operation: string): unknow
     if (message.includes('already enrolled') || message.includes('association already exist')) {
       return refusal(operation, 409, PROJECT_CLA_ERROR_CODES.claGroupProjectTaken, PROJECT_CLA_WIZARD_ERRORS.projectTaken, mapped.message);
     }
+    if (message.includes('newly created cla group')) {
+      // EasyCLA created the CLA Group and then could not read it back.
+      return refusal(operation, 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed, mapped.message);
+    }
     return refusal(operation, mapped.statusCode, mapped.code, PROJECT_CLA_WIZARD_ERRORS.createFailed, mapped.message);
   }
   if (mapped.code === PROJECT_CLA_ERROR_CODES.unavailable) {
     // EasyCLA may have created the CLA Group before the answer was lost.
-    return refusal(operation, mapped.statusCode, mapped.code, PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed, mapped.message);
+    return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+      operation,
+      service: SERVICE,
+      clientMessage: PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed,
+      transportFailure: mapped.transportFailure,
+    });
   }
   return mapped;
 }
@@ -160,7 +169,12 @@ export class ProjectClaGroupCreateService {
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
       });
     } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
+      const mapped = toProjectClaError(error, operation);
+      // EasyCLA refuses a name its own pattern does not accept. Its text is not relayed.
+      if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw ServiceValidationError.forField('name', 'Invalid CLA Group name', { operation });
+      }
+      throw mapped;
     }
 
     if (typeof upstream?.valid !== 'boolean') {
@@ -168,7 +182,9 @@ export class ProjectClaGroupCreateService {
     }
     if (upstream.valid) return { status: 'available', message: null };
     const message = upstream.validation_errors?.[0];
-    return { status: 'taken', message: typeof message === 'string' && message.trim() ? message.trim() : null };
+    if (typeof message === 'string' && /already exist/i.test(message)) return { status: 'taken', message: message.trim() };
+    // EasyCLA also answers "not valid" when its own lookup failed. That is an outage, and its text is not for the user.
+    throw unavailable(operation, 'Failed to check the CLA Group name: EasyCLA could not look the name up');
   }
 
   /** The project name and the entity name are resolved here; a request never supplies them. */
@@ -354,7 +370,12 @@ export class ProjectClaGroupCreateService {
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
       });
     } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
+      const mapped = toProjectClaError(error, operation);
+      // EasyCLA answers 400 with its own error text when it cannot read the templates.
+      if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw unavailable(operation, mapped.message);
+      }
+      throw mapped;
     }
     if (!Array.isArray(upstream)) {
       throw unavailable(operation, 'Failed to fetch CLA templates: malformed response from upstream');
@@ -406,16 +427,21 @@ export class ProjectClaGroupCreateService {
     const [parent, children, groups] = await Promise.all([
       this.readV2(operation, () => this.readParent(req, project)),
       this.readV2(operation, () => this.listActiveChildren(req, project.uid)),
-      this.projectClaService.listClaGroupSummaries(req, projectSfid),
+      this.projectClaService.listClaGroupSummaries(req, projectSfid, true),
     ]);
 
-    const { resolved } = await resolveV1MappingBatch(req, this.natsService, [...children.map((child) => child.uid), ...(parent ? [parent.uid] : [])], {
+    const lookedUp = [...children.map((child) => child.uid), ...(parent ? [parent.uid] : [])];
+    const { resolved, confirmedUnresolved } = await resolveV1MappingBatch(req, this.natsService, lookedUp, {
       buildLookupKey: (uid) => `project.uid.${uid}`,
-      parseResponse: (text) => (SALESFORCE_ID_PATTERN.test(text) ? text : null),
+      parseResponse: (text) => text,
       logOperation: operation,
       entityLabel: 'project',
     });
-    const sfidByUid = new Map(resolved).set(project.uid, projectSfid);
+    // No answer is not "no Salesforce id": a slow lookup must never lock a valid project.
+    if (lookedUp.some((uid) => !resolved.has(uid) && !confirmedUnresolved.has(uid))) {
+      throw unavailable(operation, `${operation}: a project id lookup got no answer`);
+    }
+    const sfidByUid = new Map([...resolved].filter(([, sfid]) => SALESFORCE_ID_PATTERN.test(sfid))).set(project.uid, projectSfid);
 
     const claGroupNameBySfid = new Map<string, string>();
     for (const group of groups) {

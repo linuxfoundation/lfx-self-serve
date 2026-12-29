@@ -177,6 +177,7 @@ import type {
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
+import { logger } from '../services/logger.service';
 import router from './project-clas.route';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
@@ -620,6 +621,23 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(404);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+    });
+
+    it('reads the cached list once for a CLA Group it holds', async () => {
+      await call(`/cla-groups/${GROUP_ID}`);
+
+      expect(listClaGroupSummaries).toHaveBeenCalledTimes(1);
+      expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+    });
+
+    it('reads a fresh list before refusing, so a CLA Group created a moment ago is found', async () => {
+      listClaGroupSummaries.mockResolvedValueOnce([SUMMARY]).mockResolvedValueOnce([SUMMARY, OTHER_SUMMARY]);
+
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
+
+      expect(status).toBe(200);
+      expect(listClaGroupSummaries).toHaveBeenNthCalledWith(1, expect.anything(), PROJECT_SFID);
+      expect(listClaGroupSummaries).toHaveBeenNthCalledWith(2, expect.anything(), PROJECT_SFID, true);
     });
 
     it('rejects a CLA Group id that is not a UUID without asking EasyCLA', async () => {
@@ -1450,6 +1468,19 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(400);
       expect(createClaGroup).not.toHaveBeenCalled();
+    });
+
+    it('never logs the name, the description or the contact email of a preview or a create', async () => {
+      await call(PREVIEW, 'POST', PROJECT_UID, PREVIEW_BODY);
+      await call('/cla-groups', 'POST', PROJECT_UID, CREATE_BODY);
+
+      const logged = JSON.stringify(
+        (Object.values(logger) as ReturnType<typeof vi.fn>[]).flatMap((log) => log.mock.calls.map((entry: unknown[]) => entry.slice(1)))
+      );
+      expect(logged).toContain('create_project_cla_group');
+      expect(logged).not.toContain('cla@example.org');
+      expect(logged).not.toContain('Synthetic CLA');
+      expect(logged).not.toContain('For Synthetic projects');
     });
 
     it.each([

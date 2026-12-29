@@ -177,7 +177,7 @@ describe('ProjectClaService', () => {
       const [, url, options] = gatewayFetch.mock.calls[0];
       expect(url).toBe(`https://gw.example.org/cla-service/v4/foundation/${PROJECT_SFID}/cla-groups`);
       expect(options.bearerToken).toBeUndefined();
-      // A CLA Group created a moment ago has to be in this list, so it is never read from the gateway cache.
+      // A CLA Group created a moment ago has to be in the project's list, so the list is never read from the gateway cache.
       expect(options.bypassCache).toBe(true);
       expect(groups).toEqual([
         {
@@ -262,6 +262,16 @@ describe('ProjectClaService', () => {
       gatewayFetch.mockResolvedValue({ list: [SUMMARY] });
 
       await expect(service.listClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+    });
+
+    it('reads through the gateway cache unless a fresh list is asked for', async () => {
+      gatewayFetch.mockResolvedValue({ list: [SUMMARY] });
+
+      await service.listClaGroupSummaries(req(), PROJECT_SFID);
+      await service.listClaGroupSummaries(req(), PROJECT_SFID, true);
+
+      expect(gatewayFetch.mock.calls[0][2].bypassCache).toBeUndefined();
+      expect(gatewayFetch.mock.calls[1][2].bypassCache).toBe(true);
     });
   });
 

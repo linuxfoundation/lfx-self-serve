@@ -564,7 +564,7 @@ export class ProjectClaService {
   }
 
   public async listClaGroups(req: Request, projectSfid: string): Promise<ProjectClaGroup[]> {
-    return (await this.listClaGroupSummaries(req, projectSfid)).map(toProjectClaGroup);
+    return (await this.listClaGroupSummaries(req, projectSfid, true)).map(toProjectClaGroup);
   }
 
   public async getClaGroupDetail(req: Request, summary: EasyClaGroupSummary): Promise<ProjectClaGroupDetail> {
@@ -578,7 +578,8 @@ export class ProjectClaService {
     };
   }
 
-  public async listClaGroupSummaries(req: Request, projectSfid: string): Promise<EasyClaGroupSummary[]> {
+  /** `fresh` skips the gateway cache, for a read that must see a CLA Group created a moment ago. */
+  public async listClaGroupSummaries(req: Request, projectSfid: string, fresh: boolean = false): Promise<EasyClaGroupSummary[]> {
     const operation = 'list_project_cla_groups';
     let upstream: unknown;
     try {
@@ -589,8 +590,7 @@ export class ProjectClaService {
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-        // A CLA Group created a moment ago must be in the list its own page is checked against.
-        bypassCache: true,
+        ...(fresh ? { bypassCache: true } : {}),
       });
     } catch (error) {
       throw toProjectClaError(error, operation);

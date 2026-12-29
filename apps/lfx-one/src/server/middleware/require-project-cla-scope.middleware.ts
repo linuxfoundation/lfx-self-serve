@@ -81,8 +81,11 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
     }
 
     const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
-    const summaries = await projectClaService.listClaGroupSummaries(req, projectSfid);
-    const summary = summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id ?? '', claGroupId));
+    const inList = (summaries: EasyClaGroupSummary[]): EasyClaGroupSummary | undefined =>
+      summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id ?? '', claGroupId));
+    // The cached list first. A CLA Group created a moment ago is only in a fresh one, so a miss is read again.
+    const summary =
+      inList(await projectClaService.listClaGroupSummaries(req, projectSfid)) ?? inList(await projectClaService.listClaGroupSummaries(req, projectSfid, true));
     if (!summary) {
       throw new ResourceNotFoundError('CLA Group in this project', claGroupId, {
         operation: 'require_project_cla_group',

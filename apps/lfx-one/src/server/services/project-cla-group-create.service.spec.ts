@@ -18,6 +18,9 @@ const {
   resolveRootProjectUid,
   resolveV1MappingBatch,
   warning,
+  info,
+  debug,
+  logError,
 } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   gatewayFetchBinary: vi.fn(),
@@ -29,6 +32,9 @@ const {
   resolveRootProjectUid: vi.fn(),
   resolveV1MappingBatch: vi.fn(),
   warning: vi.fn(),
+  info: vi.fn(),
+  debug: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
@@ -64,7 +70,7 @@ vi.mock('./microservice-proxy.service', () => ({
 }));
 vi.mock('./nats.service', () => ({ NatsService: class {} }));
 vi.mock('./logger.service', () => ({
-  logger: { info: vi.fn(), warning, error: vi.fn(), debug: vi.fn() },
+  logger: { info, warning, error: logError, debug },
 }));
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_WIZARD_ERRORS } from '@lfx-one/shared/constants';
@@ -161,6 +167,8 @@ function world(
     children?: Project[];
     groups?: EasyClaGroupSummary[];
     sfids?: Record<string, string>;
+    /** Project uids whose Salesforce id lookup gets no answer at all. */
+    noAnswer?: string[];
     upstream?: (url: string) => unknown;
   } = {}
 ): void {
@@ -176,7 +184,7 @@ function world(
   listClaGroupSummaries.mockResolvedValue(options.groups ?? []);
   resolveV1MappingBatch.mockImplementation(async (_req: Request, _nats: unknown, ids: string[]) => ({
     resolved: new Map(ids.filter((id) => sfids[id]).map((id) => [id, sfids[id]] as const)),
-    confirmedUnresolved: new Set<string>(),
+    confirmedUnresolved: new Set(ids.filter((id) => !sfids[id] && !options.noAnswer?.includes(id))),
   }));
   gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
     const answer = options.upstream?.(url);
@@ -373,6 +381,10 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
 
     it.each([
       ['EasyCLA does not answer the template list', { upstream: (url: string) => (url.endsWith('/v4/template') ? upstreamError(500) : undefined) }],
+      [
+        'EasyCLA answers the template list with its own error text',
+        { upstream: (url: string) => (url.endsWith('/v4/template') ? upstreamError(400, 'RequestError: send request failed') : undefined) },
+      ],
       ['the template list is not a list', { upstream: (url: string) => (url.endsWith('/v4/template') ? { list: [] } : undefined) }],
     ])('answers unavailable when %s', async (_label, options) => {
       world(options);
@@ -393,6 +405,80 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
     });
   });
 
+  describe('a Salesforce id lookup without an answer', () => {
+    it.each([
+      ['a project under it', { children: [CHILD_A, CHILD_C], noAnswer: [CHILD_C_UID] }],
+      ['the parent', { projects: [project({ parent_uid: PARENT_UID }), PARENT], sfids: { [PARENT_UID]: '' }, noAnswer: [PARENT_UID] }],
+    ])('fails the wizard for %s instead of calling a valid project unavailable', async (_label, options) => {
+      world(options);
+
+      await expect(service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID)).rejects.toMatchObject({
+        statusCode: 502,
+        code: PROJECT_CLA_ERROR_CODES.unavailable,
+      });
+    });
+
+    it('fails create as unavailable, not as a refusal of the picked projects', async () => {
+      world({ children: [CHILD_C], noAnswer: [CHILD_C_UID] });
+
+      await expect(service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, { ...INPUT, projectUids: [CHILD_C_UID] })).rejects.toMatchObject({
+        statusCode: 502,
+        code: PROJECT_CLA_ERROR_CODES.unavailable,
+      });
+      expect(createCall()).toBeUndefined();
+    });
+
+    it('treats an answer that is not a Salesforce id as no id', async () => {
+      world({ children: [CHILD_A], sfids: { [CHILD_A_UID]: 'not-an-id' } });
+
+      const { rows } = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
+
+      expect(rows[1]).toMatchObject({ name: 'Child A', state: 'unavailable' });
+    });
+
+    it('reads a fresh CLA Group list, so a project taken a moment ago shows as taken', async () => {
+      await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
+
+      expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, true);
+    });
+  });
+
+  describe('the contact email', () => {
+    const everyLogCall = (): string => JSON.stringify([info, warning, debug, logError].flatMap((log) => log.mock.calls.map((call) => call.slice(1))));
+
+    it.each([
+      ['a preview', () => service.getTemplatePreview(req(), PROJECT_UID, PROJECT_SFID, 'icla', { templateId: TEMPLATE_ID, contactEmail: 'cla@example.org' })],
+      ['a create', () => service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, INPUT)],
+      [
+        'a create with a missing document',
+        async () => {
+          world({ upstream: (url) => (url === `${BASE}/v4/cla-group` ? { cla_group_id: CLA_GROUP_ID } : undefined) });
+          return service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, INPUT);
+        },
+      ],
+      [
+        'a preview EasyCLA refuses',
+        async () => {
+          gatewayFetchBinary.mockRejectedValue(upstreamError(400, 'bad request: template field value of variable CONTACT_EMAIL cannot be empty'));
+          return service
+            .getTemplatePreview(req(), PROJECT_UID, PROJECT_SFID, 'icla', { templateId: TEMPLATE_ID, contactEmail: 'cla@example.org' })
+            .catch(() => null);
+        },
+      ],
+      [
+        'a create EasyCLA refuses',
+        async () => {
+          world({ upstream: (url) => (url === `${BASE}/v4/cla-group` ? upstreamError(500) : undefined) });
+          return service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, INPUT).catch(() => null);
+        },
+      ],
+    ])('is never logged for %s', async (_label, run) => {
+      await run();
+
+      expect(everyLogCall()).not.toContain('cla@example.org');
+    });
+  });
+
   describe('checkName', () => {
     it('asks EasyCLA for the name and answers available', async () => {
       await expect(service.checkName(req(), PROJECT_SFID, 'Synthetic CLA')).resolves.toEqual({ status: 'available', message: null });
@@ -409,6 +495,24 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
         status: 'taken',
         message: 'CLA Group with name Synthetic CLA already exist',
       });
+    });
+
+    it("answers unavailable, without EasyCLA's text, when EasyCLA could not look the name up", async () => {
+      world({ upstream: () => ({ valid: false, validation_errors: ['unable to query project service - error: RequestError: send request failed'] }) });
+
+      const failure = await service.checkName(req(), PROJECT_SFID, 'Synthetic CLA').catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable, clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable });
+      expect(JSON.stringify(failure)).not.toContain('RequestError');
+    });
+
+    it("answers an invalid name, without EasyCLA's text, when EasyCLA's own pattern refuses it", async () => {
+      world({ upstream: () => upstreamError(422, 'cla_group_name in body should match pattern') });
+
+      const failure = await service.checkName(req(), PROJECT_SFID, 'A.').catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ statusCode: 400 });
+      expect(JSON.stringify(failure)).not.toContain('should match');
     });
 
     it.each([
@@ -661,6 +765,13 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
         PROJECT_CLA_WIZARD_ERRORS.createFailed,
       ],
       ['a refusal by the gateway', upstreamError(403), 403, PROJECT_CLA_ERROR_CODES.forbidden, PROJECT_CLA_ERROR_MESSAGES.forbidden],
+      [
+        'a CLA Group EasyCLA created and then could not read back',
+        upstreamError(400, 'EasyCLA - 400 Bad Request - problem loading newly created CLA Group - error: timeout'),
+        502,
+        PROJECT_CLA_ERROR_CODES.unavailable,
+        PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed,
+      ],
       ['an EasyCLA failure', upstreamError(500), 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed],
       ['a timeout', upstreamError(504), 504, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed],
     ])('maps %s', (_label, error, statusCode, code, clientMessage) => {
@@ -668,6 +779,12 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
 
       expect(mapped).toMatchObject({ statusCode, code, clientMessage });
       expect(mapped.errorBody).toBeUndefined();
+    });
+
+    it('keeps the transport-failure mark of a lost answer', () => {
+      const lost = new MicroserviceError('timeout', 504, PROJECT_CLA_ERROR_CODES.unavailable, { transportFailure: true });
+
+      expect(toClaGroupCreateError(lost, 'create_project_cla_group')).toMatchObject({ statusCode: 504, transportFailure: true });
     });
 
     it('passes on an error that is not an upstream answer', () => {
