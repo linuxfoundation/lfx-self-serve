@@ -103,7 +103,7 @@ export interface MailingListMeetingMaterial {
   media_type?: string;
   /** Title of the mailing list it was sent to. */
   mailing_list_name?: string;
-  /** When it was emailed (RFC3339), the time the window rule used. */
+  /** When it was emailed (RFC3339): the send that placed it, or for minutes placed by their name the latest known one. */
   received_at: string;
   email?: MailingListMaterialEmail;
 }
@@ -114,7 +114,7 @@ export interface MailingListMeetingMaterials {
   omitted_count: number;
 }
 
-/** Which of an artifact's emails put it in a meeting's window. */
+/** Which of an artifact's emails is shown with a meeting: the one in its window, or the latest for minutes naming its date. */
 export interface MailingListArtifactMatch {
   /** When that email was received (RFC3339). */
   received_at: string;

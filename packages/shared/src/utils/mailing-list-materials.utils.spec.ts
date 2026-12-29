@@ -153,11 +153,11 @@ describe('capMailingListMaterials', () => {
 
 describe('parseMinutesDate', () => {
   it.each([
-    ['CCC Board Minutes 2026-11-18.pdf', '2026-11-18'],
+    ['Acme Board Minutes 2026-11-18.pdf', '2026-11-18'],
     ['Governing Board Meeting Minutes_20250318.pdf', '2025-03-18'],
-    ['AAIF_ Governing Board Meeting Minutes - November 18, 2026.pdf', '2026-11-18'],
+    ['Acme_ Governing Board Meeting Minutes - November 18, 2026.pdf', '2026-11-18'],
     ['Exhibit A - 18 Oct. 2023 - Fund Board Minutes.pdf', '2023-10-18'],
-    ['LF AI & Data Board Minutes 11-05-2026.pdf', '2026-11-05'],
+    ['Vendor & Co Board Minutes 11-05-2026.pdf', '2026-11-05'],
     ['Board minutes 25.03.2026.docx', '2026-03-25'],
   ])('reads the meeting date from %s', (name, date) => {
     expect(parseMinutesDate(name)).toBe(date);

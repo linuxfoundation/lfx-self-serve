@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+// The recurrence helpers reach an Angular package, which needs the compiler outside an Angular build.
+import '@angular/compiler';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -436,6 +438,44 @@ describe('MailingListMaterialsService', () => {
       await ids();
 
       expect(boardMeetingsMock).not.toHaveBeenCalled();
+    });
+
+    it('does not read the board meetings for old minutes the series dates already leave out', async () => {
+      getPastOccurrencesMock.mockResolvedValue([{ meeting_and_occurrence_id: 'm-1', scheduled_start_time: '2099-01-10T17:00:00Z' }]);
+      fetchArtifactsMock.mockResolvedValue([minutes('2098-12-20', '2098-12-28T09:00:00Z')]);
+
+      await ids();
+
+      expect(boardMeetingsMock).not.toHaveBeenCalled();
+    });
+
+    it('reads the upcoming dates of a recurring board meeting returned without occurrences', async () => {
+      const series = {
+        meeting_id: 'meeting-series',
+        title: 'Acme Governing Board Sync',
+        start_time: '2099-01-25T17:00:00Z',
+        duration: 60,
+        timezone: 'UTC',
+        recurrence: { type: 2, repeat_interval: 1, weekly_days: '1' },
+      };
+      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : [october]));
+      // Named for the second date of the series, which only the recurrence rule knows.
+      fetchArtifactsMock.mockResolvedValue([minutes('2099-02-01', '2099-01-28T09:00:00Z')]);
+      // The rule is only expanded a limited way past the current date, so the clock sits next to the fixtures.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2099-01-15T00:00:00Z'));
+
+      try {
+        expect(await ids()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('answers an empty list when another board meeting has no readable date', async () => {
+      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_past_meeting' ? [{ ...october, start_time: '' }] : []));
+
+      expect(await service.getForMeeting(req, 'meeting-1')).toEqual(NONE);
     });
 
     it('shows minutes with the meeting they name, however late they were emailed', async () => {

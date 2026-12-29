@@ -28,8 +28,9 @@ const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 /**
  * The window of an occurrence: after the previous occurrence started, up to when this one starts.
  *
- * `occurrenceStarts` is every known start of the series, past and scheduled, in any order; the occurrence itself may be
- * among them. A series with nothing earlier gets a window reaching {@link MAILING_LIST_MATERIALS_LOOKBACK_MS} back, so a
+ * `occurrenceStarts` is every start that can end the previous window, in any order; the occurrence itself may be among
+ * them. These are the series' own, past and scheduled, and for a series with nothing earlier also those of the board's
+ * other meetings. With nothing earlier at all, the occurrence gets a window reaching {@link MAILING_LIST_MATERIALS_LOOKBACK_MS} back, so a
  * first meeting does not claim everything the list has ever received. Returns null for an unreadable `startIso`.
  */
 export function getMailingListMaterialsWindow(startIso: string, occurrenceStarts: readonly string[]): MailingListMaterialsWindow | null {

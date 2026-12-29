@@ -36,6 +36,7 @@ import {
   toHttpUrl,
   toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
+import { expandRecurrenceDates, resolveRecurrenceExpansionStart } from '@lfx-one/shared/utils/meeting-calendar.utils';
 import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
@@ -199,7 +200,14 @@ export class MailingListMaterialsService {
 
     const seriesDates = new Set(occurrenceStarts.map((start) => toMeetingDate(start, timezone)));
     const firstOfSeries = !occurrenceStarts.some((start) => Date.parse(start) < Date.parse(startIso));
-    const namesAnotherDate = [...minutesDates.values()].some((date) => date !== meetingDate && !seriesDates.has(date));
+    // Minutes can only be taken off this meeting if the series' own dates would put them on it.
+    const seriesWindow = getMailingListMaterialsWindow(startIso, occurrenceStarts);
+    const namesAnotherDate =
+      !!seriesWindow &&
+      artifacts.some((artifact) => {
+        const date = minutesDates.get(artifact.artifact_id);
+        return !!date && date !== meetingDate && !seriesDates.has(date) && !!matchMailingListArtifact(artifact, seriesWindow);
+      });
     // Read only when it can change the answer. A failed read gives nothing, as a guess could show another meeting's files.
     const boardMeetings = artifacts.length > 0 && (firstOfSeries || namesAnotherDate) ? await this.otherBoardMeetings(req, boardUids, source.meetingId) : [];
     if (!boardMeetings) {
@@ -250,7 +258,7 @@ export class MailingListMaterialsService {
 
   /**
    * When the boards' other board meetings are held, past and scheduled, as far as the caller can see them. Null when
-   * they could not be read completely.
+   * they could not be read completely or one of them has no readable date.
    */
   private async otherBoardMeetings(req: Request, boardUids: string[], meetingId: string): Promise<{ start: string; date: string }[] | null> {
     const read = async (type: 'v1_meeting' | 'v1_past_meeting'): Promise<(Meeting & Partial<PastMeeting>)[]> => {
@@ -276,21 +284,20 @@ export class MailingListMaterialsService {
 
     try {
       const [past, scheduled] = await Promise.all([read('v1_past_meeting'), read('v1_meeting')]);
-      return [...past, ...scheduled]
-        .filter((m) => {
-          const id = m.meeting_id || m.id;
-          return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
-        })
-        .flatMap((m) => {
-          const occurrences = m.occurrences ?? [];
-          const starts = occurrences.length
-            ? occurrences.filter((o) => !this.isCancelled(o)).map((o) => o.start_time)
-            : [firstValidTimestamp(m.scheduled_start_time, m.start_time)];
-          return starts.flatMap((start) => {
-            const date = start ? toMeetingDate(start, m.timezone) : null;
-            return start && date ? [{ start, date }] : [];
-          });
+      const meetings = [...past, ...scheduled].filter((m) => {
+        const id = m.meeting_id || m.id;
+        return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
+      });
+      const starts = meetings.flatMap((m) => this.meetingStarts(m).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null })));
+      const dated = starts.flatMap(({ start, date }) => (date ? [{ start, date }] : []));
+      // A meeting left out for want of a date would let the window reach past it.
+      if (dated.length !== starts.length) {
+        logger.warning(req, 'get_mailing_list_materials', 'A board meeting has an unreadable start, showing no mailing list materials', {
+          committee_count: boardUids.length,
         });
+        return null;
+      }
+      return dated;
     } catch (error) {
       logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board meetings, showing no mailing list materials', {
         committee_count: boardUids.length,
@@ -298,6 +305,31 @@ export class MailingListMaterialsService {
       });
       return null;
     }
+  }
+
+  /**
+   * The starts a meeting record stands for; an empty string where it has none readable. A recurring meeting the query
+   * service returns without its occurrences gives the upcoming dates of its rule, its held ones being past meeting records.
+   */
+  private meetingStarts(meeting: Meeting & Partial<PastMeeting>): string[] {
+    if (meeting.occurrences?.length) {
+      return meeting.occurrences.filter((o) => !this.isCancelled(o)).map((o) => firstValidTimestamp(o.start_time));
+    }
+    const start = firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time);
+    // A past meeting record is one held date, even when it carries the series' rule.
+    if (!start || !meeting.recurrence || meeting.meeting_and_occurrence_id) {
+      return [start];
+    }
+    return expandRecurrenceDates(
+      resolveRecurrenceExpansionStart(meeting),
+      meeting.recurrence,
+      meeting.duration,
+      meeting.cancelled_occurrences,
+      new Date(),
+      meeting.timezone
+    )
+      .filter((o) => !this.isCancelled(o))
+      .map((o) => o.start_time);
   }
 
   private none(): MailingListMeetingMaterials {
