@@ -46,6 +46,7 @@ import {
   getGroupCreatedToast,
   getGroupEditLink,
   getGroupRoleLabel,
+  getViewerGroupRoleLabel,
   seedGroupSettings,
   splitGroupName,
   withFollowedDisplayName,
@@ -953,6 +954,17 @@ describe('splitGroupName', () => {
     ['  Docs WG  ', { nameLead: 'Docs ', nameLast: 'WG' }],
   ])('splits %j before its last word', (name, parts) => {
     expect(splitGroupName(name)).toEqual(parts);
+  });
+});
+
+describe('getViewerGroupRoleLabel (#7894)', () => {
+  it.each([
+    [{ viewer_is_formation_manager: true, my_role: 'Member' as const }, 'Manager'],
+    [{ viewer_is_formation_manager: true }, 'Manager'],
+    [{ my_role: 'Member' as const }, 'Member'],
+    [{}, ''],
+  ])('labels %o as %s', (group, label) => {
+    expect(getViewerGroupRoleLabel(group)).toBe(label);
   });
 });
 
