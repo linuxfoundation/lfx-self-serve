@@ -92,6 +92,7 @@ export * from './rewards.constants';
 export * from './regex.constants';
 export * from './org-lens.constants';
 export * from './org-lens-url.constants';
+export * from './org-audit-log.constants';
 export * from './org-lens-employee-view-register.constants';
 export * from './org-lens-view-mode.constants';
 export * from './org-lens-projects.constants';

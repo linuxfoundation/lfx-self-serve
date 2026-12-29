@@ -52,6 +52,7 @@ const OUTSTANDING_BALANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MEMBERSHIP_OUTSTAND
 const EVENT_REGISTRATIONS_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATIONS';
 const PAST_EVENTS_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_PAST_EVENTS';
 const AT_A_GLANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_AT_A_GLANCE';
+const EVENT_REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REVENUE';
 const BOARD_ATTENDANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MEMBERSHIP_BOARD_ATTENDANCE';
 const BOARD_MEMBERS_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MEMBERSHIP_BOARD_ATTENDANCE_MEMBERS';
 const OVERVIEW_KPIS_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.HEALTH_OVERVIEW_KPIS';
@@ -81,6 +82,7 @@ interface UpcomingEventRow extends EventRowBase {
 
 interface PastEventRow extends EventRowBase {
   HAS_GOAL: boolean | null;
+  REGISTRATION_REVENUE_USD: number | null;
   [periodColumn: string]: unknown;
 }
 
@@ -521,11 +523,15 @@ export class HealthMetricsOverviewService {
         r.accepted_speaker_proposals_all_time AS accepted_talks,
         r.total_speaker_proposals_all_time AS total_proposals,
         NULLIF(TRIM(r.cfp_status), '') AS cfp_status,
+        v.registration_revenue_usd,
         ${inPeriodColumns.join(',\n        ')}
       FROM ${PAST_EVENTS_VIEW} p
       LEFT JOIN ${EVENT_REGISTRATIONS_VIEW} r
         ON r.event_id = p.event_id
         AND r.project_id = p.foundation_id
+      LEFT JOIN ${EVENT_REVENUE_VIEW} v
+        ON v.event_id = p.event_id
+        AND v.foundation_slug = p.foundation_slug
       WHERE p.foundation_slug = ?
         AND p.is_all_projects = TRUE
         AND NULLIF(TRIM(p.event_id), '') IS NOT NULL
@@ -620,7 +626,7 @@ function mapChurnTier(row: WideRow, range: HealthMetricsL2Range): HealthMetricsO
 /** The fields both lists share. */
 function mapEventBase(
   row: EventRowBase
-): Omit<HealthMetricsOverviewEvent, 'registrationsGoal' | 'forecastAvg' | 'forecastHigh' | 'proposalsCompScore' | 'ranges'> {
+): Omit<HealthMetricsOverviewEvent, 'registrationsGoal' | 'forecastAvg' | 'forecastHigh' | 'proposalsCompScore' | 'registrationRevenueUsd' | 'ranges'> {
   const eventId = String(row.EVENT_ID);
   return {
     eventId,
@@ -643,6 +649,7 @@ function mapUpcomingEvent(row: UpcomingEventRow): HealthMetricsOverviewEvent {
     forecastAvg: toNullableNumber(row.FORECAST_AVG),
     forecastHigh: toNullableNumber(row.FORECAST_HIGH),
     proposalsCompScore: row.PROPOSALS_COMP_SCORE?.toLowerCase() ?? null,
+    registrationRevenueUsd: null,
     ranges: [],
   };
 }
@@ -655,6 +662,7 @@ function mapPastEvent(row: PastEventRow): HealthMetricsOverviewEvent {
     forecastAvg: null,
     forecastHigh: null,
     proposalsCompScore: null,
+    registrationRevenueUsd: toNullableNumber(row.REGISTRATION_REVENUE_USD),
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[`IS_IN_PERIOD_${range}`] === true),
   };
 }

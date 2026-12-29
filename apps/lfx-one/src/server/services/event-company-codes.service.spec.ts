@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), warning: vi.fn() } }));
+vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock('./event-service-events.service', () => ({ EventServiceEventsService: class {} }));
 vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
@@ -339,6 +339,22 @@ describe('EventCompanyCodesService', () => {
       { 'Idempotency-Key': 'key-1234567890abcdef' }
     );
     expect(row).toEqual(expect.objectContaining({ uid: 'c1', capacity: 9, companyUid: '0014100000Te2QKAAZ', addsUses: true }));
+    expect(JSON.stringify(row)).not.toContain('SECRET');
+  });
+
+  it('extends the expiry of a code of the event and passes no code back', async () => {
+    proxy.proxyRequest.mockResolvedValue({ ...upstreamCode, expires_on: '2027-04-30', extends_expiry: true });
+    const row = await service.extendExpiry(req, query, 'c1', 'key-1234567890abcdef', '2027-04-30');
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_EVENT_SERVICE',
+      '/events/evt%201/company-codes/c1/expiry',
+      'POST',
+      undefined,
+      { expires_on: '2027-04-30' },
+      { 'Idempotency-Key': 'key-1234567890abcdef' }
+    );
+    expect(row).toEqual(expect.objectContaining({ uid: 'c1', expiresOn: '2027-04-30', extendsExpiry: true }));
     expect(JSON.stringify(row)).not.toContain('SECRET');
   });
 });

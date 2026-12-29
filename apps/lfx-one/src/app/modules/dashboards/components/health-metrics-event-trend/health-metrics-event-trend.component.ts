@@ -54,7 +54,7 @@ export class HealthMetricsEventTrendComponent {
   protected readonly colors = HEALTH_METRICS_OVERVIEW_TREND_COLORS;
   protected readonly windowDays = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
   protected readonly minSpan = HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS;
-  /** Exact px, by metric: on a phone Current spans both rows on the left, with Predicted over Same point last year. */
+  /** Exact px, by metric: on a phone the first metric spans both rows on the left, with the third over the second. */
   protected readonly kpiItemClasses: readonly string[] = [
     'pl-0 max-[640px]:col-start-1 max-[640px]:row-span-2 max-[640px]:row-start-1 max-[640px]:justify-between max-[640px]:py-[12px] max-[640px]:pl-0 max-[640px]:pr-[12px]',
     'border-l border-gray-200 pl-[32px] max-[640px]:col-start-2 max-[640px]:row-start-2 max-[640px]:pb-[12px] max-[640px]:pl-[16px] max-[640px]:pr-0 max-[640px]:pt-[6px]',
@@ -93,7 +93,7 @@ export class HealthMetricsEventTrendComponent {
     if (this.isPast()) return buildHealthMetricsOverviewPastTrendView(this.event(), reads?.curve ?? null, this.series(), this.zoom());
 
     const headline = reads?.forecast?.events.find((candidate) => candidate.eventId === this.event().eventId) ?? null;
-    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase());
+    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase(), reads?.curve ?? null);
   });
   /** "Reset view" shows only once the reader has moved the span off the best fit. */
   protected readonly custom = computed(() => {

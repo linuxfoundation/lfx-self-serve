@@ -4,7 +4,7 @@ description: Manage your work history and see how your project affiliations and 
 audience: [all]
 product_area: Account
 tags: [account, work-history, affiliations, project-involvement, attribution, maintainer]
-last_updated: 2026-12-27
+last_updated: 2026-12-29
 intercom_collection: Account
 ---
 
@@ -57,7 +57,7 @@ If you have no current job here, the Home dashboard also offers to add one: see 
 
 The **Project Involvement** card shows _Your affiliation for each project you’re involved in, whether through code, events, training, or other activity._ Affiliations are calculated automatically — you don't add projects manually.
 
-Only projects that LFX tracks appear here. Activity in a personal repository, or in a project LFX doesn't track, is not shown.
+Only Linux Foundation projects that LFX tracks appear here. Other open source projects aren't shown, even if you can see your contributions to them in LFX Insights. Activity in a personal repository isn't shown either.
 
 Your contributions are attributed based on three inputs:
 
@@ -95,7 +95,7 @@ Each project card shows a **Maintainer** or **Contributor** badge. It comes from
 
 > **Note:** This label describes your involvement only. It does not grant any access to the project, and a **Contributor** label can't be changed to **Maintainer** here. Access to a project is granted by a project manager on the project's **Permissions** page. See [Permissions](../../permissions/).
 
-If you haven't connected any identities or added work experience yet, the card shows _No project affiliations yet_. Once you have connected an identity, even one you haven't verified yet, or added work experience, it shows _No project contributions found_ until LFX finds contributions to a tracked project. Only verified identities are used to find your contributions, so if you see this message, check that the accounts you contribute with are verified on the [Identities](../identities/) page. Both messages show buttons to **Verify identities** and **Add work experience**.
+If you haven't connected any identities or added work experience yet, the card shows _No project affiliations yet_. Once you have connected an identity, even one you haven't verified yet, or added work experience, it shows _No project contributions found_ until LFX finds contributions to a Linux Foundation project that it tracks. Only verified identities are used to find your contributions, so if you see this message, check that the accounts you contribute with are verified on the [Identities](../identities/) page. Both messages show buttons to **Verify identities** and **Add work experience**.
 
 ## While impersonating
 

@@ -101,6 +101,10 @@ export class PublicMeetingController {
         });
       }
 
+      // ITX sends its own whole-series count, which can differ from the guest list. Only
+      // resolveFullAccessExtras sets the total, so a failed count leaves it unset (#7738).
+      delete meeting.registrant_count;
+
       const isAuthenticated = req.oidc?.isAuthenticated();
 
       // Guard on originalToken, not just isAuthenticated: this is an optional-auth route, so a

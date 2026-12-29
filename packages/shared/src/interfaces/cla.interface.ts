@@ -1940,14 +1940,16 @@ export type ProjectClaPermissionKey =
 
 export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
 
+export type ProjectClaCreateState = 'enabled' | 'staff-only' | 'hidden';
+
 export type ProjectEasyclaPageState =
   | { kind: 'loading' }
   | { kind: 'not-active'; detail: string }
   | { kind: 'not-available' }
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
-  | { kind: 'empty'; detail: string }
-  | { kind: 'ready'; claGroups: ProjectClaGroup[]; canViewActivity: boolean; isLfStaff: boolean };
+  | { kind: 'empty'; detail: string; create: ProjectClaCreateState }
+  | { kind: 'ready'; claGroups: ProjectClaGroup[]; canViewActivity: boolean; isLfStaff: boolean; create: ProjectClaCreateState };
 
 export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
 

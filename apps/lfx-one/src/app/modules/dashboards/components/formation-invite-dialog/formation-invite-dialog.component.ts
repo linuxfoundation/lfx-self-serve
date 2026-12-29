@@ -39,6 +39,7 @@ import type {
 import { composeFullName, formatUserLabel, isEmailShape } from '@lfx-one/shared/utils';
 import { trimmedRequired } from '@lfx-one/shared/validators';
 import { PermissionsService } from '@services/permissions.service';
+import { UserService } from '@services/user.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -86,6 +87,8 @@ export class FormationInviteDialogComponent {
   private readonly picker = viewChild(UserSearchComponent);
 
   protected readonly submitting = signal(false);
+  /** Permission writes are refused while impersonating (#7869). */
+  protected readonly impersonating = inject(UserService).impersonating;
   /** Search first; the manual fields are the escape hatch, never the default (#2772). */
   protected readonly mode = signal<FormationInviteMode>('search');
 
@@ -134,7 +137,7 @@ export class FormationInviteDialogComponent {
   }
 
   protected onSubmit(): void {
-    if (this.submitting()) {
+    if (this.submitting() || this.impersonating()) {
       return;
     }
 

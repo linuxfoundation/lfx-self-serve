@@ -1,0 +1,32 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@switch (create()) {
+  @case ('enabled') {
+    <lfx-button
+      [label]="label()"
+      icon="fa-light fa-plus"
+      severity="primary"
+      size="small"
+      [routerLink]="wizardRoute"
+      [queryParams]="projectQueryParams()"
+      [attr.data-testid]="'project-easycla-create-' + place()" />
+  }
+  @case ('staff-only') {
+    <lfx-button
+      [label]="label()"
+      icon="fa-light fa-plus"
+      severity="primary"
+      size="small"
+      [disabled]="true"
+      [ariaDescribedBy]="'project-easycla-create-note-' + place()"
+      [attr.data-testid]="'project-easycla-create-' + place()" />
+    <p
+      class="mt-2 flex items-center gap-1.5 text-xs text-gray-500"
+      [id]="'project-easycla-create-note-' + place()"
+      [attr.data-testid]="'project-easycla-create-note-' + place()">
+      <i class="fa-light fa-lock" aria-hidden="true"></i>
+      {{ copy.staffOnly }}
+    </p>
+  }
+}

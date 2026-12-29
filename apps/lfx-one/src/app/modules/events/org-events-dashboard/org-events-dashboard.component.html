@@ -292,6 +292,7 @@
             <lfx-org-events-table
               [eventsResponse]="pastRows()"
               [codeCells]="codeCells()"
+              [sharedCounts]="codes.eventSharedCounts()"
               (codeMenuOpen)="codes.prepare($event)"
               (codeAction)="codes.act($event.event, $event.action)"
               [loading]="pastEventsLoading()"

@@ -7,21 +7,13 @@
  *
  * The lens mounts (`/project/mentorship`, `/foundation/mentorship`) resolve `?project=<slug>` with `GET /api/projects/<slug>`,
  * which also feeds the sidebar's write check. Everything the lens reads is stubbed with a synthetic foundation, project and
- * sub-project, and the nav lens items are stubbed so the app never swaps in the test account's real selection mid-test. The
- * `mentorship-enabled` flag, which gates only the sidebar entries, is pinned on through the non-production flag override.
+ * sub-project, and the nav lens items are stubbed so the app never swaps in the test account's real selection mid-test.
  *
  * Pages are reached by client-side navigation from `/`: a full `page.goto()` would run the guard and the page reads on the
  * Express server, where `page.route` stubs do not apply.
  */
 
-import {
-  FEATURE_FLAG_OVERRIDE_STORAGE_KEY,
-  LENS_COOKIE_KEY,
-  MENTORSHIP_ENABLED_FLAG,
-  PERSONA_COOKIE_KEY,
-  SELECTED_FOUNDATION_COOKIE_KEY,
-  SELECTED_PROJECT_COOKIE_KEY,
-} from '@lfx-one/shared/constants';
+import { LENS_COOKIE_KEY, PERSONA_COOKIE_KEY, SELECTED_FOUNDATION_COOKIE_KEY, SELECTED_PROJECT_COOKIE_KEY } from '@lfx-one/shared/constants';
 import type { PersistedPersonaState } from '@lfx-one/shared/interfaces';
 import { expect, Page, Route } from '@playwright/test';
 
@@ -108,10 +100,9 @@ function contextCookie(lens: MentorshipLensKind) {
 
 /**
  * Seeds the lens: persona and lens cookies, the selected context, a root-writer persona (which allows both lenses), the project
- * read with `writer` (true by default), the writer summary, the nav lens items, and the `mentorship-enabled` flag pinned to
- * `flagEnabled` (true by default). Call before `openLensPage`.
+ * read with `writer` (true by default), the writer summary, and the nav lens items. Call before `openLensPage`.
  */
-export async function stubMentorshipLens(page: Page, lens: MentorshipLensKind, options: { writer?: boolean; flagEnabled?: boolean } = {}): Promise<void> {
+export async function stubMentorshipLens(page: Page, lens: MentorshipLensKind, options: { writer?: boolean } = {}): Promise<void> {
   const writer = options.writer ?? true;
   const context = lensContextOf(lens);
   const persona: PersistedPersonaState = {
@@ -119,13 +110,6 @@ export async function stubMentorshipLens(page: Page, lens: MentorshipLensKind, o
     all: [lens === 'foundation' ? 'executive-director' : 'maintainer'],
   };
 
-  await page.addInitScript(
-    ([storageKey, flagKey, value]) => {
-      const current = JSON.parse(window.localStorage.getItem(storageKey as string) ?? '{}');
-      window.localStorage.setItem(storageKey as string, JSON.stringify({ ...current, [flagKey as string]: value }));
-    },
-    [FEATURE_FLAG_OVERRIDE_STORAGE_KEY, MENTORSHIP_ENABLED_FLAG, options.flagEnabled ?? true] as const
-  );
   await page
     .context()
     .addCookies([
