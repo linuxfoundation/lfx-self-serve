@@ -349,6 +349,21 @@ describe('CompanyCodeDialogComponent', () => {
         }
       });
 
+      it('asks for a new date before adding uses to a code that expired yesterday where the event is held', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2027-03-02T12:00:00Z'));
+        try {
+          await open([{ ...EXPIRED, expiresOn: '2027-03-01' }], '2027-03-10', 'UTC');
+          component.form.controls.capacity.setValue(5);
+          await submit();
+
+          expect(error()).toContain('This code has expired. Pick a new expiry date to add uses.');
+          expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('offers no new date once the code already lasts to the end of the event', async () => {
         await open([{ ...EXISTING, extendsExpiry: true }], '2999-03-31');
 

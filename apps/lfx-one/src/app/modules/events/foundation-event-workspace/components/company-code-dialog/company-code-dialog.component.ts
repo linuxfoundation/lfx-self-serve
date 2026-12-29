@@ -375,7 +375,9 @@ export class CompanyCodeDialogComponent {
   }
 
   private isExpired(code: EventCompanyCodeStaffRow): boolean {
-    // The service judges expiry in the event's time zone, which can be a day behind this browser's, so it has the last word.
+    // The service judges expiry in the event's time zone.
+    if (this.data.eventTimezone) return code.expiresOn < eventServiceToday(this.data.eventTimezone);
+    // Unknown, it can be a day behind this browser's, so the service has the last word.
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     return code.expiresOn < toLocalDateOnlyString(yesterday);
