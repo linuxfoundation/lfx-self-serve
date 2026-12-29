@@ -270,7 +270,7 @@ These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_O
 - `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
 - `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them). On a formation that is not live, the lifecycle gate runs first and answers **409 `CHECKLIST_READ_ONLY`**.
 
-The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Committee and mailing-list documents are not project writes and are unchanged.
+The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog and the Documents page disable them too. Committee documents are not project writes and are unchanged.
 
 ### Every project and formation write
 

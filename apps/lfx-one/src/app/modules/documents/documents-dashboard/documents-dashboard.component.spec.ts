@@ -118,21 +118,21 @@ describe('DocumentsDashboardComponent', () => {
     expect(toolbar()).toBeFalsy();
   });
 
-  it('says editing is unavailable and blocks project delete while viewing as someone else (#7869)', async () => {
+  it('says editing is unavailable and blocks delete while viewing as someone else (#7869)', async () => {
     impersonating.set(true);
     await render();
 
     expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')?.textContent).toContain(
       'Editing is not available while viewing as someone else'
     );
-    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockProjectDelete()).toBe(true);
+    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(true);
   });
 
   it('shows no impersonation note otherwise', async () => {
     await render();
 
     expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
-    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockProjectDelete()).toBe(false);
+    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(false);
   });
 
   function document(uid: string, date: string, overrides: Partial<ProjectDocument> = {}): ProjectDocument {

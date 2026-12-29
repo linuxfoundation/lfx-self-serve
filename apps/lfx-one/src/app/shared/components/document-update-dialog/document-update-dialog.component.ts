@@ -39,8 +39,8 @@ export class DocumentUpdateDialogComponent {
   private readonly mailingListService = inject(MailingListService);
 
   public readonly data: DocumentUpdateDialogData = this.config.data;
-  /** Project document writes are refused while impersonating (#7869); group and mailing list documents are not. */
-  public readonly blocked = inject(UserService).impersonating() && this.data.entityType === 'project';
+  /** Project and mailing list document writes are refused while impersonating (#7869); group documents are not. */
+  public readonly blocked = inject(UserService).impersonating() && (this.data.entityType === 'project' || this.data.entityType === 'mailing_list');
   public readonly isRename = this.data.mode === 'rename';
   public readonly nameMaxLength = this.resolveNameMaxLength();
   public readonly folderOptions = [{ label: DOCUMENT_ROOT_FOLDER_LABEL, value: DOCUMENT_ROOT_FOLDER_VALUE }, ...this.data.folders];

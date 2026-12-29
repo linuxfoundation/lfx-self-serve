@@ -77,6 +77,15 @@ describe('DocumentUpdateDialogComponent', () => {
     expect(updateProjectDocument).not.toHaveBeenCalled();
   });
 
+  it('sends nothing for a mailing list document while viewing as someone else (#7869)', () => {
+    const cmp = create({ entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file' }, true);
+    cmp.form.controls.name.setValue('Bylaws');
+    cmp.onSubmit();
+
+    expect(cmp.blocked).toBe(true);
+    expect(updateArtifact).not.toHaveBeenCalled();
+  });
+
   it('still saves a group document while viewing as someone else', () => {
     const cmp = create({}, true);
     cmp.form.controls.name.setValue('Bylaws');

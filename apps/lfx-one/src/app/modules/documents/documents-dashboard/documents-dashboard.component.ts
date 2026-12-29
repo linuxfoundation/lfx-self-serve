@@ -98,7 +98,7 @@ export class DocumentsDashboardComponent {
   private readonly mailingListService = inject(MailingListService);
   private readonly messageService = inject(MessageService);
 
-  /** Project document writes are refused while impersonating (#7869). */
+  /** Project and mailing list document writes are refused while impersonating (#7869). */
   protected readonly impersonating = inject(UserService).impersonating;
 
   // === Constants ===
