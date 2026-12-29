@@ -292,7 +292,7 @@
                 @if (row.rowType === 'member') {
                   @if (row.data.organization | companyName; as company) {
                     <!-- Only a real company links out: a member with no company can carry a placeholder website. -->
-                    @if (company === row.data.organization?.name && (row.data.organization?.website | safeUrl); as websiteUrl) {
+                    @if (company !== noCompanyLabel && (row.data.organization?.website | safeUrl); as websiteUrl) {
                       <a [href]="websiteUrl" target="_blank" rel="noopener noreferrer" class="text-primary hover:text-primary-600 text-sm font-inter">
                         {{ company }}
                       </a>

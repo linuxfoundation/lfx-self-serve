@@ -261,6 +261,8 @@ describe('no-company members (#7730)', () => {
     ['the stored name in another case', { name: ' individual - no account ' }, true],
     ['the other stored wording', { name: 'Individual with No Account' }, true],
     ['the stored name with a long dash', { name: 'Individual \u2013 No Account' }, true],
+    ['the second v1 placeholder by name', { name: 'Individual - No Account 20' }, true],
+    ['the second v1 placeholder by id and name', { id: '001QP00000d1O8QYAU', name: 'Individual - No Account 20' }, true],
     ['"Individual" next to another placeholder id', { id: '001Kc000002THcsIAG', name: 'Individual' }, true],
     ['"Individual" with no id', { name: 'Individual' }, false],
     ['a real name next to the placeholder id', { id: '0014100001NrJWnAAN', name: 'Example Company' }, false],
