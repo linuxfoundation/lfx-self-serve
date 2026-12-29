@@ -184,6 +184,17 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-kpi-predicted-range')?.className).toContain('max-[640px]:hidden');
   });
 
+  it("hides the dialog's zoom strip on a window 700px tall or less, and gives the plot its height back above a phone's width", async () => {
+    await render(oneFormat);
+
+    // jsdom has no viewport height, so the media rules are read off the classes the design's rule sets.
+    expect(query('overview-trend-navigator-row')?.classList).toContain('[@media(max-height:700px)]:hidden');
+    expect(query('overview-trend-grid')?.classList).toContain(
+      '[@media(min-width:641px)_and_(max-height:700px)]:grid-rows-[clamp(120px,calc(100vh-482px),320px)_auto_auto]'
+    );
+    expect(query('overview-trend-grid')?.classList).toContain('grid-rows-[clamp(120px,calc(100vh-560px),320px)_auto_auto]');
+  });
+
   it('drops the headline figures and holds the 280px chart at every width in the Events card', async () => {
     await TestBed.configureTestingModule({ imports: [HealthMetricsEventTrendComponent] }).compileComponents();
     fixture = TestBed.createComponent(HealthMetricsEventTrendComponent);
@@ -199,6 +210,8 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-chart')).not.toBeNull();
     expect(query('overview-trend-grid')?.className).toContain('grid-rows-[280px_auto_auto]');
     expect(query('overview-trend-grid')?.className).toContain('max-[640px]:grid-cols-[0_1fr]');
+    // The card keeps its zoom strip at every window height.
+    expect(query('overview-trend-navigator-row')?.className).not.toContain('max-height:700px');
     expect(query('overview-trend-grid')?.className).not.toContain('max-[640px]:grid-rows');
   });
 

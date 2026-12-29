@@ -66,12 +66,18 @@ export class HealthMetricsEventTrendComponent {
     'max-[640px]:text-[16px] max-[640px]:font-normal max-[640px]:leading-[22px]',
     'max-[640px]:text-[16px] max-[640px]:font-normal max-[640px]:leading-[22px]',
   ];
-  /** Exact px: the dialog's chart follows the window; the card's is the design's fixed 280px at every width. */
+  /**
+   * Exact px: the dialog's chart follows the window; the card's is the design's fixed 280px at every width. A window
+   * 700px tall or less hides the dialog's navigator before the plot shrinks (see `navigatorClass`), so above a phone's
+   * width the plot takes back its 78px: the navigator's 62px row and the 16px gap above it.
+   */
   protected readonly gridClass = computed(() =>
     this.variant() === 'card'
       ? 'mt-[8px] grid-rows-[280px_auto_auto]'
-      : 'mt-[20px] grid-rows-[clamp(120px,calc(100vh-560px),320px)_auto_auto] max-[640px]:mt-[12px] max-[640px]:min-h-min max-[640px]:flex-auto max-[640px]:grid-rows-[minmax(100px,1fr)_auto_auto]'
+      : 'mt-[20px] grid-rows-[clamp(120px,calc(100vh-560px),320px)_auto_auto] [@media(min-width:641px)_and_(max-height:700px)]:grid-rows-[clamp(120px,calc(100vh-482px),320px)_auto_auto] max-[640px]:mt-[12px] max-[640px]:min-h-min max-[640px]:flex-auto max-[640px]:grid-rows-[minmax(100px,1fr)_auto_auto]'
   );
+  /** The design hides the dialog's zoom strip on a window 700px tall or less, before the plot shrinks; the card keeps it. */
+  protected readonly navigatorClass = computed(() => (this.variant() === 'card' ? '' : '[@media(max-height:700px)]:hidden'));
   /** The dialog can be closed and opened again; the card can only be refreshed. */
   protected readonly errorCopy = computed(() =>
     this.variant() === 'card'
