@@ -4,7 +4,7 @@ description: How to browse, upload, rename, move, delete, and organize project d
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, manage, browse, upload, rename, move, delete, folders, links]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 intercom_collection: Documents
 ---
 

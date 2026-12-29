@@ -38,7 +38,8 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
   // The route pattern, never the request path: on the permission routes the path ends in a person's
   // username or email (#7901). A `router.use` guard has no matched route, so only the mount is named.
   const route = `${req.baseUrl}${req.route?.path ?? ''}`;
-  const projectUid = req.params['uid'] ?? req.params['projectUid'];
+  // `:uid` names a project only on the projects router; elsewhere it is a meeting, vote or application.
+  const projectUid = req.params['projectUid'] ?? (req.baseUrl === '/api/projects' ? req.params['uid'] : undefined);
   const action =
     route
       .split('/')

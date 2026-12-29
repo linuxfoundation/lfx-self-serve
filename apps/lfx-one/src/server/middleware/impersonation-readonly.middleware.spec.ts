@@ -27,6 +27,10 @@ beforeAll(async () => {
   projects.delete('/:uid/permissions/:username', blockDuringImpersonation);
   app.use('/api/projects', projects);
 
+  const meetings = Router();
+  meetings.post('/:uid/messages', blockDuringImpersonation);
+  app.use('/api/meetings', meetings);
+
   // The EasyCLA router guards with `router.use`, so there is no matched route to name.
   const scoped = Router({ mergeParams: true });
   scoped.use(blockDuringImpersonation);
@@ -73,6 +77,13 @@ describe('blockDuringImpersonation logging (#7901)', () => {
 
     const refusal = logger.warning.mock.calls.find((call) => call[1] !== 'impersonation_readonly')![3];
     expect((refusal['err'] as { path?: string }).path).toBe('/api/projects/:uid/permissions/:username');
+  });
+
+  it('does not call a meeting uid a project uid', async () => {
+    await fetch(`${baseUrl}/api/meetings/meeting-1/messages`, { method: 'POST' });
+
+    expect(blockLog()).toMatchObject({ route: '/api/meetings/:uid/messages' });
+    expect(blockLog()).not.toHaveProperty('project_uid');
   });
 
   it('falls back to the router base when no route matched', async () => {
