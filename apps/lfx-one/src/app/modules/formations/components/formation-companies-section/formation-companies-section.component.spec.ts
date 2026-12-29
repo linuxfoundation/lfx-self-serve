@@ -15,8 +15,8 @@ const row = (overrides: Partial<FormationCompanyRow> & Pick<FormationCompanyRow,
   found_in: ['committee'],
   mailing_list_subscribers: 0,
   meetings_attended: 0,
-  lf_membership: 'unknown',
-  membership_level: null,
+  lf_membership: { status: 'unknown', level: null },
+  enrollment: { status: 'unknown', date: null },
   domain_only: false,
   ...overrides,
 });
@@ -28,8 +28,8 @@ const ROWS: FormationCompanyRow[] = [
     found_in: ['committee', 'meetings', 'mailing_list'],
     mailing_list_subscribers: 2,
     meetings_attended: 3,
-    lf_membership: 'member',
-    membership_level: 'Premier',
+    lf_membership: { status: 'member', level: 'Premier' },
+    enrollment: { status: 'signed', date: '2026-03-04' },
   }),
   row({ key: 'g', name: 'Globex', found_in: ['mailing_list'], mailing_list_subscribers: 1 }),
   row({ key: 'i', name: 'Initech', found_in: ['meetings'], meetings_attended: 1 }),
@@ -210,6 +210,72 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
 
     expect(q('formation-companies-empty')).not.toBeNull();
     expect(q('formation-companies-count-companies')?.textContent).toContain('0');
+  });
+
+  describe('enrollment and LF membership (#7867)', () => {
+    const rows = [
+      ...ROWS,
+      row({ key: 'n', name: 'Northwind', lf_membership: { status: 'not_member', level: null }, enrollment: { status: 'not_applicable', date: null } }),
+      row({ key: 's', name: 'Stark', enrollment: { status: 'signed', date: null } }),
+    ];
+
+    it('shows Fully signed with its date, Not applicable, and a dash for unknown, never Not started', async () => {
+      await render(of(respond(rows)));
+
+      expect(q('formation-companies-enrollment-a')?.textContent).toContain('Fully signed');
+      expect(q('formation-companies-enrollment-a')?.textContent).toContain('Mar 4, 2026');
+      expect(q('formation-companies-enrollment-s')?.textContent?.trim()).toBe('Fully signed');
+      expect(q('formation-companies-enrollment-n')?.textContent?.trim()).toBe('Not applicable');
+      expect(q('formation-companies-enrollment-g')?.textContent?.trim()).toBe('–');
+      expect(text()).not.toMatch(/not started/i);
+    });
+
+    it('shows Not a member only when known, and filters by it', async () => {
+      await render(of(respond(rows)));
+
+      expect(q('formation-companies-membership-n')?.textContent?.trim()).toBe('Not a member');
+      fixture.componentInstance['filterForm'].patchValue({ membership: 'not_member' });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(1);
+    });
+
+    it('counts Fully signed and Not an LF member yet, keeping the other counts', async () => {
+      await render(of(respond(rows)));
+
+      expect(q('formation-companies-count-signed')?.textContent).toContain('2');
+      expect(q('formation-companies-count-signed')?.textContent).toContain('Fully signed');
+      expect(q('formation-companies-count-not-members')?.textContent).toContain('1');
+      expect(q('formation-companies-count-not-members')?.textContent).toContain('Not an LF member yet');
+      expect(q('formation-companies-count-mailing-list')).not.toBeNull();
+      expect(q('formation-companies-count-meetings')).not.toBeNull();
+    });
+
+    it('hides a count the server could not complete', async () => {
+      const response = respond(rows);
+      await render(of({ ...response, counts: { ...response.counts, fully_signed: null, not_member: null, lf_members: null } }));
+
+      expect(q('formation-companies-count-signed')).toBeNull();
+      expect(q('formation-companies-count-not-members')).toBeNull();
+      expect(q('formation-companies-count-members')).toBeNull();
+      expect(q('formation-companies-count-mailing-list')).not.toBeNull();
+    });
+
+    it('offers Retry and marks the CSV partial when a read was cut with no unmatched member', async () => {
+      await render(of({ ...respond(rows), partial: true }));
+
+      expect(q('formation-companies-partial')?.textContent).toContain('Some enrollment or membership details could not be loaded');
+      expect(q('formation-companies-retry')).not.toBeNull();
+
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+      fixture.componentInstance['exportCsv']();
+
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('formation-companies-partial.csv');
+      click.mockRestore();
+    });
   });
 
   describe('partial list (#7820)', () => {

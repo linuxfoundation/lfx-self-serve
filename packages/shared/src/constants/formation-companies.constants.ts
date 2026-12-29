@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { FormationCompanySource } from '../interfaces/formation-companies.interface';
+import { ProjectFunding } from '../enums/project-funding.enum';
+import type { FormationCompanyEnrollmentStatus, FormationCompanyMembership, FormationCompanySource } from '../interfaces/formation-companies.interface';
 
 /** Past meetings a company's attendance is measured against (#5477). */
 export const FORMATION_COMPANIES_MEETING_WINDOW = 6;
@@ -57,3 +58,28 @@ export const FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS = 5000;
 
 /** Relay domains whose registrable domain belongs to the relay's operator, not to the person's employer; never looked up (#7794). */
 export const FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS: ReadonlySet<string> = new Set(['privaterelay.appleid.com', 'users.noreply.github.com']);
+
+/** `project_membership.status` values, lowercased, that mean the company's agreement for the project is signed (#7867). */
+export const FORMATION_COMPANIES_SIGNED_STATUSES: ReadonlySet<string> = new Set(['active', 'purchased', 'at risk']);
+
+/** `project.funding` values for a project companies do not enroll in (#7867). */
+export const FORMATION_COMPANIES_UNFUNDED_VALUES: ReadonlySet<string> = new Set([ProjectFunding.Unfunded, ProjectFunding.SupportedByParent]);
+
+/** The `project.funding_model` entry that means companies enroll as members. */
+export const FORMATION_COMPANIES_MEMBERSHIP_FUNDING_MODEL = 'Membership';
+
+/** Time one request spends on each of its enrollment reads: project, memberships and accounts (#7867). */
+export const FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS = 5000;
+
+/** `unknown` has no label: the table shows a dash and the CSV leaves the cell empty. */
+export const FORMATION_COMPANY_ENROLLMENT_LABELS: Record<FormationCompanyEnrollmentStatus, string> = {
+  signed: 'Fully signed',
+  not_applicable: 'Not applicable',
+  unknown: '',
+};
+
+export const FORMATION_COMPANY_MEMBERSHIP_LABELS: Record<FormationCompanyMembership, string> = {
+  member: 'Member',
+  not_member: 'Not a member',
+  unknown: '',
+};
