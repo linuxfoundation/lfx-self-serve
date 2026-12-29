@@ -94,6 +94,7 @@ export * from './org-leaderboard-detail.utils';
 export * from './enrollment.utils';
 export * from './org-selector.utils';
 export * from './org-lens-url.utils';
+export * from './org-audit-log-query.utils';
 export * from './org.utils';
 export * from './search.utils';
 export * from './email.utils';
