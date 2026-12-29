@@ -46,7 +46,7 @@ As built: the four routes live in a new `apps/lfx-one/src/server/services/projec
 ### Gate
 
 - [x] T008 Add `canCreateClaGroups(req, projectSfid)` to `apps/lfx-one/src/server/services/project-cla-access.service.ts`, after the pattern of `canConnectGitlabGroups`, with cases in `project-cla-access.service.spec.ts` · PR 1
-- [x] T009 Add `requireProjectClaGroupCreateLfStaff` to `apps/lfx-one/src/server/middleware/require-project-cla-scope.middleware.ts`, a copy of `requireProjectClaActivityLfStaff` that passes `PROJECT_CLA_WIZARD_COPY.staffOnly` · PR 1
+- [x] T009 Add `requireProjectClaGroupCreateLfStaff` to `apps/lfx-one/src/server/middleware/require-project-cla-scope.middleware.ts`, a copy of `requireProjectClaActivityLfStaff` that passes `PROJECT_CLA_WIZARD_ERRORS.staffOnly` (the text of `PROJECT_CLA_CREATE_COPY.staffOnly`) · PR 1
 
 ### Route 1, wizard context
 
@@ -81,14 +81,14 @@ As built: the four routes live in a new `apps/lfx-one/src/server/services/projec
 
 **Goal**: the page exists, loads its data, and shows nothing of the wizard to anyone who may not create.
 
-**Independent Test**: open `/project/easycla/cla-groups/new?project=<slug>` as LF staff (the stepper shows), as a project admin (the staff-only note shows), on an archived project and while impersonating.
+**Independent Test**: open `/project/easycla/cla-groups/new?project=<slug>` as LF staff (the stepper shows), as a project admin (sent back to the EasyCLA page, where Create is disabled with the staff-only note), on an archived project and while impersonating.
 
 Branch `feat/issue-6716-wizard-steps` from `main` after PR 1 merges.
 
-- [ ] T020 [US2] Add the page-only types, constants and rules that tasks T003, T004 and T006 left for the page (`ProjectClaWizardStep`, `ProjectClaWizardPageState`, `ProjectClaNameLookupStatus`, `ProjectClaPreviewState`, `ProjectClaWizardSubmitPhase`, `PROJECT_CLA_WIZARD_COPY`, `PROJECT_CLA_WIZARD_STEPS`, `PROJECT_CLA_WIZARD_ROUTE`, the two debounce times, `claTypeWarning`, `claWizardRowLock`, `claWizardIsGroupLevel`, with table tests). Add `getClaGroupWizard`, `checkClaGroupName`, `getClaGroupTemplatePreview` (`responseType: 'blob'`) and `createClaGroup` to `apps/lfx-one/src/app/shared/services/project-easycla.service.ts`, with cases in `project-easycla.service.spec.ts` (addresses, encoding, body) · PR 2
-- [ ] T021 [US2] Add the route `project/easycla/cla-groups/new` to `apps/lfx-one/src/app/app.routes.ts`, directly before the `:claGroupId` entry, with the same `title`, `data`, `runGuardsAndResolvers`, `canMatch` and `canActivate`, a lazy `loadComponent`, and `canDeactivate: [(component) => component.canLeave()]` · PR 2
+- [ ] T020 [US2] Add the page-only types, constants and rules that tasks T003, T004 and T006 left for the page (`ProjectClaWizardStep`, `ProjectClaWizardPageState`, `ProjectClaNameLookupStatus`, `ProjectClaPreviewState`, `ProjectClaWizardSubmitPhase`, `PROJECT_CLA_WIZARD_COPY`, `PROJECT_CLA_WIZARD_STEPS`, the two debounce times, `claTypeWarning`, `claWizardRowLock`, `claWizardIsGroupLevel`, with table tests). `PROJECT_CLA_WIZARD_ROUTE` is on `main` already and is imported. Add `getClaGroupWizard`, `checkClaGroupName`, `getClaGroupTemplatePreview` (`responseType: 'blob'`) and `createClaGroup` to `apps/lfx-one/src/app/shared/services/project-easycla.service.ts`, with cases in `project-easycla.service.spec.ts` (addresses, encoding, body) · PR 2
+- [ ] T021 [US2] Add the route `project/easycla/cla-groups/new` to `apps/lfx-one/src/app/app.routes.ts`, directly before the `:claGroupId` entry, with the same `title`, `data`, `runGuardsAndResolvers`, `canMatch` and `canActivate`, `projectClaCreateGuard` added to `canActivate`, a lazy `loadComponent`, and `canDeactivate: [(component) => component.canLeave()]` · PR 2
 - [ ] T022 [P] [US2] Create the presentational stepper `apps/lfx-one/src/app/modules/project-easycla/project-cla-group-create/components/project-cla-wizard-stepper/project-cla-wizard-stepper.component.{ts,html}` after `mentorship/admin/enroll-program/components/enroll-stepper`, with title and sub-title per step from `PROJECT_CLA_WIZARD_STEPS` and `aria-current="step"` · PR 2
-- [ ] T023 [US2] Create the page `apps/lfx-one/src/app/modules/project-easycla/project-cla-group-create/project-cla-group-create.component.{ts,html}`: the state load of contracts/wizard-ui.md "Page states" after the pattern of `project-easycla.component.ts` (project from `ProjectContextService`, stage, `getAccess`, `isLfStaff && permissions.claGroupCreate && !userService.impersonating()`, then the context, `retry()` with `refreshAccess`), the breadcrumb, the title, the stepper, the form group of data-model.md, the `step` signal, and `canLeave()` that returns `true` for now · PR 2
+- [ ] T023 [US2] Create the page `apps/lfx-one/src/app/modules/project-easycla/project-cla-group-create/project-cla-group-create.component.{ts,html}`: the state load of contracts/wizard-ui.md "Page states" after the pattern of `project-easycla.component.ts` (project from `ProjectContextService`, stage, `getAccess`, `projectClaCreateState(access, userService.impersonating()) === 'enabled'`, then the context, `retry()` with `refreshAccess`), the breadcrumb, the title, the stepper, the form group of data-model.md, the `step` signal, and `canLeave()` that returns `true` for now · PR 2
 - [ ] T024 [P] [US2] Add the wizard's error-to-copy helpers to `apps/lfx-one/src/app/modules/project-easycla/project-easycla.utils.ts` (failure state of the page, name-check failure, preview failure, create answers by code and status) with cases in `project-easycla.utils.spec.ts` · PR 2
 - [ ] T025 [US2] `project-cla-group-create.component.spec.ts`: one case per page state with an empty-template subclass, after `project-easycla.component.spec.ts` · PR 2
 
@@ -129,7 +129,7 @@ Branch `feat/issue-6716-wizard-steps` from `main` after PR 1 merges.
 
 **Goal**: step 3 with the accepted selection rule.
 
-**Independent Test**: on a project group where one project has a CLA Group, that project shows as taken, the Project Group row is locked with its note, and ticking one project locks its siblings.
+**Independent Test**: on a top-level project group where one project has a CLA Group, that project shows as taken, the Project Group row is locked with its note, and ticking one project locks its siblings.
 
 Branch `feat/issue-6716-wizard-finish` from `main` after PR 2 merges.
 
@@ -172,7 +172,7 @@ Branch `feat/issue-6716-wizard-finish` from `main` after PR 2 merges.
 
 - [ ] T041 Run all 14 checks of quickstart.md on DEV with the LF staff user and the project admin, and list the `zz-test-` CLA Groups created
 - [ ] T042 Add the Story E scenarios to the QA plan of [lfx-self-serve#6707](https://github.com/linuxfoundation/lfx-self-serve/issues/6707) from quickstart.md
-- [ ] T043 When the entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) are on `main`: confirm both open the wizard, and that its address matches `PROJECT_CLA_WIZARD_ROUTE`
+- [ ] T043 The entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) are on `main` and use `PROJECT_CLA_WIZARD_ROUTE`: confirm both open the wizard once the page is there
 
 ---
 
@@ -198,7 +198,7 @@ then T005 → T006, then T008 and T009, then T010 → T011
 1. **PR 0**: the documents, so the review of the approach does not wait for code.
 2. **PR 1**: rules first (pure, fast to test), then the four routes one by one, each with its specs. Stop and check on DEV (T019). The server alone already proves the whole create path.
 3. **PR 2**: the page behind the flag, with steps 1 and 2. Reachable by its address only.
-4. **PR 3**: step 3, Finish and leaving. The wizard is complete; the entry buttons come from [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858).
+4. **PR 3**: step 3, Finish and leaving. The wizard is complete; the entry buttons and the guard are on `main` already ([lfx-self-serve#7876](https://github.com/linuxfoundation/lfx-self-serve/pull/7876)).
 
 Each pull request is opened after the one before it has merged, not stacked on it.
 

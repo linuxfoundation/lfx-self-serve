@@ -12,13 +12,13 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R2. Where the wizard lives and who can open it
 
-- **Decision**: a new page at `/project/easycla/cla-groups/new`, declared before `project/easycla/cla-groups/:claGroupId`, with the same `canMatch` (flag) and `canActivate` (project) guards as the two existing pages, plus a leave guard. The page works only when the project's stage is Active, the user is LF staff, holds `claGroupCreate`, and is not impersonating. Otherwise it shows a no-access state with the prototype's note. If [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) lands first with another address, that address is used.
+- **Decision**: a new page at `/project/easycla/cla-groups/new`, declared before `project/easycla/cla-groups/:claGroupId`, with the same `canMatch` (flag) and `canActivate` (project) guards as the two existing pages, `projectClaCreateGuard` from [lfx-self-serve#7876](https://github.com/linuxfoundation/lfx-self-serve/pull/7876), and a leave guard. The page works only when the project's stage is Active and `projectClaCreateState` answers `enabled` (LF staff, `claGroupView` and `claGroupCreate`, not impersonating). The guard sends everyone else back to the EasyCLA page; the page's own no-access state stays as the second check.
 - **Rationale**: `GET /access` already returns `permissions.claGroupCreate` and `isLfStaff`, so the page needs no new read to decide. `new` cannot clash with a CLA Group id, which is a UUID.
 - **Alternatives considered**: a dialog over the list page (three steps with PDF previews do not fit a dialog, and the prototype draws a page).
 
 ## R3. Server routes and their gate
 
-- **Decision**: four routes under the existing router (`/api/projects/:projectUid/easycla`), all behind an LF staff middleware (`requireProjectClaGroupCreateLfStaff`, a variant of the existing one with the wizard's message) and, first thing in each service method, the ACS check `cla_group_create:create` on the project, as the GitLab routes do. Contracts in [contracts/wizard-server-routes.md](./contracts/wizard-server-routes.md).
+- **Decision**: four routes under the existing router (`/api/projects/:projectUid/easycla`), all behind an LF staff middleware (`requireProjectClaGroupCreateLfStaff`, a variant of the existing one with the wizard's message) and, first thing in each service method, the ACS check `cla_group:view` and `cla_group_create:create` on the project, as the GitLab routes do. Contracts in [contracts/wizard-server-routes.md](./contracts/wizard-server-routes.md).
 
   | Route                                      | Purpose                                                                                                |
   | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -121,7 +121,7 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R18. The project row when projects under it have CLA Groups
 
-- **Decision**: the project itself cannot be ticked once a project under it has a CLA Group, as in the prototype. The project and a project under it can be ticked together only at the top.
+- **Decision**: a top-level project itself cannot be ticked once a project under it has a CLA Group, as in the prototype. Below the top the project stays free: it is filed under its parent, so nothing becomes foundation-level, and its parent's page offers the same CLA Group. The project and a project under it can be ticked together only at the top.
 - **Rationale**: EasyCLA decides "foundation-level" per parent, not per CLA Group: it is on as soon as any CLA Group filed under a parent holds that parent. Turning it on later changes how the existing CLA Groups under it behave: which projects can be added to them, and at which level CLA Manager roles are handled from then on. Seven production foundations have several CLA Groups and none at this level. The reverse order is safe and exists in production (a foundation's own CLA Group first, CLA Groups of its projects later). Below the top, a pair of the project and its child would be filed under a third project, which no production CLA Group is.
 - **Alternatives considered**: PCC's behaviour, which allows both (kept the risk for seven foundations); a warning instead of a block (the effect is on other CLA Groups, which the user creating this one may not manage).
 - **Source**: code reading by an independent review, not reproduced on DEV. Worth one DEV test before the rule is relaxed.

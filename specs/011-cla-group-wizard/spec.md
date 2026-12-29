@@ -43,7 +43,7 @@ Where the prototype and PCC disagree, this spec follows:
 
 Three independent reviews of the decision above (data, code, product) confirmed it and added these points. They keep the wizard to the CLA Group shapes production already has.
 
-- **The project itself cannot be ticked once a project under it has a CLA Group**, as the prototype draws it. In EasyCLA "Project Group level" is one setting for everything filed under that project. Switching it on later changes how the existing CLA Groups under it behave (which projects can be added to them, and at which level CLA Manager roles are handled). Seven production foundations have several CLA Groups and none at Project Group level.
+- **A top-level project itself cannot be ticked once a project under it has a CLA Group**, as the prototype draws it. In EasyCLA "Project Group level" is one setting for everything filed under that project. Switching it on later changes how the existing CLA Groups under it behave (which projects can be added to them, and at which level CLA Manager roles are handled). Seven production foundations have several CLA Groups and none at Project Group level. Below the top the project is filed under its parent, so ticking it changes nothing for the projects under it: it stays free, the same as on its parent's page (narrowed in review, 2026-12-29).
 - **The project itself and a project under it can be ticked together only at the top**, that is on a project that sits directly under The Linux Foundation or has no parent. Elsewhere the pair would be filed under a third project, a shape production does not have.
 - **The CLA Group is filed under the parent of the topmost ticked project**, or under that project itself at the top. This is what PCC sends in every case production has used, and it gives the same result whether a project's CLA Group is created from its own page or from its parent's page.
 - **The "Foundation Level CLA group" confirmation is shown only when the CLA Group really is at that level.**
@@ -130,7 +130,7 @@ On step 3 the user sees the project and the projects under it and chooses which 
 
 **Why this priority**: A project can belong to only one CLA Group, and the choice at Project Group level cannot be undone.
 
-**Independent Test**: On a project group where one project already has a CLA Group, open step 3 and confirm that project is marked as taken, that only Active projects are listed, that the Project Group row is locked with its note, and that ticking one project locks its siblings. The confirmation is tested separately, on a top-level project group with no CLA Group under it.
+**Independent Test**: On a top-level project group where one project already has a CLA Group, open step 3 and confirm that project is marked as taken, that only Active projects are listed, that the Project Group row is locked with its note, and that ticking one project locks its siblings. The confirmation is tested separately, on a top-level project group with no CLA Group under it.
 
 **Acceptance Scenarios**:
 
@@ -142,7 +142,7 @@ On step 3 the user sees the project and the projects under it and chooses which 
 6. **Given** a project under the Project Group is ticked, **Then** the other projects under it can no longer be ticked and say why, and unticking it frees them again.
 7. **Given** only the Project Group row is ticked, **When** the CLA Group is created, **Then** it covers that project only: the projects under it are not enrolled and can still get a CLA Group of their own.
 8. **Given** a project directly under The Linux Foundation, and the Project Group row and one project under it are both ticked, **When** the CLA Group is created, **Then** it covers exactly those two.
-9. **Given** a project under the Project Group already belongs to a CLA Group, **Then** the Project Group row cannot be ticked and the note "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group." is shown.
+9. **Given** a top-level Project Group with a project that already belongs to a CLA Group, **Then** the Project Group row cannot be ticked and the note "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group." is shown.
 10. **Given** a project whose parent is not The Linux Foundation, **When** the user ticks the project itself, **Then** the projects under it can no longer be ticked, and the other way round.
 11. **Given** a project "Child" under "Parent", **When** a CLA Group for Child alone is created from Parent's page, **Then** the result is the same as creating it from Child's page with the same entries, except for the project name printed on the documents.
 
@@ -221,7 +221,7 @@ The user can go back without losing entries, cancel on purpose, is warned before
 - **FR-022**: A project that already belongs to a CLA Group in EasyCLA MUST NOT be selectable and MUST show "Already in <CLA Group name>".
 - **FR-023**: For a project with no projects under it, step 3 MUST show that project alone, ticked and fixed.
 - **FR-024**: The user MUST be able to tick the project itself or one project under it, and nothing else, with one exception: on a project that sits directly under The Linux Foundation or has no parent, the project itself and one project under it can be ticked together. A row that can no longer be combined with the ticked ones is disabled, with the reason shown, until the tick is removed. Ticking the project itself enrolls only that project: the projects under it are not enrolled and can get a CLA Group of their own later. Only the ticked projects are sent to EasyCLA.
-- **FR-036**: The project itself MUST NOT be selectable when a project under it already belongs to a CLA Group. The note "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group." is shown.
+- **FR-036**: A top-level project itself MUST NOT be selectable when a project under it already belongs to a CLA Group. Below the top the project itself stays selectable. The note "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group." is shown.
 - **FR-025**: When the new CLA Group will be at Project Group level (the project itself is ticked, it has Active projects under it, and it sits directly under The Linux Foundation or has no parent), Finish MUST ask for confirmation before creating: title "Foundation Level CLA group", text "By creating a project level CLA group for all sub-projects are not reversible. Are you sure you wish to continue?", buttons "Cancel" and "Create Group".
 - **FR-026**: Finish MUST be disabled until at least one project is ticked.
 
@@ -289,7 +289,7 @@ Two PCC texts are kept as they are although their wording is rough (the name-tak
 ## Assumptions
 
 - EasyCLA does not change. The wizard uses the name check, template list, preview and create that PCC uses today.
-- The two buttons that open the wizard ("Set up EasyCLA" on a project with no CLA Groups, "Add new CLA Group" on the list), their disabled state for users who are not LF staff, and the guard on the wizard's address are built in [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858). Until that lands, the wizard is reachable by its address only.
+- The two buttons that open the wizard ("Set up EasyCLA" on a project with no CLA Groups, "Add new CLA Group" on the list), their disabled state for users who are not LF staff, and the guard on the wizard's address were built in [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) and are on `main` ([lfx-self-serve#7876](https://github.com/linuxfoundation/lfx-self-serve/pull/7876)).
 - EasyCLA in the Project Lens stays behind its M4 feature flag and its Active-project rule. This feature adds no flag of its own.
 - Project names, status, hierarchy and legal entity come from the lens's own project data, and project identifiers are converted for EasyCLA the way the lens already does it.
 - Spaces around the name, description and e-mail are removed. PCC does not do this for the name and description.

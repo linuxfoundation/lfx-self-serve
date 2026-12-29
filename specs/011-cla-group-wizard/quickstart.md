@@ -45,7 +45,7 @@ Repeat 1 to 4 as the project admin who is not LF staff: every call answers `403`
 | 9   | Step 3: tick one project, then try a sibling                                                                    | The sibling is locked with the reason; unticking frees it                                                            |
 | 10  | Create a CLA Group for a child project from its parent's page and, for another child, from the child's own page | Both show the same parent in PCC and the same GitHub organizations list                                              |
 | 11  | Type something, then use the breadcrumb, the browser's back button and a reload                                 | A confirmation each time; nothing is created                                                                         |
-| 12  | Project admin who is not LF staff opens the wizard's address                                                    | The staff-only message; no step shown                                                                                |
+| 12  | Project admin who is not LF staff opens the wizard's address                                                    | Sent back to the EasyCLA page, where Create is disabled with the staff-only note                                     |
 | 13  | LF staff while impersonating                                                                                    | The wizard is not offered                                                                                            |
 | 14  | Connect a repository to the CLA Group of check 1 and open a test pull request                                   | The EasyCLA check runs                                                                                               |
 

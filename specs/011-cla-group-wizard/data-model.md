@@ -38,14 +38,14 @@ A discriminated union on `status`:
 
 ### `ProjectClaWizardProjectRow`
 
-| Field            | Type                                                       | Meaning                                                                                                                                           |
-| ---------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `projectUid`     | `string`                                                   | The row's project                                                                                                                                 |
-| `name`           | `string`                                                   | Project name                                                                                                                                      |
-| `level`          | `0 \| 1`                                                   | 0 is the project the wizard was opened on                                                                                                         |
-| `activeChildren` | `number \| null`                                           | Active projects directly under the row (the "Total Projects" column). Counted for level 0 only; `null` for the rows under it                      |
-| `state`          | `'free' \| 'taken' \| 'unavailable' \| 'children-covered'` | `taken`: already in a CLA Group. `unavailable`: no match in EasyCLA. `children-covered`: level 0 only, a project under it already has a CLA Group |
-| `claGroupName`   | `string \| null`                                           | Set for `taken`                                                                                                                                   |
+| Field            | Type                                                       | Meaning                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `projectUid`     | `string`                                                   | The row's project                                                                                                                                                        |
+| `name`           | `string`                                                   | Project name                                                                                                                                                             |
+| `level`          | `0 \| 1`                                                   | 0 is the project the wizard was opened on                                                                                                                                |
+| `activeChildren` | `number \| null`                                           | Active projects directly under the row (the "Total Projects" column). Counted for level 0 only; `null` for the rows under it                                             |
+| `state`          | `'free' \| 'taken' \| 'unavailable' \| 'children-covered'` | `taken`: already in a CLA Group. `unavailable`: no match in EasyCLA. `children-covered`: level 0 of a top-level project only, a project under it already has a CLA Group |
+| `claGroupName`   | `string \| null`                                           | Set for `taken`                                                                                                                                                          |
 
 Salesforce ids never leave the server.
 
@@ -141,20 +141,19 @@ Name and description rule: first character matches `[\w\p{L}]`; every character 
 
 ## New constants
 
-| Name                                           | Value                                                  |
-| ---------------------------------------------- | ------------------------------------------------------ |
-| `PROJECT_CLA_GROUP_NAME_MIN` / `_MAX`          | 2 / 100                                                |
-| `PROJECT_CLA_GROUP_DESCRIPTION_MAX`            | 256                                                    |
-| `PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS`           | 300                                                    |
-| `PROJECT_CLA_PREVIEW_DEBOUNCE_MS`              | 1000                                                   |
-| `PROJECT_CLA_LEGAL_ENTITY_TYPES`               | `['Incorporated Entity', 'Series LLC']`                |
-| `PROJECT_CLA_LEGAL_PARENT_MAX_HOPS`            | 5                                                      |
-| `PROJECT_CLA_TEMPLATE_VARIABLES`               | `PROJECT_NAME`, `PROJECT_ENTITY_NAME`, `CONTACT_EMAIL` |
-| `PROJECT_CLA_WIZARD_STEPS`                     | the three steps with title and sub-title               |
-| `PROJECT_CLA_WIZARD_ROUTE`                     | `['/project/easycla/cla-groups/new']`                  |
-| `PROJECT_CLA_WIZARD_COPY`                      | every text of the spec's copy table and the dialogs    |
-| `PROJECT_CLA_ERROR_CODES.claGroupNameTaken`    | `EASYCLA_CLA_GROUP_NAME_TAKEN`                         |
-| `PROJECT_CLA_ERROR_CODES.claGroupProjectTaken` | `EASYCLA_CLA_GROUP_PROJECT_TAKEN`                      |
+| Name                                           | Value                                                                                                           |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `PROJECT_CLA_GROUP_NAME_MIN` / `_MAX`          | 2 / 100                                                                                                         |
+| `PROJECT_CLA_GROUP_DESCRIPTION_MAX`            | 256                                                                                                             |
+| `PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS`           | 300                                                                                                             |
+| `PROJECT_CLA_PREVIEW_DEBOUNCE_MS`              | 1000                                                                                                            |
+| `PROJECT_CLA_LEGAL_ENTITY_TYPES`               | `['Incorporated Entity', 'Series LLC']`                                                                         |
+| `PROJECT_CLA_LEGAL_PARENT_MAX_HOPS`            | 5                                                                                                               |
+| `PROJECT_CLA_TEMPLATE_VARIABLES`               | `PROJECT_NAME`, `PROJECT_ENTITY_NAME`, `CONTACT_EMAIL`                                                          |
+| `PROJECT_CLA_WIZARD_STEPS`                     | the three steps with title and sub-title                                                                        |
+| `PROJECT_CLA_WIZARD_COPY`                      | every text of the spec's copy table and the dialogs; the staff-only note is `PROJECT_CLA_CREATE_COPY.staffOnly` |
+| `PROJECT_CLA_ERROR_CODES.claGroupNameTaken`    | `EASYCLA_CLA_GROUP_NAME_TAKEN`                                                                                  |
+| `PROJECT_CLA_ERROR_CODES.claGroupProjectTaken` | `EASYCLA_CLA_GROUP_PROJECT_TAKEN`                                                                               |
 
 ## Server-only types (`apps/lfx-one/src/server/types/cla.types.ts`)
 

@@ -4,18 +4,18 @@ What the page shows and does, for the component specs and the end-to-end test. T
 
 ## Route
 
-`/project/easycla/cla-groups/new?project=<slug>`, declared before `project/easycla/cla-groups/:claGroupId`. Guards: `projectLensClaEnabledGuard` (`canMatch`), `projectQueryParamGuard` (`canActivate`), and a leave guard that calls the page's `canLeave()` (`canDeactivate`).
+`/project/easycla/cla-groups/new?project=<slug>`, declared before `project/easycla/cla-groups/:claGroupId`. Guards: `projectLensClaEnabledGuard` (`canMatch`), `projectQueryParamGuard` and `projectClaCreateGuard` (`canActivate`), and a leave guard that calls the page's `canLeave()` (`canDeactivate`). `projectClaCreateGuard` sends anyone for whom Create is not `enabled`, any project that is not Active and any failed read back to `/project/easycla?project=<slug>`, so the page's own `no-access` and `not-active` states are the second check.
 
 ## Page states
 
-| State         | When                                                | Shows                                                                                               |
-| ------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `loading`     | first paint, and while access or context load       | the module's CSS spinner                                                                            |
-| `not-active`  | project stage is not Active                         | the existing "only available for active projects" state                                             |
-| `no-access`   | not LF staff, no `claGroupCreate`, or impersonating | lock icon and "Only LF staff can create a CLA Group. Contact the LF staff member for this project." |
-| `unavailable` | access or context failed                            | the module's "not responding" state with Retry                                                      |
-| `blocked`     | `context.blocked` is set                            | the matching "Cannot create CLA Group" message and a link back to EasyCLA                           |
-| `ready`       | otherwise                                           | breadcrumb, title, stepper, the current step                                                        |
+| State         | When                                          | Shows                                                                                               |
+| ------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `loading`     | first paint, and while access or context load | the module's CSS spinner                                                                            |
+| `not-active`  | project stage is not Active                   | the existing "only available for active projects" state                                             |
+| `no-access`   | `projectClaCreateState` is not `enabled`      | lock icon and "Only LF staff can create a CLA Group. Contact the LF staff member for this project." |
+| `unavailable` | access or context failed                      | the module's "not responding" state with Retry                                                      |
+| `blocked`     | `context.blocked` is set                      | the matching "Cannot create CLA Group" message and a link back to EasyCLA                           |
+| `ready`       | otherwise                                     | breadcrumb, title, stepper, the current step                                                        |
 
 ## Layout in `ready`
 
