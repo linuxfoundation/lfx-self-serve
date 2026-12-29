@@ -88,3 +88,16 @@ export interface MentorshipMenteeDetails {
   note: string;
   otherApplications: MentorshipMenteeDetailsOtherApplication[];
 }
+
+/** Which program page Mentee details was opened from; it decides the back link and the note route. */
+export type MentorshipMenteeDetailsSide = 'admin' | 'mentor';
+
+/** Why Mentee details could not be shown: the caller may not review the application, it does not exist, or the read failed. */
+export type MentorshipMenteeDetailsError = 'no-access' | 'not-found' | 'failed';
+
+/** An application on Mentee details with its display labels. */
+export interface MentorshipMenteeDetailsApplicationRow extends MentorshipMenteeDetailsOtherApplication {
+  statusLabel: string;
+  statusBadgeClass: string;
+  createdLabel: string;
+}

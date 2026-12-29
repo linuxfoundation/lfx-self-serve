@@ -52,3 +52,22 @@ export const MENTORSHIP_TASK_EDIT_ACTION_LABEL = 'Edit Task';
 export const MENTORSHIP_TASK_EDIT_ACTION_ICON = 'fa-light fa-pen-to-square';
 export const MENTORSHIP_TASK_NAME_MAX = 120;
 export const MENTORSHIP_TASK_DESCRIPTION_MAX = 1000;
+
+/** Mentee details page copy (lfx-mentorship#559), opened from a mentee's name on the admin and mentor program pages. */
+export const MENTORSHIP_MENTEE_DETAILS_PRIVATE_LABEL = 'Never shown on the public site';
+export const MENTORSHIP_MENTEE_DETAILS_PRIVATE_NOTE = 'Program Admins and mentors of the programs this mentee applied to can see these.';
+export const MENTORSHIP_MENTEE_DETAILS_INTRODUCTION_EMPTY = 'No introduction added.';
+export const MENTORSHIP_MENTEE_DETAILS_SKILLS_EMPTY = 'No skills added.';
+export const MENTORSHIP_MENTEE_DETAILS_IMPROVEMENT_EMPTY = 'No areas to improve added.';
+export const MENTORSHIP_MENTEE_DETAILS_NOTES_EMPTY = 'No additional notes added.';
+export const MENTORSHIP_MENTEE_DETAILS_LINKS_EMPTY = 'No profile links added.';
+export const MENTORSHIP_MENTEE_DETAILS_COUNTRY_EMPTY = 'Country not added';
+export const MENTORSHIP_MENTEE_DETAILS_NOTE_EMPTY = 'No reviewer note yet.';
+export const MENTORSHIP_MENTEE_DETAILS_OTHER_EMPTY = 'No applications in other programs.';
+export const MENTORSHIP_MENTEE_DETAILS_OTHER_FOOTER = 'All statuses, newest first. Reviewer notes from other programs are never shown.';
+export const MENTORSHIP_MENTEE_DETAILS_TASKS_EMPTY = 'No tasks for this application.';
+export const MENTORSHIP_MENTEE_DETAILS_LOAD_ERROR_MESSAGE = "We could not load this mentee's details. Try again.";
+export const MENTORSHIP_MENTEE_DETAILS_NO_ACCESS_TITLE = 'No access to this mentee';
+export const MENTORSHIP_MENTEE_DETAILS_NO_ACCESS_MESSAGE = "Only the program's admins and mentors can see a mentee's details.";
+export const MENTORSHIP_MENTEE_DETAILS_NOT_FOUND_TITLE = 'Mentee not found';
+export const MENTORSHIP_MENTEE_DETAILS_NOT_FOUND_MESSAGE = 'This application is unavailable or the link is incorrect.';

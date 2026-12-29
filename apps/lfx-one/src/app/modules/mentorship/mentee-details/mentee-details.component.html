@@ -1,0 +1,158 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="mentorship-mentee-details">
+  <div class="flex flex-col gap-6 pb-8">
+    <lfx-button
+      [label]="backLabel()"
+      icon="fa-light fa-chevron-left"
+      iconPos="left"
+      [text]="true"
+      size="small"
+      styleClass="!text-blue-600 !px-0 self-start mt-3"
+      [routerLink]="backPath()"
+      [queryParams]="backQueryParams()"
+      data-testid="mentorship-mentee-details-back" />
+
+    @if (isLoading()) {
+      <lfx-route-loading data-testid="mentorship-mentee-details-loading" />
+    } @else if (details(); as mentee) {
+      <header
+        class="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-6 md:flex-row md:items-center md:justify-between"
+        data-testid="mentorship-mentee-details-header">
+        <div class="flex min-w-0 items-center gap-4">
+          <lfx-avatar [image]="mentee.avatarUrl ?? ''" [label]="initials()" shape="circle" [styleClass]="avatarStyleClass()" [ariaLabel]="mentee.name" />
+          <div class="flex min-w-0 flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 class="font-display text-3xl font-light text-gray-900 break-words" data-testid="mentorship-mentee-details-name">{{ mentee.name }}</h1>
+              @if (application(); as current) {
+                <span
+                  class="inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-semibold"
+                  [class]="current.statusBadgeClass"
+                  data-testid="mentorship-mentee-details-status">
+                  {{ current.statusLabel }}
+                </span>
+              }
+            </div>
+            <ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm text-gray-600">
+              @if (mentee.email) {
+                <li class="flex min-w-0 items-center gap-1.5" data-testid="mentorship-mentee-details-email">
+                  <i class="fa-light fa-envelope text-gray-400" aria-hidden="true"></i>
+                  @if (emailUrl(); as url) {
+                    <a class="break-all text-blue-600 transition-colors hover:text-blue-700 hover:underline" [href]="url">{{ mentee.email }}</a>
+                  } @else {
+                    <span class="break-all">{{ mentee.email }}</span>
+                  }
+                </li>
+              }
+              <li class="flex items-center gap-1.5" data-testid="mentorship-mentee-details-country">
+                <i class="fa-light fa-location-dot text-gray-400" aria-hidden="true"></i>
+                <span class="sr-only">Country of residence:</span>
+                {{ country() || countryEmpty }}
+              </li>
+              @if (application(); as current) {
+                <li class="flex items-center gap-1.5" data-testid="mentorship-mentee-details-applied">
+                  <i class="fa-light fa-calendar text-gray-400" aria-hidden="true"></i>
+                  @if (current.createdLabel) {
+                    Applied {{ current.createdLabel }} ·
+                  }
+                  {{ mentee.application.programName }} · {{ mentee.application.termName }}
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          @if (mentee.hasPublicPage) {
+            @if (mentee.userId | mentorshipPublicUrl: 'mentees'; as publicUrl) {
+              <lfx-button
+                label="View Public Page"
+                icon="fa-light fa-arrow-up-right-from-square"
+                iconPos="right"
+                severity="secondary"
+                size="small"
+                [outlined]="true"
+                [href]="publicUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="mentorship-mentee-details-public-page" />
+            }
+          }
+          <lfx-button
+            [label]="tasksExpanded() ? minimizeTasksLabel : viewTasksLabel"
+            size="small"
+            [outlined]="tasksExpanded()"
+            [ariaExpanded]="tasksExpanded()"
+            [ariaLabel]="(tasksExpanded() ? minimizeTasksLabel : viewTasksLabel) + ' for ' + mentee.name"
+            (onClick)="onToggleTasks()"
+            data-testid="mentorship-mentee-details-view-tasks" />
+        </div>
+      </header>
+
+      @if (tasksExpanded()) {
+        <section aria-label="Tasks" class="overflow-x-auto" data-testid="mentorship-mentee-details-tasks">
+          @if (tasksState()?.status === 'loading') {
+            <p class="text-sm text-gray-500" role="status" data-testid="mentorship-mentee-details-tasks-loading">Loading tasks…</p>
+          } @else if (tasksState()?.status === 'failed') {
+            <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="mentorship-mentee-details-tasks-error">
+              <p class="text-sm text-red-600">{{ tasksLoadErrorMessage }}</p>
+              <lfx-button label="Retry" size="small" [text]="true" (onClick)="loadTasks()" data-testid="mentorship-mentee-details-tasks-retry" />
+            </div>
+          } @else if (taskRows().length > 0) {
+            <!-- The table keeps a readable width and scrolls sideways on a narrow screen. -->
+            <lfx-mentorship-applicant-tasks-panel
+              class="block min-w-[44rem]"
+              [applicantId]="mentee.application.id"
+              [applicantName]="mentee.name"
+              [tasks]="taskRows()"
+              [taskSaved]="patchSavedTask" />
+          } @else {
+            <p class="text-sm text-gray-500" data-testid="mentorship-mentee-details-tasks-empty">{{ tasksEmptyMessage }}</p>
+          }
+        </section>
+      }
+
+      <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <lfx-mentorship-mentee-details-profile class="lg:col-span-2" [details]="mentee" />
+        <div class="flex min-w-0 flex-col gap-6">
+          <section class="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-6" data-testid="mentorship-mentee-details-note">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-base font-semibold text-gray-900">{{ noteTitle }}</h2>
+              <lfx-button
+                [label]="mentee.note ? 'Edit' : addNoteLabel"
+                icon="fa-light fa-pen"
+                [text]="true"
+                size="small"
+                [ariaLabel]="(mentee.note ? 'Edit' : 'Add') + ' reviewer note for ' + mentee.name"
+                (onClick)="onEditNote()"
+                data-testid="mentorship-mentee-details-note-edit" />
+            </div>
+            @if (mentee.note) {
+              <!-- The reviewer note is private; keep it out of Session Replay. Bound as text, since the template's own spaces would show. -->
+              <p
+                class="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700"
+                data-dd-privacy="mask"
+                [textContent]="mentee.note"
+                data-testid="mentorship-mentee-details-note-text"></p>
+            } @else {
+              <p class="text-sm italic text-gray-500" data-testid="mentorship-mentee-details-note-empty">{{ noteEmpty }}</p>
+            }
+            <p class="rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-600">
+              For this application only. Program Admins and mentors of {{ mentee.application.programName }} can see it; the mentee cannot.
+            </p>
+          </section>
+          <lfx-mentorship-mentee-details-other-applications [applications]="mentee.otherApplications" />
+        </div>
+      </div>
+    } @else if (loadError() === 'no-access') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="noAccessTitle" [subtitle]="noAccessMessage" data-testid="mentorship-mentee-details-no-access" />
+    } @else if (loadError() === 'failed') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="mentorship-mentee-details-load-error">
+        <p class="text-sm text-red-600">{{ loadErrorMessage }}</p>
+        <lfx-button label="Retry" size="small" [text]="true" (onClick)="onRetry()" data-testid="mentorship-mentee-details-retry" />
+      </div>
+    } @else {
+      <lfx-empty-state icon="fa-light fa-user-slash" [title]="notFoundTitle" [subtitle]="notFoundMessage" data-testid="mentorship-mentee-details-not-found" />
+    }
+  </div>
+</div>
