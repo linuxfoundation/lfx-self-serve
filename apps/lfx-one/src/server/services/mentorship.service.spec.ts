@@ -756,3 +756,32 @@ describe('MentorshipService LFX profile sync', () => {
     await expect(service.syncLfxProfileFields(signedInReq(), fields)).rejects.toBe(forbidden);
   });
 });
+
+describe('MentorshipService mentee details', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads the application’s mentee details with the caller’s token and maps them', async () => {
+    const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    const proxyRequest = vi.spyOn(MicroserviceProxyService.prototype, 'proxyRequest').mockResolvedValue({
+      user_id: 'u1',
+      name: 'Test Mentee',
+      has_public_page: true,
+      application: {
+        id: applicationId,
+        status: 'accepted',
+        created_on: '2026-11-14T00:00:00Z',
+        prerequisites_done: true,
+        program: { id: 'p1', name: 'Program One' },
+        term: { id: 't1', name: '2027 Spring' },
+      },
+    } as never);
+
+    const details = await new MentorshipService().getMenteeDetails(buildReq(), applicationId);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest.mock.calls[0].slice(1, 4)).toEqual(['LFX_V2_SERVICE', `/mentorship/v1/applications/${applicationId}/mentee-details`, 'GET']);
+    expect(details).toMatchObject({ userId: 'u1', name: 'Test Mentee', hasPublicPage: true, application: { id: applicationId, status: 'accepted' } });
+  });
+});
