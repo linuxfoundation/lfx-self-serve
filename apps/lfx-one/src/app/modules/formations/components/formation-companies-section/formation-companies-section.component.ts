@@ -16,10 +16,12 @@ import {
   FORMATION_COMPANIES_STAFF_NOTE,
   FORMATION_COMPANY_DOMAIN_ONLY_TOOLTIP,
   FORMATION_COMPANY_SOURCE_LABELS,
+  FORMATION_COMPANY_ENROLLMENT_LABELS,
+  FORMATION_COMPANY_MEMBERSHIP_LABELS,
   FORMATION_COMPANY_SOURCES,
 } from '@lfx-one/shared/constants';
 import type { FormationCompaniesState, FormationCompanyRow, FormationCompanyView } from '@lfx-one/shared/interfaces';
-import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, normalizeCompanyName } from '@lfx-one/shared/utils';
+import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, formatIsoDateLabel, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import type { TablePageEvent } from 'primeng/table';
@@ -67,6 +69,7 @@ export class FormationCompaniesSectionComponent {
   protected readonly membershipOptions = [
     { label: 'All companies', value: FORMATION_COMPANIES_FILTER_ALL },
     { label: 'LF members', value: 'member' },
+    { label: 'Not a member', value: 'not_member' },
   ];
 
   private readonly retry$ = new Subject<void>();
@@ -108,6 +111,8 @@ export class FormationCompaniesSectionComponent {
     return state.status === 'ready' ? state.data : null;
   });
 
+  /** True when a lookup or read was cut short, so the list or its values are not final (#7820, #7867). */
+  protected readonly partial = computed(() => this.data()?.partial ?? false);
   /** People whose company lookup was cut short (#7820); 0 when the list is final. */
   protected readonly unmatched = computed(() => (this.data()?.partial ? this.data()!.unmatched_members : 0));
   protected readonly allRows = computed<FormationCompanyRow[]>(() => this.data()?.rows ?? []);
@@ -125,21 +130,34 @@ export class FormationCompaniesSectionComponent {
       (row) =>
         (!needle || normalizeCompanyName(row.name).includes(needle)) &&
         (foundIn === FORMATION_COMPANIES_FILTER_ALL || row.found_in.some((source) => source === foundIn)) &&
-        (membership === FORMATION_COMPANIES_FILTER_ALL || row.lf_membership === membership)
+        (membership === FORMATION_COMPANIES_FILTER_ALL || row.lf_membership.status === membership)
     );
   });
 
-  /** The rows as rendered, each with its "Found in" label computed once rather than on every change-detection pass. */
+  /** The rows as rendered, each with its labels computed once rather than on every change-detection pass. */
   protected readonly viewRows = computed<FormationCompanyView[]>(() =>
-    this.rows().map((row) => ({ ...row, found_in_label: row.found_in.map((source) => FORMATION_COMPANY_SOURCE_LABELS[source]).join(' · ') }))
+    this.rows().map((row) => ({
+      ...row,
+      found_in_label: row.found_in.map((source) => FORMATION_COMPANY_SOURCE_LABELS[source]).join(' · '),
+      enrollment_label: FORMATION_COMPANY_ENROLLMENT_LABELS[row.enrollment.status],
+      membership_label: [FORMATION_COMPANY_MEMBERSHIP_LABELS[row.lf_membership.status], row.lf_membership.level ? `(${row.lf_membership.level})` : '']
+        .filter(Boolean)
+        .join(' '),
+      enrollment_date_label: row.enrollment.date ? formatIsoDateLabel(row.enrollment.date) : '',
+    }))
   );
 
-  protected readonly cards = computed(() => [
-    { key: 'companies', label: 'Companies involved', value: this.counts().companies },
-    { key: 'mailing-list', label: 'On the mailing list', value: this.counts().on_mailing_list },
-    { key: 'meetings', label: 'Attending meetings', value: this.counts().attending_meetings },
-    { key: 'members', label: 'LF members', value: this.counts().lf_members },
-  ]);
+  /** A count over an incomplete read is null and has no card (#7867). */
+  protected readonly cards = computed(() =>
+    [
+      { key: 'companies', label: 'Companies involved', value: this.counts().companies },
+      { key: 'signed', label: 'Fully signed', value: this.counts().fully_signed },
+      { key: 'not-members', label: 'Not an LF member yet', value: this.counts().not_member },
+      { key: 'mailing-list', label: 'On the mailing list', value: this.counts().on_mailing_list },
+      { key: 'meetings', label: 'Attending meetings', value: this.counts().attending_meetings },
+      { key: 'members', label: 'LF members', value: this.counts().lf_members },
+    ].filter((card) => card.value !== null)
+  );
 
   protected retry(): void {
     this.retry$.next();
@@ -155,7 +173,7 @@ export class FormationCompaniesSectionComponent {
 
   /** Downloads the rows currently shown (every page). `downloadCsv` is browser-only and a no-op on the server. */
   protected exportCsv(): void {
-    const filename = this.unmatched() > 0 ? 'formation-companies-partial.csv' : 'formation-companies.csv';
+    const filename = this.partial() ? 'formation-companies-partial.csv' : 'formation-companies.csv';
     downloadCsv(filename, buildFormationCompaniesCsvRows(this.rows(), FORMATION_COMPANY_SOURCE_LABELS, this.meetingsWindow()));
   }
 
