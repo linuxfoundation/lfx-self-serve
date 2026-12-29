@@ -121,15 +121,24 @@ export class ProgramDetailComponent {
       tabs: getMentorshipProgramDetailTabs(page?.program.status ?? 'in-progress', this.showActivity()).map((tab) => tab.value),
     };
   });
+  /** The tab the URL's `?tab=` names, until the admin picks one; another program reads its own URL again. */
+  private readonly requestedTab = linkedSignal<string, string | null>({
+    source: this.programId,
+    computation: () => this.route.snapshot.queryParamMap.get('tab'),
+  });
   /**
-   * Opens on the program's first tab: Current Mentees, or Terms for a pending program. A read of the same program keeps
+   * Opens on the requested tab when the program shows it (Activity is listed only once its access read answers), else on
+   * the program's first tab: Current Mentees, or Terms for a pending program. A read of the same program keeps
    * the open tab while the program still shows it, so a status change on refresh only moves the admin off a tab that is
-   * gone. Another program, reached by a route change that reuses this page, opens on its own first tab.
+   * gone. Another program, reached by a route change that reuses this page, opens on its own tab.
    */
-  protected readonly activeTab = linkedSignal<MentorshipProgramDetailTabSource, MentorshipProgramDetailTab>({
-    source: this.tabSource,
-    computation: ({ programId, tabs }, previous): MentorshipProgramDetailTab =>
-      previous && previous.source.programId === programId && tabs.includes(previous.value) ? previous.value : tabs[0],
+  protected readonly activeTab = linkedSignal<MentorshipProgramDetailTabSource & { requested: string | null }, MentorshipProgramDetailTab>({
+    source: () => ({ ...this.tabSource(), requested: this.requestedTab() }),
+    computation: ({ programId, tabs, requested }, previous): MentorshipProgramDetailTab => {
+      const requestedTab = tabs.find((tab) => tab === requested);
+      if (requestedTab) return requestedTab;
+      return previous && previous.source.programId === programId && tabs.includes(previous.value) ? previous.value : tabs[0];
+    },
   });
   /** Handed to Current Mentees, which may call it after it has been destroyed; once this page is gone it reads nothing. */
   protected readonly countsRefresh: () => void = this.refreshCounts.bind(this);
@@ -138,8 +147,15 @@ export class ProgramDetailComponent {
     this.initPageReads();
   }
 
+  /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipProgramDetailTab): void {
-    this.activeTab.set(tab);
+    this.requestedTab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { ...this.lensQueryParams(), tab },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   /** Opens the enroll wizard in edit mode for this program. */

@@ -4,12 +4,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { isBffValidationError, serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
-import { MENTORSHIP_NOTE_DIALOG_HEADER } from '@lfx-one/shared/constants';
+import { MENTORSHIP_MENTOR_PROGRAM_DETAIL_TABS, MENTORSHIP_MENTOR_PROGRAMS_PATH, MENTORSHIP_NOTE_DIALOG_HEADER } from '@lfx-one/shared/constants';
 import {
   MentorshipApplicantTask,
   MentorshipMentorProgramDetail,
@@ -20,7 +20,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { MentorshipMentorService } from '@services/mentorship-mentor.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, combineLatest, distinctUntilChanged, EMPTY, filter, finalize, map, of, switchMap, take, tap } from 'rxjs';
+import { catchError, combineLatest, defer, distinctUntilChanged, EMPTY, filter, finalize, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
 import { MenteeNoteDialogComponent } from '../../components/mentee-note-dialog/mentee-note-dialog.component';
 import { MentorNoteSaveService } from '../../services/mentor-note-save.service';
@@ -57,6 +57,7 @@ import { MentorTasksTabComponent } from './components/mentor-tasks-tab/mentor-ta
 })
 export class MentorProgramDetailComponent {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly mentorService = inject(MentorshipMentorService);
   private readonly dialogService = inject(DialogService);
   private readonly noteSaveService = inject(MentorNoteSaveService);
@@ -64,6 +65,7 @@ export class MentorProgramDetailComponent {
   private readonly taskReviewService = inject(MentorTaskReviewService);
   private readonly destroyRef = inject(DestroyRef);
 
+  protected readonly programsPath = MENTORSHIP_MENTOR_PROGRAMS_PATH;
   protected readonly hasLoaded = signal(false);
   protected readonly loadError = signal<string | null>(null);
   protected readonly activeTab = signal<MentorshipMentorProgramDetailTab>('tasks');
@@ -77,14 +79,14 @@ export class MentorProgramDetailComponent {
    * `distinctUntilChanged` guards against route-reuse strategies that re-emit the same
    * paramMap object after a same-route navigation — without it, `combineLatest` below
    * would treat the "same id, again" emission as a change and refire the HTTP request.
-   * When a *distinct* id is emitted (cross-program link), the tab resets to the default
-   * so the new program always opens on Tasks, not whatever tab was last active.
+   * When a *distinct* id is emitted (cross-program link), the tab resets to the URL's `?tab=`,
+   * or Tasks, so the new program never opens on whatever tab was last active.
    */
   protected readonly programId = toSignal(
     this.route.paramMap.pipe(
       map((params) => params.get('programId') ?? ''),
       distinctUntilChanged(),
-      tap(() => this.activeTab.set('tasks'))
+      tap(() => this.activeTab.set(this.tabFromUrl()))
     ),
     { initialValue: '' }
   );
@@ -106,12 +108,14 @@ export class MentorProgramDetailComponent {
   protected readonly applicants = computed(() => this.detail()?.applicants ?? []);
   protected readonly tabCounts = computed(() => this.detail()?.tabCounts ?? { tasks: 0, mentees: 0, applicants: 0 });
 
-  /** Applications whose note is being saved. Their dialog stays shut until the save settles, so it never opens on a stale note. */
-  private readonly savingNoteIds = new Set<string>();
   /** Counts the background re-reads, so only the latest one writes the rows. */
   private refreshGeneration = 0;
   /** Callbacks waiting on the latest re-read, so a re-read that a newer one supersedes releases nothing. */
   private pendingSettles: (() => void)[] = [];
+
+  public constructor() {
+    this.initSavedNotes();
+  }
 
   /**
    * Writes a task saved from an expanded row into both lists, then re-reads the detail in the background so the
@@ -123,8 +127,10 @@ export class MentorProgramDetailComponent {
     this.refreshDetail(this.programId());
   };
 
+  /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipMentorProgramDetailTab): void {
     this.activeTab.set(tab);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected retry(): void {
@@ -134,7 +140,8 @@ export class MentorProgramDetailComponent {
   protected onNoteRequested(request: MentorshipNoteRequest): void {
     // The mentor tabs' row id, and so the request's `personId`, is the application id.
     const applicationId = request.personId;
-    if (this.savingNoteIds.has(applicationId)) return;
+    // Shut until a save in flight settles, so it never opens on a stale note.
+    if (this.noteSaveService.isSaving(applicationId)) return;
     const current = this.noteFor(applicationId);
     const dialogRef: DynamicDialogRef | null = this.dialogService.open(MenteeNoteDialogComponent, {
       header: MENTORSHIP_NOTE_DIALOG_HEADER,
@@ -149,7 +156,8 @@ export class MentorProgramDetailComponent {
     dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((note: string | undefined) => {
       // `undefined` is a dismissed dialog; an unchanged note needs no save. The dialog trims, so compare trimmed.
       if (note === undefined || note === current.trim()) return;
-      this.saveNote(applicationId, note);
+      // Not tied to the page: a save, and its toast, finish even if the mentor leaves first.
+      this.noteSaveService.save(applicationId, note).subscribe();
     });
   }
 
@@ -176,21 +184,30 @@ export class MentorProgramDetailComponent {
     this.taskReviewService.review(taskId, status, reason).subscribe(() => this.refreshDetail(programId, settle));
   }
 
-  /** Not tied to the page: a save, and its toast, finish even if the mentor leaves first. */
-  private saveNote(applicationId: string, note: string): void {
-    this.savingNoteIds.add(applicationId);
-    this.noteSaveService
-      .save(applicationId, note)
-      .pipe(finalize(() => this.savingNoteIds.delete(applicationId)))
-      .subscribe((saved) => {
-        if (saved) this.detail.update((detail) => detail && this.withNote(detail, applicationId, note));
-      });
-  }
-
   /** A mentee is listed on both tabs under one application id, so both lists take the note. An empty note clears it. */
   private withNote(detail: MentorshipMentorProgramDetail, applicationId: string, note: string): MentorshipMentorProgramDetail {
     const apply = <T extends { id: string; note?: string }>(person: T): T => (person.id === applicationId ? { ...person, note: note || undefined } : person);
     return { ...detail, mentees: detail.mentees.map(apply), applicants: detail.applicants.map(apply) };
+  }
+
+  /**
+   * Writes each saved note into its rows. The saves come from the service, so a save started on Mentee details, which the
+   * mentor left before it settled, shows here too.
+   */
+  private initSavedNotes(): void {
+    this.noteSaveService.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ applicationId, note }) => {
+      this.detail.update((detail) => detail && this.withNote(detail, applicationId, note));
+    });
+  }
+
+  /** Reads the program, laying any note saved while the read was in flight over its answer, which may be older. */
+  private readProgram(programId: string): Observable<MentorshipMentorProgramDetail> {
+    return defer(() => {
+      const version = this.noteSaveService.currentVersion();
+      return this.mentorService
+        .getMentorProgram(programId)
+        .pipe(map((detail) => [...this.noteSaveService.notesSavedSince(version)].reduce((current, [id, note]) => this.withNote(current, id, note), detail)));
+    });
   }
 
   /** A mentee is listed on both tabs under one application id, so both lists take the saved task. */
@@ -214,8 +231,7 @@ export class MentorProgramDetailComponent {
     }
     const generation = ++this.refreshGeneration;
     this.pendingSettles.push(onSettled);
-    this.mentorService
-      .getMentorProgram(programId)
+    this.readProgram(programId)
       .pipe(
         catchError(() => EMPTY),
         finalize(() => {
@@ -238,7 +254,7 @@ export class MentorProgramDetailComponent {
           this.loadError.set(null);
         }),
         switchMap((programId) =>
-          this.mentorService.getMentorProgram(programId).pipe(
+          this.readProgram(programId).pipe(
             tap(() => this.hasLoaded.set(true)),
             catchError((error: HttpErrorResponse) => {
               this.hasLoaded.set(true);
@@ -265,6 +281,11 @@ export class MentorProgramDetailComponent {
     const settles = this.pendingSettles;
     this.pendingSettles = [];
     settles.forEach((settle) => settle());
+  }
+
+  private tabFromUrl(): MentorshipMentorProgramDetailTab {
+    const requested = this.route.snapshot.queryParamMap.get('tab');
+    return MENTORSHIP_MENTOR_PROGRAM_DETAIL_TABS.find((tab) => tab.value === requested)?.value ?? 'tasks';
   }
 
   private noteFor(applicationId: string): string {

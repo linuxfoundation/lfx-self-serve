@@ -17,20 +17,23 @@ import { MentorshipMentorService } from '@services/mentorship-mentor.service';
 import { MessageService } from 'primeng/api';
 import { catchError, map, Observable, of } from 'rxjs';
 
+import { ReviewerNoteSave } from './reviewer-note-save';
+
 /**
- * Saves a mentor's reviewer note on an application and toasts the outcome, for the mentor program detail.
+ * Saves a mentor's reviewer note on an application and toasts the outcome, for the mentor program detail and
+ * Mentee details.
  * The caller handles no error: `save` emits `true` once the note is saved and `false` when it was not,
  * after showing why. A 403 (no longer a mentor of the program) and a 404 (the application is gone) get
  * their own copy; the impersonation guard's 403 shows the server's message.
  */
 @Injectable({ providedIn: 'root' })
-export class MentorNoteSaveService {
+export class MentorNoteSaveService extends ReviewerNoteSave {
   private readonly mentorService = inject(MentorshipMentorService);
   private readonly messageService = inject(MessageService);
 
   /** Saves the note, already trimmed; an empty note clears it. */
-  public save(applicationId: string, note: string): Observable<boolean> {
-    return this.mentorService.updateApplicationNote(applicationId, note).pipe(
+  public override save(applicationId: string, note: string): Observable<boolean> {
+    return this.track(applicationId, note, () => this.mentorService.updateApplicationNote(applicationId, note)).pipe(
       map(() => {
         this.messageService.add({
           severity: 'success',
