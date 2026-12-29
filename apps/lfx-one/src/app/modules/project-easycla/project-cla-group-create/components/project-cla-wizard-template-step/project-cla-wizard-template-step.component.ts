@@ -34,8 +34,6 @@ export class ProjectClaWizardTemplateStepComponent {
 
   public readonly form = input.required<FormGroup>();
   public readonly context = input.required<ProjectClaWizardContext>();
-  /** Keeps Next off until the project step exists. */
-  public readonly nextDisabled = input(false);
   public readonly back = output<void>();
   public readonly next = output<void>();
 
@@ -87,8 +85,6 @@ export class ProjectClaWizardTemplateStepComponent {
   );
 
   protected readonly allShown = computed((): boolean => this.previews().length > 0 && this.previews().every((preview) => preview.state.kind === 'ready'));
-
-  protected readonly canContinue = computed((): boolean => this.allShown() && !this.nextDisabled());
 
   public constructor() {
     inject(DestroyRef).onDestroy(() => this.releaseObjectUrls());

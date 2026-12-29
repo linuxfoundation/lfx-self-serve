@@ -569,6 +569,27 @@ describe('ProjectEasyclaService', () => {
       request.flush({ status: 'available', message: null });
     });
 
+    it('creates the CLA Group with one POST of the entries', () => {
+      const service = setUp();
+      const body = {
+        name: 'Synthetic CLA',
+        description: '',
+        iclaEnabled: true,
+        cclaEnabled: false,
+        templateId: 'synthetic-template',
+        contactEmail: 'cla@project.example',
+        projectUids: [PROJECT_UID],
+      };
+      const answers: unknown[] = [];
+      service.createClaGroup(PROJECT_UID, body).subscribe((created) => answers.push(created));
+
+      const request = http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      request.flush({ claGroupId: '11111111-1111-4111-8111-111111111111', missingDocuments: [] }, { status: 201, statusText: 'Created' });
+      expect(answers).toEqual([{ claGroupId: '11111111-1111-4111-8111-111111111111', missingDocuments: [] }]);
+    });
+
     it('asks for a preview with a POST, so the contact email is not in the address, and reads a blob', () => {
       const service = setUp();
       const body = { templateId: 'synthetic-template', contactEmail: 'cla@project.example' };

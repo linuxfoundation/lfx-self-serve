@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import { PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS, PROJECT_CLA_WIZARD_COPY } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS, PROJECT_CLA_WIZARD_COPY, PROJECT_CLA_WIZARD_ERRORS } from '@lfx-one/shared/constants';
 import type { ProjectClaNameCheck } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { of, Subject, throwError } from 'rxjs';
@@ -210,6 +210,23 @@ describe('ProjectClaWizardDetailsStepComponent', () => {
 
     expect(text('project-cla-wizard-name-valid')).toBe(COPY.nameValid);
     expect(button('project-cla-wizard-next').disabled).toBe(true);
+  });
+
+  it('shows a name EasyCLA refused on Finish as used, keeps Next off, and lets go of it when the name changes', () => {
+    enter('cclaEnabled', true);
+    enter('name', 'Synthetic CLA');
+    waitForLookup();
+    fixture.componentRef.setInput('refusedName', 'Synthetic CLA');
+    settle();
+
+    expect(text('project-cla-wizard-name-error')).toBe(PROJECT_CLA_WIZARD_ERRORS.nameTaken);
+    expect(button('project-cla-wizard-next').disabled).toBe(true);
+
+    enter('name', 'Synthetic CLA 2');
+    waitForLookup();
+
+    expect(query('project-cla-wizard-name-error')).toBeNull();
+    expect(button('project-cla-wizard-next').disabled).toBe(false);
   });
 
   it('reports Go Back and Next to the page', () => {

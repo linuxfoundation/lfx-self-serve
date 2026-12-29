@@ -2115,6 +2115,8 @@ export interface ProjectClaWizardFormValue {
   cclaEnabled: boolean;
   templateId: string;
   contactEmail: string;
+  /** One entry per listed project, by uid: ticked or not. */
+  projects: Record<string, boolean>;
 }
 
 /** Step 1 reads the form as one snapshot. `nameDirty` tells a name that was removed from one never typed. */
@@ -2142,3 +2144,11 @@ export interface ProjectClaWizardPreview {
 }
 
 export type ProjectClaTypeWarning = 'none' | 'ccla-only' | 'icla-only';
+
+/** Why a row of step 3 cannot be ticked now. The first three are the row's own state; the last two lift when the other row is unticked. */
+export type ProjectClaWizardRowLock = Exclude<ProjectClaWizardRowState, 'free'> | 'sibling-ticked' | 'other-level-ticked';
+
+export type ProjectClaWizardSubmitPhase = 'idle' | 'submitting' | 'done';
+
+/** What the page does with a refused or failed create. `failed` carries the text shown above the project table. */
+export type ProjectClaWizardCreateFailure = { kind: 'name-taken' } | { kind: 'project-taken' } | { kind: 'no-access' } | { kind: 'failed'; message: string };

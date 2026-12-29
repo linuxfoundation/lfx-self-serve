@@ -17,6 +17,8 @@ import type {
   ProjectClaCachedAccess,
   ProjectClaDownloadLink,
   ProjectClaGroupDetail,
+  ProjectClaGroupCreate,
+  ProjectClaGroupCreated,
   ProjectClaGroupList,
   ProjectClaNameCheck,
   ProjectClaPreviewRequest,
@@ -157,6 +159,10 @@ export class ProjectEasyclaService {
     return this.http.post(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/previews/${encodeURIComponent(claType)}`, body, {
       responseType: 'blob',
     });
+  }
+
+  public createClaGroup(projectUid: string, body: ProjectClaGroupCreate): Observable<ProjectClaGroupCreated> {
+    return this.http.post<ProjectClaGroupCreated>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`, body);
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {

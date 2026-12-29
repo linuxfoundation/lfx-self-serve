@@ -11,6 +11,8 @@ import {
   claTypeWarning,
   claWizardBlockReason,
   claWizardFilingParent,
+  claWizardIsGroupLevel,
+  claWizardRowLock,
   claWizardSelectionError,
 } from './project-cla-wizard.utils';
 
@@ -174,5 +176,52 @@ describe('claTypeWarning', () => {
     [true, true, null],
   ])('with the Individual CLA %s and the Corporate CLA %s answers %s', (iclaEnabled, cclaEnabled, expected) => {
     expect(claTypeWarning(iclaEnabled, cclaEnabled)).toBe(expected);
+  });
+});
+
+describe('claWizardRowLock', () => {
+  const rows = [row(OWN, 0), row(CHILD_A, 1), row(CHILD_B, 1)];
+
+  it.each<[string, boolean, ProjectClaWizardProjectRow[], string, string[], ReturnType<typeof claWizardRowLock>]>([
+    ['a free row with nothing ticked', true, rows, CHILD_A, [], null],
+    ['a row in a CLA Group', true, [row(OWN, 0), row(CHILD_A, 1, 'taken')], CHILD_A, [], 'taken'],
+    ['a row EasyCLA does not know', true, [row(OWN, 0), row(CHILD_A, 1, 'unavailable')], CHILD_A, [], 'unavailable'],
+    ['the project when a project under it is covered', true, [row(OWN, 0, 'children-covered'), row(CHILD_A, 1, 'taken')], OWN, [], 'children-covered'],
+    ['the sibling of a ticked project', true, rows, CHILD_B, [CHILD_A], 'sibling-ticked'],
+    ['the ticked project itself, so it can be unticked', true, rows, CHILD_A, [CHILD_A], null],
+    ['a project under a ticked project at the top', true, rows, CHILD_A, [OWN], null],
+    ['the project at the top when a project under it is ticked', true, rows, OWN, [CHILD_A], null],
+    ['a project under a ticked project below the top', false, rows, CHILD_A, [OWN], 'other-level-ticked'],
+    ['the project below the top when a project under it is ticked', false, rows, OWN, [CHILD_A], 'other-level-ticked'],
+  ])('for %s', (_label, topLevel, tableRows, uid, projectUids, expected) => {
+    const target = tableRows.find((candidate) => candidate.projectUid === uid) as ProjectClaWizardProjectRow;
+    expect(claWizardRowLock(target, context(topLevel, tableRows), projectUids)).toBe(expected);
+  });
+
+  it('never leaves a selection the rows allow that the selection rule refuses', () => {
+    for (const topLevel of [true, false]) {
+      const wizard = context(topLevel, rows);
+      for (const first of rows) {
+        for (const second of rows) {
+          if (first === second || claWizardRowLock(second, wizard, [first.projectUid])) continue;
+          expect(claWizardSelectionError(wizard, [first.projectUid, second.projectUid])).toBeNull();
+        }
+      }
+    }
+  });
+});
+
+describe('claWizardIsGroupLevel', () => {
+  const withChildren = [{ ...row(OWN, 0), activeChildren: 2 }, row(CHILD_A, 1), row(CHILD_B, 1)];
+  const alone = [{ ...row(OWN, 0), activeChildren: 0 }];
+
+  it.each<[string, boolean, ProjectClaWizardProjectRow[], string[], boolean]>([
+    ['the project itself at the top, with projects under it', true, withChildren, [OWN], true],
+    ['the project and a project under it at the top', true, withChildren, [OWN, CHILD_A], true],
+    ['only a project under it', true, withChildren, [CHILD_A], false],
+    ['the project itself below the top', false, withChildren, [OWN], false],
+    ['a project with no Active projects under it', true, alone, [OWN], false],
+  ])('for %s answers %s', (_label, topLevel, tableRows, projectUids, expected) => {
+    expect(claWizardIsGroupLevel(context(topLevel, tableRows), projectUids)).toBe(expected);
   });
 });

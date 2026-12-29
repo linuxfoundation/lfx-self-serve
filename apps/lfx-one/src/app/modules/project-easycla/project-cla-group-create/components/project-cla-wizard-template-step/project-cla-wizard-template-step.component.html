@@ -147,7 +147,7 @@
         [disabled]="!allShown()"
         (onClick)="download()"
         data-testid="project-cla-wizard-download" />
-      <lfx-button [label]="copy.next" [disabled]="!canContinue()" (onClick)="next.emit()" data-testid="project-cla-wizard-next" />
+      <lfx-button [label]="copy.next" [disabled]="!allShown()" (onClick)="next.emit()" data-testid="project-cla-wizard-next" />
     </div>
   </div>
 </section>

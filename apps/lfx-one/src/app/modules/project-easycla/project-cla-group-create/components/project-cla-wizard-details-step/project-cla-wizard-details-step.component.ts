@@ -32,6 +32,8 @@ export class ProjectClaWizardDetailsStepComponent {
 
   public readonly form = input.required<FormGroup>();
   public readonly projectUid = input.required<string>();
+  /** A name EasyCLA refused on Finish as already used. It reads as taken until the user changes it. */
+  public readonly refusedName = input('');
   public readonly back = output<void>();
   public readonly next = output<void>();
 
@@ -67,7 +69,7 @@ export class ProjectClaWizardDetailsStepComponent {
   });
 
   protected readonly canContinue = computed(
-    (): boolean => this.lookup().status === 'available' && this.descriptionMessage() === null && this.typeWarning() !== 'none'
+    (): boolean => this.lookup().status === 'available' && this.nameMessage() === null && this.descriptionMessage() === null && this.typeWarning() !== 'none'
   );
 
   protected retryNameLookup(): void {
@@ -116,6 +118,7 @@ export class ProjectClaWizardDetailsStepComponent {
       const error = claGroupNameError(this.name());
       if (error === 'required') return this.snapshot()?.nameDirty ? this.copy.nameErrors.required : null;
       if (error) return this.copy.nameErrors[error];
+      if (this.checkedName() === this.refusedName()) return PROJECT_CLA_WIZARD_ERRORS.nameTaken;
       const lookup = this.lookup();
       if (lookup.status === 'refused') return this.copy.nameRefused;
       return lookup.status === 'taken' ? (lookup.message ?? PROJECT_CLA_WIZARD_ERRORS.nameTaken) : null;

@@ -1,26 +1,50 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  PLATFORM_ID,
+  Signal,
+  signal,
+} from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { NonNullableFormBuilder } from '@angular/forms';
+import { FormControl, FormRecord, NonNullableFormBuilder } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import type { Params } from '@angular/router';
 import {
   PROJECT_CLA_CREATE_COPY,
+  PROJECT_CLA_DETAIL_TAB_PARAM,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_CLA_PAGE_COPY,
   PROJECT_CLA_WIZARD_COPY,
+  PROJECT_CLA_WIZARD_ERRORS,
   PROJECT_CLA_WIZARD_LOADING_STATE as LOADING,
   PROJECT_EASYCLA_LIST_ROUTE,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectClaWizardContext, ProjectClaWizardPageState, ProjectClaWizardStep } from '@lfx-one/shared/interfaces';
-import { projectClaCreateState } from '@lfx-one/shared/utils';
+import type {
+  Project,
+  ProjectClaGroupCreate,
+  ProjectClaGroupCreated,
+  ProjectClaWizardContext,
+  ProjectClaWizardPageState,
+  ProjectClaWizardStep,
+  ProjectClaWizardSubmitPhase,
+} from '@lfx-one/shared/interfaces';
+import { claWizardIsGroupLevel, claWizardSelectionError, projectClaCreateState } from '@lfx-one/shared/utils';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import type { MenuItem } from 'primeng/api';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { BreadcrumbComponent } from '@components/breadcrumb/breadcrumb.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -29,8 +53,9 @@ import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 
-import { projectClaWizardFailureState, projectNotActiveDetail } from '../project-easycla.utils';
+import { projectClaCreateFailure, projectClaWizardFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 import { ProjectClaWizardDetailsStepComponent } from './components/project-cla-wizard-details-step/project-cla-wizard-details-step.component';
+import { ProjectClaWizardProjectsStepComponent } from './components/project-cla-wizard-projects-step/project-cla-wizard-projects-step.component';
 import { ProjectClaWizardStepperComponent } from './components/project-cla-wizard-stepper/project-cla-wizard-stepper.component';
 import { ProjectClaWizardTemplateStepComponent } from './components/project-cla-wizard-template-step/project-cla-wizard-template-step.component';
 
@@ -38,13 +63,16 @@ import { ProjectClaWizardTemplateStepComponent } from './components/project-cla-
   selector: 'lfx-project-cla-group-create',
   imports: [
     BreadcrumbComponent,
+    ConfirmDialogModule,
     EmptyStateComponent,
     PageHeaderComponent,
     ProjectClaWizardDetailsStepComponent,
+    ProjectClaWizardProjectsStepComponent,
     ProjectClaWizardStepperComponent,
     ProjectClaWizardTemplateStepComponent,
     RouterLink,
   ],
+  providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-create.component.html',
 })
@@ -52,13 +80,16 @@ export class ProjectClaGroupCreateComponent {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly host: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly document = inject(DOCUMENT);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly confirmationService = inject(ConfirmationService);
+  private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
   private readonly userService = inject(UserService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  /** The entries live here, not in the steps, so they survive going back and forth. */
+  /** The entries live here, not in the steps, so they survive going back and forth. `projects` gets one control per listed project. */
   protected readonly form = this.formBuilder.group({
     name: '',
     description: '',
@@ -66,9 +97,18 @@ export class ProjectClaGroupCreateComponent {
     cclaEnabled: false,
     templateId: '',
     contactEmail: '',
+    projects: new FormRecord<FormControl<boolean>>({}),
   });
 
+  /** Typed as the record it is: the typed form group reads it back as a plain group, which cannot add or remove controls by name. */
+  private readonly projectControls = this.form.controls.projects as FormRecord<FormControl<boolean>>;
+
   protected readonly step = signal<ProjectClaWizardStep>('details');
+  protected readonly submitPhase = signal<ProjectClaWizardSubmitPhase>('idle');
+  /** A name EasyCLA refused on Finish as already used. Step 1 shows it as taken until the name changes. */
+  protected readonly refusedName = signal('');
+  /** A create answer shown above the project table. */
+  protected readonly createError = signal<string | null>(null);
   private readonly attempt = signal(0);
   private enteredForProjectUid = '';
 
@@ -120,11 +160,34 @@ export class ProjectClaGroupCreateComponent {
     { label: this.copy.title },
   ]);
 
-  /** The leave confirmation comes with Finish: until then nothing is lost that the user cannot type again. */
-  public canLeave(): boolean {
-    return true;
+  public constructor() {
+    if (this.isBrowser) {
+      const view = this.document.defaultView;
+      const onBeforeUnload = (event: BeforeUnloadEvent): void => this.askBeforeUnload(event);
+      view?.addEventListener('beforeunload', onBeforeUnload);
+      inject(DestroyRef).onDestroy(() => view?.removeEventListener('beforeunload', onBeforeUnload));
+    }
   }
 
+  /** Route guard hook. Nothing is saved before Finish, so leaving with entries asks first; a create in flight has to be waited for. */
+  public canLeave(): boolean | Promise<boolean> {
+    if (this.submitPhase() === 'submitting') return false;
+    if (this.submitPhase() === 'done' || !this.form.dirty) return true;
+    return new Promise<boolean>((resolve) => {
+      this.confirmationService.confirm({
+        header: this.copy.leaveTitle,
+        message: this.copy.leaveMessage,
+        acceptLabel: this.copy.leaveYes,
+        rejectLabel: this.copy.leaveNo,
+        acceptButtonStyleClass: 'p-button-sm',
+        rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+        accept: () => resolve(true),
+        reject: () => resolve(false),
+      });
+    });
+  }
+
+  /** Go Back on the first step. The route guard asks the cancel question, the same as for the breadcrumb. */
   protected leave(): void {
     void this.router.navigate(PROJECT_EASYCLA_LIST_ROUTE, { queryParams: this.projectQueryParams() });
   }
@@ -145,6 +208,26 @@ export class ProjectClaGroupCreateComponent {
     this.attempt.update((count) => count + 1);
   }
 
+  protected onFinish(): void {
+    const context = this.context();
+    if (!context || this.submitPhase() !== 'idle') return;
+    const projectUids = this.tickedProjectUids(context);
+    if (claWizardSelectionError(context, projectUids) !== null) return;
+    if (!claWizardIsGroupLevel(context, projectUids)) {
+      this.create(context, projectUids);
+      return;
+    }
+    this.confirmationService.confirm({
+      header: this.copy.groupLevelTitle,
+      message: this.copy.groupLevelMessage,
+      acceptLabel: this.copy.groupLevelAccept,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => this.create(context, projectUids),
+    });
+  }
+
   private initState(): Signal<ProjectClaWizardPageState> {
     return toSignal(
       combineLatest([toObservable(this.project), toObservable(this.projectLookupFailed), toObservable(this.attempt)]).pipe(
@@ -157,12 +240,23 @@ export class ProjectClaGroupCreateComponent {
     );
   }
 
+  /** Reload and tab close ask through the browser's own prompt while there are entries. */
+  private askBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!this.form.dirty || this.submitPhase() === 'done') return;
+    event.preventDefault();
+    // Older browsers need returnValue set to show the prompt.
+    event.returnValue = '';
+  }
+
   /** Entries belong to one project: the name, the template and the contact email must not follow the user to another one. */
   private startOverFor(project: Project | null): void {
     if (!project?.uid || project.uid === this.enteredForProjectUid) return;
     if (this.enteredForProjectUid) {
       this.form.reset();
       this.step.set('details');
+      this.submitPhase.set('idle');
+      this.refusedName.set('');
+      this.createError.set(null);
     }
     this.enteredForProjectUid = project.uid;
   }
@@ -187,9 +281,13 @@ export class ProjectClaGroupCreateComponent {
       switchMap((access): Observable<ProjectClaWizardPageState> => {
         // The route guard already checked this; the page checks again because the guard lets server rendering through.
         if (projectClaCreateState(access, this.userService.impersonating()) !== 'enabled') return of({ kind: 'no-access' });
-        return this.projectEasycla
-          .getClaGroupWizard(project.uid)
-          .pipe(map((context): ProjectClaWizardPageState => (context.blocked ? { kind: 'blocked', reason: context.blocked } : { kind: 'ready', context })));
+        return this.projectEasycla.getClaGroupWizard(project.uid).pipe(
+          map((context): ProjectClaWizardPageState => {
+            if (context.blocked) return { kind: 'blocked', reason: context.blocked };
+            this.syncProjects(context);
+            return { kind: 'ready', context };
+          })
+        );
       }),
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;
@@ -198,5 +296,87 @@ export class ProjectClaGroupCreateComponent {
       }),
       startWith(LOADING)
     );
+  }
+
+  /**
+   * One control per listed project. A project with no projects under it is ticked from the start, and a project that
+   * is no longer free after a reload loses its tick. None of this is an entry of the user, so the form stays pristine.
+   */
+  private syncProjects(context: ProjectClaWizardContext): void {
+    const projects: FormRecord<FormControl<boolean>> = this.projectControls;
+    for (const projectUid of Object.keys(projects.controls)) {
+      if (!context.rows.some((row) => row.projectUid === projectUid)) projects.removeControl(projectUid, { emitEvent: false });
+    }
+    for (const row of context.rows) {
+      const only = context.rows.length === 1 && row.state === 'free';
+      const control = projects.controls[row.projectUid];
+      if (!control) projects.addControl(row.projectUid, this.formBuilder.control(only), { emitEvent: false });
+      else if (only || (row.state !== 'free' && control.value)) control.setValue(only, { emitEvent: false });
+    }
+  }
+
+  private tickedProjectUids(context: ProjectClaWizardContext): string[] {
+    const ticked = this.projectControls.getRawValue();
+    return context.rows.filter((row) => ticked[row.projectUid] === true).map((row) => row.projectUid);
+  }
+
+  private create(context: ProjectClaWizardContext, projectUids: string[]): void {
+    if (this.submitPhase() !== 'idle') return;
+    this.submitPhase.set('submitting');
+    this.createError.set(null);
+    const value = this.form.getRawValue();
+    const body: ProjectClaGroupCreate = {
+      name: value.name.trim(),
+      description: value.description.trim(),
+      iclaEnabled: value.iclaEnabled,
+      cclaEnabled: value.cclaEnabled,
+      templateId: value.templateId,
+      contactEmail: value.contactEmail.trim(),
+      projectUids,
+    };
+    // Not tied to the page's lifetime: EasyCLA creates the CLA Group either way, so the answer is always read.
+    this.projectEasycla
+      .createClaGroup(context.projectUid, body)
+      .pipe(take(1))
+      .subscribe({
+        next: (created) => this.onCreated(context.projectUid, body.name, created),
+        error: (error: unknown) => this.onCreateFailed(body.name, error),
+      });
+  }
+
+  private onCreated(projectUid: string, name: string, created: ProjectClaGroupCreated): void {
+    this.submitPhase.set('done');
+    this.projectEasycla.refreshAccess(projectUid);
+    if (created.missingDocuments.length === 0) {
+      this.messageService.add({ severity: 'success', summary: name, detail: this.copy.created });
+    } else {
+      const detail = created.missingDocuments.map((claType) => this.copy.missingDocuments[claType]).join(' ');
+      this.messageService.add({ severity: 'warn', summary: this.copy.missingDocumentTitle, detail, sticky: true });
+    }
+    void this.router.navigate(['/project/easycla/cla-groups', created.claGroupId], {
+      queryParams: { ...this.projectQueryParams(), [PROJECT_CLA_DETAIL_TAB_PARAM]: 'repositories' },
+    });
+  }
+
+  private onCreateFailed(name: string, error: unknown): void {
+    console.error('Failed to create the CLA Group:', error instanceof HttpErrorResponse ? error.status : 'unknown');
+    this.submitPhase.set('idle');
+    const failure = projectClaCreateFailure(error);
+    switch (failure.kind) {
+      case 'name-taken':
+        this.refusedName.set(name);
+        this.step.set('details');
+        break;
+      case 'project-taken':
+        // The list of projects changed under the user: read it again, which unticks what is no longer free.
+        this.createError.set(PROJECT_CLA_WIZARD_ERRORS.projectTaken);
+        this.attempt.update((count) => count + 1);
+        break;
+      case 'no-access':
+        this.messageService.add({ severity: 'error', summary: this.copy.blockedTitle, detail: this.staffOnly });
+        break;
+      default:
+        this.createError.set(failure.message);
+    }
   }
 }
