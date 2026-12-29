@@ -826,6 +826,44 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       expect(counts).toEqual([2, 3, 2]);
     });
 
+    it('stays known when the card replaces its meeting after the viewer adds or removes themselves', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      const component = fixture.componentInstance;
+      // The card answers both events with a copy of the same meeting, which reloads the list.
+      const replaceMeeting = (invited: boolean): void => fixture.componentRef.setInput('meeting', { ...component.meeting(), invited });
+      component.selfAdded.subscribe(() => replaceMeeting(true));
+      component.selfRemoved.subscribe(() => replaceMeeting(false));
+      const self = { ...listed(SELF_GUEST.email), uid: 'saved-self' };
+      addMeetingRegistrants.mockReturnValueOnce(of({ ...SUCCESS, successes: [self] }));
+      await answer(GUESTS);
+
+      component.onAddSelf();
+      await settle();
+      expect(requests[requests.length - 1].observed).toBe(true);
+      expect(counts).toEqual([2, 3]);
+      await answer([...GUESTS, self]);
+
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      component.onRequestRemoveGuest(self);
+      confirm.mock.calls[0][0].accept?.();
+      // Removing yourself from a series reads the complete list before the delete.
+      await answer([...GUESTS, self]);
+      expect(requests[requests.length - 1].observed).toBe(true);
+      expect(counts).toEqual([2, 3, 2]);
+    });
+
+    it('becomes unknown when the reload after an add fails', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      await answer(GUESTS);
+      fixture.componentInstance.onAddSelf();
+      await settle();
+      expect(counts).toEqual([2, 3]);
+
+      requests[requests.length - 1].error(new Error('upstream down'));
+      await settle();
+      expect(counts).toEqual([2, 3, null]);
+    });
+
     it('is reported again after closing and reopening on the same date', async () => {
       const { counts, setInput, answer } = await open();
       await answer(GUESTS);

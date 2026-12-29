@@ -485,9 +485,9 @@ export class MeetingRegistrantsDisplayComponent {
       // Externally-managed: parent owns the registrants list, no internal fetch needed.
       if (this.externallyManaged()) return;
       // Another date has its own guests, so a date change while the list is open loads it again (#7450).
+      // `loadedListKey` stays: another date no longer matches it, and a refreshed copy of the same meeting must keep its count.
       this.occurrence();
       this.internalLoading.set(true);
-      this.loadedListKey.set(null);
       this.refresh$.next(true);
     });
 
