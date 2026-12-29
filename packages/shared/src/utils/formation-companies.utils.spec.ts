@@ -9,6 +9,7 @@ import {
   buildFormationCompaniesCsvRows,
   countFormationCompanies,
   currentProfileEmployer,
+  formationProjectFunding,
   isLfAccountId,
   isPlaceholderAccountId,
   isPlaceholderCompany,
@@ -58,27 +59,82 @@ const row = (overrides: Partial<FormationCompanyRow>): FormationCompanyRow => ({
   found_in: ['committee'],
   mailing_list_subscribers: 0,
   meetings_attended: 0,
-  lf_membership: 'unknown',
-  membership_level: null,
+  lf_membership: { status: 'unknown', level: null },
+  enrollment: { status: 'unknown', date: null },
   domain_only: false,
   ...overrides,
 });
 
 describe('countFormationCompanies', () => {
   it('derives every count from the rows', () => {
-    const rows = [row({ mailing_list_subscribers: 2 }), row({ meetings_attended: 1, lf_membership: 'member' }), row({})];
-    expect(countFormationCompanies(rows)).toEqual({ companies: 3, on_mailing_list: 1, attending_meetings: 1, lf_members: 1 });
+    const rows = [
+      row({ mailing_list_subscribers: 2, enrollment: { status: 'signed', date: '2026-02-01' } }),
+      row({ meetings_attended: 1, lf_membership: { status: 'member', level: null } }),
+      row({ lf_membership: { status: 'not_member', level: null }, enrollment: { status: 'not_applicable', date: null } }),
+    ];
+    expect(countFormationCompanies(rows)).toEqual({
+      companies: 3,
+      on_mailing_list: 1,
+      attending_meetings: 1,
+      lf_members: 1,
+      fully_signed: 1,
+      not_member: 1,
+    });
+  });
+
+  it('hides a count whose read did not finish', () => {
+    const rows = [row({ enrollment: { status: 'signed', date: null }, lf_membership: { status: 'not_member', level: null } })];
+    expect(countFormationCompanies(rows, { membershipsComplete: false, orgsComplete: true })).toMatchObject({ fully_signed: null, not_member: 1 });
+    expect(countFormationCompanies(rows, { membershipsComplete: true, orgsComplete: false })).toMatchObject({ fully_signed: 1, not_member: null });
+  });
+});
+
+describe('formationProjectFunding', () => {
+  it.each<[string | undefined, string[] | undefined, string]>([
+    ['Unfunded', [], 'not_applicable'],
+    ['Unfunded', ['Membership'], 'not_applicable'],
+    ['Supported by Parent Project', ['Membership'], 'not_applicable'],
+    ['Funded', ['Crowdfunding'], 'not_applicable'],
+    ['Funded', ['Membership'], 'applies'],
+    ['Funded', ['Membership', 'Crowdfunding'], 'applies'],
+    ['Funded', [], 'applies'],
+    ['Funded', undefined, 'applies'],
+    [undefined, ['Membership'], 'unknown'],
+    [undefined, ['Crowdfunding'], 'unknown'],
+    ['', [], 'unknown'],
+  ])('funding %s with model %j is %s', (funding, model, expected) => {
+    expect(formationProjectFunding(funding, model)).toBe(expected);
   });
 });
 
 describe('buildFormationCompaniesCsvRows', () => {
   it('emits a header, then names and counts only', () => {
     const rows = buildFormationCompaniesCsvRows(
-      [row({ found_in: ['committee', 'meetings'], lf_membership: 'member', membership_level: 'Premier' })],
+      [
+        row({
+          found_in: ['committee', 'meetings'],
+          lf_membership: { status: 'member', level: 'Premier' },
+          enrollment: { status: 'signed', date: '2026-02-01' },
+        }),
+        row({ name: 'Globex', lf_membership: { status: 'not_member', level: null }, enrollment: { status: 'not_applicable', date: null } }),
+        row({ name: 'Initech' }),
+      ],
       { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list', profile: 'From profile', email_domain: 'From email domain' },
       6
     );
-    expect(rows[1]).toEqual(['Acme', 'Committee; Meetings', '0', '0', 'Member', 'Premier']);
+    expect(rows[0]).toEqual([
+      'Company',
+      'Found in',
+      'Mailing list subscribers',
+      'Meetings attended (of last 6)',
+      'Enrollment',
+      'Enrollment date',
+      'LF membership',
+      'Membership level',
+    ]);
+    expect(rows[1]).toEqual(['Acme', 'Committee; Meetings', '0', '0', 'Fully signed', '2026-02-01', 'Member', 'Premier']);
+    expect(rows[2]).toEqual(['Globex', 'Committee', '0', '0', 'Not applicable', '', 'Not a member', '']);
+    expect(rows[3]).toEqual(['Initech', 'Committee', '0', '0', '', '', '', '']);
   });
 });
 

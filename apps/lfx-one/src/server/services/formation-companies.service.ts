@@ -5,40 +5,53 @@ import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY,
+  FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS,
   FORMATION_COMPANIES_FETCH_CONCURRENCY,
   FORMATION_COMPANIES_MAX_MEETING_PAGES,
   FORMATION_COMPANIES_MEETING_WINDOW,
   FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
+  FORMATION_COMPANIES_SIGNED_STATUSES,
   FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES,
   FORMATION_COMPANY_SOURCES,
   FORMATION_LF_ACCOUNT_ID,
   FORMATION_TEAM_REQUIRED_CODE,
   LF_STAFF_EMAIL_DOMAIN,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
 import type {
+  B2bOrgIndexedDoc,
   CdpOrganization,
   FormationAccountRead,
   FormationCompaniesResponse,
   FormationCompaniesTimings,
   FormationCompanyAccumulator,
+  FormationCompanyMembership,
   FormationCompanyPerson,
   FormationCompanyRow,
   FormationDomainCompany,
   FormationDomainLookupResult,
+  FormationFundingRead,
   FormationInferredCompany,
+  FormationMembershipRead,
+  FormationOrgRead,
   FormationProfileEmployerEntry,
   FormationProfileLookupResult,
   GroupsIOMailingList,
   OrgLensAccountContextResponse,
   PastMeeting,
+  Project,
+  ProjectMembershipDoc,
   ProjectSettings,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  chunkArray,
   countFormationCompanies,
   currentProfileEmployer,
   emailDomain,
+  formationProjectFunding,
   isLfAccountId,
   isPersonalEmailDomain,
   isPlaceholderAccountId,
@@ -80,6 +93,9 @@ import { withCdpProfileEmployerCache } from './valkey.service';
  *
  * A lookup skipped or cut by a budget or timeout marks the response partial, with how many people it left unmatched (#7820).
  *
+ * Enrollment and LF membership (#7867) are read from query-service with the caller's token: the project's own memberships and
+ * funding, and each company's account document. A failed or missing read leaves a value unknown; it never says "Not a member".
+ *
  * Joining rule: a company is keyed by its Salesforce account id, taken from a source record or from the account behind an
  * inferred company, otherwise by its name as `normalizeCompanyName` folds it. A name-only item joins a row only on that
  * exact normalized name; nothing fuzzier is attempted, so differently spelled names stay separate rows.
@@ -116,12 +132,16 @@ export class FormationCompaniesService {
       profile_account_ms: 0,
       domain_ms: 0,
       membership_ms: 0,
+      enrollment_ms: 0,
     };
 
     // The meeting read does not use the markers, so it starts now rather than after the settings read. The no-op catch only marks an early
     // rejection as handled while the settings read is pending; the Promise.all below still receives and throws it.
     const meetingPromise = this.timed(timings, 'meetings_ms', this.collectMeetingPeople(req, projectUid));
     meetingPromise.catch(() => undefined);
+    // Neither read depends on the sources, and neither ever rejects.
+    const membershipsPromise = this.readSignedMemberships(req, projectUid);
+    const fundingPromise = this.readProjectFunding(req, projectUid);
     const markers = await this.timed(timings, 'markers_ms', this.fetchFormationMarkers(req, projectUid));
     const [committeePeople, listPeople, meetingResult] = await Promise.all([
       this.timed(timings, 'committee_ms', this.collectCommitteePeople(req, projectUid, markers.committeeUid)),
@@ -154,7 +174,6 @@ export class FormationCompaniesService {
           sources: new Set(),
           subscribers: 0,
           meetingIds: new Set(),
-          memberFromSource: false,
           recorded: false,
           inferredFrom: new Set(),
         };
@@ -193,10 +212,6 @@ export class FormationCompaniesService {
       if (person.meetingId) {
         row.meetingIds.add(person.meetingId);
       }
-      // A flag only ever adds Member: a false or absent flag never overrides a Member result from another source.
-      if (person.isMember) {
-        row.memberFromSource = true;
-      }
     }
     for (const row of rows.values()) {
       if (!row.recorded) row.inferredFrom.forEach((inference) => row.sources.add(inference));
@@ -219,10 +234,16 @@ export class FormationCompaniesService {
       rows.delete(`name:${normalizeCompanyName(lfName)}`);
     }
 
+    const [memberships, orgs, funding] = await this.timed(
+      timings,
+      'enrollment_ms',
+      Promise.all([membershipsPromise, this.readOrgMembers(req, accountIds), fundingPromise])
+    );
+
     const result: FormationCompanyRow[] = Array.from(rows.entries())
       .map(([key, row]) => {
-        const account = row.accountId ? membership.get(row.accountId) : undefined;
-        const isMember = row.memberFromSource || account?.isMember === true;
+        // Only the account's own document says member or not (#7867 D1).
+        const isMember = row.accountId ? orgs.isMember.get(row.accountId) : undefined;
         return {
           key,
           name: row.name,
@@ -230,8 +251,11 @@ export class FormationCompaniesService {
           found_in: FORMATION_COMPANY_SOURCES.filter((source) => row.sources.has(source)),
           mailing_list_subscribers: row.subscribers,
           meetings_attended: row.meetingIds.size,
-          lf_membership: isMember ? ('member' as const) : ('unknown' as const),
-          membership_level: isMember ? (account?.level ?? null) : null,
+          lf_membership: {
+            status: this.toMembershipStatus(isMember),
+            level: isMember && row.accountId ? (membership.get(row.accountId)?.level ?? null) : null,
+          },
+          enrollment: this.toEnrollment(row.accountId, memberships, funding),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -245,9 +269,9 @@ export class FormationCompaniesService {
     });
     return {
       rows: result,
-      counts: countFormationCompanies(result),
+      counts: countFormationCompanies(result, { membershipsComplete: memberships.complete, orgsComplete: orgs.complete }),
       meetings_window: meetingResult.windowSize,
-      partial: unmatched > 0,
+      partial: unmatched > 0 || memberships.cut || orgs.cut || funding.cut,
       unmatched_members: unmatched,
     };
   }
@@ -788,8 +812,7 @@ export class FormationCompaniesService {
         .filter((participant) => participant.is_attended)
         .map((participant) => {
           const person = this.toPerson('meetings', participant.org_name, participant.email);
-          // The flag describes the recorded company, so it says nothing about one inferred from the domain.
-          return { ...person, meetingId, isMember: !!person.name && participant.org_is_member === true };
+          return { ...person, meetingId };
         });
     });
 
@@ -797,30 +820,170 @@ export class FormationCompaniesService {
   }
 
   /**
-   * LF membership per account id, through the account-keyed Org Lens read. A failed read leaves every account unknown
-   * rather than failing the list; a missing account is never read as "not a member".
+   * Account name and membership tier per account id, through the account-keyed Org Lens read. Used only for the tier label and
+   * to recognise LF by name; a failed read leaves both empty rather than failing the list.
    */
-  private async resolveMembership(req: Request, accountIds: string[]): Promise<Map<string, { name: string; isMember: boolean; level: string | null }>> {
-    const result = new Map<string, { name: string; isMember: boolean; level: string | null }>();
+  private async resolveMembership(req: Request, accountIds: string[]): Promise<Map<string, { name: string; level: string | null }>> {
+    const result = new Map<string, { name: string; level: string | null }>();
     if (accountIds.length === 0) {
       return result;
     }
     try {
       const contexts = await this.organizationService.getOrgLensAccountContext(Array.from(new Set(accountIds)));
       for (const context of contexts) {
-        result.set(context.accountId, {
-          name: context.accountName ?? '',
-          isMember: context.isMember === true,
-          level: context.membershipTierDisplayName ?? null,
-        });
+        result.set(context.accountId, { name: context.accountName ?? '', level: context.membershipTierDisplayName ?? null });
       }
     } catch (error) {
-      logger.warning(req, 'get_formation_companies', 'Membership lookup failed; membership left unknown', {
+      logger.warning(req, 'get_formation_companies', 'Membership tier lookup failed; tier left empty', {
         err: error,
         account_count: accountIds.length,
       });
     }
     return result;
+  }
+
+  /** Undefined means no account document answered. */
+  private toMembershipStatus(isMember: boolean | undefined): FormationCompanyMembership {
+    if (isMember === undefined) return 'unknown';
+    return isMember ? 'member' : 'not_member';
+  }
+
+  private toEnrollment(accountId: string | null, memberships: FormationMembershipRead, funding: FormationFundingRead): FormationCompanyRow['enrollment'] {
+    // Without the memberships a company may have signed, so not even the funding rule applies.
+    if (!accountId || !memberships.complete) return { status: 'unknown', date: null };
+    if (memberships.signed.has(accountId)) return { status: 'signed', date: memberships.signed.get(accountId) ?? null };
+    return { status: funding.funding === 'not_applicable' ? 'not_applicable' : 'unknown', date: null };
+  }
+
+  /** The accounts with a signed membership of the project, with the latest purchase date. All pages or nothing. */
+  private async readSignedMemberships(req: Request, projectUid: string): Promise<FormationMembershipRead> {
+    const signed = new Map<string, string | null>();
+    const deadlineAt = Date.now() + FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS;
+    try {
+      const memberships = await fetchAllQueryResources<ProjectMembershipDoc>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<ProjectMembershipDoc>>(
+            req,
+            'LFX_V2_SERVICE',
+            '/query/resources',
+            'GET',
+            {
+              type: 'project_membership',
+              tags: `project_uid:${projectUid}`,
+              page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+              ...(pageToken && { page_token: pageToken }),
+            },
+            undefined,
+            undefined,
+            { deadlineAt }
+          ),
+        { failOnPartial: true }
+      );
+      for (const membership of memberships) {
+        const accountId = this.toAccountId(membership.b2b_org_uid);
+        if (!accountId || membership.project_uid !== projectUid) continue;
+        if (!FORMATION_COMPANIES_SIGNED_STATUSES.has((membership.status ?? '').trim().toLowerCase())) continue;
+        const date = /^\d{4}-\d{2}-\d{2}/.exec(membership.purchase_date ?? '')?.[0] ?? null;
+        const known = signed.get(accountId) ?? null;
+        signed.set(accountId, date && (!known || date > known) ? date : known);
+      }
+      return { signed, complete: true, cut: false };
+    } catch (error) {
+      logger.warning(req, 'get_formation_companies', 'Project membership read failed; enrollment left unknown', { err: error });
+      return { signed, complete: false, cut: this.isReadCut(error, deadlineAt) };
+    }
+  }
+
+  /**
+   * The LF member flag of each account, from its own document, in batches. An account with no document, including one the caller
+   * may not read, stays out of the map. When no account at all answers, the read is not complete, so no count is shown over it.
+   */
+  private async readOrgMembers(req: Request, accountIds: string[]): Promise<FormationOrgRead> {
+    const isMember = new Map<string, boolean>();
+    const deadlineAt = Date.now() + FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS;
+    let failed = 0;
+    let skipped = 0;
+    let cut = false;
+    await this.mapWithConcurrency(chunkArray(accountIds, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE), async (batch) => {
+      if (Date.now() >= deadlineAt) {
+        skipped += 1;
+        cut = true;
+        return;
+      }
+      try {
+        const orgs = await fetchAllQueryResources<B2bOrgIndexedDoc>(
+          req,
+          async (pageToken) => {
+            const page = await this.microserviceProxy.proxyRequest<QueryServiceResponse<B2bOrgIndexedDoc>>(
+              req,
+              'LFX_V2_SERVICE',
+              '/query/resources',
+              'GET',
+              {
+                type: 'b2b_org',
+                tags: batch.map((id) => `b2b_org_uid:${id}`),
+                // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size.
+                page_size: batch.length + 1,
+                ...(pageToken && { page_token: pageToken }),
+              },
+              undefined,
+              undefined,
+              { deadlineAt }
+            );
+            // The account id is on the resource wrapper (`b2b_org:<sfid>`), which flattening drops.
+            return {
+              ...page,
+              resources: page.resources.map((resource) => ({ ...resource, data: { ...resource.data, uid: resource.id?.split(':')[1] ?? resource.data.uid } })),
+            };
+          },
+          { failOnPartial: true }
+        );
+        for (const org of orgs) {
+          const accountId = this.toAccountId(org.uid);
+          if (accountId && typeof org.is_member === 'boolean') isMember.set(accountId, org.is_member);
+        }
+      } catch (error) {
+        // The error can quote the query, so only the count is logged.
+        failed += 1;
+        cut ||= this.isReadCut(error, deadlineAt);
+      }
+    });
+    if (failed > 0 || skipped > 0) {
+      logger.warning(req, 'get_formation_companies', 'Some account reads did not finish; LF membership left unknown', {
+        account_count: accountIds.length,
+        failed_count: failed,
+        skipped_count: skipped,
+      });
+    }
+    return { isMember, complete: failed === 0 && skipped === 0 && (accountIds.length === 0 || isMember.size > 0), cut };
+  }
+
+  /** Whether companies enroll in this project. A project that cannot be read is unknown, never unfunded. */
+  private async readProjectFunding(req: Request, projectUid: string): Promise<FormationFundingRead> {
+    const deadlineAt = Date.now() + FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS;
+    try {
+      const response = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Pick<Project, 'funding' | 'funding_model'>>>(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources',
+        'GET',
+        { type: 'project', filters_or: [`uid:${projectUid}`], page_size: 2 },
+        undefined,
+        undefined,
+        { deadlineAt }
+      );
+      const project = response.resources?.[0]?.data;
+      return { funding: formationProjectFunding(project?.funding, project?.funding_model), cut: false };
+    } catch (error) {
+      logger.warning(req, 'get_formation_companies', 'Project funding read failed; funding left unknown', { err: error });
+      return { funding: 'unknown', cut: this.isReadCut(error, deadlineAt) };
+    }
+  }
+
+  /** A read stopped by its budget or a timeout; the API client reports its own as `TIMEOUT`. */
+  private isReadCut(error: unknown, deadlineAt: number): boolean {
+    return Date.now() >= deadlineAt || (error as { code?: unknown } | null)?.code === 'TIMEOUT' || this.isLookupTimeout(error);
   }
 
   /** Cursor-driven worker pool, so a project with many committees, lists or meetings cannot fan out unbounded upstream reads. */
