@@ -364,7 +364,9 @@ When the impersonation token expires, the auth middleware clears the session and
 
 ## Audit Trail
 
-A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path. The request logger's own `req.url`, on the same log line, still does.
+A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path.
+
+Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in the auth middleware's log lines and in the request logger's `req.url`, on every request log line. Other routes that carry a username or email in the path are not covered.
 
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 
