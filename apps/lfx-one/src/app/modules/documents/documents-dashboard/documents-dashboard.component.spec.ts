@@ -128,6 +128,27 @@ describe('DocumentsDashboardComponent', () => {
     expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(true);
   });
 
+  it('explains the disabled Delete to a mailing list writer without project write access (#7869)', async () => {
+    impersonating.set(true);
+    canWrite.set(false);
+    activeProject.set({ uid: 'project-1', writer: false } as Project);
+    projectDocuments = [document('art', '2026-01-01', { document_source: 'mailing_list', mailing_list_uid: 'ml-1', mailing_list_writable: true })];
+    await render();
+
+    expect(toolbar()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeTruthy();
+  });
+
+  it('shows no note to a viewer who has nothing to edit (#7869)', async () => {
+    impersonating.set(true);
+    canWrite.set(false);
+    activeProject.set({ uid: 'project-1', writer: false } as Project);
+    projectDocuments = [document('read-only', '2026-01-01')];
+    await render();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
+  });
+
   it('shows no impersonation note otherwise', async () => {
     await render();
 

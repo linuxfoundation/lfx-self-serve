@@ -215,6 +215,11 @@ export class DocumentsDashboardComponent {
     return 'No results found';
   });
 
+  /** Shown when this viewer would otherwise have an edit action: the upload toolbar, or a mailing list row they can manage. */
+  protected readonly showImpersonationNote = computed(
+    () => this.impersonating() && (this.canUpload() || this.documents().some((doc) => doc.source === 'mailing_list' && !!doc.manageableType))
+  );
+
   // === Protected Methods ===
   protected onSourceTabChange(tab: string): void {
     this.sourceTab.set(tab);
