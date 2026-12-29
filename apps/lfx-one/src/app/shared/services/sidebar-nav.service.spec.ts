@@ -13,7 +13,6 @@ import {
   CF_ORG_DONATIONS_FLAG,
   ORG_LENS_AUDIT_LOG_FLAG,
   MARKETING_OPS_FGA_ENABLED_FLAG,
-  MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
@@ -44,7 +43,6 @@ describe('SidebarNavService', () => {
   const mktgOsEnabled = signal(false);
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
-  const mentorshipEnabled = signal(false);
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
@@ -109,7 +107,6 @@ describe('SidebarNavService', () => {
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
-    mentorshipEnabled.set(false);
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
@@ -153,7 +150,6 @@ describe('SidebarNavService', () => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
               if (key === ORG_LENS_AUDIT_LOG_FLAG) return orgAuditLogEnabled;
-              if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
               if (key === FORMATION_ENABLED_FLAG) return formationEnabled;
               if (key === MARKETING_OPS_FGA_ENABLED_FLAG) return marketingOpsEnabled;
@@ -352,7 +348,6 @@ describe('SidebarNavService', () => {
 
   it('shows Mentorship Programs right after Crowdfunding Initiatives on the project and foundation lenses only for writers', () => {
     const service = TestBed.inject(SidebarNavService);
-    mentorshipEnabled.set(true);
 
     for (const lens of ['project', 'foundation'] as const) {
       activeLens.set(lens);
@@ -367,19 +362,6 @@ describe('SidebarNavService', () => {
         expect.objectContaining({ label: 'Mentorship Programs', testId: `sidebar-${lens}-mentorship-programs` })
       );
       expect(itemLabels.indexOf('Mentorship Programs')).toBe(itemLabels.indexOf('Crowdfunding Initiatives') + 1);
-    }
-  });
-
-  it('hides Mentorship Programs on both lenses, writers included, while mentorship-enabled is off', () => {
-    const service = TestBed.inject(SidebarNavService);
-    canWrite.set(true);
-
-    for (const lens of ['project', 'foundation'] as const) {
-      activeLens.set(lens);
-      const items = service.sidebarItems();
-      expect(findByLink(items, `/${lens}/mentorship`)).toBeUndefined();
-      // Crowdfunding Initiatives keeps its place under its own canWrite gate.
-      expect(findByLink(items, `/${lens}/initiatives`)).toBeDefined();
     }
   });
 

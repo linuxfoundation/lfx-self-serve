@@ -5,17 +5,17 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, hide, unhide, visibility, public-page, program]
 last_generated: 2026-10-30
-last_updated: 2026-11-09
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
-These steps apply to Program Admins.
+These steps apply to Program Admins and to people with **Manage** access on the program's project or foundation.
 
 Hiding a program takes it out of public view: mentees can no longer find it or apply. Its status becomes **Hidden**. You can make it visible again at any time.
 
 ## Before you begin
 
-- You must be a Program Admin on the program.
+- You must be a Program Admin on the program, or have **Manage** access on its project or foundation.
 - Only an approved program (**Accepting**, **In Progress**, **Upcoming** or **Completed**) can be hidden. A program in **Pending Review** or **Rejected** has neither action.
 - A program with active applications cannot be hidden.
 
