@@ -25,8 +25,7 @@ import { AnalyticsService } from '@services/analytics.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
-import { nameDynamicDialog } from '@shared/utils/name-dynamic-dialog';
-import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY, forkJoin, Observable, switchMap } from 'rxjs';
 
 import { injectHealthMetricsTableSort } from '../../../components/health-metrics-th/health-metrics-table-sort';
@@ -34,16 +33,11 @@ import { HealthMetricsThComponent } from '../../../components/health-metrics-th/
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 import { injectOverviewCardRead } from '../../overview-card-read';
 import { OverviewCardComponent } from '../overview-card/overview-card.component';
-import { OverviewEventDialogComponent } from '../overview-event-dialog/overview-event-dialog.component';
+import { openOverviewEventDialog } from '../overview-event-dialog/open-overview-event-dialog';
 import { OverviewExploreLinkComponent } from '../overview-explore-link/overview-explore-link.component';
 import { OverviewInfoTipComponent } from '../overview-info-tip/overview-info-tip.component';
 
-import type {
-  HealthMetricsOverviewEventDialogData,
-  HealthMetricsOverviewEventDialogTab,
-  HealthMetricsOverviewEventRowView,
-  HealthMetricsOverviewEventsView,
-} from '@lfx-one/shared/interfaces';
+import type { HealthMetricsOverviewEventDialogTab, HealthMetricsOverviewEventRowView, HealthMetricsOverviewEventsView } from '@lfx-one/shared/interfaces';
 
 /** The period's events and sponsorship, and its event list: upcoming for YTD, the year's past events otherwise. */
 @Component({
@@ -128,32 +122,13 @@ export class OverviewEventsCardComponent {
       .subscribe((width) => this.tableWidth.set(width));
   }
 
-  /** The design's event dialog on the given tab: no PrimeNG header, as the body draws its own; anchored to the top so switching tabs never moves it. */
+  /** The design's event dialog on the given tab. */
   protected openEvent(row: HealthMetricsOverviewEventRowView, tab: HealthMetricsOverviewEventDialogTab): void {
     const events = this.read.data()?.events;
     const event = (row.isPast ? events?.past : events?.upcoming)?.find((candidate) => candidate.eventId === row.eventId);
     if (!event) return;
 
-    const data: HealthMetricsOverviewEventDialogData = { event, isPast: row.isPast, tab };
-    const ref = this.dialogService.open(OverviewEventDialogComponent, {
-      showHeader: false,
-      width: 'min(1040px, calc(100vw - 32px))',
-      position: 'top',
-      // The design's inset from the top, and a height that leaves the same below.
-      style: { marginTop: 'min(48px, 6vh)', maxHeight: 'calc(100vh - 2 * min(48px, 6vh))' },
-      // The phone inset lives on this class in the global styles; the content is a column the dialog body scrolls inside.
-      styleClass: 'hm-event-dialog',
-      contentStyle: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: '0', padding: '0', overflow: 'hidden' },
-      modal: true,
-      draggable: false,
-      resizable: false,
-      dismissableMask: true,
-      closeOnEscape: true,
-      // The dialog focuses its own title; PrimeNG would put focus, and a ring, on the close button.
-      focusOnShow: false,
-      data,
-    }) as DynamicDialogRef;
-    nameDynamicDialog(this.dialogService, ref, OverviewEventDialogComponent.headingId);
+    openOverviewEventDialog(this.dialogService, { event, isPast: row.isPast, tab });
   }
 }
 

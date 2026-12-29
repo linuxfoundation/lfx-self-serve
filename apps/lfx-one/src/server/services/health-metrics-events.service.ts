@@ -244,6 +244,7 @@ interface PastEventRow {
   REGISTRATION_REVENUE_USD: number | null;
   EVENT_CITY: string | null;
   EVENT_LOCATION: string | null;
+  EVENT_END_DATE: Date | string | null;
   [periodColumn: string]: unknown;
 }
 
@@ -641,6 +642,7 @@ export class HealthMetricsEventsService {
         v.registration_revenue_usd,
         p.event_city,
         p.event_location,
+        p.event_end_date,
         ${periodColumns}
       FROM ${PAST_EVENTS_VIEW} e
       LEFT JOIN ${eventDetails(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
@@ -1473,6 +1475,7 @@ function mapPastEvent(row: PastEventRow): HealthMetricsEventsPastEvent | null {
     eventId: row.EVENT_ID,
     eventName: row.EVENT_NAME ?? row.EVENT_ID,
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
+    eventEndDate: toIsoDate(row.EVENT_END_DATE),
     registrations: toNullableNumber(row.REGISTRATIONS),
     goal: hasGoal ? toNullableNumber(row.GOAL) : null,
     registrationRevenueUsd: toNullableNumber(row.REGISTRATION_REVENUE_USD),

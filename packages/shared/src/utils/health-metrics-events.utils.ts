@@ -47,6 +47,7 @@ import { formatIsoDateLabel } from './date-time.utils';
 import {
   formatHealthMetricsEventGoalProgress,
   formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
   resolveHealthMetricsEventGoalStatus,
@@ -101,6 +102,7 @@ import type {
 import type { HealthMetricsFootnotePart, HealthMetricsL2Range, HealthMetricsMetricItem, HealthMetricsNote } from '../interfaces/health-metrics-l2.interface';
 import type { HealthMetricsRange } from '../interfaces/dashboard-metric.interface';
 import type { HealthMetricsColumnChartView } from '../interfaces/health-metrics-column-chart.interface';
+import type { HealthMetricsOverviewEvent } from '../interfaces/health-metrics-overview.interface';
 
 /** Sub-nav items for the Events tab; a section notes only once it reports a note. */
 export function buildHealthMetricsEventsSubNavItems(notes: Partial<Record<HealthMetricsEventsSectionKey, string>> = {}): HealthMetricsEventsSubNavItem[] {
@@ -266,6 +268,30 @@ export function buildHealthMetricsEventsForecastView(
       { key: 'days-left', label: 'Days left', value: formatHealthMetricsEventsCount(event.daysLeft) },
     ],
     note: buildForecastVerdictNote(resolveHealthMetricsEventsForecastVerdict(event)),
+  };
+}
+
+/**
+ * A past event as the event dialog reads it, which the Overview's past list hands it too. The Events tab carries no talks
+ * or forecast for a held event, and names a virtual one by its flag, so the header reads "Virtual" as its place does.
+ */
+export function toHealthMetricsOverviewPastEvent(event: HealthMetricsEventsPastEvent): HealthMetricsOverviewEvent {
+  return {
+    eventId: event.eventId,
+    eventName: event.eventName,
+    startDate: event.eventStartDate,
+    endDate: event.eventEndDate,
+    city: event.city ?? (event.isVirtual ? 'Virtual' : null),
+    registrations: event.registrations,
+    registrationsGoal: event.goal,
+    forecastAvg: null,
+    forecastHigh: null,
+    proposalsCompScore: null,
+    acceptedTalks: null,
+    totalProposals: null,
+    cfpStatus: null,
+    registrationRevenueUsd: event.registrationRevenueUsd,
+    ranges: event.ranges,
   };
 }
 
@@ -799,6 +825,7 @@ function buildPastRowView(event: HealthMetricsEventsPastEvent): HealthMetricsEve
     status,
     statusLabel: HEALTH_METRICS_EVENTS_PAST_STATUSES[status].label,
     statusTone: HEALTH_METRICS_EVENTS_PAST_STATUSES[status].tone,
+    openTab: hasHealthMetricsEventRegistrations(event.registrations) ? 'trend' : 'snapshot',
     // Event sorts by its date, not its name.
     sortValues: {
       event: event.eventStartDate,

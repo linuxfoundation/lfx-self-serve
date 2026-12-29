@@ -7,6 +7,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventId: 'past-1',
     eventName: 'Open Source Summit',
     eventStartDate: '2026-03-10',
+    eventEndDate: '2026-03-12',
     registrations: 1200,
     goal: 1000,
     registrationRevenueUsd: 125000,
@@ -56,12 +58,14 @@ function past(overrides: Partial<HealthMetricsEventsPast> = {}): HealthMetricsEv
 describe('EventsPastEventsComponent', () => {
   let fixture: ComponentFixture<EventsPastEventsComponent>;
   let getEventsPast: ReturnType<typeof vi.fn>;
+  let open: ReturnType<typeof vi.fn>;
   let selectedFoundation: ReturnType<typeof signal<{ slug: string } | null>>;
   let lifecycle: string[];
   let verdicts: boolean[];
 
   async function render(payload: HealthMetricsEventsPast | Error = past()): Promise<void> {
     getEventsPast = vi.fn().mockReturnValue(payload instanceof Error ? throwError(() => payload) : of(payload));
+    open = vi.fn().mockReturnValue({});
 
     await TestBed.configureTestingModule({
       imports: [EventsPastEventsComponent],
@@ -73,7 +77,11 @@ describe('EventsPastEventsComponent', () => {
         { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
       ],
-    }).compileComponents();
+    })
+      .overrideComponent(EventsPastEventsComponent, {
+        set: { providers: [{ provide: DialogService, useValue: { open, dialogComponentRefMap: new Map() } }] },
+      })
+      .compileComponents();
 
     fixture = TestBed.createComponent(EventsPastEventsComponent);
     fixture.componentInstance.reading.subscribe(() => lifecycle.push('reading'));
@@ -125,6 +133,22 @@ describe('EventsPastEventsComponent', () => {
     expect(text('events-past-events-revenue-past-2')).toBe('$0');
   });
 
+  it("opens the event dialog from the row, on the event's history, with the dates its header reads", async () => {
+    await render();
+    const button = query('events-past-events-row-past-1-open') as HTMLButtonElement;
+
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button.className).toContain('after:inset-0');
+    button.click();
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0][1].data).toEqual({
+      event: expect.objectContaining({ eventId: 'past-1', startDate: '2026-03-10', endDate: '2026-03-12', city: 'Toronto', registrations: 1200 }),
+      isPast: true,
+      tab: 'trend',
+    });
+  });
+
   it('writes each goal as an inline neutral suffix, "/ {goal} (goal)" or "/ no goal set"', async () => {
     await render();
 
@@ -137,7 +161,7 @@ describe('EventsPastEventsComponent', () => {
     const events = Array.from({ length: 12 }, (_, index) => pastEvent({ eventId: `evt-${index}` }));
     await render(past({ events }));
 
-    const rows = () => fixture.nativeElement.querySelectorAll('[data-testid^="events-past-events-row-"]').length;
+    const rows = () => fixture.nativeElement.querySelectorAll('tr[data-testid^="events-past-events-row-"]').length;
     expect(rows()).toBe(10);
     fixture.componentInstance['page'].set(1);
     await settle();
@@ -200,6 +224,9 @@ describe('EventsPastEventsComponent', () => {
 
     expect(text('events-past-events-metrics-goal-reached-value')).toBe('—');
     expect(text('events-past-events-status-past-1')).toBe('Not tracked');
+    // With no registration data, the row opens the dialog on Snapshot.
+    (query('events-past-events-row-past-1-open') as HTMLButtonElement).click();
+    expect(open.mock.calls[0][1].data).toMatchObject({ isPast: true, tab: 'snapshot' });
   });
 
   it('marks a miss at 85% of the goal or more as just missed', async () => {

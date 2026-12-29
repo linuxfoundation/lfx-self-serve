@@ -7,6 +7,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY, HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS, lfxColors } from '@lfx-one/shared/constants';
 import {
   buildHealthMetricsOverviewEventDialogBadges,
+  buildHealthMetricsOverviewEventMeta,
   buildHealthMetricsOverviewScrollFadeMask,
   buildHealthMetricsOverviewTrendMeta,
   resolveHealthMetricsEventPhase,
@@ -77,7 +78,8 @@ export class OverviewEventDialogComponent {
   protected readonly phase: HealthMetricsEventPhase = this.isPast
     ? 'upcoming'
     : resolveHealthMetricsEventPhase(this.event.startDate, this.event.endDate, toLocalDateOnlyString(new Date()));
-  protected readonly meta = buildHealthMetricsOverviewTrendMeta(this.event, this.phase);
+  /** A held event reads its dates, as a started one does; an upcoming one when it starts. */
+  protected readonly meta = this.isPast ? buildHealthMetricsOverviewEventMeta(this.event) : buildHealthMetricsOverviewTrendMeta(this.event, this.phase);
   protected readonly tabs: UiTabItem[] = HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS.map((tab) => ({ ...tab }));
   protected readonly tab = signal<HealthMetricsOverviewEventDialogTab>(this.dialogConfig.data!.tab);
   /** Latches once Snapshot shows, so going back to it does not read it again. */
