@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -16,7 +16,7 @@ Once a meeting has run, it moves from the **Upcoming** tab to the **Past** tab a
 2. Select the **Past** tab. It shows your meeting history, including meetings organized by other people.
 3. Select **See Meeting Details** on a meeting's card. If you organize the meeting, this opens its details page. Otherwise it opens the meeting's join page, where you find the attendance totals, **Meeting Materials**, and **Meeting Tools**. See [Join a Meeting](../join-meeting/).
 
-On the card, **Recording**, **Transcripts**, and **AI Summary** tags show what exists for the meeting, and an **Attended** label shows if you were there. Select **Back** on the details page to return to the list.
+On the card, **Recording**, **Transcripts**, and **AI Summary** tags show what exists for the meeting, and an **Attended** label shows if you were there. When a transcript exists and you can open it, **See Transcript** on the card shows it. Select **Back** on the details page to return to the list.
 
 ## The meeting details page
 

@@ -4,7 +4,7 @@ description: How to find meetings, filter the list, answer pending RSVPs, and su
 audience: [all]
 product_area: Meetings
 tags: [meetings, dashboard, filters, rsvp, calendar, subscribe, upcoming, past]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -35,7 +35,7 @@ On a wide screen, a column on the right shows highlights next to the list.
 ### Me lens: Next meeting and Last meeting
 
 - **Next meeting** shows your next upcoming meeting, with **Join Meeting**. Before the join window opens, it says "You may only join the meeting up to N minutes before the start time." Once the meeting starts, it says "The meeting is in progress." When several meetings start at the same time, use the arrows next to the heading, such as **1 of 3**, to step between them. If you have nothing scheduled, the card says "Your calendar is clear."
-- **Last meeting** shows your most recent past meeting, with its attendance and, when they exist, **Recording** and **AI Summary** buttons. See [Past Meetings](../past-meetings/).
+- **Last meeting** shows your most recent past meeting, with its attendance and, when they exist, **Recording**, **AI Summary**, and **Transcript** buttons. See [Past Meetings](../past-meetings/).
 
 Each card has a **⋯** menu with the same actions as the meeting's row. On a medium-width screen, the two cards sit above the list instead. They aren't shown on a phone.
 
