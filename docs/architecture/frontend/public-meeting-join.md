@@ -63,7 +63,7 @@ Signed-out branch: Sign In CTA + OR divider + guest-join form
   ↓
 Anonymous submits name/email in guest-join form
   ↓
-POST /public/api/meetings/:id/join-url?password=<meeting.password>  (email/name in body)
+POST /public/api/meetings/:id/join-url  (x-meeting-password: <meeting.password>; email/name in body)
   → Server: validates password, checks join window, returns Zoom URL
   ↓
 Browser opens Zoom
@@ -74,7 +74,7 @@ Browser opens Zoom
 ```text
 User opens /meetings/:id?password=<uuid>  (from invite link)
   ↓
-GET /public/api/meetings/:id?password=<uuid>
+GET /public/api/meetings/:id  (x-meeting-password: <uuid>)
   → Server: validateMeetingPassword passes, returns full meeting
   ↓
 Component renders: title, time, recurrence, agenda
@@ -215,7 +215,7 @@ On an ended date the drawer's attendance bar reads the counts the past row or me
 
 - No authentication required from the caller.
 - **Public + non-restricted:** responds immediately with the full meeting object + slim project (name, slug, logo_url, uid, parent_uid). Password not checked.
-- **Private or restricted:** validates `?password` query param against `meeting.password` via `validatePassword` (`apps/lfx-one/src/server/utils/security.util.ts`). Missing or wrong password → HTTP 400 (`ServiceValidationError`).
+- **Private or restricted:** unless the viewer is invited or an organizer, validates the `x-meeting-password` request header (`MEETING_PASSWORD_HEADER`) against `meeting.password` via `validatePassword` (`apps/lfx-one/src/server/utils/security.util.ts`). The page URL's `?password` is sent in that header; the server ignores a `password` query param on this request. Missing or wrong password → HTTP 400 (`ServiceValidationError`).
 - Response always includes `meeting.password` — the client uses it to build copy-link and returnTo URLs.
 
 ### POST `/public/api/meetings/:id/join-url`
