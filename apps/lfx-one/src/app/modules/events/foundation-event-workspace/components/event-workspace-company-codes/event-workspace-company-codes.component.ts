@@ -46,6 +46,7 @@ export class EventWorkspaceCompanyCodesComponent {
 
   /** The event's last day: the default expiry of a new code and the latest an extension can reach. */
   private readonly eventEndDate = signal<string | undefined>(undefined);
+  private readonly eventTimezone = signal<string | undefined>(undefined);
 
   /** Null until the list answers, and after any error: the panel is then not shown. */
   private readonly listed = signal<EventCompanyCodeStaffRow[] | null>(null);
@@ -72,6 +73,7 @@ export class EventWorkspaceCompanyCodesComponent {
           this.listed.set(null);
           this.issuedHere.set([]);
           this.eventEndDate.set(undefined);
+          this.eventTimezone.set(undefined);
         }),
         switchMap(({ slug, eventId }) =>
           this.reload$.pipe(
@@ -93,6 +95,7 @@ export class EventWorkspaceCompanyCodesComponent {
         this.listed.set(list?.codes ?? null);
         if (list?.event) {
           this.eventEndDate.set(list.event.endDate);
+          this.eventTimezone.set(list.event.timezone);
           this.details.emit(list.event);
         }
         this.offer.emit(this.offerOf(list));
@@ -104,6 +107,7 @@ export class EventWorkspaceCompanyCodesComponent {
       foundationSlug: this.foundationSlug(),
       eventId: this.eventId(),
       eventEndDate: this.eventEndDate(),
+      eventTimezone: this.eventTimezone(),
       codes: this.codes() ?? [],
     };
     const ref = this.dialogService.open(CompanyCodeDialogComponent, {

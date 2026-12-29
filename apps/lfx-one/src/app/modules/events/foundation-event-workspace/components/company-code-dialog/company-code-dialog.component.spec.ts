@@ -191,8 +191,8 @@ describe('CompanyCodeDialogComponent', () => {
       expiresOn: '2999-03-31',
       addsUses: true,
     };
-    const open = async (codes: unknown[], eventEndDate?: string) => {
-      TestBed.inject(DynamicDialogConfig).data = { foundationSlug: 'acme', eventId: 'evt-1', codes, eventEndDate };
+    const open = async (codes: unknown[], eventEndDate?: string, eventTimezone?: string) => {
+      TestBed.inject(DynamicDialogConfig).data = { foundationSlug: 'acme', eventId: 'evt-1', codes, eventEndDate, eventTimezone };
       fixture = TestBed.createComponent(CompanyCodeDialogComponent);
       component = fixture.componentInstance;
       element = fixture.nativeElement;
@@ -335,6 +335,18 @@ describe('CompanyCodeDialogComponent', () => {
 
         expect(error()).toContain("The code can't expire after the event ends.");
         expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+      });
+
+      it("offers a new date on the event's last day where it is held, whatever the day here", async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2027-03-02T02:00:00Z'));
+        try {
+          await open([{ ...EXPIRED, expiresOn: '2027-02-20' }], '2027-03-01', 'America/Los_Angeles');
+          expect(byId('company-code-new-expiry')).not.toBeNull();
+          expect(component.minExpiry()).toEqual(new Date(2027, 2, 1));
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('offers no new date once the code already lasts to the end of the event', async () => {

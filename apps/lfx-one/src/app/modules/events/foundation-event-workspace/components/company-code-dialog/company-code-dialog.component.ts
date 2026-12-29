@@ -20,7 +20,7 @@ import {
   EVENT_COMPANY_CODE_REASON_MESSAGES,
   ORG_CATALOGUE_SEARCH_MIN_CHARS,
 } from '@lfx-one/shared/constants';
-import { isCompanyCodeCapacity, isCompanyCodeValue, toLocalDateOnlyString, tryParseLocalDateString } from '@lfx-one/shared/utils';
+import { eventServiceToday, isCompanyCodeCapacity, isCompanyCodeValue, toLocalDateOnlyString, tryParseLocalDateString } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { AutoCompleteCompleteEvent } from 'primeng/autocomplete';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -139,9 +139,8 @@ export class CompanyCodeDialogComponent {
     const next = tryParseLocalDateString(code?.expiresOn);
     if (!next) return null;
     next.setDate(next.getDate() + 1);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return next > today ? next : today;
+    const today = tryParseLocalDateString(eventServiceToday(this.data.eventTimezone));
+    return today && today > next ? today : next;
   });
   protected readonly maxExpiry = tryParseLocalDateString(this.data.eventEndDate);
 
@@ -372,7 +371,7 @@ export class CompanyCodeDialogComponent {
   /** A later date can be picked only while the event's last day is ahead of the code's. */
   private takesExpiry(code: EventCompanyCodeStaffRow): boolean {
     const end = this.data.eventEndDate;
-    return !!code.extendsExpiry && (!end || (end > code.expiresOn && end >= toLocalDateOnlyString(new Date())));
+    return !!code.extendsExpiry && (!end || (end > code.expiresOn && end >= eventServiceToday(this.data.eventTimezone)));
   }
 
   private isExpired(code: EventCompanyCodeStaffRow): boolean {

@@ -114,6 +114,8 @@ export interface CompanyCodeDialogData {
   eventId: string;
   /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead, and the latest a code can be extended to. */
   eventEndDate?: string;
+  /** The event's time zone, in which its days are read. */
+  eventTimezone?: string;
   /** The event's codes: a company that has one gets more uses or a later expiry on it, never a second code (#7832, #7866). */
   codes?: EventCompanyCodeStaffRow[];
 }
