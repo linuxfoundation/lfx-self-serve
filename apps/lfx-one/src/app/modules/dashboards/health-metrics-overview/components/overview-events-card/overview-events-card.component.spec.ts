@@ -69,6 +69,7 @@ function event(eventId: string, overrides: Partial<HealthMetricsOverviewEvent> =
     acceptedTalks: 0,
     totalProposals: 185,
     cfpStatus: 'Review Complete',
+    registrationRevenueUsd: null,
     ranges: [],
     ...overrides,
   };

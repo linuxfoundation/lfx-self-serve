@@ -48,7 +48,7 @@ async function healthMetricsReading(event: HealthMetricsEventsForecastEvent): Pr
         provide: AnalyticsService,
         useValue: {
           getEventsRegistrationForecast: vi.fn().mockReturnValue(of({ events: [event] })),
-          getEventsRegistrationForecastCurve: vi.fn().mockReturnValue(of({ eventId: event.eventId, formats: [] })),
+          getEventsRegistrationForecastCurve: vi.fn().mockReturnValue(of({ eventId: event.eventId, formats: [], isNewEvent: false })),
         },
       },
       { provide: ProjectContextService, useValue: { selectedFoundation: signal({ slug: 'agentic-ai-foundation' }) } },
