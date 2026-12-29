@@ -441,6 +441,9 @@ export const HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP =
 /** The narrowest span, in days, the trend's navigator lets the reader zoom to. */
 export const HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS = 7;
 
+/** A window this short hides the event dialog's zoom strip, and the trend shows its best fit while it does. */
+export const HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY = '(max-height: 700px)';
+
 /** The newsletter rate chart's fixed top, 60%; a higher rate grows it in 10-point steps. */
 export const HEALTH_METRICS_OVERVIEW_NEWSLETTER_SCALE_MIN = 0.6;
 
