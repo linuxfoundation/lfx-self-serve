@@ -23,7 +23,7 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventStartDate: '2026-03-10',
     registrations: 1200,
     goal: 1000,
-    revenueUsd: 125000,
+    registrationRevenueUsd: 125000,
     ranges: ['YTD'],
     city: 'Toronto',
     isVirtual: false,
@@ -45,7 +45,7 @@ function past(overrides: Partial<HealthMetricsEventsPast> = {}): HealthMetricsEv
         eventName: 'Member Summit',
         goal: null,
         registrations: 300,
-        revenueUsd: 0,
+        registrationRevenueUsd: 0,
         ranges: ['YTD', 'COMPLETED_YEAR'],
       }),
     ],
@@ -114,9 +114,11 @@ describe('EventsPastEventsComponent', () => {
     expect(query('events-past-events-closed')).toBeNull();
   });
 
-  it('lists each event with its place and date and its status pill, keeping $0 revenue as measured', async () => {
+  it('lists each event with its place and date, its registration revenue and its status pill, keeping $0 as measured', async () => {
     await render();
 
+    expect(text('events-past-events-sort-revenue')).toBe('Registration revenue');
+    expect(text('events-past-events-revenue-past-1')).toBe('$125K');
     expect(text('events-past-events-row-past-1')).toContain('Toronto · Mar 10, 2026');
     expect(text('events-past-events-status-past-1')).toBe('Goal reached');
     expect(text('events-past-events-status-past-2')).toBe('No goal set');
@@ -144,7 +146,7 @@ describe('EventsPastEventsComponent', () => {
 
   it('opens on the latest event with the Event arrow, and sorts the whole list from page 1 on a picked column', async () => {
     const events = Array.from({ length: 12 }, (_, index) =>
-      pastEvent({ eventId: `evt-${index}`, eventStartDate: `2026-0${(index % 9) + 1}-01`, revenueUsd: index === 11 ? 999999 : 1000 })
+      pastEvent({ eventId: `evt-${index}`, eventStartDate: `2026-0${(index % 9) + 1}-01`, registrationRevenueUsd: index === 11 ? 999999 : 1000 })
     );
     await render(past({ events }));
     const header = (key: string): HTMLElement => query(`events-past-events-sort-${key}`) as HTMLElement;

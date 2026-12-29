@@ -36,6 +36,7 @@ import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metri
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
 import {
   formatHealthMetricsEventGoalProgress,
+  formatHealthMetricsEventMoney,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
@@ -686,7 +687,7 @@ export function buildHealthMetricsOverviewPastTrendView(
         phoneSub: first ? 'First edition' : `${capitalize(before)}: ${formatCount(lastYear)}`,
       },
       { ...pastChangeKpi(row.registrations, lastYear, first, before), phoneHidden: true },
-      trendKpi('registration-revenue', 'Registration revenue', formatMoneyCompact(row.registrationRevenueUsd)),
+      trendKpi('registration-revenue', 'Registration revenue', formatEventMoney(row.registrationRevenueUsd)),
     ],
     // The event is over, so nothing is predicted and nothing marks today.
     ...withLegend(
@@ -774,7 +775,7 @@ export function buildHealthMetricsOverviewSnapshotView(
           'registration-revenue',
           'Registration revenue',
           registrationRevenue,
-          formatDollars,
+          formatHealthMetricsEventMoney,
           HEALTH_METRICS_OVERVIEW_SNAPSHOT_COPY.registrationRevenueTip
         ),
       ],
@@ -794,7 +795,7 @@ export function buildHealthMetricsOverviewSnapshotView(
           'sponsorship-revenue',
           'Sponsorship revenue',
           sponsorshipRevenue,
-          formatDollars,
+          formatHealthMetricsEventMoney,
           HEALTH_METRICS_OVERVIEW_SNAPSHOT_COPY.sponsorshipRevenueTip
         ),
       ],
@@ -1709,10 +1710,13 @@ function snapshotRow(
   };
 }
 
-/** "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. */
+/**
+ * "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. The change is
+ * formatted from the exact difference, so a shortened money change rounds once, as its levels do.
+ */
 function snapshotChange(start: number, end: number, format: (value: number) => string): HealthMetricsOverviewSnapshotChangeView {
-  const change = Math.round(end - start);
-  if (change === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
+  const change = end - start;
+  if (Math.round(change) === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
 
   const share = start > 0 ? ` (${Math.abs(Math.round((change / start) * 100))}%)` : '';
   return change > 0
@@ -1726,11 +1730,6 @@ function formatIsoShortYearDate(iso: string): string {
   if (!parsed) return iso;
   const monthDay = parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return `${monthDay}, ${String(parsed.getUTCFullYear()).slice(-2)}`;
-}
-
-/** Whole dollars with separators, as the Snapshot shows money: `$4,575,877`. */
-function formatDollars(value: number): string {
-  return `$${Math.round(value).toLocaleString('en-US')}`;
 }
 
 /** `YYYY-MM-DD` moved by whole days, in UTC so no offset can slip it a day. */
@@ -1751,6 +1750,11 @@ function formatCompact(value: number | null | undefined): string {
 
 function formatMoney(value: number | null | undefined): string {
   return value === null || value === undefined ? NOT_AVAILABLE : `$${Math.round(value).toLocaleString('en-US')}`;
+}
+
+/** An event's revenue in the design's compact format (`$1.07M`), or "—" when unmeasured. */
+function formatEventMoney(value: number | null | undefined): string {
+  return value === null || value === undefined ? NOT_AVAILABLE : formatHealthMetricsEventMoney(value);
 }
 
 function formatMoneyCompact(value: number | null | undefined): string {

@@ -3,6 +3,7 @@
 
 import { HEALTH_METRICS_EVENT_GOAL_SHARES } from '../constants/health-metrics-events.constants';
 import { formatHealthMetricsSmallPercent } from './health-metrics-table.utils';
+import { formatCompact } from './number.utils';
 
 import type { HealthMetricsEventPhase, HealthMetricsEventStatus } from '../interfaces/health-metrics-events.interface';
 
@@ -74,4 +75,22 @@ export function formatHealthMetricsEventGoalProgress(registrations: number | nul
 
   const pct = (registrations * 100) / goal;
   return formatHealthMetricsSmallPercent(pct) ?? `${Math.floor(pct)}%`;
+}
+
+/**
+ * An event's revenue in the one compact format the design gives it: the Past events table's Registration revenue, the
+ * event dialog's metric and its Snapshot revenue rows. "$999", "$59.8K", "$1.07M": thousands keep one decimal and
+ * millions two, with trailing zeros dropped. A figure that rounds up into the next unit reads in it, so 999,950 is "$1M",
+ * never "$1000K".
+ */
+export function formatHealthMetricsEventMoney(value: number): string {
+  if (!Number.isFinite(value)) return '$0';
+
+  // Only a figure shown in whole dollars is rounded to them; a shortened one rounds once, from the exact amount.
+  const abs = Math.abs(value);
+  const dollars = Math.round(abs);
+  if (dollars === 0) return '$0';
+
+  const sign = value < 0 ? '-' : '';
+  return dollars < 1_000 ? `${sign}$${dollars}` : formatCompact(Math.max(abs, 1_000), sign, '$', 2);
 }
