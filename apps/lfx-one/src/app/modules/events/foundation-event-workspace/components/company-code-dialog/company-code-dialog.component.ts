@@ -155,6 +155,9 @@ export class CompanyCodeDialogComponent {
   /** One key per distinct request, kept for retries so a lost answer returns the same result instead of a second one. */
   private readonly attempts = new Map<'issue' | 'uses' | 'expiry', { signature: string; key: string }>();
 
+  /** Uses sent without an answer: they may have been added, so a retry asks for the same total. */
+  private unanswered: { uid: string; added: number; capacity: number } | null = null;
+
   /** The existing code the change fields were last set for. */
   private shownUid: string | null = null;
 
@@ -328,17 +331,24 @@ export class CompanyCodeDialogComponent {
   }
 
   private addUses(code: EventCompanyCodeStaffRow, added: number, moved: string): void {
-    const capacity = code.capacity + added;
+    const pending = this.unanswered;
+    const capacity = pending?.uid === code.uid && pending.added === added ? pending.capacity : code.capacity + added;
+    this.unanswered = { uid: code.uid, added, capacity };
     const key = this.keyFor('uses', { code: code.uid, capacity });
     this.eventsService
       .addCompanyCodeUses(this.data.foundationSlug, this.data.eventId, code.uid, capacity, key)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (row) => {
+          this.unanswered = null;
           this.keep(row);
           this.finish(`${moved} ${row.companyName}'s code now has ${row.capacity} uses.`.trim());
         },
-        error: (error: HttpErrorResponse) => this.changeFailed(error, moved ? `${moved} Uses weren't added. ` : ''),
+        error: (error: HttpErrorResponse) => {
+          // A refusal added nothing.
+          if (error.status >= 400 && error.status < 500) this.unanswered = null;
+          this.changeFailed(error, moved ? `${moved} Uses weren't added. ` : '');
+        },
       });
   }
 

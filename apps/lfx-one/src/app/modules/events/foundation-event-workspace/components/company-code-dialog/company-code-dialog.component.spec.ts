@@ -326,6 +326,20 @@ describe('CompanyCodeDialogComponent', () => {
         expect(ref.close).toHaveBeenLastCalledWith(extended);
       });
 
+      it('does not add the uses twice when their answer was lost and the retry moves the date too', async () => {
+        events.addCompanyCodeUses.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+        // The extension answers with the record as it is now: the uses did land.
+        events.extendCompanyCodeExpiry.mockReturnValue(of({ ...extended, capacity: 15 }));
+        await open([{ ...EXISTING, extendsExpiry: true }]);
+        component.form.controls.capacity.setValue(5);
+        await submit();
+        pick();
+        await submit();
+
+        expect(events.addCompanyCodeUses.mock.calls[1][3]).toBe(15);
+        expect(events.addCompanyCodeUses.mock.calls[1][4]).toBe(events.addCompanyCodeUses.mock.calls[0][4]);
+      });
+
       it('says why the date could not move, and adds no uses', async () => {
         events.extendCompanyCodeExpiry.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'expiry_after_event_end' } })));
         await open([EXPIRED]);
