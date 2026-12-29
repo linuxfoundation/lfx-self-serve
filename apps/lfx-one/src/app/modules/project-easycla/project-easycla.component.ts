@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
+import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -13,7 +13,6 @@ import {
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_CLA_PAGE_COPY,
   PROJECT_CLA_PAGE_TABS,
-  PROJECT_CLA_WIZARD_ROUTE,
   PROJECT_EASYCLA_LOADING_STATE as LOADING,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
@@ -21,7 +20,6 @@ import type { Project, ProjectClaCreateState, ProjectClaGroup, ProjectEasyclaPag
 import { projectClaCreateState } from '@lfx-one/shared/utils';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
-import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { ProjectContextService } from '@services/project-context.service';
@@ -29,6 +27,7 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 
 import { ProjectClaActivityLogComponent } from './components/project-cla-activity-log/project-cla-activity-log.component';
+import { ProjectClaCreateEntryComponent } from './components/project-cla-create-entry/project-cla-create-entry.component';
 import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
 import { projectClaFailureState, projectNotActiveDetail } from './project-easycla.utils';
 
@@ -37,9 +36,8 @@ import { projectClaFailureState, projectNotActiveDetail } from './project-easycl
   imports: [
     PageHeaderComponent,
     EmptyStateComponent,
-    ButtonComponent,
-    NgTemplateOutlet,
     ProjectClaActivityLogComponent,
+    ProjectClaCreateEntryComponent,
     ProjectClaGroupCardComponent,
     RouterLink,
   ],
@@ -57,7 +55,6 @@ export class ProjectEasyclaComponent {
 
   protected readonly copy = PROJECT_CLA_PAGE_COPY;
   protected readonly createCopy = PROJECT_CLA_CREATE_COPY;
-  protected readonly wizardRoute = PROJECT_CLA_WIZARD_ROUTE;
   protected readonly tabs = PROJECT_CLA_PAGE_TABS;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
   /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */

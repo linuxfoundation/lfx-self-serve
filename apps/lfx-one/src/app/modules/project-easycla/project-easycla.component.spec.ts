@@ -354,6 +354,7 @@ describe('ProjectEasyclaComponent', () => {
 
       await render();
 
+      expect(query(`project-easycla-create-${place}`)?.getAttribute('tabindex')).toBeNull();
       const link = query(`project-easycla-create-${place}`)?.querySelector('a');
       expect(link?.textContent).toContain(label);
       expect(link?.getAttribute('href')).toBe('/project/easycla/cla-groups/new?project=synthetic-project');

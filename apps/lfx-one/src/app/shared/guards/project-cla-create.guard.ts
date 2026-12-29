@@ -5,6 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { inject, PLATFORM_ID } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { PROJECT_EASYCLA_LIST_ROUTE } from '@lfx-one/shared/constants';
+import { ProjectStage } from '@lfx-one/shared/enums';
 import { projectClaCreateState } from '@lfx-one/shared/utils';
 import { catchError, map, of, switchMap } from 'rxjs';
 
@@ -25,8 +26,13 @@ export const projectClaCreateGuard: CanActivateFn = (route) => {
   if (!slug) return easyclaPage;
 
   return projectRecoveryService.resolve(slug).pipe(
-    switchMap((project) => projectEasycla.getAccess(project.uid)),
-    map((access) => (projectClaCreateState(access, userService.impersonating()) === 'enabled' ? true : easyclaPage)),
+    switchMap((project) =>
+      project.stage !== ProjectStage.Active
+        ? of(easyclaPage)
+        : projectEasycla
+            .getAccess(project.uid)
+            .pipe(map((access) => (projectClaCreateState(access, userService.impersonating()) === 'enabled' ? true : easyclaPage)))
+    ),
     catchError(() => of(easyclaPage))
   );
 };

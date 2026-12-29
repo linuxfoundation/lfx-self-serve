@@ -43,7 +43,7 @@
     }
     @case ('empty') {
       <lfx-empty-state icon="fa-light fa-file-signature" [title]="copy.emptyTitle" [subtitle]="detail()" data-testid="project-easycla-empty">
-        <ng-container [ngTemplateOutlet]="createEntry" [ngTemplateOutletContext]="{ label: createCopy.setUpLabel, place: 'empty' }" />
+        <lfx-project-cla-create-entry [create]="create()" [label]="createCopy.setUpLabel" place="empty" [projectQueryParams]="projectQueryParams()" />
       </lfx-empty-state>
     }
     @case ('ready') {
@@ -94,7 +94,7 @@
               {{ copy.claGroupsLabel }} <span class="text-gray-500 font-normal">({{ claGroups().length }})</span>
             </h2>
             <div class="flex flex-col items-end">
-              <ng-container [ngTemplateOutlet]="createEntry" [ngTemplateOutletContext]="{ label: createCopy.addLabel, place: 'list' }" />
+              <lfx-project-cla-create-entry [create]="create()" [label]="createCopy.addLabel" place="list" [projectQueryParams]="projectQueryParams()" />
             </div>
           </div>
           <ul class="grid grid-cols-1 gap-4 lg:grid-cols-2" role="list">
@@ -115,35 +115,3 @@
     }
   }
 </div>
-
-<ng-template #createEntry let-label="label" let-place="place">
-  @switch (create()) {
-    @case ('enabled') {
-      <lfx-button
-        [label]="label"
-        icon="fa-light fa-plus"
-        severity="primary"
-        size="small"
-        [routerLink]="wizardRoute"
-        [queryParams]="projectQueryParams()"
-        [attr.data-testid]="'project-easycla-create-' + place" />
-    }
-    @case ('staff-only') {
-      <lfx-button
-        [label]="label"
-        icon="fa-light fa-plus"
-        severity="primary"
-        size="small"
-        [disabled]="true"
-        [ariaDescribedBy]="'project-easycla-create-note-' + place"
-        [attr.data-testid]="'project-easycla-create-' + place" />
-      <p
-        class="mt-2 flex items-center gap-1.5 text-xs text-gray-500"
-        [id]="'project-easycla-create-note-' + place"
-        [attr.data-testid]="'project-easycla-create-note-' + place">
-        <i class="fa-light fa-lock" aria-hidden="true"></i>
-        {{ createCopy.staffOnly }}
-      </p>
-    }
-  }
-</ng-template>

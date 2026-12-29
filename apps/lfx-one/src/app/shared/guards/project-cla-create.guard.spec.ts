@@ -5,6 +5,7 @@ import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, convertToParamMap, provideRouter, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
+import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@shared/services/project-easycla.service';
 import { ProjectRecoveryService } from '@shared/services/project-recovery.service';
@@ -36,7 +37,7 @@ describe('projectClaCreateGuard', () => {
   const serialized = (result: boolean | UrlTree): string | boolean => (result instanceof UrlTree ? TestBed.inject(Router).serializeUrl(result) : result);
 
   beforeEach(() => {
-    resolve = vi.fn().mockReturnValue(of({ uid: PROJECT_UID, slug: SLUG } as Project));
+    resolve = vi.fn().mockReturnValue(of({ uid: PROJECT_UID, slug: SLUG, stage: ProjectStage.Active } as Project));
     getAccess = vi.fn().mockReturnValue(of(access(true, true)));
     impersonating = signal(false);
 
@@ -83,6 +84,13 @@ describe('projectClaCreateGuard', () => {
 
   it('sends the user back when the project lookup fails', async () => {
     resolve.mockReturnValue(throwError(() => new Error('lookup failed')));
+
+    expect(serialized(await runGuard())).toBe(`/project/easycla?project=${SLUG}`);
+    expect(getAccess).not.toHaveBeenCalled();
+  });
+
+  it.each([ProjectStage.Archived, ProjectStage.FormationEngaged])('sends LF staff back from a %s project without reading access', async (stage) => {
+    resolve.mockReturnValue(of({ uid: PROJECT_UID, slug: SLUG, stage } as Project));
 
     expect(serialized(await runGuard())).toBe(`/project/easycla?project=${SLUG}`);
     expect(getAccess).not.toHaveBeenCalled();
