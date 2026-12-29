@@ -177,6 +177,8 @@ describe('ProjectClaService', () => {
       const [, url, options] = gatewayFetch.mock.calls[0];
       expect(url).toBe(`https://gw.example.org/cla-service/v4/foundation/${PROJECT_SFID}/cla-groups`);
       expect(options.bearerToken).toBeUndefined();
+      // A CLA Group created a moment ago has to be in this list, so it is never read from the gateway cache.
+      expect(options.bypassCache).toBe(true);
       expect(groups).toEqual([
         {
           claGroupId: CLA_GROUP_ID,

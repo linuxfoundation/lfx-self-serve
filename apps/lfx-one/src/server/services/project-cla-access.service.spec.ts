@@ -120,6 +120,24 @@ describe('ProjectClaAccessService', () => {
     expect(gatewayFetch).toHaveBeenCalledWith(req, STAFF_ROLE_URL, expect.objectContaining({ bearerToken: 'target-token' }));
   });
 
+  describe('canCreateClaGroups (#6716)', () => {
+    const CLA_GROUP_CREATE = `cla_group_create:create:project:${PROJECT_SFID}`;
+
+    it('is true only when ACS allows creating CLA Groups on the project', async () => {
+      answer({ [CLA_GROUP_CREATE]: true }, { Permissions: [] });
+      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).resolves.toBe(true);
+
+      answer({ [CLA_GROUP_CREATE]: false }, { Permissions: [] });
+      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).resolves.toBe(false);
+    });
+
+    it('rejects as unavailable, never as allowed, when ACS cannot answer', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+  });
+
   describe('canConnectGitlabGroups (#6712)', () => {
     const GITLAB_CREATE = `gitlab_organizations:create:project:${PROJECT_SFID}`;
 

@@ -1103,6 +1103,8 @@ export const PROJECT_CLA_ERROR_CODES = {
   rejected: 'EASYCLA_REJECTED',
   unavailable: 'EASYCLA_UNAVAILABLE',
   orgHasEnforcedRepositories: 'EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES',
+  claGroupNameTaken: 'EASYCLA_CLA_GROUP_NAME_TAKEN',
+  claGroupProjectTaken: 'EASYCLA_CLA_GROUP_PROJECT_TAKEN',
 } as const;
 
 export const PROJECT_CLA_ERROR_MESSAGES = {
@@ -1692,4 +1694,41 @@ export const PROJECT_CLA_ACTIVITY_COPY = {
   noMatchesDetail: 'Search looks through the full EasyCLA record of each change. Try a different term.',
   loadMore: ORG_CLA_ACTIVITY_LOG_LOAD_MORE_COPY.label,
   loadMoreFailed: "More activity couldn't be loaded. Try again.",
+} as const;
+
+export const PROJECT_CLA_GROUP_NAME_MIN_LENGTH = 2;
+export const PROJECT_CLA_GROUP_NAME_MAX_LENGTH = 100;
+export const PROJECT_CLA_GROUP_DESCRIPTION_MAX_LENGTH = 256;
+
+export const PROJECT_CLA_GROUP_TEXT_START_PATTERN = /^[\w\p{L}]/iu;
+
+/**
+ * PCC's check for a CLA Group name and description, kept as it is so a name PCC accepts is accepted here.
+ * `\u002B-\u005F` is PCC's `+-_`: a range from `+` to `_`, so it also lets through `, - . / : ; < = > ? @ [ \ ] ^`.
+ * Do not narrow it to the characters the message names.
+ */
+export const PROJECT_CLA_GROUP_TEXT_PATTERN = /^[\w\p{L}][\w\s\p{L}()\u002B-\u005F]*$/iu;
+
+export const PROJECT_CLA_LEGAL_ENTITY_TYPES: readonly string[] = ['Incorporated Entity', 'Series LLC'];
+
+/** How far up the legal parents the wizard looks for the entity printed on the CLA. */
+export const PROJECT_CLA_LEGAL_PARENT_MAX_HOPS = 5;
+
+export const PROJECT_CLA_TEMPLATE_VARIABLES = {
+  projectName: 'PROJECT_NAME',
+  entityName: 'PROJECT_ENTITY_NAME',
+  contactEmail: 'CONTACT_EMAIL',
+} as const;
+
+export const PROJECT_CLA_WIZARD_ERRORS = {
+  staffOnly: 'Only LF staff can create a CLA Group. Contact the LF staff member for this project.',
+  linuxFoundation: 'A CLA Group cannot be created for The Linux Foundation itself. Open the project it is for.',
+  entityMissing: "The project's legal entity name could not be found. Contact the LF legal team at legal@linuxfoundation.org.",
+  templateUnavailable: 'This template is not available. Choose another one.',
+  selectionInvalid: 'These projects cannot be in one new CLA Group.',
+  nameTaken: 'A CLA Group with this name already exists. Check the CLA Groups list before choosing another name.',
+  projectTaken: 'One of the projects was added to another CLA Group in the meantime.',
+  createFailed: 'Error occurred while creating CLA group. Please contact support for additional help.',
+  createUnconfirmed: 'EasyCLA did not confirm the new CLA Group. Check the CLA Groups list before trying again.',
+  previewFailed: 'Error previewing template. Please contact support for additional help.',
 } as const;

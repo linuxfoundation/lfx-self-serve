@@ -14,6 +14,10 @@ Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 pr
 | `GET /access`                                                               | What the caller may do in EasyCLA (`ProjectClaAccess`)                  |
 | `GET /cla-groups`                                                           | The project's CLA Groups (`ProjectClaGroupList`)                        |
 | `GET /cla-groups/:claGroupId`                                               | One CLA Group of the project (`ProjectClaGroupDetail`)                  |
+| `POST /cla-groups`                                                          | LF staff: creates a CLA Group (`ProjectClaGroupCreated`)                |
+| `GET /cla-group-wizard`                                                     | LF staff: the wizard's data (`ProjectClaWizardContext`)                 |
+| `GET /cla-group-wizard/name-check`                                          | LF staff: whether a CLA Group name is free (`ProjectClaNameCheck`)      |
+| `POST /cla-group-wizard/previews/:claType`                                  | LF staff: the ICLA or CCLA preview as a PDF                             |
 | `GET /github/organizations`                                                 | The project's GitHub organizations (`ProjectGithubOrganizationList`)    |
 | `POST /github/organizations`                                                | Adds a GitHub organization to the project (`ProjectGithubOrganization`) |
 | `DELETE /github/organizations/:organizationName`                            | Disassociates a GitHub organization from the project                    |
@@ -92,6 +96,27 @@ The upstream body is dropped from every mapped error, because the gateway's 403 
 - **Template PDFs.** `iclaPdfUrl` and `cclaPdfUrl` are set only when the caller holds the ACS `lf-staff` role (the same read as `/access`), and only for an `https` address. Everyone else, and a failed staff read, gets `null`. Template PDF addresses are returned to LF staff only, because PDF downloads in the lens are LF staff only (epic #6700).
 
 The list route never carries PDF addresses.
+
+Both reads skip the gateway cache, so a CLA Group shows right after it is created.
+
+## Create a CLA Group
+
+Four routes serve the Create CLA Group wizard (#6716). They live in `ProjectClaGroupCreateService`, and they call the EasyCLA endpoints PCC's wizard calls. The design is in `specs/011-cla-group-wizard/`.
+
+- **Who.** LF staff only: `requireProjectClaGroupCreateLfStaff` answers `403 EASYCLA_FORBIDDEN` with the wizard's message before anything else. Each service method then checks ACS `cla_group_create:create` on the project first, and answers `403`, or `502 EASYCLA_UNAVAILABLE` when ACS cannot be read. EasyCLA is not asked before both pass. EasyCLA authorizes each call itself as well.
+- **Which projects.** The project's v2 stage must be Active (`409 EASYCLA_REJECTED` otherwise), and it is never The Linux Foundation itself. Elsewhere in this module the Active rule is applied in the lens only; here the server applies it too, because it also decides which projects a new CLA Group may hold.
+- **Context.** `GET /cla-group-wizard` answers the project name, the legal entity, the templates and the project rows in one read.
+  - _Legal entity._ Found as PCC finds it: from the project up its `legal_parent_uid` chain, at most five reads, to the first project whose `legal_entity_type` is `Incorporated Entity` or `Series LLC`. A sub-project's own `legal_entity_name` is its project name, so it is never used without this walk. A parent that cannot be read, or a missing formal name, is answered in `entity`, not as an error.
+  - _Templates._ EasyCLA `GET /v4/template`, kept when the template asks only for the three values the wizard has (`PROJECT_NAME`, `PROJECT_ENTITY_NAME`, `CONTACT_EMAIL`).
+  - _Rows._ The project and its direct children with stage Active. The children are read from the query service in this service, not through `ProjectService.getChildProjects`, which keeps only projects the caller can write in Self Serve. Their Salesforce ids come from one batch lookup (`project.uid.<uid>`); a child without one is `unavailable`. `taken` and its CLA Group name come from the CLA Group list. The project's own row is `children-covered` when another CLA Group already exists under it. Salesforce ids never leave the server.
+- **Name check.** `GET /cla-group-wizard/name-check?name=` applies the shared name rule (`400` otherwise, before EasyCLA is asked) and forwards to EasyCLA `POST /v4/cla-group/validate`. `taken` carries EasyCLA's own message, which only repeats the name.
+- **Preview.** `POST /cla-group-wizard/previews/:claType` takes `{ templateId, contactEmail }`. The project name and the entity name are resolved on the server, never taken from the request. It calls EasyCLA `POST /v4/template/preview?template_for=` and answers the PDF bytes; an answer that does not start with `%PDF` is a `502`. A `POST`, so the contact email stays out of addresses and logs. EasyCLA generates the document in about five seconds.
+- **Create.** `POST /cla-groups` takes `ProjectClaGroupCreate`. The body is checked first (`400` naming the field), then the server rebuilds the rows and applies the shared rules: the project itself or one project under it, both only on a top-level project, every picked row free. A picked project that is in a CLA Group by now answers `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN`; any other broken rule `409 EASYCLA_REJECTED`. One call goes to EasyCLA `POST /v4/cla-group` with PCC's payload (`ccla_requires_icla` always `false`) and the user's own token; it is never retried.
+  - _Filed under._ `foundation_sfid` is the parent of the topmost picked project, or that project itself when it has no parent or its parent is The Linux Foundation. So a child's CLA Group gets the same parent from its own page and from its parent's page.
+  - _Refusals._ EasyCLA's text can name other projects, so it is never relayed. A name another CLA Group uses answers `409 EASYCLA_CLA_GROUP_NAME_TAKEN`, a project enrolled in the meantime `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN`, any other refusal `EASYCLA_REJECTED` with fixed copy.
+  - _No answer._ EasyCLA's create is not one transaction, so after a `5xx` or a timeout the CLA Group may exist. The message asks the user to check the CLA Groups list before trying again; a retry is then refused as a name already used.
+  - _Missing document._ EasyCLA can answer "created" although a document was not generated. `missingDocuments` lists the chosen CLA types without an `https` document address, and the case is logged as a warning.
+- **Logs.** The name, the description and the contact email are never logged.
 
 ## GitHub organizations
 

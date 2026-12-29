@@ -589,6 +589,8 @@ export class ProjectClaService {
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        // A CLA Group created a moment ago must be in the list its own page is checked against.
+        bypassCache: true,
       });
     } catch (error) {
       throw toProjectClaError(error, operation);

@@ -33,6 +33,10 @@ export class ProjectClaAccessService {
     return pending;
   }
 
+  public async canCreateClaGroups(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).claGroupCreate === true;
+  }
+
   public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
     return (await this.gitlabGroupPermissions(req, projectSfid)).create;
   }
