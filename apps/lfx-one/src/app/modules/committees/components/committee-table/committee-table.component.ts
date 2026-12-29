@@ -15,7 +15,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { Committee, COMMITTEE_LABEL } from '@lfx-one/shared';
 import { CommitteeTableRowVm, MemberImportTableStatus } from '@lfx-one/shared/interfaces';
 import { JOIN_MODE_TOOLTIPS } from '@lfx-one/shared/constants';
-import { getCommitteeMailingListLink, getGroupCommands, resolveJoinModeSeverity, resolveRoleChip, resolveTypeDisplay } from '@lfx-one/shared/utils';
+import { getCommitteeMailingListLink, getGroupCommands, getViewerGroupRoleLabel, resolveJoinModeSeverity, resolveTypeDisplay } from '@lfx-one/shared/utils';
 import { JoinModeLabelPipe } from '@app/shared/pipes/join-mode-label.pipe';
 import { PlatformIconPipe } from '@app/shared/pipes/platform-icon.pipe';
 import { PlatformLabelPipe } from '@app/shared/pipes/platform-label.pipe';
@@ -125,14 +125,14 @@ export class CommitteeTableComponent {
       joinModeSeverity: resolveJoinModeSeverity(committee.join_mode ?? 'invite_only'),
       joinModeTooltip: JOIN_MODE_TOOLTIPS[committee.join_mode ?? 'invite_only'],
       typeDisplay: resolveTypeDisplay(committee),
-      roleChip: resolveRoleChip(committee.my_role),
+      roleLabel: getViewerGroupRoleLabel(committee),
       isMember: this.myCommitteeUids().has(committee.uid),
       isLeaving: this.leavingUids().has(committee.uid),
     }))
   );
 
-  /** Show the Role column only when the input data carries `my_role` (i.e. Me Lens — MyCommittee rows). */
-  protected readonly hasRoleColumn = computed(() => this.tableRows().some((r) => r.my_role != null));
+  /** Show the Role column only when a row has a role for the viewer: a membership, or formation team Manager. */
+  protected readonly hasRoleColumn = computed(() => this.tableRows().some((r) => r.roleLabel !== ''));
   /**
    * This subject's retained CSV import per shown group (#5731), only once a fresh access check authorizes it.
    * My Groups rows carry no effective `writer`, so the row itself never decides; the API count stays unchanged.
