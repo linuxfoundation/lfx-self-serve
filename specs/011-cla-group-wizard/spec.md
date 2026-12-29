@@ -20,17 +20,17 @@ Two things differ from PCC on purpose, both from the stakeholder review of the p
 
 Where the prototype and PCC disagree, this spec follows:
 
-| Topic                                                   | Prototype                           | PCC                                        | This spec follows                                                         |
-| ------------------------------------------------------- | ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------- |
-| Number of steps                                         | Three                               | Three                                      | Three. The ticket line lists four topics; name and CLA types share step 1 |
-| Layout, labels, helper texts                            | As drawn                            | Older wording                              | Prototype                                                                 |
-| Rules and messages for name and description             | Simplified                          | The real rules                             | PCC                                                                       |
-| Contact e-mail label                                    | "Project CLA contact email"         | "Email Address of Person Managing Project" | Prototype                                                                 |
-| When the entity name is missing                         | Not shown                           | "Correct it in Salesforce" dialog          | Stop, with the prototype's legal guidance                                 |
-| Which projects can be picked together                   | Any number of direct projects       | One project per level, on one branch       | PCC's rule, on the prototype's two levels (FR-024)                        |
-| What ticking "Project Group" enrolls                    | All direct projects                 | Only the project itself                    | PCC                                                                       |
-| "Project Group" when a project under it has a CLA Group | Unavailable                         | Available                                  | Prototype                                                                 |
-| Where the user lands after Finish                       | The new CLA Group, Repositories tab | The CLA Group list                         | Prototype                                                                 |
+| Topic                                                                          | Prototype                           | PCC                                        | This spec follows                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------- |
+| Number of steps                                                                | Three                               | Three                                      | Three. The ticket line lists four topics; name and CLA types share step 1 |
+| Layout, labels, helper texts                                                   | As drawn                            | Older wording                              | Prototype                                                                 |
+| Rules and messages for name and description                                    | Simplified                          | The real rules                             | PCC                                                                       |
+| Contact e-mail label                                                           | "Project CLA contact email"         | "Email Address of Person Managing Project" | Prototype                                                                 |
+| When the entity name is missing                                                | Not shown                           | "Correct it in Salesforce" dialog          | Stop, with the prototype's legal guidance                                 |
+| Which projects can be picked together                                          | Any number of direct projects       | One project per level, on one branch       | PCC's rule, on the prototype's two levels (FR-024)                        |
+| What ticking "Project Group" enrolls                                           | All direct projects                 | Only the project itself                    | PCC                                                                       |
+| "Project Group" of a top-level project when a project under it has a CLA Group | Unavailable                         | Available                                  | Prototype                                                                 |
+| Where the user lands after Finish                                              | The new CLA Group, Repositories tab | The CLA Group list                         | Prototype                                                                 |
 
 ## Clarifications
 
@@ -174,7 +174,7 @@ The user can go back without losing entries, cancel on purpose, is warned before
 - **No project can be picked.** The project is already in a CLA Group and has no free Active project under it. The wizard shows no steps and says "Cannot create CLA Group. CLA group already available for this project", or "Cannot create CLA Group. No active projects are available" when the projects under it are the reason, as PCC does.
 - **The CLA Group is created but a document is missing.** EasyCLA can create the CLA Group although a document could not be generated. The lens checks the result, opens the new CLA Group and says which document is missing and that support is needed. It never shows the plain success message in this case.
 - **A project two levels below the page.** It is not listed. Its CLA Group is created from its own EasyCLA page.
-- **Some projects under the Project Group already have their own CLA Group.** The Project Group row cannot be ticked, with the prototype's note. The free projects under it can still get a CLA Group.
+- **Some projects under the Project Group already have their own CLA Group.** On a top-level project the Project Group row cannot be ticked, with the prototype's note; below the top it stays free. The free projects under it can still get a CLA Group.
 - **A leftover record in EasyCLA.** A few production projects have an old record in EasyCLA without a CLA Group. They look free, and EasyCLA refuses them on create. The user gets the "project was added to another CLA Group" message and support removes the record.
 - **A listed project has no match in EasyCLA.** Its row cannot be ticked and says it is not available in EasyCLA. A lookup that got no answer is not a missing match: step 3 then shows the error with a retry.
 - **The project list cannot be loaded.** Step 3 shows an error with a retry, never an empty list.
