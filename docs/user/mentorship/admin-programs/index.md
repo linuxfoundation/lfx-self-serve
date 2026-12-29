@@ -5,11 +5,11 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, programs, status, admin, logo, public-page]
 last_generated: 2026-10-26
-last_updated: 2026-12-05
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
-The Admin area lists every mentorship program you administer, whatever state it is in.
+The Admin area lists every mentorship program you administer, whatever state it is in. To see every program of a project or foundation, including the ones you don't administer, see [Mentorship Programs for a Project or Foundation](../project-programs/).
 
 ## Before you begin
 
@@ -37,7 +37,7 @@ You see **Logo added.** and the list reloads.
 
 ## Program page header
 
-Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Only Program Admins can open this page, so mentees and mentors can't see the Program admin's contact details in LFX Self Serve.
+Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Program Admins, people with **Manage** access on the program's project or foundation, and the Linux Foundation team that reviews programs can see these details; mentees and mentors can't.
 
 ## Program page actions
 
@@ -69,14 +69,15 @@ An approved program takes its status from its terms. When more than one fits, th
 
 ## Troubleshooting
 
-| What you see                                               | What it means                                                                      |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| "No access to this program"                                | You are not a Program Admin on this program, so you can't manage it.               |
-| "We could not load this program. Try again."               | A transient failure reading the program.                                           |
-| "You don't have permission to change this program's logo." | Your account can't change this program. Ask another Program Admin to add the logo. |
+| What you see                                               | What it means                                                                                                                      |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| "No access to this program"                                | You are not a Program Admin on this program and don't have **Manage** access on its project or foundation, so you can't manage it. |
+| "We could not load this program. Try again."               | A transient failure reading the program.                                                                                           |
+| "You don't have permission to change this program's logo." | Your account can't change this program. Ask another Program Admin to add the logo.                                                 |
 
 ## Related
 
+- [Mentorship Programs for a Project or Foundation](../project-programs/)
 - [Enroll a Program](../enroll-a-program/)
 - [Review Applications and Decide](../review-applications/)
 - [Manage Terms](../manage-terms/)

@@ -251,6 +251,21 @@ describe('MeetingService public meeting passcode transport', () => {
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
   });
 
+  it.each([
+    { include: 'guest_facts' as const, params: { include: 'guest_facts', occurrence_id: '1786456800' } },
+    { include: null, params: { occurrence_id: '1786456800' } },
+  ])('names the date the total is for, with include $include', ({ include, params }) => {
+    service.getPublicMeeting(MEETING_UID, null, include, '1786456800').subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual(params);
+  });
+
+  it('names no date when none is given', () => {
+    service.getPublicMeeting(MEETING_UID, null, 'join_page', null).subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual({ include: 'join_page' });
+  });
+
   it('sends the getPublicMeetingJoinUrl passcode in the header, not the URL', () => {
     service.getPublicMeetingJoinUrl(MEETING_UID, 'SUPER_SECRET', { email: 'dana.reyes@acme-motors.example' }).subscribe();
 

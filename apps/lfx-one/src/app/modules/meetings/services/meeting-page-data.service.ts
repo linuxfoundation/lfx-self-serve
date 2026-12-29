@@ -13,12 +13,13 @@ import {
   MEETING_CLOCK_TICK_MS,
   MeetingJoinPageState,
   MeetingOccurrence,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   PublicMeetingProject,
   PublicMeetingResponse,
   PublicPastMeetingResponse,
 } from '@lfx-one/shared';
-import { isPastMeetingCompositeId } from '@lfx-one/shared/utils';
+import { isPastMeetingCompositeId, isSameOccurrenceId } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { PlausibleService } from '@services/plausible.service';
 import { UserService } from '@services/user.service';
@@ -33,6 +34,7 @@ import {
   map,
   MonoTypeOperatorFunction,
   Observable,
+  of,
   Subscription,
   switchMap,
   take,
@@ -291,7 +293,7 @@ export class MeetingPageDataService {
         }
 
         // A `{id}-{ms}` id is a past occurrence; a plain id tries upcoming first and falls back to past on 404.
-        return isPastMeetingCompositeId(meetingId) ? this.loadPast(meetingId) : this.loadUpcomingOrPast(meetingId);
+        return isPastMeetingCompositeId(meetingId) ? this.loadPast(meetingId) : this.loadUpcomingOrPast(meetingId, queryParams.get('occurrence'));
       }),
       map((res) => ({ ...res.meeting, project: res.project })),
       tap((res) => {
@@ -328,10 +330,13 @@ export class MeetingPageDataService {
     );
   }
 
-  private loadUpcomingOrPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
+  private loadUpcomingOrPast(meetingId: string, requestedStart: string | null): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
+    // An unmoved date's start is also its occurrence id, so the first read can already count that date's guests (#7450).
+    const occurrenceId = requestedStart && /^\d+$/.test(requestedStart) ? requestedStart : null;
     // Flags reset to "upcoming" only once that lookup succeeds, so a seeded past id re-entering here on hydration keeps its past streams.
-    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE, occurrenceId).pipe(
       this.retryTransientInBrowser(),
+      switchMap((res: PublicMeetingResponse) => this.withShownDateTotal(meetingId, res, occurrenceId)),
       tap((res: PublicMeetingResponse) => {
         this.loadedViaPastMeetingIdState.set(false);
         this.pastMeetingFullAccessState.set(false);
@@ -354,6 +359,23 @@ export class MeetingPageDataService {
         }
         return this.handleTerminalError(error, [403, 400]);
       })
+    );
+  }
+
+  /**
+   * The response with the shown date's invited total (#7450).
+   * @description The shown date is known only once the meeting loads, so when a recurring meeting's first read counted another
+   * date or the whole series, the total is read again for it. A failed or restricted second read leaves the total unknown.
+   */
+  private withShownDateTotal(meetingId: string, res: PublicMeetingResponse, countedId: string | null): Observable<PublicMeetingResponse> {
+    const meeting = res.meeting as Meeting;
+    if (!res.full_access || !meeting.recurrence || meeting.registrant_count === undefined) return of(res);
+    const shownId = this.resolveOccurrence(meeting)?.occurrence_id || null;
+    if (shownId === countedId || isSameOccurrenceId(shownId, countedId)) return of(res);
+    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_GUEST_FACTS, shownId).pipe(
+      map((facts) => (facts.full_access ? (facts.meeting as Meeting).registrant_count : undefined)),
+      catchError(() => of(undefined)),
+      map((registrantCount): PublicMeetingResponse => ({ ...res, meeting: { ...meeting, registrant_count: registrantCount } }))
     );
   }
 

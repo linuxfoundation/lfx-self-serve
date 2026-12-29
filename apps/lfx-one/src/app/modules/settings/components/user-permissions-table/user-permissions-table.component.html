@@ -11,6 +11,11 @@
 
 @if (!loading()) {
   <lfx-card>
+    @if (canWrite() && impersonating()) {
+      <p class="mb-4 text-sm text-gray-600" role="status" data-testid="settings-permissions-impersonating">
+        Editing is not available while viewing as someone else
+      </p>
+    }
     @if (users().length > 0) {
       <div class="mb-4" role="group" aria-label="Filter by role" data-testid="settings-permissions-role-filter">
         <lfx-filter-pills [options]="roleFilterOptions()" [selectedFilter]="selectedRole() ?? ''" (filterChange)="onRoleFilterToggle($event)" />

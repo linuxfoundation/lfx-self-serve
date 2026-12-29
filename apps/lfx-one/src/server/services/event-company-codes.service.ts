@@ -95,6 +95,28 @@ export class EventCompanyCodesService {
     return this.toStaffRow(raised);
   }
 
+  /** Moves a code's last day to `expiresOn` (#7866), an expired code's included. */
+  public async extendExpiry(
+    req: Request,
+    query: EventWorkspaceQuery,
+    codeUid: string,
+    idempotencyKey: string,
+    expiresOn: string
+  ): Promise<EventCompanyCodeStaffRow> {
+    const event = await this.event(req, query);
+    const path = `${this.path(event)}/${encodeURIComponent(codeUid)}/expiry`;
+    const extended = await this.proxy.proxyRequest<EventServiceCompanyCode>(
+      req,
+      EVENT_SERVICE_REGISTRATION_SERVICE,
+      path,
+      'POST',
+      undefined,
+      { expires_on: expiresOn },
+      { 'Idempotency-Key': idempotencyKey }
+    );
+    return this.toStaffRow(extended);
+  }
+
   /** Built field by field: the service's list carries every code, and none may reach the browser. */
   private toRow(code: EventServiceCompanyCode): EventCompanyCodeRow {
     return {
@@ -117,6 +139,7 @@ export class EventCompanyCodesService {
       ...(issuedBy ? { issuedBy } : {}),
       ...(code.company_uid ? { companyUid: code.company_uid } : {}),
       ...(code.adds_uses ? { addsUses: true } : {}),
+      ...(code.extends_expiry ? { extendsExpiry: true } : {}),
     };
   }
 

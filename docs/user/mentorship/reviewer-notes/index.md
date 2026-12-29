@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentor, notes, review, applications]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -17,7 +17,7 @@ The note is saved to the application and is visible to **every admin and mentor 
 
 ## Before you begin
 
-You must be a Program Admin or an approved mentor on the program.
+You must be a Program Admin or an approved mentor on the program, or have **Manage** access on its project or foundation.
 
 ## Steps
 

@@ -53,7 +53,7 @@ export class OrgEventsTableComponent {
   public readonly emptyStateSubtitle = input<string>(ORG_EVENTS_PAGE_COPY.upcomingEmpty);
   public readonly emptyStateIcon = input<string>('fa-light fa-calendar-plus');
 
-  /** The "Your code" column (#7832), by event ID; no column when null. */
+  /** Code cells (#7832) by event ID; when null, the column shows only for past rows that have shared counts. */
   public readonly codeCells = input<ReadonlyMap<string, OrgEventCodeCell> | null>(null);
   /** Events the viewer can share, by ID. */
   public readonly shareEventIds = input<ReadonlySet<string>>(new Set<string>());
@@ -74,7 +74,12 @@ export class OrgEventsTableComponent {
 
   protected readonly copy = computed(() => this.pageCopy() ?? (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
 
-  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0) + (this.codeCells() ? 1 : 0));
+  // A past row has no Action column, so what it was shared with is read here (#7866), with or without codes.
+  protected readonly showCodeColumn = computed<boolean>(
+    () => !!this.codeCells() || (!this.showAction() && this.rows().some((row) => !!this.sharedCounts().get(row.eventId)))
+  );
+
+  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0) + (this.showCodeColumn() ? 1 : 0));
   protected readonly menuItems = signal<MenuItem[]>([]);
   protected readonly codeToneClasses = ORG_EVENT_CODE_TONE_CLASSES;
 

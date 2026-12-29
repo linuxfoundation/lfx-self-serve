@@ -21,7 +21,7 @@ tags:
     team-members,
     company-family,
   ]
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 intercom_collection: Company
 ---
 
@@ -83,7 +83,7 @@ Five cards at the top count **Employees Active in Open Source**, **In Governance
 | **Board & Committee**   | How many board and committee seats they hold, such as **2 seats**                                                                                |
 | **Key Contact**         | The key contact roles they hold on the company's memberships, such as **Billing Contact** or **2 roles**                                         |
 | **Code contributions**  | Their code count under the chosen code count. The heading changes to **Commits** when you count commits. Hover it for what it counts             |
-| **Events**              | How many events they attended                                                                                                                    |
+| **Events**              | How many events they registered for or attended with a company email. Events they joined with a personal address are not counted                 |
 | **Training**            | How many courses they took                                                                                                                       |
 | **Company Lens Access** | **Admin** or **Viewer** when they can open the company in the Company lens, or **Invited** when they have been invited and have not accepted yet |
 

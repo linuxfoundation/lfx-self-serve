@@ -15,8 +15,14 @@ import {
   HEALTH_METRICS_OVERVIEW_FILL_CLASSES,
   HEALTH_METRICS_OVERVIEW_UPCOMING_HATCH,
 } from '@lfx-one/shared/constants';
-import { buildHealthMetricsOverviewEventsView, healthMetricsOverviewEventsSortValue, sortHealthMetricsRows } from '@lfx-one/shared/utils';
+import {
+  buildHealthMetricsOverviewEventsView,
+  healthMetricsOverviewEventsSortValue,
+  sortHealthMetricsRows,
+  toLocalDateOnlyString,
+} from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
+import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { nameDynamicDialog } from '@shared/utils/name-dynamic-dialog';
@@ -48,6 +54,7 @@ import type {
     OverviewCardComponent,
     OverviewExploreLinkComponent,
     OverviewInfoTipComponent,
+    UiBadgeComponent,
     UiGaugeComponent,
     UiSplitButtonComponent,
   ],
@@ -94,7 +101,8 @@ export class OverviewEventsCardComponent {
   protected readonly view = computed<HealthMetricsOverviewEventsView | null>(() => {
     const data = this.read.data();
     if (!data) return null;
-    return buildHealthMetricsOverviewEventsView(data.glance, data.sponsorship, data.events, this.chrome.selectedRange());
+    // The reader's own date tells a started event, which reads its registrations against the goal, from one to come.
+    return buildHealthMetricsOverviewEventsView(data.glance, data.sponsorship, data.events, this.chrome.selectedRange(), toLocalDateOnlyString(new Date()));
   });
   /** One page again whenever the list changes (a new period or foundation's read) or its sort does. */
   protected readonly showAll = linkedSignal({ source: () => ({ view: this.view(), sort: this.sorting.sort() }), computation: () => false });

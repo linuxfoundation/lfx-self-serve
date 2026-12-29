@@ -65,6 +65,7 @@ const forecastEvent = (overrides: Record<string, unknown> = {}) => ({
   eventId: 'evt-2027',
   eventName: 'Acme Con 2027',
   eventStartDate: '2027-04-28',
+  eventEndDate: '2027-04-30',
   forecastAvg: 4339,
   forecastLow: 3905,
   forecastHigh: 4773,

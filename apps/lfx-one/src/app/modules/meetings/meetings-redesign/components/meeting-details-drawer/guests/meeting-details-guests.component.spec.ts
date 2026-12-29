@@ -1076,7 +1076,13 @@ describe('MeetingDetailsGuestsComponent', () => {
       await fixture.whenStable();
       // Like the composer, eligibility is meeting-wide, even when the invitation targets just one date.
       expect(await item('meeting-details-guests-add-self')).toBeNull();
+      // The other date does not list or count the viewer; their own date does again on return (#7450).
+      expect(names()).not.toContain('Pat Doe (You)');
+      expect(guestCount()).toBe(3);
+      occurrence.set(OCCURRENCE);
+      await fixture.whenStable();
       expect(names()).toContain('Pat Doe (You)');
+      expect(guestCount()).toBe(4);
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([...registrants, { ...added, occurrence_id: OCCURRENCE.occurrence_id }]));
       participantsVersion.update((version) => version + 1);
       await fixture.whenStable();

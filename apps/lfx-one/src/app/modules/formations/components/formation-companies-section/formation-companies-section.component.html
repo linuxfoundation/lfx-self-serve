@@ -11,10 +11,14 @@
     <!-- Always in the DOM so a screen reader hears it change; takes no space while empty. -->
     <div
       role="status"
-      [class]="unmatched() > 0 ? 'flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3' : 'sr-only'"
+      [class]="partial() ? 'flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3' : 'sr-only'"
       data-testid="formation-companies-partial">
-      @if (unmatched() > 0) {
-        <span class="text-sm text-gray-700">Still finding companies for {{ unmatched() }} {{ unmatched() === 1 ? 'member' : 'members' }} </span>
+      @if (partial()) {
+        @if (unmatched() > 0) {
+          <span class="text-sm text-gray-700">Still finding companies for {{ unmatched() }} {{ unmatched() === 1 ? 'member' : 'members' }} </span>
+        } @else {
+          <span class="text-sm text-gray-700">Some enrollment or membership details could not be loaded</span>
+        }
         <button
           #retryButton
           type="button"
@@ -41,7 +45,7 @@
         Companies could not be loaded. Try again later.
       </div>
     } @else {
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="formation-companies-counts">
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="formation-companies-counts">
         @for (card of cards(); track card.key) {
           <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white px-4 py-3" [attr.data-testid]="'formation-companies-count-' + card.key">
             <span class="text-2xl font-light tabular-nums">{{ card.value }}</span>
@@ -121,16 +125,17 @@
               [first]="first()"
               (onPage)="onPage($event)"
               dataKey="key"
-              tableStyleClass="table-fixed min-w-[44rem]"
+              tableStyleClass="table-fixed min-w-[56rem]"
               [ariaLabel]="'Companies involved in this project'"
               data-testid="formation-companies-table">
               <ng-template #header>
                 <tr>
-                  <th scope="col" class="w-[30%]">Company</th>
-                  <th scope="col" class="w-[24%]">Found in</th>
-                  <th scope="col" class="w-[16%]">Mailing list</th>
-                  <th scope="col" class="w-[16%]">Meetings</th>
-                  <th scope="col" class="w-[14%]">LF membership</th>
+                  <th scope="col" class="w-[23%]">Company</th>
+                  <th scope="col" class="w-[19%]">Found in</th>
+                  <th scope="col" class="w-[16%]">Enrollment</th>
+                  <th scope="col" class="w-[14%]">Mailing list</th>
+                  <th scope="col" class="w-[12%]">Meetings</th>
+                  <th scope="col" class="w-[16%]">LF membership</th>
                 </tr>
               </ng-template>
               <ng-template #body let-row>
@@ -154,6 +159,16 @@
                     }
                   </td>
                   <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-found-in-' + row.key">{{ row.found_in_label }}</td>
+                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-enrollment-' + row.key">
+                    @if (row.enrollment.status === 'unknown') {
+                      <span aria-label="Not known">&ndash;</span>
+                    } @else {
+                      {{ row.enrollment_label }}
+                      @if (row.enrollment_date_label) {
+                        <span class="block text-xs text-gray-500">{{ row.enrollment_date_label }}</span>
+                      }
+                    }
+                  </td>
                   <td class="text-sm text-gray-700 tabular-nums">
                     @if (row.mailing_list_subscribers > 0) {
                       {{ row.mailing_list_subscribers }} {{ row.mailing_list_subscribers === 1 ? 'subscriber' : 'subscribers' }}
@@ -169,10 +184,10 @@
                     }
                   </td>
                   <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-membership-' + row.key">
-                    @if (row.lf_membership === 'member') {
-                      Member{{ row.membership_level ? ' (' + row.membership_level + ')' : '' }}
-                    } @else {
+                    @if (row.lf_membership.status === 'unknown') {
                       <span aria-label="Not known">&ndash;</span>
+                    } @else {
+                      {{ row.membership_label }}
                     }
                   </td>
                 </tr>

@@ -76,6 +76,21 @@ export class EventsService {
     });
   }
 
+  /** Moves a company code's last day later (#7866). */
+  public extendCompanyCodeExpiry(
+    foundationSlug: string,
+    eventId: string,
+    codeUid: string,
+    expiresOn: string,
+    idempotencyKey: string
+  ): Observable<EventCompanyCodeStaffRow> {
+    return this.http.post<EventCompanyCodeStaffRow>(
+      `${this.companyCodesUrl(foundationSlug, eventId)}/${encodeURIComponent(codeUid)}/expiry`,
+      { expiresOn },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+  }
+
   /** Raises a company code's total uses (#7832). */
   public addCompanyCodeUses(
     foundationSlug: string,

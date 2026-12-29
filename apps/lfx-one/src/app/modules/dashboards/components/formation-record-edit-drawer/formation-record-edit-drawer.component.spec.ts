@@ -10,7 +10,9 @@ import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, U
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { SearchService } from '@services/search.service';
+import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
+import { signal } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
@@ -79,6 +81,7 @@ describe('FormationRecordEditDrawerComponent', () => {
       sources?: FormationSourcesResponse;
       loadSources?: ReturnType<typeof vi.fn>;
       updateSources?: ReturnType<typeof vi.fn>;
+      impersonating?: boolean;
     } = {}
   ) {
     TestBed.resetTestingModule();
@@ -109,6 +112,7 @@ describe('FormationRecordEditDrawerComponent', () => {
         { provide: ProjectService, useValue: { getProjectRecord, updateFormationRecord } },
         { provide: FormationService, useValue: { getFormationSources } },
         { provide: SearchService, useValue: { searchUsers: () => of([]) } },
+        { provide: UserService, useValue: { impersonating: signal(options.impersonating ?? false) } },
       ],
     }).compileComponents();
 
@@ -125,6 +129,27 @@ describe('FormationRecordEditDrawerComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+
+  it('says editing is unavailable, disables Save and writes nothing while impersonating', async () => {
+    const { updateFormationRecord, updateFormationSources, add } = await render({ impersonating: true, sources: SOURCES });
+    state().stage.set('Formation - Exploratory');
+    state().formationCommitteeUid.set('committee-2');
+
+    await save();
+
+    expect(query('[data-testid="formation-record-edit-impersonating"]')?.textContent).toContain('Editing is not available while viewing as someone else');
+    expect(query('[data-testid="formation-record-save"] button')?.hasAttribute('disabled')).toBe(true);
+    expect(updateFormationRecord).not.toHaveBeenCalled();
+    expect(updateFormationSources).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('shows no impersonation note and keeps Save enabled otherwise', async () => {
+    await render();
+
+    expect(query('[data-testid="formation-record-edit-impersonating"]')).toBeNull();
+    expect(query('[data-testid="formation-record-save"] button')?.hasAttribute('disabled')).toBe(false);
+  });
 
   it('labels the stage field "Formation Stage" and titles the drawer to match', async () => {
     await render();

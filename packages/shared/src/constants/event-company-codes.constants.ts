@@ -43,8 +43,13 @@ export const ORG_EVENT_SHARE_ERROR_MESSAGES: Record<number, string> = {
 };
 /** lfx-v2-event-service `GET /events/company-shares/{company_uid}` (#170). */
 export const EVENT_SERVICE_COMPANY_SHARES_PATH = '/events/company-shares';
-/** Why uses could not be added to a code, per the event service's error code (lfx-v2-event-service#170). */
-export const EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES: Record<string, string> = {
+/** The event service's error code for a second code of one company for one event; it names the first (lfx-v2-event-service#173). */
+export const EVENT_COMPANY_CODE_EXISTS_ERROR = 'company_code_exists';
+/** Why a code could not be issued or changed, per the event service's error code (lfx-v2-event-service#170, #173). */
+export const EVENT_COMPANY_CODE_REASON_MESSAGES: Record<string, string> = {
+  company_code_exists: 'This company already has a code for this event.',
+  expiry_not_later: 'Pick a date after the current expiry date.',
+  expiry_after_event_end: "The code can't expire after the event ends.",
   capacity_below_in_use: "That's fewer than the uses already taken or held.",
   capacity_not_increased: 'Enter more uses than the code has now.',
   code_expired: "This code has expired, so uses can't be added.",

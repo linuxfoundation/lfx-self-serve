@@ -119,4 +119,14 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0].textContent).toContain('2 of 5 used');
   });
+
+  it('keeps a later expiry date while the list still has the earlier one (#7866)', async () => {
+    events.getCompanyCodes.mockReturnValue(of({ codes: [ROW] }));
+    const element = await render();
+    element.querySelector<HTMLButtonElement>('[data-testid="event-workspace-company-codes-issue"] button')!.click();
+    closed.next({ ...ROW, expiresOn: '2027-04-30' });
+    await fixture.whenStable();
+    expect(element.querySelectorAll('[data-testid="event-workspace-company-codes-row"]')).toHaveLength(1);
+    expect(element.textContent).toContain('Apr 30, 2027');
+  });
 });
