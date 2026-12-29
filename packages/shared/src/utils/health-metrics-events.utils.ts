@@ -46,6 +46,7 @@ import { HEALTH_METRICS_TABLE_DASH } from '../constants/health-metrics-table.con
 import { formatIsoDateLabel } from './date-time.utils';
 import {
   formatHealthMetricsEventGoalProgress,
+  formatHealthMetricsEventMoney,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
   resolveHealthMetricsEventGoalStatus,
@@ -794,7 +795,7 @@ function buildPastRowView(event: HealthMetricsEventsPastEvent): HealthMetricsEve
     placeLabel: formatHealthMetricsEventsPlaceLabel(event),
     registrationsLabel: formatDashCount(event.registrations),
     goalSuffix: goal === null ? ' / no goal set' : ` / ${formatHealthMetricsEventsCount(goal)} (goal)`,
-    revenueLabel: event.revenueUsd === null ? HEALTH_METRICS_TABLE_DASH : formatCurrency(event.revenueUsd),
+    revenueLabel: event.registrationRevenueUsd === null ? HEALTH_METRICS_TABLE_DASH : formatHealthMetricsEventMoney(event.registrationRevenueUsd),
     status,
     statusLabel: HEALTH_METRICS_EVENTS_PAST_STATUSES[status].label,
     statusTone: HEALTH_METRICS_EVENTS_PAST_STATUSES[status].tone,
@@ -802,7 +803,7 @@ function buildPastRowView(event: HealthMetricsEventsPastEvent): HealthMetricsEve
     sortValues: {
       event: event.eventStartDate,
       registrations: event.registrations,
-      revenue: event.revenueUsd,
+      revenue: event.registrationRevenueUsd,
       status: HEALTH_METRICS_EVENTS_PAST_STATUSES[status].label,
     },
   };

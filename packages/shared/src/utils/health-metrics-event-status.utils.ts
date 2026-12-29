@@ -75,3 +75,31 @@ export function formatHealthMetricsEventGoalProgress(registrations: number | nul
   const pct = (registrations * 100) / goal;
   return formatHealthMetricsSmallPercent(pct) ?? `${Math.floor(pct)}%`;
 }
+
+/**
+ * An event's revenue in the one compact format the design gives it: the Past events table's Registration revenue, the
+ * event dialog's metric and its Snapshot revenue rows. "$999", "$59.8K", "$1.07M": thousands keep one decimal and
+ * millions two, with trailing zeros dropped. A figure that rounds up into the next unit reads in it, so 999,950 is "$1M",
+ * never "$1000K".
+ */
+export function formatHealthMetricsEventMoney(value: number): string {
+  if (!Number.isFinite(value) || Math.round(Math.abs(value)) === 0) return '$0';
+
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  const dollars = Math.round(abs);
+  if (dollars < 1e3) return `${sign}$${dollars}`;
+
+  const thousands = Math.round(abs / 1e2) / 10;
+  if (thousands < 1e3) return `${sign}$${dropTrailingZeros(thousands.toFixed(1))}K`;
+
+  const millions = Math.round(abs / 1e4) / 100;
+  if (millions < 1e3) return `${sign}$${dropTrailingZeros(millions.toFixed(2))}M`;
+
+  return `${sign}$${dropTrailingZeros((Math.round(abs / 1e7) / 100).toFixed(2))}B`;
+}
+
+/** "1.50" → "1.5", "1.00" → "1". */
+function dropTrailingZeros(fixed: string): string {
+  return fixed.replace(/\.?0+$/, '');
+}

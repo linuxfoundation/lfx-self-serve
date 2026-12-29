@@ -241,7 +241,7 @@ interface PastEventRow {
   REGISTRATIONS: number | null;
   GOAL: number | null;
   HAS_GOAL: boolean | null;
-  REVENUE_USD: number | null;
+  REGISTRATION_REVENUE_USD: number | null;
   EVENT_CITY: string | null;
   EVENT_LOCATION: string | null;
   [periodColumn: string]: unknown;
@@ -619,33 +619,38 @@ export class HealthMetricsEventsService {
   /**
    * Every closed event in the four periods, with each period's header totals. The headers repeat on
    * every row, so they come off the first; the client picks the period, so one read serves all four.
+   * Registration revenue comes from the revenue view (one row per event and foundation), as the dialog's
+   * metric and Snapshot read it; the past-events view only carries total revenue.
    */
   public async getPastEvents(req: Request, query: HealthMetricsEventsPastQuery): Promise<HealthMetricsEventsPast> {
     // Suffixes come from a constant map, never from the request, so interpolating them is safe.
     const suffixes = HEALTH_METRICS_L2_RANGES.map((range) => HEALTH_METRICS_L2_RANGE_COLUMN_SUFFIX[range]);
     const periodColumns = suffixes
-      .map((suffix) => `is_in_period_${suffix}, scope_past_events_count_${suffix}, scope_registrations_count_${suffix}`)
+      .map((suffix) => `e.is_in_period_${suffix}, e.scope_past_events_count_${suffix}, e.scope_registrations_count_${suffix}`)
       .join(',\n        ');
-    const inAnyPeriod = suffixes.map((suffix) => `is_in_period_${suffix}`).join(' OR ');
+    const inAnyPeriod = suffixes.map((suffix) => `e.is_in_period_${suffix}`).join(' OR ');
 
     const sql = `
       SELECT
         e.event_id,
-        event_name,
-        event_start_date,
-        registrations_count AS registrations,
-        event_registrations_goal AS goal,
-        has_registrations_goal AS has_goal,
-        total_event_revenue_usd AS revenue_usd,
+        e.event_name,
+        e.event_start_date,
+        e.registrations_count AS registrations,
+        e.event_registrations_goal AS goal,
+        e.has_registrations_goal AS has_goal,
+        v.registration_revenue_usd,
         p.event_city,
         p.event_location,
         ${periodColumns}
       FROM ${PAST_EVENTS_VIEW} e
       LEFT JOIN ${eventDetails(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
-      WHERE foundation_slug = ?
-        AND is_all_projects = TRUE
+      LEFT JOIN ${REVENUE_VIEW} v
+        ON v.event_id = e.event_id
+        AND v.foundation_slug = e.foundation_slug
+      WHERE e.foundation_slug = ?
+        AND e.is_all_projects = TRUE
         AND (${inAnyPeriod})
-      ORDER BY event_start_date DESC NULLS LAST, event_name ASC NULLS LAST, e.event_id ASC
+      ORDER BY e.event_start_date DESC NULLS LAST, e.event_name ASC NULLS LAST, e.event_id ASC
       LIMIT ${HEALTH_METRICS_EVENTS_PAST_EVENT_CAP + 1}
     `;
 
@@ -1470,7 +1475,7 @@ function mapPastEvent(row: PastEventRow): HealthMetricsEventsPastEvent | null {
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
     registrations: toNullableNumber(row.REGISTRATIONS),
     goal: hasGoal ? toNullableNumber(row.GOAL) : null,
-    revenueUsd: toNullableNumber(row.REVENUE_USD),
+    registrationRevenueUsd: toNullableNumber(row.REGISTRATION_REVENUE_USD),
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[periodColumn('IS_IN_PERIOD', range)] === true),
     ...mapEventPlace(row.EVENT_CITY, row.EVENT_LOCATION),
   };

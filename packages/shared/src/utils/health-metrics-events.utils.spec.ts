@@ -78,7 +78,7 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventStartDate: '2026-03-10',
     registrations: 900,
     goal: 1000,
-    revenueUsd: 125000,
+    registrationRevenueUsd: 1074000,
     ranges: ['YTD'],
     city: 'Springfield',
     isVirtual: false,
@@ -506,11 +506,11 @@ describe('buildHealthMetricsEventsPastView', () => {
       placeLabel: 'Springfield · Mar 10, 2026',
       registrationsLabel: '900',
       goalSuffix: ' / 1,000 (goal)',
-      revenueLabel: '$125K',
+      revenueLabel: '$1.07M',
       status: 'near-miss',
       statusLabel: 'Just missed',
       statusTone: 'warning',
-      sortValues: { event: '2026-03-10', registrations: 900, revenue: 125000, status: 'Just missed' },
+      sortValues: { event: '2026-03-10', registrations: 900, revenue: 1074000, status: 'Just missed' },
     });
   });
 
@@ -526,13 +526,18 @@ describe('buildHealthMetricsEventsPastView', () => {
   });
 
   it.each([null, 0, -5])('reads a goal of %s as "/ no goal set", and an unmeasured count or revenue as "—"', (goal) => {
-    const [row] = buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ goal, registrations: null, revenueUsd: null })] }, 'YTD').rows;
+    const [row] = buildHealthMetricsEventsPastView(
+      { periods: past.periods, events: [pastEvent({ goal, registrations: null, registrationRevenueUsd: null })] },
+      'YTD'
+    ).rows;
 
     expect(row).toMatchObject({ registrationsLabel: '—', goalSuffix: ' / no goal set', revenueLabel: '—' });
   });
 
-  it('keeps $0 revenue as a measured result', () => {
-    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ revenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe('$0');
+  it('keeps $0 registration revenue as a measured result', () => {
+    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ registrationRevenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe(
+      '$0'
+    );
   });
 });
 

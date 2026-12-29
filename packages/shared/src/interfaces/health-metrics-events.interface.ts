@@ -185,8 +185,8 @@ export interface HealthMetricsEventsPastEvent {
   registrations: number | null;
   /** `null` when no goal is set. */
   goal: number | null;
-  /** `0` is a measured result; only `null` is not available. */
-  revenueUsd: number | null;
+  /** Registration revenue (not sponsorship), from the revenue view. `0` is a measured result; only `null` is not available. */
+  registrationRevenueUsd: number | null;
   /** The periods this event closed in. */
   ranges: HealthMetricsL2Range[];
   /** `null` when unknown, or when the city only says the event is online. */
