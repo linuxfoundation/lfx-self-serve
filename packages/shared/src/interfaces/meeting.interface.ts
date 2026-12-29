@@ -399,7 +399,8 @@ export interface Meeting {
    * organizers and invitees with `include=join_page` or `include=guest_facts`, from count-only queries so the
    * page can show how many are invited without loading the guest list. When the request names an `occurrence_id`,
    * it is that date's total instead: guests invited to every date plus those invited to that date alone (#7449).
-   * Unset when a count query fails.
+   * Unset when a count query fails: public meeting detail drops the count ITX puts on the meeting (#7738).
+   * `GET /api/meetings/:id` instead passes through ITX's whole-series count, which can differ from the guest list.
    */
   registrant_count?: number;
   /**
