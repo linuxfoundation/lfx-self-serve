@@ -3,6 +3,10 @@
 
 <form [formGroup]="form()" (ngSubmit)="onSubmit()" class="flex flex-col gap-6" data-testid="staff-edit-dialog-form">
   <div class="flex flex-col gap-3">
+    @if (impersonating()) {
+      <p class="text-sm text-gray-600" role="status" data-testid="staff-edit-dialog-impersonating">Editing is not available while viewing as someone else</p>
+    }
+
     <!-- Current assignment -->
     @if (data.currentUser; as current) {
       <div class="rounded-md bg-gray-50 p-3 text-sm text-gray-600" data-testid="staff-edit-dialog-current">
@@ -102,7 +106,7 @@
           (onClick)="onClear()"
           size="small"
           type="button"
-          [disabled]="submitting()"
+          [disabled]="submitting() || impersonating()"
           data-testid="staff-edit-dialog-clear"></lfx-button>
       }
     </div>
@@ -119,7 +123,7 @@
       <lfx-button
         label="Save"
         [loading]="submitting()"
-        [disabled]="submitting()"
+        [disabled]="submitting() || impersonating()"
         type="submit"
         size="small"
         data-testid="staff-edit-dialog-submit"></lfx-button>

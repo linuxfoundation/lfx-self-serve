@@ -132,6 +132,8 @@ You see only the links you are allowed to use. If you can use none of them, the 
 
 The staff card lists the Linux Foundation staff who support the foundation or project, each with a role such as **Executive Director** or **Program Manager** and a **Send email** button. A role with nobody assigned shows **Not Set**. If you can edit the project, select a name or **Not Set** to change it. The search covers people in groups you can see, by name, LF username or email; if the person isn't listed, select **Enter details manually** to enter their email. Some roles show **Managed in PCC/Salesforce** and can only be changed there.
 
+Saving a change on the staff card, or sending an invitation from the people card, is not available while you are impersonating another user: the dialog says so and the button is disabled.
+
 ## Related
 
 - [Dashboard overview](../) — lenses and who can see each one

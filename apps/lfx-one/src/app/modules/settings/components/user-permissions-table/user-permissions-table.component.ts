@@ -12,6 +12,7 @@ import { PROJECT_PERMISSION_ROLE_COLOR, PROJECT_PERMISSION_ROLE_OPTIONS } from '
 import { FilterPillOption, ProjectPermissionRole, ProjectPermissionUser } from '@lfx-one/shared/interfaces';
 import { PermissionsService } from '@services/permissions.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { UserService } from '@services/user.service';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { TablePageEvent } from 'primeng/table';
@@ -32,6 +33,9 @@ export class UserPermissionsTableComponent {
   private readonly messageService = inject(MessageService);
   private readonly dialogService = inject(DialogService);
   private readonly projectContextService = inject(ProjectContextService);
+
+  /** Permission writes are refused while impersonating (#7869). Fixed for the page's life: starting or stopping reloads. */
+  protected readonly impersonating = inject(UserService).impersonating;
 
   // State signals
   public users = input.required<ProjectPermissionUser[]>();
@@ -97,7 +101,7 @@ export class UserPermissionsTableComponent {
   }
 
   protected onRemoveUser(user: ProjectPermissionUser): void {
-    if (!user) return;
+    if (!user || this.impersonating()) return;
 
     const userName = user.username;
 
@@ -209,6 +213,7 @@ export class UserPermissionsTableComponent {
       {
         label: 'Remove',
         icon: 'fa-light fa-user-minus',
+        disabled: this.impersonating(),
         command: () => this.onRemoveUser(this.selectedUser()!),
       },
     ];
