@@ -10,9 +10,9 @@
         [attr.data-testid]="'project-cla-wizard-step-' + step.id">
         <span
           class="flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-          [class.bg-emerald-500]="index < currentIndex()"
+          [class.bg-emerald-700]="index < currentIndex()"
           [class.text-white]="index <= currentIndex()"
-          [class.bg-blue-500]="index === currentIndex()"
+          [class.bg-blue-700]="index === currentIndex()"
           [class.bg-gray-100]="index > currentIndex()"
           [class.text-gray-500]="index > currentIndex()">
           @if (index < currentIndex()) {
@@ -27,7 +27,7 @@
             [class.font-semibold]="index === currentIndex()"
             [class.text-blue-700]="index === currentIndex()"
             [class.font-medium]="index < currentIndex()"
-            [class.text-emerald-600]="index < currentIndex()"
+            [class.text-emerald-700]="index < currentIndex()"
             [class.text-gray-500]="index > currentIndex()">
             {{ step.title }}
           </span>
