@@ -31,7 +31,7 @@ How it is built:
 
 The project's stage must be Active, otherwise `409 EASYCLA_REJECTED` with the "only available for active projects" message. The Linux Foundation itself (slug `tlf` or `ROOT`) answers `409 EASYCLA_REJECTED`: EasyCLA never accepts it.
 
-Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504` on a timeout). A legal parent the caller cannot see (`403` or `404`) gives `entity.status: 'not-found'`, not an error; any other failed read of a legal parent is `502`.
+Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504` on a timeout). EasyCLA answers `400` for some of its own failed reads (the template list, the CLA Group list); those are `502` here too, and their text is not relayed. A legal parent the caller cannot see (`403` or `404`) gives `entity.status: 'not-found'`, not an error; any other failed read of a legal parent is `502`.
 
 ## `GET /cla-group-wizard/name-check?name=<name>`
 
@@ -48,7 +48,7 @@ Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504`
 - The legal entity must be `ok` and the template one of the offered ones, otherwise `409 EASYCLA_REJECTED`.
 - Upstream: `POST /v4/template/preview?template_for=<claType>` with `{ "TemplateID": ..., "MetaFields": [...] }`, where the project name and entity name come from the server, never from the request.
 - Answers `200`, `Content-Type: application/pdf`, the PDF bytes, `Content-Disposition: attachment` with `icla.pdf` or `ccla.pdf`.
-- Errors: an upstream `400` answers `422 EASYCLA_REJECTED` with the preview-failed message; `502` or `504 EASYCLA_UNAVAILABLE` otherwise. An answer that is not a PDF (empty, or not starting with `%PDF`) answers `502`.
+- Errors: `502` or `504 EASYCLA_UNAVAILABLE` with the preview-failed message. That includes EasyCLA's own `400`: the template and its values were checked before the call, so a refusal there is a document that could not be generated. An answer that is not a PDF (empty, or not starting with `%PDF`) answers `502`.
 - The e-mail address is not logged.
 
 ## `POST /cla-groups`
