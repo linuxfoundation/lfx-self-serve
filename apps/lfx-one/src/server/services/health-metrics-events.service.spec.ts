@@ -97,6 +97,7 @@ function pastRow(overrides: Record<string, unknown> = {}) {
     REGISTRATION_REVENUE_USD: 0,
     EVENT_CITY: 'Springfield',
     EVENT_LOCATION: null,
+    EVENT_END_DATE: new Date('2026-03-12T00:00:00.000Z'),
     IS_IN_PERIOD_YTD: true,
     SCOPE_PAST_EVENTS_COUNT_YTD: 4,
     SCOPE_REGISTRATIONS_COUNT_YTD: 2400,
@@ -496,6 +497,8 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     expect(sql).toContain('WHERE event_id IN (SELECT event_id FROM ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_PAST_EVENTS WHERE foundation_slug = ?)');
     expect(sql).toContain('GROUP BY event_id\n      ) p ON p.event_id = e.event_id');
     expect(sql).toContain('p.event_city,');
+    // The event dialog's header reads the end date the same join carries.
+    expect(sql).toContain('p.event_end_date,');
   });
 
   it('reads registration revenue from the revenue view, one row per event and foundation, not the total the past-events view carries', async () => {
@@ -519,6 +522,7 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
         eventId: 'past-1',
         eventName: 'Acme Summit',
         eventStartDate: '2026-03-10',
+        eventEndDate: '2026-03-12',
         registrations: 900,
         goal: 1000,
         registrationRevenueUsd: 0,
