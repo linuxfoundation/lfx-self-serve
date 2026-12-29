@@ -85,7 +85,8 @@ let baseUrl: string;
 beforeAll(async () => {
   const app = express();
   app.use('/api/projects', router);
-  app.use(apiErrorHandler);
+  // Mounted as `server.ts` does, which leaves the handler a `req.path` of `/`.
+  app.use('/api/*', apiErrorHandler);
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -219,7 +220,6 @@ describe('project writes while impersonating (#7869)', () => {
     // Everything each logger call was given, apart from the request itself; `req.url` is `reqSerializer`'s to redact.
     const logged = JSON.stringify(Object.values(logger).flatMap((log) => vi.mocked(log).mock.calls.map((call: unknown[]) => call.slice(1))));
     expect(logged).toContain('/api/projects/:uid/permissions/:username');
-    expect(logged).toContain('/api/projects/synthetic-uid/permissions/[redacted]');
     expect(logged).not.toMatch(/synthetic-user|synthetic\.person|example\.com/);
   });
 });

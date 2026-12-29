@@ -1,10 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// The guarded routes whose path names a person by username or email (#7869). Case-insensitive, as Express routing is.
-const PERSON_PATH_PATTERN = /(\/api\/(?:projects\/[^/?#]+\/permissions|orgs\/[^/?#]+\/lens\/cla-groups\/[^/?#]+\/managers)\/)[^/?#]+/gi;
+// The routes behind `blockDuringImpersonation` whose path names a person, by username or email (#7869). Other routes that do
+// are not covered. Case-insensitive, as Express routing is.
+const PERSON_PATH_PATTERNS = [
+  /(\/api\/projects\/[^/?#]+\/permissions\/)[^/?#]+/gi,
+  /(\/api\/orgs\/[^/?#]+\/lens\/cla-groups\/[^/?#]+\/managers\/)[^/?#]+/gi,
+  // Matched only ahead of `/primary`, so `/emails/meeting-invite` stays readable.
+  /(\/api\/profile\/emails\/)[^/?#]+(?=\/primary(?:[/?#]|$))/gi,
+];
 
 /** Replaces the username or email in a request path or URL, so it can be logged. */
 export function redactPersonPath(path: string): string {
-  return path.replace(PERSON_PATH_PATTERN, '$1[redacted]');
+  return PERSON_PATH_PATTERNS.reduce((redacted, pattern) => redacted.replace(pattern, '$1[redacted]'), path);
 }

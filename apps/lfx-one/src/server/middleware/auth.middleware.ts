@@ -218,7 +218,7 @@ function classifyRoute(path: string, config: AuthConfig): RouteAuthConfig {
  */
 function checkAuthentication(req: Request): boolean {
   logger.debug(req, 'auth_check', 'Authentication check debug', {
-    path: req.path,
+    path: redactPersonPath(req.path),
     hasOidc: !!req.oidc,
     isAuthenticated: req.oidc?.isAuthenticated(),
     cookies: Object.keys(req.cookies || {}),
@@ -226,7 +226,7 @@ function checkAuthentication(req: Request): boolean {
 
   const authenticated = req.oidc?.isAuthenticated() ?? false;
   const message = authenticated ? 'Authentication check successful' : 'Authentication check failed - not authenticated';
-  logger.debug(req, 'auth_check', message, { path: req.path, authenticated });
+  logger.debug(req, 'auth_check', message, { path: redactPersonPath(req.path), authenticated });
 
   return authenticated;
 }
@@ -251,7 +251,7 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
         if (!decodeJwtPayload(impersonationToken)) {
           // Malformed token — clean up and fall through to normal extraction
           logger.warning(req, 'impersonation_token_malformed', 'Impersonation token has invalid JWT format, clearing session', {
-            path: req.path,
+            path: redactPersonPath(req.path),
           });
           clearImpersonationSession(req);
         } else {
@@ -270,9 +270,9 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
       // If impersonation token is expired, clear it and fall through to normal extraction
       if (impersonationToken && impersonationExpiresAt && Date.now() >= impersonationExpiresAt) {
         logger.warning(req, 'impersonation_token_expired', 'Impersonation token expired, clearing session', {
-          path: req.path,
-          impersonator: req.appSession?.['impersonator']?.email,
-          target: req.appSession?.['impersonationUser']?.email,
+          path: redactPersonPath(req.path),
+          impersonator_sub: req.appSession?.['impersonator']?.sub,
+          target_sub: req.appSession?.['impersonationUser']?.sub,
         });
         clearImpersonationSession(req);
       }
@@ -285,7 +285,7 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
           const refreshedToken = await req.oidc.accessToken.refresh();
           if (refreshedToken?.access_token) {
             req.bearerToken = refreshedToken.access_token;
-            logger.debug(req, 'token_refresh', 'Token refreshed', { path: req.path });
+            logger.debug(req, 'token_refresh', 'Token refreshed', { path: redactPersonPath(req.path) });
             return { success: true, needsLogout: false };
           }
         } catch (refreshError) {
@@ -294,14 +294,14 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
           // - Required routes: Log error and force logout to re-authenticate
           if (isOptionalRoute) {
             logger.warning(req, 'token_extraction', 'Token refresh failed on optional route - continuing without token', {
-              path: req.path,
+              path: redactPersonPath(req.path),
               failure_reason: 'token_refresh_failed',
               is_optional_route: isOptionalRoute,
               error: refreshError instanceof Error ? refreshError.message : 'Unknown error',
             });
           } else {
             logger.error(req, 'token_extraction', startTime, refreshError, {
-              path: req.path,
+              path: redactPersonPath(req.path),
               failure_reason: 'token_refresh_failed',
               is_optional_route: isOptionalRoute,
             });
@@ -316,21 +316,21 @@ async function extractBearerToken(req: Request, isOptionalRoute: boolean = false
         const accessToken = req.oidc.accessToken.access_token;
         if (typeof accessToken === 'string') {
           req.bearerToken = accessToken;
-          logger.debug(req, 'token_extraction', 'Token extracted', { path: req.path });
+          logger.debug(req, 'token_extraction', 'Token extracted', { path: redactPersonPath(req.path) });
           return { success: true, needsLogout: false };
         }
       }
     }
   } catch (error) {
     logger.error(req, 'token_extraction', startTime, error, {
-      path: req.path,
+      path: redactPersonPath(req.path),
       failure_reason: 'extraction_error',
     });
     return { success: false, needsLogout: false };
   }
 
   logger.debug(req, 'token_extraction', 'Token extraction failed - not authenticated', {
-    path: req.path,
+    path: redactPersonPath(req.path),
   });
   return { success: false, needsLogout: false };
 }
@@ -344,7 +344,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
   // Public routes - always allow (check first to short-circuit)
   if (route.auth === 'public') {
     logger.debug(req, 'auth_decision', 'Public route - allowing access', {
-      path: req.path,
+      path: redactPersonPath(req.path),
       routeType: route.type,
       authLevel: route.auth,
     });
@@ -356,7 +356,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
   // (needsLogout is always false for optional routes)
   if (route.auth === 'optional') {
     logger.debug(req, 'auth_decision', 'Optional auth route - allowing access', {
-      path: req.path,
+      path: redactPersonPath(req.path),
       routeType: route.type,
       authLevel: route.auth,
       authenticated,
@@ -368,7 +368,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
   // If user needs logout due to failed token refresh (only for required auth routes now)
   if (needsLogout) {
     logger.warning(req, 'auth_token_refresh_failure', 'Token refresh failed - user needs logout', {
-      path: req.path,
+      path: redactPersonPath(req.path),
       routeType: route.type,
       method: req.method,
     });
@@ -377,7 +377,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
     // This prevents breaking XHR/Fetch clients that can't handle HTML redirects
     if (route.type === 'api' || req.method !== 'GET') {
       logger.debug(req, 'auth_decision_401', 'Returning 401 for API route or non-GET request', {
-        path: req.path,
+        path: redactPersonPath(req.path),
         routeType: route.type,
         method: req.method,
       });
@@ -390,7 +390,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
 
     // For SSR GET requests, proceed with logout redirect
     logger.debug(req, 'auth_decision_logout', 'Proceeding with logout redirect for SSR GET request', {
-      path: req.path,
+      path: redactPersonPath(req.path),
       routeType: route.type,
       method: req.method,
     });
@@ -403,7 +403,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
       // SSR routes - redirect to login
       if (route.type === 'ssr' && req.method === 'GET') {
         logger.debug(req, 'auth_decision_redirect_login', 'Redirecting to login for unauthenticated SSR GET request', {
-          path: req.path,
+          path: redactPersonPath(req.path),
           routeType: route.type,
           method: req.method,
         });
@@ -416,7 +416,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
       // Non-GET SSR routes - return 401 error
       if (route.type === 'ssr' && req.method !== 'GET') {
         logger.warning(req, 'auth_check', 'SSR route requires authentication for non-GET request - returning 401', {
-          path: req.path,
+          path: redactPersonPath(req.path),
           routeType: route.type,
           method: req.method,
         });
@@ -430,7 +430,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
       // API routes - return 401 error
       if (route.type === 'api') {
         logger.warning(req, 'auth_check', 'API route requires authentication - returning 401', {
-          path: req.path,
+          path: redactPersonPath(req.path),
           routeType: route.type,
           method: req.method,
         });
@@ -445,7 +445,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
     // Token validation for API routes
     if (route.tokenRequired && !hasToken) {
       logger.warning(req, 'auth_check', 'API route requires bearer token - returning 401', {
-        path: req.path,
+        path: redactPersonPath(req.path),
         authenticated,
         hasToken,
       });
@@ -458,7 +458,7 @@ function makeAuthDecision(result: AuthMiddlewareResult, req: Request): AuthDecis
   }
 
   logger.debug(req, 'auth_decision', 'Authentication check passed - allowing access', {
-    path: req.path,
+    path: redactPersonPath(req.path),
     routeType: route.type,
     authLevel: route.auth,
     authenticated,
@@ -489,8 +489,8 @@ async function executeAuthDecision(decision: AuthDecision, req: Request, res: Re
     case 'logout':
       // Log user out due to token refresh failure
       logger.debug(req, 'auth_logout_execution', 'Executing logout due to token refresh failure', {
-        path: req.path,
-        originalUrl: redactLoggedUrl(req.originalUrl, 'http://localhost').slice(0, LOGGED_URL_MAX_LENGTH),
+        path: redactPersonPath(req.path),
+        originalUrl: redactPersonPath(redactLoggedUrl(req.originalUrl, 'http://localhost')).slice(0, LOGGED_URL_MAX_LENGTH),
       });
       // Redirect to home page after logout to avoid redirect loops
       res.oidc.logout({ returnTo: '/' });
@@ -502,7 +502,7 @@ async function executeAuthDecision(decision: AuthDecision, req: Request, res: Re
         {
           operation: 'auth_middleware',
           service: 'authentication',
-          path: req.path,
+          path: redactPersonPath(req.path),
         }
       );
       next(error);
@@ -525,7 +525,7 @@ export function createAuthMiddleware(config: AuthConfig = DEFAULT_CONFIG) {
       req.impersonationActive = routeConfig.auth === 'public' ? false : hasActiveImpersonationSession(req);
 
       logger.debug(req, 'auth_middleware', 'Starting authentication check', {
-        path: req.path,
+        path: redactPersonPath(req.path),
         method: req.method,
         routeType: routeConfig.type,
         authLevel: routeConfig.auth,
@@ -568,14 +568,14 @@ export function createAuthMiddleware(config: AuthConfig = DEFAULT_CONFIG) {
       await executeAuthDecision(decision, req, res, next);
 
       logger.debug(req, 'auth_middleware', 'Authentication decision made', {
-        path: req.path,
+        path: redactPersonPath(req.path),
         decision: decision.action,
         authenticated,
         hasToken,
       });
     } catch (error) {
       logger.error(req, 'auth_middleware', startTime, error, {
-        path: req.path,
+        path: redactPersonPath(req.path),
         method: req.method,
       });
       next(error);

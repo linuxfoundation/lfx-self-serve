@@ -369,7 +369,7 @@ impersonation_request: Request under impersonation
   path: /api/user/meetings
 ```
 
-A request path can name a person by username or email, on the project permission and company CLA manager routes. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in this line, in the request URL on every request log line, and in the error handler's `path` and operation name. `blockDuringImpersonation` logs the route pattern, such as `/api/projects/:uid/permissions/:username`, never the path.
+Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` on those routes: in the auth middleware's log lines, and in the request URL on every request log line. Other routes that carry a username or email in the path are not covered. `blockDuringImpersonation` logs the route pattern, such as `/api/projects/:uid/permissions/:username`, never the path.
 
 Impersonation start/stop events are logged at INFO level:
 
