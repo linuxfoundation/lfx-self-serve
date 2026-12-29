@@ -201,6 +201,18 @@ describe('reqSerializer', () => {
     expect(url('/api/projects/p-1/permissions')).toBe('/api/projects/p-1/permissions');
   });
 
+  it('scans a long run of slashes in linear time (#7869)', () => {
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+
+    for (const originalUrl of [run, `/api${run}`, `/api/projects${run}`, `/api/profile/emails/x${run}`]) {
+      reqSerializer({ method: 'GET', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0]);
+    }
+
+    // Quadratic scanning takes many seconds at this length.
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it('redacts every people-search name or email term before logging the request URL', () => {
     const originalUrl = '/api/search/users?type=committee_member&tags=email%3Aada%40example.com&ta%67s=email%3Aother%40example.com&name=Ada';
     const req = { method: 'GET', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0];

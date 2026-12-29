@@ -3,12 +3,13 @@
 
 // The routes behind `blockDuringImpersonation` whose path names a person, by username or email (#7869). Other routes that do
 // are not covered. Case-insensitive, as Express routing is.
-// `\/+` between segments: a doubled slash still reaches the logs.
+// `\/+` between segments, since a doubled slash still reaches the logs. Each pattern starts with a literal `/api`, never `\/+`,
+// which would make a long run of slashes quadratic to scan on every request.
 const PERSON_PATH_PATTERNS = [
-  /(\/+api\/+projects\/+[^/?#]+\/+permissions\/+)[^/?#]+/gi,
-  /(\/+api\/+orgs\/+[^/?#]+\/+lens\/+cla-groups\/+[^/?#]+\/+managers\/+)[^/?#]+/gi,
+  /(\/api\/+projects\/+[^/?#]+\/+permissions\/+)[^/?#]+/gi,
+  /(\/api\/+orgs\/+[^/?#]+\/+lens\/+cla-groups\/+[^/?#]+\/+managers\/+)[^/?#]+/gi,
   // Matched only ahead of `/primary`, so `/emails/meeting-invite` stays readable.
-  /(\/+api\/+profile\/+emails\/+)[^/?#]+(?=\/+primary(?:[/?#]|$))/gi,
+  /(\/api\/+profile\/+emails\/+)[^/?#]+(?=\/+primary(?:[/?#]|$))/gi,
 ];
 
 /** Replaces the username or email in a request path or URL, so it can be logged. */
