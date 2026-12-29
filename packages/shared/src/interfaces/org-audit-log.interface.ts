@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import {
+import type {
   ORG_AUDIT_LOG_ACTOR_TYPES,
   ORG_AUDIT_LOG_CHANGE_KINDS,
   ORG_AUDIT_LOG_CHANGED_FIELDS,
