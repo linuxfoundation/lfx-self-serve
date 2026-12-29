@@ -5,10 +5,12 @@ import { Component, computed, input, linkedSignal } from '@angular/core';
 import {
   HEALTH_METRICS_OVERVIEW_TREND_COLORS,
   HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS,
+  HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY,
   HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS,
 } from '@lfx-one/shared/constants';
 import { buildHealthMetricsOverviewPastTrendView, buildHealthMetricsOverviewTrendView, pickHealthMetricsEventsForecastFormat } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { injectMediaQueryMatches } from '@shared/utils/mobile-viewport.util';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { HealthMetricsInfoTipComponent } from '../health-metrics-info-tip/health-metrics-info-tip.component';
@@ -76,7 +78,10 @@ export class HealthMetricsEventTrendComponent {
       ? 'mt-[8px] grid-rows-[280px_auto_auto]'
       : 'mt-[20px] grid-rows-[clamp(120px,calc(100vh-560px),320px)_auto_auto] [@media(min-width:641px)_and_(max-height:700px)]:grid-rows-[clamp(120px,calc(100vh-482px),320px)_auto_auto] max-[640px]:mt-[12px] max-[640px]:min-h-min max-[640px]:flex-auto max-[640px]:grid-rows-[minmax(100px,1fr)_auto_auto]'
   );
-  /** The design hides the dialog's zoom strip on a window 700px tall or less, before the plot shrinks; the card keeps it. */
+  /**
+   * The design hides the dialog's zoom strip on a window 700px tall or less, before the plot shrinks; the card keeps it.
+   * Kept in step with `HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY`, which drops the reader's span while it is hidden.
+   */
   protected readonly navigatorClass = computed(() => (this.variant() === 'card' ? '' : '[@media(max-height:700px)]:hidden'));
   /** The dialog can be closed and opened again; the card can only be refreshed. */
   protected readonly errorCopy = computed(() =>
@@ -94,12 +99,18 @@ export class HealthMetricsEventTrendComponent {
     source: this.series,
     computation: () => null,
   });
+  /**
+   * The dialog's zoom strip is hidden on a short window (see `navigatorClass`), so the trend shows its best fit there rather
+   * than a span the reader can no longer move; the span comes back when the window grows again. The card keeps its strip.
+   */
+  private readonly shortWindow = injectMediaQueryMatches(HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY);
+  private readonly shownZoom = computed(() => (this.variant() !== 'card' && this.shortWindow() ? null : this.zoom()));
   protected readonly view = computed<HealthMetricsOverviewTrendView>(() => {
     const reads = this.reads();
-    if (this.isPast()) return buildHealthMetricsOverviewPastTrendView(this.event(), reads?.curve ?? null, this.series(), this.zoom());
+    if (this.isPast()) return buildHealthMetricsOverviewPastTrendView(this.event(), reads?.curve ?? null, this.series(), this.shownZoom());
 
     const headline = reads?.forecast?.events.find((candidate) => candidate.eventId === this.event().eventId) ?? null;
-    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.zoom(), this.phase(), reads?.curve ?? null);
+    return buildHealthMetricsOverviewTrendView(this.event(), headline, this.series(), this.shownZoom(), this.phase(), reads?.curve ?? null);
   });
   /** "Reset view" shows only once the reader has moved the span off the best fit. */
   protected readonly custom = computed(() => {
