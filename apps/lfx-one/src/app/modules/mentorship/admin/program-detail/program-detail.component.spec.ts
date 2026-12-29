@@ -197,6 +197,13 @@ describe('ProgramDetailComponent', () => {
       expect(activeTab()).toBe('terms');
       expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { project: 'gridflow', tab: 'terms' }, replaceUrl: true }));
     });
+
+    it('sends a mentee’s name to their details with the tab and the project to come back to', () => {
+      buildWith({ lens: 'project' });
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-link-app_2"]')?.getAttribute('href')).toBe(
+        '/project/mentorship/mp_example_fall26/applications/app_2?project=gridflow&tab=current-mentees'
+      );
+    });
   });
 
   describe('the Activity tab', () => {

@@ -24,6 +24,8 @@ The mentor pages under `/mentorship/mentor/*` read their data from the LFX One B
 | PUT    | `/api/mentorship/mentor/applications/:applicationId/note`  | `updateApplicationNote`   | Save in the note dialog on the program detail's Mentees and Applicants tabs                                    |
 | PATCH  | `/api/mentorship/mentor/tasks/:taskId/review`              | `reviewMenteeTask`        | Approve and Request Changes on the program detail's Tasks tab                                                  |
 
+A mentee's name on the Applicants and Mentees tabs opens Mentee details, which reads `GET /api/mentorship/applications/:applicationId/mentee-details`; see [Mentee details](./mentorship-admin.md#mentee-details).
+
 ## Flow
 
 ```text

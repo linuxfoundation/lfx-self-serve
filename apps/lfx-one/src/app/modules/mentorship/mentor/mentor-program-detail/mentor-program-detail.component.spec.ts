@@ -216,7 +216,7 @@ describe('MentorProgramDetailComponent', () => {
     expect(fixture.componentInstance['activeTab']()).toBe('tasks');
   });
 
-  it('puts a picked tab into the URL without a history entry', () => {
+  it('puts a picked tab into the URL, and sends a name to Mentee details with it', () => {
     build();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
@@ -224,6 +224,9 @@ describe('MentorProgramDetailComponent', () => {
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { tab: 'mentees' }, replaceUrl: true }));
+    expect(element().querySelector('[data-testid="mentorship-mentor-mentee-link-mnt_1"]')?.getAttribute('href')).toBe(
+      '/mentorship/mentor/programs/mp_gridflow_fall26/applications/mnt_1?tab=mentees'
+    );
   });
 
   it('keeps a note saved elsewhere while its read was in flight, as when Back leaves Mentee details mid-save', () => {

@@ -109,6 +109,11 @@ export class MentorProgramDetailComponent {
   protected readonly applicants = computed(() => this.detail()?.applicants ?? []);
   protected readonly tabCounts = computed(() => this.detail()?.tabCounts ?? { tasks: 0, mentees: 0, applicants: 0 });
 
+  /** Where a mentee's name opens Mentee details: this path plus the application id. */
+  protected readonly menteeDetailsPath = computed(() => `${MENTORSHIP_MENTOR_PROGRAMS_PATH}/${this.programId()}/applications`);
+  /** Names the tab to come back to. */
+  protected readonly menteeDetailsQueryParams = computed(() => ({ tab: this.activeTab() }));
+
   /** Counts the background re-reads, so only the latest one writes the rows. */
   private refreshGeneration = 0;
   /** Callbacks waiting on the latest re-read, so a re-read that a newer one supersedes releases nothing. */
