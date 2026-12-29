@@ -5,11 +5,11 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, profile, skills, edit, history]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
-Your mentee profile is what program mentors read when they review your application. Keep it current while you have applications open.
+Your mentee profile is what Program Admins and mentors read when they review your application. Keep it current while you have applications open.
 
 ## Before you begin
 
@@ -21,6 +21,13 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
 - **Mentee Profile** — your **Introduction**, **Skills**, **Areas to Improve**, **Additional Notes** and **Country of residence**.
 - **Application History** — every program you have applied to.
 
+## Who can see your profile
+
+- **Program Admins and mentors of the programs you apply to** can see your mentee profile, your email, your country of residence and the other programs you applied to.
+- **Everyone**, once you are accepted: your name, picture, **Introduction**, skills and profile links are shown on the public site.
+
+Your mentee profile is separate from your LFX profile.
+
 ## Steps
 
 1. Open [app.lfx.dev/mentorship/mentee/profile](https://app.lfx.dev/mentorship/mentee/profile).
@@ -28,7 +35,7 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
 3. Edit **Introduction**. It is required.
 4. Under **Skills**, adjust **What skills are you currently proficient in?** and **What areas do you want to improve in?** from the skills list. Up to 100 skills, each up to 300 characters.
 5. Edit **Anything else you want mentors to know?** if you wish. It shows on your profile as **Additional Notes**, up to 1,000 characters.
-6. Check your **Country of residence**. It is required.
+6. Check your **Country of residence**. It is required. The Linux Foundation HR team uses it to set your stipend amount on programs that pay one.
 7. Select **Save Changes**.
 
 You can also open **Edit Mentee Profile** from the apply page, so you can fix your profile before you submit.

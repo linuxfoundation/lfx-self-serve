@@ -9,8 +9,9 @@ import { By } from '@angular/platform-browser';
 import {
   ERROR_CODES,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTEE_COUNTRY_INTRO,
   MENTORSHIP_MENTEE_COUNTRY_REQUIRED_MESSAGE,
-  MENTORSHIP_MENTEE_PROFILE_EDIT_SUBTITLE,
+  MENTORSHIP_MENTEE_PROFILE_NOTICE,
   MENTORSHIP_MENTEE_PROFILE_SAVE_ERROR_FALLBACK,
   MENTORSHIP_MENTEE_PROFILE_SAVE_ERROR_MESSAGES,
   MENTORSHIP_MENTEE_PROFILE_SAVE_LABEL,
@@ -617,8 +618,12 @@ describe('MenteeProfileEditDrawerComponent', () => {
     expect(element().querySelector('[data-testid="mentee-profile-edit-drawer-body"]')).toBeTruthy();
   });
 
-  it('renders the header subtitle and Introduction prompts', () => {
-    expect(comp['subtitle']).toBe(MENTORSHIP_MENTEE_PROFILE_EDIT_SUBTITLE);
+  it('tells the mentee who can see their profile and their country', () => {
+    expect(element().querySelector('[data-testid="mentee-profile-edit-profile-notice"]')?.textContent?.trim()).toBe(MENTORSHIP_MENTEE_PROFILE_NOTICE);
+    expect(element().querySelector('[data-testid="mentee-profile-edit-country"]')?.textContent).toContain(MENTORSHIP_MENTEE_COUNTRY_INTRO);
+  });
+
+  it('renders the Introduction prompts', () => {
     expect(element().querySelectorAll('[data-testid="mentee-profile-edit-about-prompts"] li').length).toBe(4);
   });
 
