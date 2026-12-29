@@ -271,7 +271,6 @@ export function buildHealthMetricsEventsForecastView(
   };
 }
 
-/** "{City} · {Mon D, YYYY}"; a virtual event with no city reads "Virtual", and any other shows the date alone. */
 /**
  * A past event as the event dialog reads it, which the Overview's past list hands it too. The Events tab carries no talks
  * or forecast for a held event, and names a virtual one by its flag, so the header reads "Virtual" as its place does.
@@ -296,6 +295,7 @@ export function toHealthMetricsOverviewPastEvent(event: HealthMetricsEventsPastE
   };
 }
 
+/** "{City} · {Mon D, YYYY}"; a virtual event with no city reads "Virtual", and any other shows the date alone. */
 export function formatHealthMetricsEventsPlaceLabel(event: { city: string | null; isVirtual: boolean; eventStartDate: string | null }): string {
   const place = event.city ?? (event.isVirtual ? 'Virtual' : '');
   const date = event.eventStartDate ? formatIsoDateLabel(event.eventStartDate) : '';

@@ -58,8 +58,8 @@
       </ng-template>
 
       <ng-template #body let-row>
-        <!-- The whole row opens the event dialog: the event's name is a button whose hit area and focus ring cover the row. -->
-        <tr class="relative hover:bg-gray-50" [attr.data-testid]="'events-past-events-row-' + row.eventId">
+        <!-- The whole row opens the event dialog: the event's name is a button whose hit area and focus ring cover the row; `cursor-pointer` takes the table's clickable-row hover. -->
+        <tr class="relative cursor-pointer" [attr.data-testid]="'events-past-events-row-' + row.eventId">
           <td>
             <button
               type="button"
