@@ -63,6 +63,14 @@ Both reads use the impersonated user's token while impersonating, and fail rathe
 
 The menu shows EasyCLA only when the flag is on, the project's v2 `stage` is `Active`, and `claGroupView` (`cla_group:view`) is allowed. ACS grants that check to exactly the v1 project roles that can use EasyCLA in PCC. The Active rule is applied in the lens only, as PCC does; EasyCLA authorizes every call regardless.
 
+**Create CLA Group is for LF staff.** In the lens, creating a CLA Group is a project setup and legal step, so it needs `claGroupView` and `claGroupCreate` (`cla_group_create:create`) together with the LF staff role, and no impersonation. `projectClaCreateState` in `packages/shared` turns the `/access` answer into `enabled`, `staff-only` or `hidden`, and every place that offers Create reads it:
+
+- The EasyCLA page shows "Set up EasyCLA" on a project with no CLA Groups and "Add new CLA Group" on the list. `enabled` links to the wizard (`PROJECT_CLA_WIZARD_ROUTE`), `staff-only` shows the button disabled with "Only LF staff can create a CLA Group. Contact the LF staff member for this project.", and `hidden` shows nothing.
+- `projectClaCreateGuard` sends anyone for whom Create is not `enabled`, and any failed read, from the wizard address back to the EasyCLA page of the same project. It lets the route through during server rendering.
+- LF staff with no v1 role on the project still get the no-access state: the LF staff role grants nothing in EasyCLA, so EasyCLA would refuse their create anyway.
+
+This is a lens rule. EasyCLA's own check on create and PCC's rule do not change.
+
 ## Errors
 
 | Upstream answer                        | Route answer | Code                                   |

@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { GroupLinkState, GroupsPageGroup, GroupsTableRow, MemberImportTableStatus, UiTableColumn } from '@lfx-one/shared/interfaces';
-import { getGroupCommands, getGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
+import { getGroupCommands, getViewerGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -126,7 +126,7 @@ export class GroupsTableComponent {
           typeLabel: group.category?.trim() || display.label,
           typeIcon: display.icon,
           typeTone: BEHAVIORAL_CLASS_TONE[behavioralClass],
-          role: getGroupRoleLabel(group.my_role),
+          role: getViewerGroupRoleLabel(group),
           members: (group.total_members ?? 0).toLocaleString('en-US'),
           commands: getGroupCommands(group) ?? ['/groups', group.uid],
           queryParams: group.project_slug ? { project: group.project_slug } : null,

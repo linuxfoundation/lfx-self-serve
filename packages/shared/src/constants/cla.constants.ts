@@ -1184,6 +1184,14 @@ export const PROJECT_CLA_GROUP_DETAIL_LOADING_STATE: ProjectClaGroupDetailPageSt
 
 export const PROJECT_EASYCLA_LIST_ROUTE = ['/project/easycla'];
 
+export const PROJECT_CLA_WIZARD_ROUTE = ['/project/easycla/cla-groups/new'];
+
+export const PROJECT_CLA_CREATE_COPY = {
+  setUpLabel: 'Set up EasyCLA',
+  addLabel: 'Add new CLA Group',
+  staffOnly: 'Only LF staff can create a CLA Group. Contact the LF staff member for this project.',
+} as const;
+
 export const PROJECT_CLA_NOT_FOUND_CODES: ReadonlySet<string> = new Set([PROJECT_CLA_ERROR_CODES.claGroupNotInProject, PROJECT_CLA_ERROR_CODES.notFound]);
 
 export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';

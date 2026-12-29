@@ -811,6 +811,63 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBeUndefined();
   });
+
+  // ITX puts its own whole-series count on the meeting. It can differ from the guest list, so it must never be sent.
+  describe('when the upstream meeting carries its own count (#7738)', () => {
+    beforeEach(() => {
+      meetingSvc.getMeetingById.mockResolvedValue(buildMeeting({ registrant_count: 5 }));
+    });
+
+    it("gives an invitee the BFF's count instead", async () => {
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+    });
+
+    it('sends no count to an invitee when the count query fails', async () => {
+      meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('query service down'));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting).not.toHaveProperty('registrant_count');
+    });
+
+    it.each([
+      ['an organizer without include', true],
+      ['a signed-in viewer who is not invited', false],
+    ])('sends no count to %s', async (_name, organizer) => {
+      checkSingleAccessMock.mockResolvedValue(organizer);
+      addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.getMeetingRegistrantCount).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting).not.toHaveProperty('registrant_count');
+    });
+
+    it('sends no count to an invitee found only by the email fallback when the count query fails', async () => {
+      meetingSvc.getMeetingById.mockResolvedValue(buildMeeting({ visibility: MeetingVisibility.PRIVATE, registrant_count: 5 }));
+      addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+      meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValueOnce([{ uid: 'reg-self' }]);
+      meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('query service down'));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      const { meeting } = res.json.mock.calls[0][0];
+      expect(meeting.invited).toBe(true);
+      expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledTimes(1);
+      expect(meeting).not.toHaveProperty('registrant_count');
+    });
+  });
 });
 
 // The join page reads the organizer chip, the viewer's own RSVP and the series timeline from the
