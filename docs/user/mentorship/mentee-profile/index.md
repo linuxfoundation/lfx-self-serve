@@ -23,8 +23,8 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
 
 ## Who can see your profile
 
-- **Program Admins and mentors of the programs you apply to** can see your mentee profile, your email, your country of residence and the other programs you applied to.
-- **Everyone**, once you are accepted: your name, picture, **Introduction**, skills and profile links are shown on the public site.
+- **Program Admins and mentors of the programs you apply to**, and people with **Manage** access on the program's project or foundation, can see your mentee profile, your email, your country of residence and the other programs you applied to.
+- **Everyone**: once you are accepted, the public Mentees directory lists you, and your public page shows your name, picture, **Introduction**, skills, profile links and the programs you were accepted to.
 
 Your mentee profile is separate from your LFX profile.
 
