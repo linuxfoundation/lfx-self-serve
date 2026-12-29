@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-28 | **Spec**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
 
-Nothing is stored in Self Serve. The wizard holds its entries in the page until Finish, and EasyCLA stores the CLA Group. All types below go to `packages/shared/src/interfaces/cla.interface.ts`, all values to `packages/shared/src/constants/cla.constants.ts`, and the pure rules to `packages/shared/src/utils/project-cla-wizard.utils.ts`.
+Nothing is stored in Self Serve. The wizard holds its entries in the page until Finish, and EasyCLA stores the CLA Group. All types below go to `packages/shared/src/interfaces/cla.interface.ts`, all values to `packages/shared/src/constants/cla.constants.ts`, and the pure rules to `packages/shared/src/utils/project-cla-wizard.utils.ts`. What only the page uses (the page-state types, the row locks, the screen copy, the two debounce times) is added with the page, not with the server routes.
 
 ## Types sent between the browser and the server
 
@@ -43,7 +43,7 @@ A discriminated union on `status`:
 | `projectUid`     | `string`                                                   | The row's project                                                                                                                                 |
 | `name`           | `string`                                                   | Project name                                                                                                                                      |
 | `level`          | `0 \| 1`                                                   | 0 is the project the wizard was opened on                                                                                                         |
-| `activeChildren` | `number`                                                   | Active projects directly under the row (the "Total Projects" column)                                                                              |
+| `activeChildren` | `number \| null`                                           | Active projects directly under the row (the "Total Projects" column). Counted for level 0 only; `null` for the rows under it                      |
 | `state`          | `'free' \| 'taken' \| 'unavailable' \| 'children-covered'` | `taken`: already in a CLA Group. `unavailable`: no match in EasyCLA. `children-covered`: level 0 only, a project under it already has a CLA Group |
 | `claGroupName`   | `string \| null`                                           | Set for `taken`                                                                                                                                   |
 
@@ -100,20 +100,19 @@ The form is one reactive `FormGroup`: `name`, `description`, `iclaEnabled`, `ccl
 
 ## Pure rules (`project-cla-wizard.utils.ts`)
 
-| Function                                   | Input                                            | Output                                                                                      |
-| ------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `claGroupNameError(value)`                 | the trimmed name                                 | `null`, or one of `required`, `first-character`, `length`, `characters`                     |
-| `claGroupDescriptionError(value)`          | the trimmed description                          | `null`, or `first-character`, `length`, `characters`                                        |
-| `claTypeWarning(icla, ccla)`               | the two checkboxes                               | `null`, `none`, `ccla-only`, `icla-only`                                                    |
-| `isValidClaContactEmail(value)`            | the trimmed e-mail                               | `boolean`                                                                                   |
-| `claWizardRowLock(row, context, ticked)`   | one row, the context, the ticked uids            | `null`, `taken`, `unavailable`, `children-covered`, `sibling-ticked`, `other-level-ticked`  |
-| `claWizardSelectionError(context, ticked)` | the context, the ticked uids                     | `null`, or `empty`, `unknown-project`, `not-free`, `siblings`, `both-levels`                |
-| `claWizardIsGroupLevel(context, ticked)`   | the context, the ticked uids                     | `boolean`: the level 0 row is ticked, it has rows under it, and `topLevel` is `true`        |
-| `claWizardFilingParent(context, ticked)`   | the context, the ticked uids                     | `'self'`, `'parent'` or `'project'`: which project the CLA Group is filed under (see below) |
-| `claWizardBlockReason(rows)`               | all rows                                         | `ProjectClaWizardBlockReason \| null`                                                       |
-| `claLegalEntityOf(chain)`                  | the project and its legal parents, nearest first | `ProjectClaWizardEntity`                                                                    |
-| `fillClaTemplateFields(template, values)`  | EasyCLA's template and the three values          | the `MetaFields` to send, or `null` when the template has a field the lens cannot fill      |
-| `missingClaDocuments(created, icla, ccla)` | EasyCLA's create answer and the chosen types     | `ProjectClaTemplateType[]`                                                                  |
+| Function                                   | Input                                            | Output                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `claGroupNameError(value)`                 | the trimmed name                                 | `null`, or one of `required`, `first-character`, `length`, `characters`                                               |
+| `claGroupDescriptionError(value)`          | the trimmed description                          | `null`, or `first-character`, `length`, `characters`                                                                  |
+| `claTypeWarning(icla, ccla)`               | the two checkboxes                               | `null`, `none`, `ccla-only`, `icla-only`                                                                              |
+| `claWizardRowLock(row, context, ticked)`   | one row, the context, the ticked uids            | `null`, `taken`, `unavailable`, `children-covered`, `sibling-ticked`, `other-level-ticked`                            |
+| `claWizardSelectionError(context, ticked)` | the context, the ticked uids                     | `null`, or `empty`, `unknown-project`, `not-free`, `siblings`, `both-levels`                                          |
+| `claWizardIsGroupLevel(context, ticked)`   | the context, the ticked uids                     | `boolean`: the level 0 row is ticked, its `activeChildren` is above 0, and `topLevel` is `true` (comes with the page) |
+| `claWizardFilingParent(context, ticked)`   | the context, the ticked uids                     | `'project'` or `'parent'`: which project the CLA Group is filed under (see below)                                     |
+| `claWizardBlockReason(rows)`               | all rows                                         | `ProjectClaWizardBlockReason \| null`                                                                                 |
+| `claLegalEntityOf(chain)`                  | the project and its legal parents, nearest first | `ProjectClaWizardEntity`                                                                                              |
+
+The contact e-mail is checked with the app's existing `isValidEmail`. Filling a template's fields and finding a missing document work on EasyCLA's own shapes, so they live with the server code (`project-cla-group-create.service.ts`), not here.
 
 Selection rule (`claWizardSelectionError`): every ticked uid is a `free` row; at most one ticked row has `level` 1; the level 0 row and a level 1 row are ticked together only when `topLevel` is `true`.
 
@@ -121,7 +120,7 @@ Filing parent (`claWizardFilingParent`):
 
 | Ticked                                       | `topLevel` | Filed under                                                                  |
 | -------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| the level 0 row, alone or with a level 1 row | `true`     | the project itself (`self`)                                                  |
+| the level 0 row, alone or with a level 1 row | `true`     | the project itself (`project`)                                               |
 | the level 0 row                              | `false`    | the project's parent (`parent`)                                              |
 | only a level 1 row                           | either     | the project the wizard was opened on (`project`), which is that row's parent |
 

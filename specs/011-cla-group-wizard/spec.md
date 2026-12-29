@@ -135,7 +135,7 @@ On step 3 the user sees the project and the projects under it and chooses which 
 **Acceptance Scenarios**:
 
 1. **Given** a project with no projects under it, **When** step 3 opens, **Then** it shows that project alone, ticked and fixed, with "This CLA Group will cover <project>.", and Finish is enabled.
-2. **Given** a project with projects under it, **When** step 3 opens, **Then** it lists the project itself (marked "Project Group") and its Active projects, with the number of projects under each row.
+2. **Given** a project with projects under it, **When** step 3 opens, **Then** it lists the project itself (marked "Project Group") with the number of its Active projects, and those projects under it.
 3. **Given** a listed project already belongs to a CLA Group, **Then** its row cannot be ticked and shows "Already in <CLA Group name>".
 4. **Given** nothing is ticked, **Then** Finish is disabled.
 5. **Given** a project directly under The Linux Foundation with projects under it, and its Project Group row is ticked, **When** the user presses Finish, **Then** the "Foundation Level CLA group" confirmation is shown, and the CLA Group is created only after "Create Group".
@@ -168,7 +168,7 @@ The user can go back without losing entries, cancel on purpose, is warned before
 
 - **The name is taken between step 1 and Finish.** The create is refused. The message says a CLA Group with this name already exists and asks the user to check the CLA Groups list before choosing another name. This also covers a create that succeeded although an error was reported.
 - **A project is added to another CLA Group between step 3 and Finish.** The create is refused, the user is told, and step 3 shows the fresh state when they return to it.
-- **The name check cannot be reached.** The field says the name could not be checked, Next stays disabled, and editing the name checks again.
+- **The name check cannot be reached, or EasyCLA could not look the name up.** The field says the name could not be checked, Next stays disabled, and editing the name checks again. Only EasyCLA's "already exists" answer counts as taken.
 - **The user goes back to step 1 and changes the CLA types.** Step 2 shows previews for the new choice only.
 - **The wizard is opened on one project and another project is picked in step 3.** The documents still carry the name and entity of the project the wizard was opened on, as in PCC.
 - **No project can be picked.** The project is already in a CLA Group and has no free Active project under it. The wizard shows no steps and says "Cannot create CLA Group. CLA group already available for this project", or "Cannot create CLA Group. No active projects are available" when the projects under it are the reason, as PCC does.
@@ -176,7 +176,7 @@ The user can go back without losing entries, cancel on purpose, is warned before
 - **A project two levels below the page.** It is not listed. Its CLA Group is created from its own EasyCLA page.
 - **Some projects under the Project Group already have their own CLA Group.** The Project Group row cannot be ticked, with the prototype's note. The free projects under it can still get a CLA Group.
 - **A leftover record in EasyCLA.** A few production projects have an old record in EasyCLA without a CLA Group. They look free, and EasyCLA refuses them on create. The user gets the "project was added to another CLA Group" message and support removes the record.
-- **A listed project has no match in EasyCLA.** Its row cannot be ticked and says it is not available in EasyCLA.
+- **A listed project has no match in EasyCLA.** Its row cannot be ticked and says it is not available in EasyCLA. A lookup that got no answer is not a missing match: step 3 then shows the error with a retry.
 - **The project list cannot be loaded.** Step 3 shows an error with a retry, never an empty list.
 - **The Linux Foundation root project.** It is never offered and never sent to EasyCLA.
 - **The EasyCLA feature flag is off.** The wizard does not exist, as for the rest of EasyCLA in the lens.
@@ -186,14 +186,14 @@ The user can go back without losing entries, cancel on purpose, is warned before
 
 ### Functional Requirements
 
-**Access**
+#### Access
 
 - **FR-001**: The wizard MUST work only for a user who is LF staff and who may create CLA Groups on the project in EasyCLA. LF staff is decided the same way as for PDF downloads and CSV exports in the lens.
 - **FR-002**: Every wizard request (name check, template list, preview, project list, create) MUST be refused for any other user, also when it is made directly.
 - **FR-003**: The wizard MUST be reachable only for Active projects and only when EasyCLA in the Project Lens is switched on, as the rest of the EasyCLA section.
 - **FR-004**: Nothing MUST be created while the user is impersonating someone.
 
-**Step 1: name and CLA types**
+#### Step 1: name and CLA types
 
 - **FR-005**: The page MUST be titled "Add new CLA Group", show the breadcrumb "EasyCLA / Add new CLA Group" and the three steps with the prototype's labels: "CLA Group Name" (Name CLA type), "Edit/Review Template" (Template, Info, PDF), "Select Projects" (Projects under CLA Group).
 - **FR-006**: The name is required and MUST pass the same check as in PCC: it starts with a letter, a digit or an underscore, is 2 to 100 characters long, and contains only letters, digits, spaces and the punctuation PCC accepts (`+ _ ( ) [ ] - . ,`). A name PCC accepts is accepted here, and a name PCC refuses is refused here. Spaces at the start and end are removed before checking.
@@ -203,29 +203,29 @@ The user can go back without losing entries, cancel on purpose, is warned before
 - **FR-010**: The option "corporate contributors must also sign an ICLA" MUST NOT be offered. It is always off, as in PCC.
 - **FR-011**: Both fields MUST show the prototype's info tips, and all messages MUST use the texts of the copy table below.
 
-**Step 2: template and preview**
+#### Step 2: template and preview
 
 - **FR-012**: The template list MUST come from EasyCLA and show each template's name, with its description under the list once picked. No template is preselected. The note "If you want to use a different template than the ones listed, please contact support." is shown above.
 - **FR-013**: "Project Name" MUST show the name of the project the wizard was opened on, read-only.
 - **FR-014**: "Project Full Entity Name" MUST show the formal name of the project's legal entity, read-only. The legal entity is the project itself or its nearest legal parent that is an Incorporated Entity or a Series LLC, as PCC finds it.
 - **FR-015**: When the legal entity or its name cannot be found, the user MUST NOT be able to continue, and the page MUST say so and point to the LF legal team.
-- **FR-016**: The legal guidance MUST be shown as in the prototype: "If the project name or full entity name is wrong, stop here. Don't create the CLA Group. Contact the LF legal team at legal@linuxfoundation.org." with the link "Learn more about creating a CLA Group".
+- **FR-016**: The legal guidance MUST be shown as in the prototype: "If the project name or full entity name is wrong, stop here. Don't create the CLA Group. Contact the LF legal team at <legal@linuxfoundation.org>." with the link "Learn more about creating a CLA Group".
 - **FR-017**: "Project CLA contact email" is required and MUST be a valid e-mail address. The helper text reads "Use a shared project address, not a personal email. It's printed on the CLA as the contact for questions."
 - **FR-018**: Once a template is picked and the e-mail is valid, the lens MUST show a preview of each chosen CLA type, generated by EasyCLA from the template, the project name, the entity name and the e-mail. Previews are generated again when the template or the e-mail changes.
 - **FR-019**: Next MUST be enabled only when a template is picked, the e-mail is valid, both names are present and the preview of every chosen CLA type is shown.
 - **FR-020**: "Download Reviewed Template" MUST download the previewed documents and is enabled under the same condition as Next.
 
-**Step 3: projects**
+#### Step 3: projects
 
 - **FR-021**: Step 3 MUST list the project the wizard was opened on and the Active projects directly under it, with the columns Name, Total Projects and Select. Projects that are not Active are not listed. Names, status and hierarchy come from the Project Lens's own project data.
 - **FR-022**: A project that already belongs to a CLA Group in EasyCLA MUST NOT be selectable and MUST show "Already in <CLA Group name>".
 - **FR-023**: For a project with no projects under it, step 3 MUST show that project alone, ticked and fixed.
 - **FR-024**: The user MUST be able to tick the project itself or one project under it, and nothing else, with one exception: on a project that sits directly under The Linux Foundation or has no parent, the project itself and one project under it can be ticked together. A row that can no longer be combined with the ticked ones is disabled, with the reason shown, until the tick is removed. Ticking the project itself enrolls only that project: the projects under it are not enrolled and can get a CLA Group of their own later. Only the ticked projects are sent to EasyCLA.
 - **FR-036**: The project itself MUST NOT be selectable when a project under it already belongs to a CLA Group. The note "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group." is shown.
-- **FR-025**: When the new CLA Group will be at Project Group level (the project itself is ticked, it has projects under it, and it sits directly under The Linux Foundation or has no parent), Finish MUST ask for confirmation before creating: title "Foundation Level CLA group", text "By creating a project level CLA group for all sub-projects are not reversible. Are you sure you wish to continue?", buttons "Cancel" and "Create Group".
+- **FR-025**: When the new CLA Group will be at Project Group level (the project itself is ticked, it has Active projects under it, and it sits directly under The Linux Foundation or has no parent), Finish MUST ask for confirmation before creating: title "Foundation Level CLA group", text "By creating a project level CLA group for all sub-projects are not reversible. Are you sure you wish to continue?", buttons "Cancel" and "Create Group".
 - **FR-026**: Finish MUST be disabled until at least one project is ticked.
 
-**Creating**
+#### Creating
 
 - **FR-027**: Finish MUST create the CLA Group in EasyCLA with the name, description, CLA types, template, the three template values and the ticked projects, and file it under the parent of the topmost ticked project, or under that project itself when its parent is The Linux Foundation or it has none.
 - **FR-028**: While the CLA Group is being created, the lens MUST show progress and MUST NOT accept a second Finish.
@@ -235,7 +235,7 @@ The user can go back without losing entries, cancel on purpose, is warned before
 - **FR-034**: After EasyCLA answers that the CLA Group was created, the lens MUST check that a document exists for every chosen CLA type. When one is missing, it MUST open the new CLA Group and say which document is missing and that support is needed, instead of the success message.
 - **FR-035**: When no project can be picked at all, the wizard MUST show the reason instead of its steps.
 
-**Leaving**
+#### Leaving
 
 - **FR-032**: Go Back on step 1 and the breadcrumb MUST ask "Are you sure you wish to cancel?" with "No" and "Yes". Go Back on steps 2 and 3 returns to the previous step with the entries kept.
 - **FR-033**: Leaving the wizard any other way after something was typed MUST ask for confirmation first.

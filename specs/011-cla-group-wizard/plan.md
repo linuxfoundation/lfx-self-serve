@@ -83,7 +83,9 @@ apps/lfx-one/src/server/
 ├── routes/project-clas.route.spec.ts
 ├── middleware/require-project-cla-scope.middleware.ts   # requireProjectClaGroupCreateLfStaff
 ├── controllers/project-clas.controller.ts       # four handlers, input parsing
-├── services/project-cla.service.ts              # context (incl. the child-project read), name check, preview, create; list skips the cache
+├── services/project-cla-group-create.service.ts      # NEW: context (incl. the child-project read), name check, preview, create
+├── services/project-cla-group-create.service.spec.ts # NEW
+├── services/project-cla.service.ts              # the CLA Group list skips the cache
 ├── services/project-cla.service.spec.ts
 ├── services/project-cla-access.service.ts       # canCreateClaGroups
 ├── services/project-cla-access.service.spec.ts
@@ -128,7 +130,7 @@ docs/
 | 2   | `feat(easycla)`: create cla group wizard, name and template steps | route entry, page shell and states, stepper, steps 1 and 2, client methods, specs                                       | 1          |
 | 3   | `feat(easycla)`: create cla group wizard, projects and finish     | step 3, confirmation, create and its answers, leave guard                                                               | 2          |
 
-Each pull request stays behind the M4 flag, so merging one does not show a half-built wizard to anyone: without the entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) the page is reachable by its address only, and after pull request 2 it ends at a disabled Next on step 2 until pull request 3 merges.
+Each pull request stays behind the M4 flag. After pull request 2 the page ends at a disabled Next on step 2 until pull request 3 merges, so the entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) must not reach users in between: #6858 merges after pull request 3, or pull requests 2 and 3 merge on the same day. Until the buttons exist the page is reachable by its address only.
 
 Pull requests 2 and 3 are opened one after the other, not stacked: a stacked pull request conflicts once its parent is squashed.
 

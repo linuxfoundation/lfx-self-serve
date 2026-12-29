@@ -45,7 +45,7 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R6. Project rows and "taken"
 
-- **Decision**: rows are the project and its direct children, read from the query service inside the EasyCLA service (as the Mentorship service reads its project list), kept when their stage is Active. Their Salesforce ids are resolved in one batch (`resolveV1MappingBatch`, key `project.uid.<uid>`). "Taken" comes from EasyCLA's CLA Group list for the project (`GET /v4/foundation/{sfid}/cla-groups`), which the lens already reads and which lists every CLA Group of the project and of the projects under it, with their project lists and names. A row without a Salesforce id is `unavailable`.
+- **Decision**: rows are the project and its direct children, read from the query service inside the EasyCLA service (as the Mentorship service reads its project list), kept when their stage is Active. Their Salesforce ids are resolved in one batch (`resolveV1MappingBatch`, key `project.uid.<uid>`). "Taken" comes from EasyCLA's CLA Group list for the project (`GET /v4/foundation/{sfid}/cla-groups`), which the lens already reads and which lists every CLA Group of the project and of the projects under it, with their project lists and names. A row is `unavailable` only when the lookup confirms it has no Salesforce id; a lookup that times out fails the request, so a network problem never locks a valid project.
 - **Rationale**: `ProjectService.getChildProjects` keeps only projects the caller can write in Self Serve, and EasyCLA rights are ACS roles, not Self Serve roles. There is no lookup from a Salesforce id back to a project uid, so the lens resolves forward for the rows it shows.
 - **Alternatives considered**: `GET /v4/foundation-mapping` (no CLA Group names, and a second read of the same data).
 - **Limit**: a child project the user's token cannot see in the query service is not listed.
@@ -64,7 +64,7 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R9. Name check
 
-- **Decision**: the server forwards the trimmed name to EasyCLA `POST /v4/cla-group/validate` and answers `available` or `taken`, with EasyCLA's message for `taken`. The browser asks 300 ms after the last keystroke, only for a name that passes R8, and keeps the states idle, checking, available, taken and unavailable (with Retry).
+- **Decision**: the server forwards the trimmed name to EasyCLA `POST /v4/cla-group/validate` and answers `available` or `taken`, with EasyCLA's message for `taken`. EasyCLA also answers "not valid" when its own lookup failed, so only its "already exists" message counts as taken; anything else is an outage. The browser asks 300 ms after the last keystroke, only for a name that passes R8, and keeps the states idle, checking, available, taken and unavailable (with Retry).
 - **Rationale**: EasyCLA's check is case-insensitive and covers every CLA Group in every project. The state model is the one the Mentorship wizard uses for its program name.
 - **Alternatives considered**: no live check, relying on the create refusal (the user would learn about a taken name only after two more steps).
 
@@ -133,5 +133,5 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R17. Delivery
 
-- **Decision**: four pull requests, each one reviewable on its own: (0) this spec folder; (1) shared rules and server routes with their tests and the architecture note; (2) the page with steps 1 and 2; (3) step 3, create, leaving, and the user documentation.
+- **Decision**: four pull requests, each one reviewable on its own: (0) this spec folder; (1) shared rules and server routes with their tests and the architecture note; (2) the page with steps 1 and 2; (3) step 3, create and leaving. The user documentation is [lfx-self-serve#6718](https://github.com/linuxfoundation/lfx-self-serve/issues/6718).
 - **Rationale**: the repository asks for pull requests under 1,000 changed lines. The server part can be tested on DEV with a script before any screen exists.

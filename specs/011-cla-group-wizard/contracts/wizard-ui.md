@@ -67,7 +67,7 @@ Changing the CLA types in step 1 discards previews that no longer apply. Blob ad
 | `children-covered` project row | cannot be ticked; the "Project Group level CLA Group isn't available" note under the table                                                                                                                 |
 | Project row and a row under it | can be ticked together only when `topLevel`; otherwise ticking one locks the other with the sibling text                                                                                                   |
 | Go Back                        | step 2, entries kept                                                                                                                                                                                       |
-| Finish                         | enabled when at least one row is ticked and no create is running                                                                                                                                           |
+| Finish                         | enabled when the ticked rows are a valid selection (`claWizardSelectionError` answers nothing) and no create is running. After a reload of the context a ticked row that is no longer free is unticked     |
 
 ## Finish
 
