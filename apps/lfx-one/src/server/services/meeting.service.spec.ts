@@ -44,12 +44,6 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   isFirstMeetingOccurrence: vi.fn(
     (meeting: { start_time: string }, occurrence: { start_time: string }) => Date.parse(occurrence.start_time) <= Date.parse(meeting.start_time)
   ),
-  // Light doubles: the payload builder and the first-date check have their own specs in packages/shared, and the real module
-  // reaches @angular/common/http through meeting.utils. These keep the call visible: the built body names the date it was built for.
-  buildEndSeriesBeforeOccurrenceRequest: vi.fn((_meeting: unknown, occurrenceStartTime: string) => ({ built_for: occurrenceStartTime })),
-  isFirstMeetingOccurrence: vi.fn(
-    (meeting: { start_time: string }, occurrence: { start_time: string }) => Date.parse(occurrence.start_time) <= Date.parse(meeting.start_time)
-  ),
   getPastMeetingTranscriptUrl: vi.fn(),
   // Intentionally a light behavioral double, not a frozen copy meant to track the real predicate:
   // it only needs to exercise the placeholder-vs-blank branch in this file's dedup tests. The
