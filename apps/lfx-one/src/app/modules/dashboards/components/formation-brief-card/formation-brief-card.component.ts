@@ -8,10 +8,11 @@ import { RouterLink } from '@angular/router';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { FORMATION_TEAM_REQUIRED_CODE, WEEKLY_BRIEF_ERROR_REASON } from '@lfx-one/shared/constants';
-import type { FormationStatusBriefResponse, FormationStatusCardState, FormationStatusCardView } from '@lfx-one/shared/interfaces';
+import type { FormationStatusBriefResponse, FormationStatusCardState, FormationStatusCardView, WeeklyBriefActionItem } from '@lfx-one/shared/interfaces';
 import { formatIsoDateLabel, formatUtcDateRangeLabel } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { FormationService } from '@services/formation.service';
+import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
@@ -26,6 +27,7 @@ import { catchError, combineLatest, distinctUntilChanged, map, of, startWith, sw
 })
 export class FormationBriefCardComponent {
   private readonly formationService = inject(FormationService);
+  private readonly weeklyBriefService = inject(WeeklyBriefService);
   /** The group page's own brief flag: while it is off, the brief is not shown here either. */
   private readonly enabled = inject(FeatureFlagService).getBooleanFlag('wg-weekly-brief', false);
 
@@ -46,6 +48,7 @@ export class FormationBriefCardComponent {
     return state.status === 'ready' ? this.toView(state.data) : null;
   });
   protected readonly projectParams = computed(() => ({ project: this.projectSlug() }));
+  protected readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
 
   private initState(): Signal<FormationStatusCardState> {
     const uid$ = toObservable(computed(() => (this.enabled() ? this.projectUid() : null))).pipe(distinctUntilChanged());
@@ -61,6 +64,23 @@ export class FormationBriefCardComponent {
         })
       ),
       { initialValue: { status: 'loading' } as FormationStatusCardState }
+    );
+  }
+
+  /** Read from the group page's own endpoint once a brief is on screen; it answers an empty list on any failure. */
+  private initActionItems(): Signal<WeeklyBriefActionItem[]> {
+    return toSignal(
+      toObservable(this.view).pipe(
+        switchMap((view) => {
+          const committee = view?.text ? view.data.committee : null;
+          if (!committee) return of<WeeklyBriefActionItem[]>([]);
+          return this.weeklyBriefService.getActionItems(committee.uid).pipe(
+            map(({ items }) => items),
+            startWith<WeeklyBriefActionItem[]>([])
+          );
+        })
+      ),
+      { initialValue: [] as WeeklyBriefActionItem[] }
     );
   }
 
@@ -106,7 +126,7 @@ function sharedLabel({ brief, emailed_at: emailedAt }: FormationStatusBriefRespo
   if (emailedAt === undefined) return null;
   if (emailedAt === null) return 'No email share on record. Slack shares are not recorded.';
   const changed = !!brief && Date.parse(brief.updated_at) > Date.parse(emailedAt);
-  return `Emailed to the group on ${dayLabel(emailedAt)}${changed ? ', edited since' : ''}`;
+  return `Emailed to the group on ${dayLabel(emailedAt)}${changed ? ', changed since' : ''}`;
 }
 
 /** The UTC day of a timestamp, matching the brief's own UTC week labels. */

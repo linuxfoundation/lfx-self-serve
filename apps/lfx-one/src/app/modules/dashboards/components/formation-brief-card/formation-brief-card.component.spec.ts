@@ -6,9 +6,10 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
-import type { FormationStatusBriefResponse } from '@lfx-one/shared/interfaces';
+import type { FormationStatusBriefResponse, GetWeeklyBriefActionItemsResponse } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { FormationService } from '@services/formation.service';
+import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +18,8 @@ import { FormationBriefCardComponent } from './formation-brief-card.component';
 describe('FormationBriefCardComponent (#7896)', () => {
   let fixture: ComponentFixture<FormationBriefCardComponent>;
   const read = vi.fn<(uid: string) => Observable<FormationStatusBriefResponse>>();
+
+  const readItems = vi.fn<(uid: string) => Observable<GetWeeklyBriefActionItemsResponse>>();
 
   const response = (overrides: Partial<FormationStatusBriefResponse> = {}): FormationStatusBriefResponse => ({
     committee_state: 'marked',
@@ -31,7 +34,6 @@ describe('FormationBriefCardComponent (#7896)', () => {
       private_source_present: false,
     },
     emailed_at: null,
-    action_items: [],
     ...overrides,
   });
 
@@ -42,6 +44,7 @@ describe('FormationBriefCardComponent (#7896)', () => {
       providers: [
         provideRouter([]),
         { provide: FormationService, useValue: { getFormationStatusBrief: read } },
+        { provide: WeeklyBriefService, useValue: { getActionItems: readItems } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(opts.flag ?? true) } },
       ],
     }).compileComponents();
@@ -62,7 +65,10 @@ describe('FormationBriefCardComponent (#7896)', () => {
   const text = (id: string): string => q(id)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const card = 'formation-brief-card';
 
-  beforeEach(() => read.mockReset());
+  beforeEach(() => {
+    read.mockReset();
+    readItems.mockReset().mockReturnValue(of({ items: [] }));
+  });
 
   it('shows the brief as plain text, its week, status and group link', async () => {
     read.mockReturnValue(of(response()));
@@ -85,7 +91,7 @@ describe('FormationBriefCardComponent (#7896)', () => {
 
     read.mockReturnValue(of(response({ emailed_at: '2026-12-26T12:00:00Z' })));
     await render();
-    expect(text('formation-brief-shared')).toContain('edited since');
+    expect(text('formation-brief-shared')).toContain('changed since');
   });
 
   it('claims nothing about sharing when it could not be checked', async () => {
@@ -152,22 +158,38 @@ describe('FormationBriefCardComponent (#7896)', () => {
 
   it('lists action items with the suggested owner role', async () => {
     const item = { source_brief_uid: 'b1', committee_uid: 'c1' };
-    read.mockReturnValue(
-      of(
-        response({
-          action_items: [
-            { ...item, uid: 'i1', text: 'Send the paperwork', suggested_owner_role: 'chair' },
-            { ...item, uid: 'i2', text: 'Ask for a quote' },
-          ],
-        })
-      )
+    readItems.mockReturnValue(
+      of({
+        items: [
+          { ...item, uid: 'i1', text: 'Send the paperwork', suggested_owner_role: 'chair' },
+          { ...item, uid: 'i2', text: 'Ask for a quote' },
+        ],
+      })
     );
+    read.mockReturnValue(of(response()));
     await render();
 
+    expect(readItems).toHaveBeenCalledWith('c1');
     const rows = fixture.nativeElement.querySelectorAll('[data-testid="formation-brief-action-item"]');
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('Suggested owner: chair');
     expect(rows[1].textContent).not.toContain('Suggested owner');
+  });
+
+  it('shows the brief without waiting for its action items', async () => {
+    readItems.mockReturnValue(NEVER);
+    read.mockReturnValue(of(response()));
+    await render();
+
+    expect(q('formation-brief-text')).not.toBeNull();
+    expect(q('formation-brief-action-item')).toBeNull();
+  });
+
+  it('asks for no action items when there is no brief text', async () => {
+    read.mockReturnValue(of(response({ brief: null })));
+    await render();
+
+    expect(readItems).not.toHaveBeenCalled();
   });
 
   it('shows a skeleton while loading', async () => {

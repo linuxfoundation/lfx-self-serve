@@ -12,7 +12,6 @@ const assertCommitteeRead = vi.fn();
 const getCommittees = vi.fn();
 const proxyRequest = vi.fn();
 const getBriefOnly = vi.fn();
-const getActionItems = vi.fn();
 const generateBrief = vi.fn();
 const saveBrief = vi.fn();
 const shareBrief = vi.fn();
@@ -43,7 +42,6 @@ vi.mock('./weekly-brief.service', () => ({
     public shareBrief = shareBrief;
     public shareToSlack = shareToSlack;
     public getBriefOnly = (...args: unknown[]) => getBriefOnly(...args);
-    public getActionItems = (...args: unknown[]) => getActionItems(...args);
   },
 }));
 vi.mock('./newsletter.service', () => ({
@@ -71,7 +69,6 @@ const brief = {
   model: 'm',
   revision: 3,
 };
-const item = { uid: 'i1', text: 'Send the paperwork', suggested_owner_role: 'chair', source_brief_uid: 'b1', committee_uid: 'c1' };
 
 const committee = (uid: string, name = uid) => ({ uid, name, display_name: `${name} display` });
 
@@ -88,7 +85,6 @@ describe('FormationStatusBriefService (#7896)', () => {
     getCommittees.mockResolvedValue([committee('c1', 'Formation')]);
     proxyRequest.mockImplementation(() => Promise.resolve({ formation_committee_uid: markedUid }));
     getBriefOnly.mockResolvedValue(brief);
-    getActionItems.mockResolvedValue({ items: [item] });
     listCommitteeNewsletters.mockResolvedValue([]);
     service = new FormationStatusBriefService();
   });
@@ -128,7 +124,7 @@ describe('FormationStatusBriefService (#7896)', () => {
 
     const result = await service.getStatusBrief(req, 'p1');
 
-    expect(result).toMatchObject({ committee_state: 'choose', committee: null, brief: null, action_items: [] });
+    expect(result).toMatchObject({ committee_state: 'choose', committee: null, brief: null });
     expect(getBriefOnly).not.toHaveBeenCalled();
     expect(assertCommitteeRead).not.toHaveBeenCalled();
   });
@@ -138,7 +134,7 @@ describe('FormationStatusBriefService (#7896)', () => {
 
     const result = await service.getStatusBrief(req, 'p1');
 
-    expect(result).toMatchObject({ committee_state: 'none', committee: null, brief: null, action_items: [] });
+    expect(result).toMatchObject({ committee_state: 'none', committee: null, brief: null });
     expect(getBriefOnly).not.toHaveBeenCalled();
   });
 
@@ -147,10 +143,9 @@ describe('FormationStatusBriefService (#7896)', () => {
 
     await expect(service.getStatusBrief(req, 'p1')).rejects.toMatchObject({ statusCode: 403 });
     expect(getBriefOnly).not.toHaveBeenCalled();
-    expect(getActionItems).not.toHaveBeenCalled();
   });
 
-  it('returns the current brief with its action items and no email on record', async () => {
+  it('returns the current brief and no email on record', async () => {
     const result = await service.getStatusBrief(req, 'p1');
 
     expect(result.brief).toEqual({
@@ -162,7 +157,6 @@ describe('FormationStatusBriefService (#7896)', () => {
       updated_at: brief.updated_at,
       private_source_present: true,
     });
-    expect(result.action_items).toEqual([item]);
     expect(result.emailed_at).toBeNull();
     expect(result.can_edit_group).toBe(false);
   });
@@ -178,12 +172,10 @@ describe('FormationStatusBriefService (#7896)', () => {
 
   it('returns no brief and no email lookup when nothing was generated', async () => {
     getBriefOnly.mockResolvedValue(null);
-    getActionItems.mockResolvedValue({ items: [] });
 
     const result = await service.getStatusBrief(req, 'p1');
 
     expect(result.brief).toBeNull();
-    expect(result.action_items).toEqual([]);
     expect(listCommitteeNewsletters).not.toHaveBeenCalled();
   });
 

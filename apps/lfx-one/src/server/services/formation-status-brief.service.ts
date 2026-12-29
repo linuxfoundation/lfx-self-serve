@@ -16,8 +16,9 @@ import { NewsletterService } from './newsletter.service';
 import { buildWeeklyBriefShareSubject, WeeklyBriefService } from './weekly-brief.service';
 
 /**
- * The Formation status card (#7896): the current weekly brief of the project's formation committee with its action items. Read only; it
- * never generates, saves or shares a brief. Formation team only, checked before any upstream read, and the brief itself stays behind the
+ * The Formation status card (#7896): the current weekly brief of the project's formation committee. Read only; it never generates, saves
+ * or shares a brief. Action items are left to the card's own call of the existing action-items endpoint, so their AI extraction never
+ * holds the brief back. Formation team only, checked before any upstream read, and the brief itself stays behind the
  * same committee read gate as the group page's brief endpoints.
  */
 export class FormationStatusBriefService {
@@ -41,13 +42,12 @@ export class FormationStatusBriefService {
 
     const { state, committee } = await this.pickCommittee(req, projectUid);
     if (!committee) {
-      return { committee_state: state, committee: null, can_edit_group: false, brief: null, action_items: [] };
+      return { committee_state: state, committee: null, can_edit_group: false, brief: null };
     }
 
     await assertCommitteeRead(req, committee.uid, operation);
-    const [brief, actionItems, canEdit] = await Promise.all([
+    const [brief, canEdit] = await Promise.all([
       this.weeklyBriefService.getBriefOnly(req, committee.uid),
-      this.weeklyBriefService.getActionItems(req, committee.uid),
       this.accessCheckService.checkSingleAccess(req, { resource: 'committee', id: committee.uid, access: 'writer' }),
     ]);
     const emailedAt = brief?.brief_text ? await this.findEmailedAt(req, committee, brief) : null;
@@ -69,7 +69,6 @@ export class FormationStatusBriefService {
           }
         : null,
       ...(emailedAt !== undefined && { emailed_at: emailedAt }),
-      action_items: actionItems.items,
     };
   }
 

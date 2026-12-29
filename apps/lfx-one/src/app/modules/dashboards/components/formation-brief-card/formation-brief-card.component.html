@@ -70,11 +70,11 @@
                   @if (v.sharedLabel) {
                     <p class="m-0 text-gray-500" data-testid="formation-brief-shared">{{ v.sharedLabel }}</p>
                   }
-                  @if (v.data.action_items.length > 0) {
+                  @if (actionItems().length > 0) {
                     <div class="flex flex-col gap-2">
                       <h3 class="m-0 text-sm font-medium text-gray-900">Action items</h3>
                       <ul class="m-0 flex list-disc flex-col gap-2 pl-5 text-gray-700">
-                        @for (item of v.data.action_items; track item.uid) {
+                        @for (item of actionItems(); track item.uid) {
                           <li class="break-words" data-testid="formation-brief-action-item">
                             {{ item.text }}
                             @if (item.suggested_owner_role) {

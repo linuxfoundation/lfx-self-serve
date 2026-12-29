@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { WeeklyBrief, WeeklyBriefActionItem } from './weekly-brief.interface';
+import type { WeeklyBrief } from './weekly-brief.interface';
 
 /**
  * How the formation committee was picked (#7896): the project's marked formation committee, else its only committee, else the team has
@@ -28,7 +28,6 @@ export interface FormationStatusBriefResponse {
    * A Slack share is not recorded anywhere, so it never appears here.
    */
   emailed_at?: string | null;
-  action_items: WeeklyBriefActionItem[];
 }
 
 /** What the Formation status card is showing. `hidden` is the answer for a viewer outside the formation team. */
