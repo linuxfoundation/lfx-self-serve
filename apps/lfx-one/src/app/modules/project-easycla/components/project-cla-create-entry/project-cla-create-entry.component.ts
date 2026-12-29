@@ -13,6 +13,7 @@ import { ButtonComponent } from '@components/button/button.component';
   imports: [ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-create-entry.component.html',
+  host: { class: 'contents' },
 })
 export class ProjectClaCreateEntryComponent {
   public readonly create = input.required<ProjectClaCreateState>();
