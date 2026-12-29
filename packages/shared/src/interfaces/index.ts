@@ -437,6 +437,7 @@ export * from './profile-visibility.interface';
 
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
 export * from './org-audit-log.interface';
+export * from './org-audit-log.internal.interface';
 export * from './org-lens-roi.interface';
 export * from './org-lens-employer-affiliation-probe.interface';
 export * from './org-lens-employer-affiliation.internal.interface';

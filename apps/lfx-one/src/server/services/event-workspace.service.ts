@@ -112,6 +112,9 @@ export class EventWorkspaceService {
     const served = options.servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
     if (served) return this.servedRecord(eventId, served);
 
+    // `served_lookup` false means the company codes flag kept the event service from being asked (#7893).
+    logger.info(req, 'get_event_workspace', 'Event not listed for this foundation', { event_id: eventId, served_lookup: options.servedOnly });
+
     throw new ResourceNotFoundError('Event', eventId, {
       code: EVENT_WORKSPACE_NOT_LISTED_CODE,
       operation: 'get_event_workspace',
