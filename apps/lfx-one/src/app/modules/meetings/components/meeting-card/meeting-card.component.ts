@@ -96,6 +96,7 @@ import {
   isSameOccurrenceId,
   retainConfirmedRsvp,
 } from '@lfx-one/shared/utils';
+import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { RecordingModalComponent } from '@components/recording-modal/recording-modal.component';
 import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
@@ -842,6 +843,19 @@ export class MeetingCardComponent implements OnInit {
     });
   }
 
+  public openTranscriptModal(): void {
+    if (!this.hasTranscript()) return;
+    this.dialogService.open(TranscriptModalComponent, {
+      header: 'Transcript',
+      width: '700px',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      // View only: deleting stays on the meeting's own pages.
+      data: { pastMeetingUid: this.pastMeetingResourceId(), meetingTitle: this.meetingTitle(), canDelete: false },
+    });
+  }
+
   public openRecordingModal(): void {
     if (!this.recordingShareUrl()) {
       return;
@@ -1443,7 +1457,7 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasTranscript(): Signal<boolean> {
-    return computed(() => getPastMeetingTranscriptUrl(this.transcript()) !== null);
+    return computed(() => !isPastMeetingArtifactDeleted(this.transcript()) && getPastMeetingTranscriptUrl(this.transcript()) !== null);
   }
 
   private initSummaryContent(): Signal<string | null> {

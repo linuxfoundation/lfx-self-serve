@@ -9,6 +9,7 @@ import type { Meeting, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +51,7 @@ describe('DashboardMeetingCardComponent', () => {
   let resendMyMeetingInvitation: ReturnType<typeof vi.fn>;
   let toastAdd: ReturnType<typeof vi.fn>;
   let removedIds: WritableSignal<ReadonlySet<string>>;
+  let openDialog: ReturnType<typeof vi.fn>;
 
   const render = async (
     meeting: Meeting,
@@ -58,6 +60,7 @@ describe('DashboardMeetingCardComponent', () => {
     getPastMeetingRecording = vi.fn(() => of(null));
     resendMyMeetingInvitation = vi.fn(() => of({ message: 'Invitation resent successfully' }));
     toastAdd = vi.fn();
+    openDialog = vi.fn();
     removedIds = signal<ReadonlySet<string>>(new Set(options?.removedMeetingIds ?? []));
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -86,6 +89,7 @@ describe('DashboardMeetingCardComponent', () => {
           },
         },
         { provide: MessageService, useValue: { add: toastAdd } },
+        { provide: DialogService, useValue: { open: openDialog } },
       ],
     }).compileComponents();
 
@@ -99,6 +103,24 @@ describe('DashboardMeetingCardComponent', () => {
     }
     fixture.detectChanges();
   };
+
+  const transcriptButton = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="dashboard-meeting-card-transcript-button"]');
+
+  it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
+    await render(buildMeeting({ has_transcript: hasTranscript } as Partial<Meeting>), { pastMeeting: true });
+
+    expect(transcriptButton()).toBeNull();
+  });
+
+  it('opens the transcript of a past meeting that has one, keyed by its occurrence', async () => {
+    await render(buildMeeting({ has_transcript: true, meeting_and_occurrence_id: 'meeting-1-123' } as Partial<Meeting>), { pastMeeting: true });
+    transcriptButton()?.querySelector('button')?.click();
+
+    expect(openDialog).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ data: { pastMeetingUid: 'meeting-1-123', meetingTitle: 'LFX Extended Leadership', canDelete: false } })
+    );
+  });
 
   it('shows the next occurrence instead of the recurring series origin', async () => {
     await render(

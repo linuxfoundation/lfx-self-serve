@@ -29,6 +29,7 @@ import {
   MeetingHomeRowType,
   MeetingHomeSummaryChange,
   MeetingVisibilityInfo,
+  PastMeeting,
   PastMeetingArtifactKind,
   PastMeetingSummary,
 } from '@lfx-one/shared/interfaces';
@@ -65,7 +66,7 @@ import { MeetingHomeAttendanceComponent } from '../meeting-home-attendance/meeti
 import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-project-logo.component';
 
 /**
- * Last meeting card of the meetings home right column: the viewer's most recent past meeting with its recording and AI summary.
+ * Last meeting card of the meetings home right column: the viewer's most recent past meeting with its recording, AI summary and transcript.
  * @description Each button shows only once its artifact has loaded and exists; a failed lookup hides it. Recording opens
  * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog. A deleted artifact keeps a
  * disabled, struck-through button, and the organizer's Recording menu then offers the restore.
@@ -176,6 +177,11 @@ export class LastMeetingCardComponent {
   /** The organizer keeps a disabled Recording button after deleting it, whose menu offers the restore. */
   protected readonly recordingRestorable: Signal<boolean> = computed(() => this.organizer() && this.recordingDeleted());
 
+  protected readonly shownTranscript: Signal<boolean> = computed(() => {
+    const meeting: Partial<PastMeeting> | undefined = this.row()?.meeting;
+    return meeting?.has_transcript === true && !this.isDeleted('transcript');
+  });
+
   public constructor() {
     afterNextRender(() => {
       if (!isPlatformBrowser(this.platformId) || typeof ResizeObserver === 'undefined') return;
@@ -186,6 +192,15 @@ export class LastMeetingCardComponent {
       observer.observe(this.host.nativeElement);
       this.destroyRef.onDestroy(() => observer.disconnect());
     });
+  }
+
+  protected openTranscript(event: Event): void {
+    // The card itself opens the drawer on click.
+    event.stopPropagation();
+    const row = this.row();
+    if (!row) return;
+    const store = this.store;
+    this.dialogs.openTranscript(row.key, row, { onDeleted: () => store?.applyArtifactDeleted(row.key, 'transcript') });
   }
 
   protected open(): void {

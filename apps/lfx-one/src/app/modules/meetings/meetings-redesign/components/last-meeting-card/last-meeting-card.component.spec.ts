@@ -78,7 +78,12 @@ describe('LastMeetingCardComponent', () => {
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let openDetails: ReturnType<typeof vi.fn>;
   let restoreArtifact: ReturnType<typeof vi.fn>;
-  let dialogs: { openSummary: ReturnType<typeof vi.fn>; openRecording: ReturnType<typeof vi.fn>; copyRecordingLink: ReturnType<typeof vi.fn> };
+  let dialogs: {
+    openSummary: ReturnType<typeof vi.fn>;
+    openRecording: ReturnType<typeof vi.fn>;
+    copyRecordingLink: ReturnType<typeof vi.fn>;
+    openTranscript: ReturnType<typeof vi.fn>;
+  };
 
   const render = async (inputs: Record<string, unknown>): Promise<ComponentFixture<LastMeetingCardComponent>> => {
     const fixture = TestBed.createComponent(LastMeetingCardComponent);
@@ -95,7 +100,7 @@ describe('LastMeetingCardComponent', () => {
   beforeEach(() => {
     navigateByUrl = vi.fn().mockResolvedValue(true);
     openDetails = vi.fn();
-    dialogs = { openSummary: vi.fn(), openRecording: vi.fn(), copyRecordingLink: vi.fn() };
+    dialogs = { openSummary: vi.fn(), openRecording: vi.fn(), copyRecordingLink: vi.fn(), openTranscript: vi.fn() };
     restoreArtifact = vi.fn();
     TestBed.configureTestingModule({
       providers: [
@@ -105,6 +110,21 @@ describe('LastMeetingCardComponent', () => {
         { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => false } },
       ],
     });
+  });
+
+  it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
+    const fixture = await render({ row: rowOf(buildMeeting({ has_transcript: hasTranscript })), summary: null });
+
+    expect(query(fixture, 'meetings-home-last-card-transcript')).toBeNull();
+  });
+
+  it('opens the transcript dialog when the last meeting has one', async () => {
+    const row = rowOf(buildMeeting({ has_transcript: true }));
+    const fixture = await render({ row, summary: null });
+    clickButton(fixture, 'meetings-home-last-card-transcript');
+
+    expect(dialogs.openTranscript).toHaveBeenCalledWith(row.key, row, expect.objectContaining({ onDeleted: expect.any(Function) }));
+    expect(openDetails).not.toHaveBeenCalled();
   });
 
   it('shows a skeleton while loading', async () => {

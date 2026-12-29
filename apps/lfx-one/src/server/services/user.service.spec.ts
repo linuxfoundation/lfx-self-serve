@@ -2304,3 +2304,94 @@ describe('UserService meeting feeds committee names', () => {
     expect(meeting.committees).toEqual([{ uid: 'c1' }]);
   });
 });
+
+describe('UserService past meeting transcript flag (#7046)', () => {
+  const req = {} as unknown as Request;
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const row = (id: string, projectUid: string) =>
+    ({ id: `row-${id}`, meeting_and_occurrence_id: id, project_uid: projectUid, start_time: yesterday }) as unknown as PastMeeting;
+  const transcript = (id: string, overrides: Record<string, unknown> = {}) => ({
+    meeting_and_occurrence_id: id,
+    recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/t/1' }],
+    ...overrides,
+  });
+  const transcriptCalls = () => proxyRequest.mock.calls.filter(([, , , , params]) => params?.type === 'v1_past_meeting_transcript');
+
+  function mockTranscripts(transcripts: unknown[] | Error): void {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_transcript') return transcripts instanceof Error ? Promise.reject(transcripts) : queryPage(transcripts);
+      return queryPage([]);
+    });
+  }
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+  });
+
+  it('flags only rows with a transcript that can be viewed', async () => {
+    mockTranscripts([
+      transcript('m1:1'),
+      transcript('m2:1', { deleted_at: '2026-12-07T12:00:00Z' }),
+      transcript('m3:1', { recording_files: [{ file_type: 'TIMELINE', download_url: 'https://zoom.example/tl/1' }] }),
+      transcript('other:1'),
+    ]);
+    const rows = [row('m1:1', 'p1'), row('m2:1', 'p1'), row('m3:1', 'p1'), row('m4:1', 'p1')];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows.map((m) => m.has_transcript)).toEqual([true, false, false, false]);
+  });
+
+  it('reads transcripts once, tagged by the projects of the rows', async () => {
+    mockTranscripts([]);
+    const rows = Array.from({ length: 150 }, (_, i) => row(`m${i}:1`, i % 2 ? 'p1' : 'p2'));
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(transcriptCalls()).toHaveLength(1);
+    expect(transcriptCalls()[0][4]).toMatchObject({ tags: ['project_uid:p2', 'project_uid:p1'] });
+  });
+
+  it('leaves every row false, and the other flags set, when the transcript read fails', async () => {
+    mockTranscripts(new Error('transcript index down'));
+    const rows = [row('m1:1', 'p1')];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows[0]).toMatchObject({ has_transcript: false, has_recording: false, has_ai_summary: false });
+  });
+
+  it('makes no transcript read for rows without a project', async () => {
+    mockTranscripts([transcript('m1:1')]);
+    const rows = [{ id: 'row', meeting_and_occurrence_id: 'm1:1', start_time: yesterday } as unknown as PastMeeting];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(transcriptCalls()).toHaveLength(0);
+    expect(rows[0].has_transcript).toBe(false);
+  });
+
+  it('adds the flag to the user feed only when artifacts are asked for', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting') return queryPage([{ ...row('m1:1', 'p1'), scheduled_end_time: yesterday }]);
+      if (params?.type === 'v1_past_meeting_transcript') return queryPage([transcript('m1:1')]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    Object.assign(service, {
+      meetingService: {
+        getMeetingProjectName: async (_req: Request, items: PastMeeting[]) => items,
+        getCommitteeNameMap: async () => new Map<string, string>(),
+      },
+      accessCheckService: { addPastMeetingSummaryAccessToResources: async (_req: Request, items: PastMeeting[]) => items },
+    });
+
+    const [plain] = await service.getUserPastMeetings(req, 'user@example.com');
+    expect(plain).not.toHaveProperty('has_transcript');
+    expect(transcriptCalls()).toHaveLength(0);
+
+    const [flagged] = await service.getUserPastMeetings(req, 'user@example.com', undefined, undefined, { includeArtifacts: true });
+    expect(flagged.has_transcript).toBe(true);
+    expect(transcriptCalls()).toHaveLength(1);
+  });
+});

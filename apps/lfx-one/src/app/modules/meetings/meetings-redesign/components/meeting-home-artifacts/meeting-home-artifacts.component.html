@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-@if (recordingUrl() || recordingDeleted() || recordingPending() || hasSummary() || summaryDeleted()) {
+@if (recordingUrl() || recordingDeleted() || recordingPending() || hasSummary() || summaryDeleted() || hasTranscript()) {
   <div class="flex flex-none items-center gap-[6px]" data-testid="meetings-home-row-artifacts">
     <!-- Recording is always the last button. -->
     @if (summaryDeleted()) {
@@ -49,6 +49,11 @@
           {{ summaryPending() ? 'Review summary' : 'AI Summary' }}
         </lfx-ui-button>
       }
+    }
+    @if (hasTranscript()) {
+      <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-file-lines" (click)="openTranscript()" data-testid="meetings-home-row-transcript">
+        Transcript
+      </lfx-ui-button>
     }
     @if (recordingUrl(); as recordingUrl) {
       <lfx-ui-split-button

@@ -1351,6 +1351,8 @@ export interface PastMeeting extends Meeting {
   has_recording?: boolean;
   /** Share URL of the largest recording session when `has_recording` is true — /api/user/past-meetings?include=artifacts only */
   recording_share_url?: string;
+  /** Whether a transcript the viewer can read and open exists — `include=artifacts` past-meeting reads only; false when the lookup failed */
+  has_transcript?: boolean;
   /** Whether an AI summary with content is visible to the viewer (organizers include awaiting approval) — /api/user/past-meetings?include=artifacts only; undefined when the lookup failed */
   has_ai_summary?: boolean;
   /** Whether that summary still awaits the viewing organizer's approval — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */

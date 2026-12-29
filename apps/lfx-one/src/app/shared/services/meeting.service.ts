@@ -254,12 +254,13 @@ export class MeetingService {
    * `type`. The dot-notation `order` param used elsewhere in this service (e.g. `getMeetingsByProject`) is
    * not a param query-service recognizes at all and is silently ignored upstream (linuxfoundation/lfx-self-serve#6770).
    */
-  public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort): Observable<PastMeeting[]> {
+  public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort, options: { includeArtifacts?: boolean } = {}): Observable<PastMeeting[]> {
     let params = new HttpParams().set('tags', `committee_uid:${committeeId}`);
 
     if (sort) {
       params = params.set('sort', sort);
     }
+    if (options.includeArtifacts) params = params.set('include', USER_PAST_MEETINGS_INCLUDE_ARTIFACTS);
 
     return this.getPastMeetings(params).pipe(map((response) => response.data));
   }
@@ -336,8 +337,9 @@ export class MeetingService {
     );
   }
 
-  public getPastMeetingsByProject(uid: string): Observable<PastMeeting[]> {
-    const params = new HttpParams().set('tags', `project_uid:${uid}`).set('sort', PAST_MEETING_SORT.NAME_DESC);
+  public getPastMeetingsByProject(uid: string, options: { includeArtifacts?: boolean } = {}): Observable<PastMeeting[]> {
+    let params = new HttpParams().set('tags', `project_uid:${uid}`).set('sort', PAST_MEETING_SORT.NAME_DESC);
+    if (options.includeArtifacts) params = params.set('include', USER_PAST_MEETINGS_INCLUDE_ARTIFACTS);
 
     // Log and rethrow so MyMeetingsComponent can show its error + Retry state (#4964).
     return this.http.get<PaginatedResponse<PastMeeting>>('/api/past-meetings', { params }).pipe(

@@ -5,6 +5,7 @@ import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/commo
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterLink } from '@angular/router';
 import {
@@ -33,7 +34,7 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Observable, of, Subject, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingCardComponent } from './meeting-card.component';
 
@@ -354,6 +355,7 @@ describe('MeetingCardComponent — invitee panels', () => {
   } as unknown as Meeting;
 
   let renderedFixture: ComponentFixture<MeetingCardComponent>;
+  let pastTranscript: unknown = null;
 
   async function render(meeting: Meeting, inputs: Record<string, unknown> = {}): Promise<HTMLElement> {
     // The card's animate-on-scroll directive needs IntersectionObserver, which jsdom lacks.
@@ -383,12 +385,16 @@ describe('MeetingCardComponent — invitee panels', () => {
             refreshUserMeetings: vi.fn(),
             clearConfirmedMeetingRsvps: vi.fn(),
             isMeetingRsvpCurrent: vi.fn(() => true),
+            confirmedMeetingRsvps: vi.fn(() => []),
           },
         },
         { provide: ProjectService, useValue: { project: signal(null) } },
         { provide: MeetingComposerService, useValue: { open: vi.fn() } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
+        // The organizer's deferred people column builds these.
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: MeetingService,
           useValue: {
@@ -401,6 +407,12 @@ describe('MeetingCardComponent — invitee panels', () => {
             getMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPastMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPublicMeetingJoinUrl: vi.fn().mockReturnValue(of({ link: '' })),
+            getPastMeetingRecording: vi.fn().mockReturnValue(of(null)),
+            getPastMeetingSummary: vi.fn().mockReturnValue(of(null)),
+            getPastMeetingTranscript: vi.fn().mockReturnValue(of(pastTranscript)),
+            createRegistrantFormGroup: vi.fn(() => new FormGroup({})),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+            getPastMeetingParticipants: vi.fn().mockReturnValue(of([])),
           },
         },
       ],
@@ -442,6 +454,33 @@ describe('MeetingCardComponent — invitee panels', () => {
 
     expect(card.querySelector('lfx-rsvp-button-group')).not.toBeNull();
     expect(card.querySelector('lfx-meeting-invitee-attendees')).toBeNull();
+  });
+
+  describe('the past meeting transcript link', () => {
+    const transcript = { recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/t/1' }] };
+
+    afterEach(() => {
+      pastTranscript = null;
+    });
+
+    it.each([
+      ['there is none', null],
+      ['it was deleted', { ...transcript, deleted_at: '2026-12-07T12:00:00Z' }],
+    ])('is not rendered when %s', async (_label, value) => {
+      pastTranscript = value;
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
+    });
+
+    it.each([false, true])('is rendered when a transcript exists (organizer: %s)', async (organizer) => {
+      pastTranscript = transcript;
+
+      const card = await render({ ...INVITED, organizer } as Meeting, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).not.toBeNull();
+    });
   });
 
   describe('the sub-project line', () => {

@@ -887,6 +887,26 @@ describe('MeetingService project-lens meeting fetchers (#4964)', () => {
   });
 
   it.each([
+    [
+      'getPastMeetingsByProject',
+      () => service.getPastMeetingsByProject('project-1'),
+      () => service.getPastMeetingsByProject('project-1', { includeArtifacts: true }),
+    ],
+    [
+      'getPastMeetingsByCommittee',
+      () => service.getPastMeetingsByCommittee('c-1'),
+      () => service.getPastMeetingsByCommittee('c-1', undefined, { includeArtifacts: true }),
+    ],
+  ])('%s asks for artifacts only when told to', async (_name, plain, withArtifacts) => {
+    get.mockReturnValue(of({ data: [] }));
+
+    await firstValueFrom(plain());
+    expect(get.mock.calls[0][1].params.has('include')).toBe(false);
+    await firstValueFrom(withArtifacts());
+    expect(get.mock.calls[1][1].params.get('include')).toBe('artifacts');
+  });
+
+  it.each([
     ['getUpcomingMeetingsByProject', '/api/meetings', 'Failed to load project meetings:'],
     ['getPastMeetingsByProject', '/api/past-meetings', 'Failed to load past project meetings:'],
   ] as const)('%s logs and propagates an HTTP failure instead of emitting an empty list', async (method, url, message) => {
