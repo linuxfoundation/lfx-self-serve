@@ -162,10 +162,15 @@ export class MenteeDetailsComponent {
   /**
    * Writes a task saved from the panel into the list, then reads the details again: a prerequisite's new status can move the
    * application between Applied and Tasks Completed. A callback, so a save that lands after the panel collapsed still counts.
+   * A list still being read is read again, since the running read may have started before the save.
    */
   protected readonly patchSavedTask = (applicationId: string, task: MentorshipApplicantTask): void => {
-    if (applicationId !== this.applicationId()) return;
-    this.tasksState.update((state) => state && { ...state, tasks: state.tasks.map((current) => (current.id === task.id ? task : current)) });
+    if (this.destroyRef.destroyed || applicationId !== this.applicationId()) return;
+    const state = this.tasksState();
+    if (state?.status === 'loading') this.loadTasks();
+    if (state?.status === 'loaded') {
+      this.tasksState.set({ ...state, tasks: state.tasks.map((current) => (current.id === task.id ? task : current)) });
+    }
     this.refreshDetails();
   };
 

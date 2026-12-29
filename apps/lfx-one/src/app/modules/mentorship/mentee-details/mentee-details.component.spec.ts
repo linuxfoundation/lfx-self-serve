@@ -470,6 +470,31 @@ describe('MenteeDetailsComponent', () => {
       expect(text('-tasks')).toContain('Resume v2');
       expect(text('-status')).toBe('Applied');
     });
+
+    it('reads the tasks again when a save lands while they are being read, so the list neither hangs nor shows the old one', () => {
+      build();
+      const first = new Subject<MentorshipApplicantTask[]>();
+      getApplicationTasks.mockReturnValueOnce(first).mockReturnValueOnce(of([task({ name: 'Resume v2' })]));
+      click('-view-tasks');
+
+      fixture.componentInstance['patchSavedTask']('app_1', task({ name: 'Resume v2' }));
+      first.next([task()]);
+      settle();
+
+      expect(getApplicationTasks).toHaveBeenCalledTimes(2);
+      expect(text('-tasks')).toContain('Resume v2');
+    });
+
+    it('reads nothing for a save that lands after the page is gone', () => {
+      build();
+      getApplicationTasks.mockReturnValueOnce(new Subject<MentorshipApplicantTask[]>());
+      click('-view-tasks');
+      const patchSavedTask = fixture.componentInstance['patchSavedTask'];
+      fixture.destroy();
+
+      expect(() => patchSavedTask('app_1', task())).not.toThrow();
+      expect(getApplicationTasks).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('starts over when the route moves to another application', () => {
