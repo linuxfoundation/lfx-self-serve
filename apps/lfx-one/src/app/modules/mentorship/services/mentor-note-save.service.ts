@@ -33,21 +33,23 @@ export class MentorNoteSaveService extends ReviewerNoteSave {
 
   /** Saves the note, already trimmed; an empty note clears it. */
   public override save(applicationId: string, note: string): Observable<boolean> {
-    return this.track(applicationId, note, () => this.mentorService.updateApplicationNote(applicationId, note)).pipe(
-      map(() => {
-        this.messageService.add({
-          severity: 'success',
-          summary: note ? MENTORSHIP_MENTOR_NOTE_SAVE_SUCCESS_SUMMARY : MENTORSHIP_MENTOR_NOTE_CLEAR_SUCCESS_SUMMARY,
-          life: MENTORSHIP_MENTOR_NOTE_TOAST_LIFE,
-        });
-        return true;
-      }),
-      catchError((err: HttpErrorResponse) => {
-        console.error('[MentorNoteSaveService] save failed', err);
-        this.showSaveError(err);
-        return of(false);
-      })
-    );
+    return this.noteStore
+      .track(applicationId, note, () => this.mentorService.updateApplicationNote(applicationId, note))
+      .pipe(
+        map(() => {
+          this.messageService.add({
+            severity: 'success',
+            summary: note ? MENTORSHIP_MENTOR_NOTE_SAVE_SUCCESS_SUMMARY : MENTORSHIP_MENTOR_NOTE_CLEAR_SUCCESS_SUMMARY,
+            life: MENTORSHIP_MENTOR_NOTE_TOAST_LIFE,
+          });
+          return true;
+        }),
+        catchError((err: HttpErrorResponse) => {
+          console.error('[MentorNoteSaveService] save failed', err);
+          this.showSaveError(err);
+          return of(false);
+        })
+      );
   }
 
   private showSaveError(err: HttpErrorResponse): void {

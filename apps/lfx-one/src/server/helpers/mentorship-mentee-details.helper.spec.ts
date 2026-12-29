@@ -106,7 +106,11 @@ describe('mapMentorshipMenteeDetails', () => {
     const mapped = mapMentorshipMenteeDetails(upstream({ linkedin_url: linkedin, github_url: github }));
 
     expect(mapped.linkedinUrl).toBe(`https://${linkedin.trim()}`);
-    expect(mapped.githubUrl).toBe(`https://${github}`);
+    expect(mapped.githubUrl).toBe('https://github.com/test');
+  });
+
+  it.each(['https:github.com/test', 'https:/github.com/test', 'https:\\\\github.com\\test'])('returns %s as an absolute address', (link) => {
+    expect(mapMentorshipMenteeDetails(upstream({ github_url: link })).githubUrl).toBe('https://github.com/test');
   });
 
   it.each([

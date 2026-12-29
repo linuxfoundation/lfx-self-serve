@@ -1,10 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import {
   MentorshipApplicantTask,
   MentorshipMentorProgramDetail,
@@ -218,12 +219,12 @@ describe('MentorProgramDetailComponent', () => {
 
   it('puts a picked tab into the URL without a history entry', () => {
     build();
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState').mockImplementation(() => undefined);
 
     fixture.componentInstance['onTabChange']('mentees');
     fixture.detectChanges();
 
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { tab: 'mentees' }, replaceUrl: true }));
+    expect(replaceState.mock.lastCall?.[0]).toContain('tab=mentees');
   });
 
   it('keeps a note saved elsewhere while its read was in flight, as when Back leaves Mentee details mid-save', () => {
