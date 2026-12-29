@@ -57,8 +57,8 @@
         <span class="block text-gray-400 font-normal">Accepted / Submitted</span>
       </th>
       <th scope="col" class="text-xs text-gray-500 font-medium">Event Sponsor</th>
-      @if (codeCells()) {
-        <th scope="col" class="text-xs text-gray-500 font-medium" data-testid="org-event-code-header">Your code</th>
+      @if (showCodeColumn()) {
+        <th scope="col" class="text-xs text-gray-500 font-medium" data-testid="org-event-code-header">{{ codeCells() ? 'Your code' : 'Shared' }}</th>
       }
       @if (showAction()) {
         <th scope="col" class="text-xs text-gray-500 font-medium">Action</th>
@@ -176,9 +176,10 @@
       </td>
 
       <!-- Your code (#7832). data-dd-privacy keeps a shown code out of session replay. -->
-      @if (codeCells(); as cells) {
+      @if (showCodeColumn()) {
         <td [attr.data-testid]="'org-event-code-' + event.rowKey">
-          @if (cells.get(event.eventId); as cell) {
+          @let pastShared = showAction() ? undefined : sharedCounts().get(event.eventId);
+          @if (codeCells()?.get(event.eventId); as cell) {
             <!-- relative keeps the screen-reader status inside the table's scroll area. -->
             <div class="relative flex flex-col gap-1">
               <div class="flex items-center gap-2">
@@ -235,7 +236,17 @@
                 <span class="text-xs text-red-600" role="alert">{{ cell.error }}</span>
               }
               <span class="sr-only" role="status">{{ cell.notice }}</span>
+              @if (pastShared) {
+                <!-- Counted apart from the code's shares: one person may be in both. -->
+                <span class="whitespace-nowrap text-xs text-gray-500" [attr.data-testid]="'org-event-shared-' + event.rowKey">
+                  {{ cell.sharedCount > 0 ? 'Link shared' : 'Shared' }} with {{ pastShared }} {{ pastShared === 1 ? 'person' : 'people' }}
+                </span>
+              }
             </div>
+          } @else if (pastShared) {
+            <span class="whitespace-nowrap text-xs text-gray-500" [attr.data-testid]="'org-event-shared-' + event.rowKey">
+              Shared with {{ pastShared }} {{ pastShared === 1 ? 'person' : 'people' }}
+            </span>
           } @else {
             <span class="text-xs text-gray-400">&mdash;</span>
           }

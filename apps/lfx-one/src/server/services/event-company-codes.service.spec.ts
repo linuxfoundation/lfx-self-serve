@@ -341,4 +341,20 @@ describe('EventCompanyCodesService', () => {
     expect(row).toEqual(expect.objectContaining({ uid: 'c1', capacity: 9, companyUid: '0014100000Te2QKAAZ', addsUses: true }));
     expect(JSON.stringify(row)).not.toContain('SECRET');
   });
+
+  it('extends the expiry of a code of the event and passes no code back', async () => {
+    proxy.proxyRequest.mockResolvedValue({ ...upstreamCode, expires_on: '2027-04-30', extends_expiry: true });
+    const row = await service.extendExpiry(req, query, 'c1', 'key-1234567890abcdef', '2027-04-30');
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_EVENT_SERVICE',
+      '/events/evt%201/company-codes/c1/expiry',
+      'POST',
+      undefined,
+      { expires_on: '2027-04-30' },
+      { 'Idempotency-Key': 'key-1234567890abcdef' }
+    );
+    expect(row).toEqual(expect.objectContaining({ uid: 'c1', expiresOn: '2027-04-30', extendsExpiry: true }));
+    expect(JSON.stringify(row)).not.toContain('SECRET');
+  });
 });
