@@ -44,7 +44,7 @@ import { claWizardIsGroupLevel, claWizardSelectionError, projectClaCreateState }
 import { ConfirmationService, MessageService } from 'primeng/api';
 import type { MenuItem } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { BreadcrumbComponent } from '@components/breadcrumb/breadcrumb.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -110,7 +110,9 @@ export class ProjectClaGroupCreateComponent {
   /** A create answer shown above the project table. */
   protected readonly createError = signal<string | null>(null);
   private readonly attempt = signal(0);
-  private enteredForProjectUid = '';
+
+  /** The project the wizard works on: the lens project it was opened for. It does not follow every switch, see `holdsEntriesAgainst`. */
+  protected readonly project = signal<Project | null>(null);
 
   protected readonly copy = PROJECT_CLA_WIZARD_COPY;
   protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
@@ -119,7 +121,7 @@ export class ProjectClaGroupCreateComponent {
   protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
 
   /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */
-  protected readonly project = computed((): Project | null => {
+  private readonly lensProject = computed((): Project | null => {
     const project = this.projectContextService.activeProject();
     return project?.uid && project.uid === this.projectContextService.activeContextUid() ? project : null;
   });
@@ -127,7 +129,7 @@ export class ProjectClaGroupCreateComponent {
   /** The selected project's lookup has answered with no record, which `activeProject` alone cannot tell from loading. */
   private readonly projectLookupFailed = computed(
     (): boolean =>
-      !this.project() &&
+      !this.lensProject() &&
       !!this.projectContextService.activeContextUid() &&
       this.projectContextService.activeProjectStageResolved() &&
       this.projectContextService.activeProjectStage() === null
@@ -199,7 +201,7 @@ export class ProjectClaGroupCreateComponent {
   }
 
   protected retry(): void {
-    const projectUid = this.project()?.uid;
+    const projectUid = this.lensProject()?.uid;
     if (projectUid) {
       this.projectEasycla.refreshAccess(projectUid);
     } else {
@@ -230,7 +232,8 @@ export class ProjectClaGroupCreateComponent {
 
   private initState(): Signal<ProjectClaWizardPageState> {
     return toSignal(
-      combineLatest([toObservable(this.project), toObservable(this.projectLookupFailed), toObservable(this.attempt)]).pipe(
+      combineLatest([toObservable(this.lensProject), toObservable(this.projectLookupFailed), toObservable(this.attempt)]).pipe(
+        filter(([project]) => !this.holdsEntriesAgainst(project)),
         switchMap(([project, lookupFailed]) => {
           this.startOverFor(project);
           return this.load(project, lookupFailed);
@@ -248,17 +251,27 @@ export class ProjectClaGroupCreateComponent {
     event.returnValue = '';
   }
 
-  /** Entries belong to one project: the name, the template and the contact email must not follow the user to another one. */
+  /**
+   * A project picked in the sidebar reaches the lens before the router asks `canLeave()`. While there are entries, or a
+   * create is running, the wizard stays on its project: if the user answers "No", nothing has moved under them, and the
+   * answer of a running create lands on the project it was sent for.
+   */
+  private holdsEntriesAgainst(project: Project | null): boolean {
+    const held = this.project();
+    return !!held && project?.uid !== held.uid && (this.form.dirty || this.submitPhase() === 'submitting');
+  }
+
+  /** Entries belong to one project. A switch the wizard follows starts it over, so nothing typed for one project reaches another. */
   private startOverFor(project: Project | null): void {
-    if (!project?.uid || project.uid === this.enteredForProjectUid) return;
-    if (this.enteredForProjectUid) {
-      this.form.reset();
-      this.step.set('details');
-      this.submitPhase.set('idle');
-      this.refusedName.set('');
-      this.createError.set(null);
-    }
-    this.enteredForProjectUid = project.uid;
+    if (!project?.uid) return;
+    const previous = this.project();
+    this.project.set(project);
+    if (!previous || previous.uid === project.uid) return;
+    this.form.reset();
+    this.step.set('details');
+    this.submitPhase.set('idle');
+    this.refusedName.set('');
+    this.createError.set(null);
   }
 
   private focusCurrentStep(): void {

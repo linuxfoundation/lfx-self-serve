@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import {
@@ -39,11 +38,16 @@ import { ProjectClaWizardTemplateStepComponent } from './components/project-cla-
 import { ProjectClaGroupCreateComponent } from './project-cla-group-create.component';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const OTHER_UID = '00000000-0000-4000-8000-000000000009';
 const CHILD_A = '00000000-0000-4000-8000-00000000000a';
 const CHILD_B = '00000000-0000-4000-8000-00000000000b';
 const CLA_GROUP_ID = '11111111-1111-4111-8111-111111111111';
 const TEMPLATE_ID = 'synthetic-template';
 const COPY = PROJECT_CLA_WIZARD_COPY;
+
+/** State only: the real page with an empty template, for everything that needs no screen. A subclass does not inherit `providers`. */
+@Component({ selector: 'lfx-project-cla-group-create-state', template: '', providers: [ConfirmationService] })
+class ProjectClaGroupCreateStateComponent extends ProjectClaGroupCreateComponent {}
 
 function access(overrides: { claGroupView?: boolean; claGroupCreate?: boolean; isLfStaff?: boolean } = {}): ProjectClaAccess {
   const permissions = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
@@ -55,15 +59,8 @@ function access(overrides: { claGroupView?: boolean; claGroupCreate?: boolean; i
 }
 
 function projectRow(projectUid: string, level: 0 | 1, overrides: Partial<ProjectClaWizardProjectRow> = {}): ProjectClaWizardProjectRow {
-  return {
-    projectUid,
-    name: level === 0 ? 'Synthetic Project' : `Child ${projectUid.slice(-1)}`,
-    level,
-    activeChildren: null,
-    state: 'free',
-    claGroupName: null,
-    ...overrides,
-  };
+  const name = level === 0 ? 'Synthetic Project' : `Child ${projectUid.slice(-1)}`;
+  return { projectUid, name, level, activeChildren: null, state: 'free', claGroupName: null, ...overrides };
 }
 
 function wizardContext(overrides: Partial<ProjectClaWizardContext> = {}): ProjectClaWizardContext {
@@ -80,6 +77,7 @@ function wizardContext(overrides: Partial<ProjectClaWizardContext> = {}): Projec
 }
 
 const WITH_CHILDREN = wizardContext({ rows: [projectRow(PROJECT_UID, 0, { activeChildren: 2 }), projectRow(CHILD_A, 1), projectRow(CHILD_B, 1)] });
+const OTHER_PROJECT = wizardContext({ projectUid: OTHER_UID, projectName: 'Other Project', rows: [projectRow(OTHER_UID, 0)] });
 
 function httpError(status: number, code?: string): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: code ? { code } : null });
@@ -108,7 +106,6 @@ describe('ProjectClaGroupCreateComponent', () => {
     fixture.debugElement.query(By.directive(ProjectClaWizardTemplateStepComponent)).componentInstance as ProjectClaWizardTemplateStepComponent;
   const projectsStep = (): ProjectClaWizardProjectsStepComponent =>
     fixture.debugElement.query(By.directive(ProjectClaWizardProjectsStepComponent)).componentInstance as ProjectClaWizardProjectsStepComponent;
-  const confirmations = (): ConfirmationService => fixture.debugElement.injector.get(ConfirmationService);
 
   const settle = async (): Promise<void> => {
     fixture.detectChanges();
@@ -116,27 +113,43 @@ describe('ProjectClaGroupCreateComponent', () => {
     fixture.detectChanges();
   };
 
+  /** Full render: only for what is on the screen and for what the page hands its steps. */
   const render = async (): Promise<void> => {
     fixture = TestBed.createComponent(ProjectClaGroupCreateComponent);
     await settle();
   };
 
-  /** Fills steps 1 and 2 through the form the steps share, ticks the given projects and opens step 3. */
-  const reachProjects = async (ticked: string[] = []): Promise<FormGroup> => {
-    await render();
-    const form = detailsStep().form();
-    form.patchValue({ name: ' Synthetic CLA ', description: ' For tests ', iclaEnabled: true, templateId: TEMPLATE_ID, contactEmail: ' cla@project.example ' });
-    form.markAsDirty();
-    for (const uid of ticked) (form.controls['projects'] as FormGroup).controls[uid].setValue(true);
-    detailsStep().next.emit();
-    fixture.detectChanges();
-    templateStep().next.emit();
+  /** STATE_ONLY: the page's entries, phases and answers, read from the component itself. */
+  const mount = async (): Promise<ProjectClaGroupCreateStateComponent> => {
+    fixture = TestBed.createComponent(ProjectClaGroupCreateStateComponent);
     await settle();
-    return form;
+    return fixture.componentInstance as ProjectClaGroupCreateStateComponent;
   };
 
-  const finish = async (): Promise<void> => {
-    projectsStep().finish.emit();
+  /** The entries of steps 1 and 2 and the ticks of step 3, as the steps leave them on the page's form. */
+  const enter = (component: ProjectClaGroupCreateComponent, ticked: string[] = []): void => {
+    const form = component['form'];
+    form.patchValue({ name: ' Synthetic CLA ', description: ' For tests ', iclaEnabled: true, templateId: TEMPLATE_ID, contactEmail: ' cla@project.example ' });
+    form.markAsDirty();
+    for (const uid of ticked) form.controls.projects.controls[uid].setValue(true);
+    component['step'].set('projects');
+  };
+
+  const confirmations = (): ConfirmationService => fixture.debugElement.injector.get(ConfirmationService);
+
+  /** Records every question instead of opening the dialog, so a test answers it itself. */
+  const recordQuestions = (): Confirmation[] => {
+    const asked: Confirmation[] = [];
+    vi.spyOn(confirmations(), 'confirm').mockImplementation((confirmation) => {
+      asked.push(confirmation);
+      return confirmations();
+    });
+    return asked;
+  };
+
+  const pick = async (uid: string, name: string, slug: string): Promise<void> => {
+    activeProject.set({ uid, name, slug, stage: ProjectStage.Active });
+    activeContextUid.set(uid);
     await settle();
   };
 
@@ -148,13 +161,13 @@ describe('ProjectClaGroupCreateComponent', () => {
     impersonating.set(false);
     refreshActiveProject = vi.fn();
     getAccess = vi.fn(() => of(access()));
-    getClaGroupWizard = vi.fn(() => of(wizardContext()));
+    getClaGroupWizard = vi.fn((uid: string) => of(uid === OTHER_UID ? OTHER_PROJECT : wizardContext()));
     createClaGroup = vi.fn(() => of<ProjectClaGroupCreated>({ claGroupId: CLA_GROUP_ID, missingDocuments: [] }));
     refreshAccess = vi.fn();
     toast = vi.fn();
 
     await TestBed.configureTestingModule({
-      imports: [ProjectClaGroupCreateComponent],
+      imports: [ProjectClaGroupCreateComponent, ProjectClaGroupCreateStateComponent],
       providers: [
         {
           provide: ProjectContextService,
@@ -186,6 +199,7 @@ describe('ProjectClaGroupCreateComponent', () => {
       await render();
 
       expect(text('project-cla-wizard-title')).toBe(COPY.title);
+      expect(text('page-header-eyebrow')).toBe('Synthetic Project');
       expect(text('project-cla-wizard-breadcrumb')).toContain(COPY.breadcrumbRoot);
       expect(query('project-cla-wizard-state-ready')).not.toBeNull();
       expect(query('project-cla-wizard-step-details')?.getAttribute('aria-current')).toBe('step');
@@ -258,13 +272,22 @@ describe('ProjectClaGroupCreateComponent', () => {
     });
   });
 
-  describe('steps', () => {
-    it('goes forward through the three steps and back again with the entries of every step kept', async () => {
+  describe('steps on the screen', () => {
+    it('goes forward through the three steps and back again, and hands every step the same form', async () => {
       getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
-      const form = await reachProjects([CHILD_A]);
+      await render();
+      const form = detailsStep().form();
 
+      detailsStep().next.emit();
+      fixture.detectChanges();
+      expect(query('project-cla-wizard-step-template')?.getAttribute('aria-current')).toBe('step');
+      expect(templateStep().form()).toBe(form);
+      expect(templateStep().context().projectName).toBe('Synthetic Project');
+
+      templateStep().next.emit();
+      await settle();
       expect(query('project-cla-wizard-step-projects')?.getAttribute('aria-current')).toBe('step');
-      expect(projectsStep().context().projectName).toBe('Synthetic Project');
+      expect(projectsStep().form()).toBe(form);
 
       projectsStep().back.emit();
       fixture.detectChanges();
@@ -273,34 +296,49 @@ describe('ProjectClaGroupCreateComponent', () => {
       templateStep().back.emit();
       fixture.detectChanges();
       expect(query('project-cla-wizard-step-details')?.getAttribute('aria-current')).toBe('step');
-      expect(form.getRawValue()).toMatchObject({ name: ' Synthetic CLA ', templateId: TEMPLATE_ID, projects: { [CHILD_A]: true, [CHILD_B]: false } });
     });
 
-    it('starts over when the user switches to another project', async () => {
-      const OTHER_UID = '00000000-0000-4000-8000-000000000009';
-      await reachProjects();
+    it('creates on Finish from step 3, and hands a create answer and the name it refused back to the steps', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      createClaGroup
+        .mockReturnValueOnce(throwError(() => httpError(502, PROJECT_CLA_ERROR_CODES.unavailable)))
+        .mockReturnValueOnce(throwError(() => httpError(409, PROJECT_CLA_ERROR_CODES.claGroupNameTaken)));
+      await render();
+      enter(fixture.componentInstance);
+      await settle();
 
-      activeProject.set({ uid: OTHER_UID, name: 'Other Project', slug: 'other-project', stage: ProjectStage.Active });
-      activeContextUid.set(OTHER_UID);
-      getClaGroupWizard.mockReturnValue(of(wizardContext({ projectUid: OTHER_UID, projectName: 'Other Project', rows: [projectRow(OTHER_UID, 0)] })));
+      projectsStep().finish.emit();
+      await settle();
+
+      expect(createClaGroup).toHaveBeenCalledTimes(1);
+      expect(projectsStep().error()).toBe(PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed);
+      expect(projectsStep().submitting()).toBe(false);
+
+      projectsStep().finish.emit();
       await settle();
 
       expect(query('project-cla-wizard-step-details')?.getAttribute('aria-current')).toBe('step');
-      expect(detailsStep().projectUid()).toBe(OTHER_UID);
-      expect(detailsStep().form().getRawValue()).toMatchObject({ name: '', contactEmail: '', projects: { [OTHER_UID]: true } });
-      expect(fixture.componentInstance.canLeave()).toBe(true);
+      expect(detailsStep().refusedName()).toBe('Synthetic CLA');
+    });
+
+    it('leaves to the EasyCLA page of the same project on Go Back from the first step', async () => {
+      await render();
+
+      detailsStep().back.emit();
+
+      expect(navigate).toHaveBeenCalledWith(PROJECT_EASYCLA_LIST_ROUTE, { queryParams: { project: 'synthetic-project' } });
     });
   });
 
   describe('Finish', () => {
-    it('creates the CLA Group of a project with no projects under it from the entries, without a confirmation', async () => {
-      const confirm = vi.fn();
-      await reachProjects();
-      vi.spyOn(confirmations(), 'confirm').mockImplementation(confirm);
+    it('creates the CLA Group of a project with no projects under it from the entries, without a question', async () => {
+      const component = await mount();
+      const asked = recordQuestions();
+      enter(component);
 
-      await finish();
+      component['onFinish']();
 
-      expect(confirm).not.toHaveBeenCalled();
+      expect(asked).toHaveLength(0);
       expect(createClaGroup).toHaveBeenCalledWith(PROJECT_UID, {
         name: 'Synthetic CLA',
         description: 'For tests',
@@ -315,19 +353,16 @@ describe('ProjectClaGroupCreateComponent', () => {
       expect(navigate).toHaveBeenCalledWith(['/project/easycla/cla-groups', CLA_GROUP_ID], {
         queryParams: { project: 'synthetic-project', tab: 'repositories' },
       });
-      expect(fixture.componentInstance.canLeave()).toBe(true);
+      expect(component.canLeave()).toBe(true);
     });
 
-    it('asks the Foundation Level question at Project Group level, and creates nothing on Cancel', async () => {
+    it('asks the Foundation Level question at Project Group level, and creates only on Create Group', async () => {
       getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
-      await reachProjects([PROJECT_UID]);
-      const asked: Confirmation[] = [];
-      vi.spyOn(confirmations(), 'confirm').mockImplementation((confirmation) => {
-        asked.push(confirmation);
-        return confirmations();
-      });
+      const component = await mount();
+      const asked = recordQuestions();
+      enter(component, [PROJECT_UID]);
 
-      await finish();
+      component['onFinish']();
 
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatchObject({
@@ -337,46 +372,50 @@ describe('ProjectClaGroupCreateComponent', () => {
         rejectLabel: COPY.cancel,
       });
       expect(createClaGroup).not.toHaveBeenCalled();
-      expect(query('project-cla-wizard-step-projects')?.getAttribute('aria-current')).toBe('step');
+      expect(component['step']()).toBe('projects');
 
       asked[0].accept?.();
-      await settle();
 
       expect(createClaGroup).toHaveBeenCalledWith(PROJECT_UID, expect.objectContaining({ projectUids: [PROJECT_UID] }));
     });
 
-    it('creates for one project under the project group without a confirmation', async () => {
+    it('creates for one project under the project group without a question', async () => {
       getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
-      await reachProjects([CHILD_B]);
-      const confirm = vi.spyOn(confirmations(), 'confirm');
+      const component = await mount();
+      const asked = recordQuestions();
+      enter(component, [CHILD_B]);
 
-      await finish();
+      component['onFinish']();
 
-      expect(confirm).not.toHaveBeenCalled();
+      expect(asked).toHaveLength(0);
       expect(createClaGroup).toHaveBeenCalledWith(PROJECT_UID, expect.objectContaining({ projectUids: [CHILD_B] }));
     });
 
     it('sends one request however often Finish is pressed, and holds the page until the answer', async () => {
       const pending = new Subject<ProjectClaGroupCreated>();
       createClaGroup.mockReturnValue(pending);
-      await reachProjects();
+      const component = await mount();
+      enter(component);
 
-      await finish();
-      await finish();
+      component['onFinish']();
+      component['onFinish']();
 
       expect(createClaGroup).toHaveBeenCalledTimes(1);
-      expect(projectsStep().submitting()).toBe(true);
-      expect(fixture.componentInstance.canLeave()).toBe(false);
+      expect(component['submitPhase']()).toBe('submitting');
+      expect(component.canLeave()).toBe(false);
 
       pending.next({ claGroupId: CLA_GROUP_ID, missingDocuments: [] });
-      expect(fixture.componentInstance.canLeave()).toBe(true);
+
+      expect(component['submitPhase']()).toBe('done');
+      expect(component.canLeave()).toBe(true);
     });
 
     it('opens the new CLA Group with a warning, and no success message, when a document is missing', async () => {
       createClaGroup.mockReturnValue(of<ProjectClaGroupCreated>({ claGroupId: CLA_GROUP_ID, missingDocuments: ['icla'] }));
-      await reachProjects();
+      const component = await mount();
+      enter(component);
 
-      await finish();
+      component['onFinish']();
 
       expect(toast).toHaveBeenCalledTimes(1);
       expect(toast).toHaveBeenCalledWith({ severity: 'warn', summary: COPY.missingDocumentTitle, detail: COPY.missingDocuments.icla, sticky: true });
@@ -389,90 +428,91 @@ describe('ProjectClaGroupCreateComponent', () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
     });
 
-    it('returns to step 1 with the name marked as used when EasyCLA refuses the name', async () => {
+    it('returns to step 1 with the name marked as used when EasyCLA refuses the name, and keeps the other entries', async () => {
       createClaGroup.mockReturnValue(throwError(() => httpError(409, PROJECT_CLA_ERROR_CODES.claGroupNameTaken)));
-      await reachProjects();
+      const component = await mount();
+      enter(component);
 
-      await finish();
+      component['onFinish']();
 
-      expect(query('project-cla-wizard-step-details')?.getAttribute('aria-current')).toBe('step');
-      expect(detailsStep().refusedName()).toBe('Synthetic CLA');
-      expect(detailsStep().form().getRawValue()).toMatchObject({ templateId: TEMPLATE_ID });
+      expect(component['step']()).toBe('details');
+      expect(component['refusedName']()).toBe('Synthetic CLA');
+      expect(component['submitPhase']()).toBe('idle');
+      expect(component['form'].getRawValue()).toMatchObject({ templateId: TEMPLATE_ID, projects: { [PROJECT_UID]: true } });
     });
 
-    it('reads the projects again and stays on step 3 when a project was taken in the meantime', async () => {
+    it('reads the projects again, unticks the one taken in the meantime and stays on step 3', async () => {
       getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
       createClaGroup.mockReturnValue(throwError(() => httpError(409, PROJECT_CLA_ERROR_CODES.claGroupProjectTaken)));
-      const form = await reachProjects([CHILD_A]);
+      const component = await mount();
+      enter(component, [CHILD_A]);
       getClaGroupWizard.mockReturnValue(
         of({ ...WITH_CHILDREN, rows: [WITH_CHILDREN.rows[0], projectRow(CHILD_A, 1, { state: 'taken', claGroupName: 'Other CLA' }), WITH_CHILDREN.rows[2]] })
       );
 
-      await finish();
+      component['onFinish']();
+      await settle();
 
       expect(getClaGroupWizard).toHaveBeenCalledTimes(2);
-      expect(query('project-cla-wizard-step-projects')?.getAttribute('aria-current')).toBe('step');
-      expect(projectsStep().error()).toBe(PROJECT_CLA_WIZARD_ERRORS.projectTaken);
-      expect((form.controls['projects'] as FormGroup).getRawValue()).toEqual({ [PROJECT_UID]: false, [CHILD_A]: false, [CHILD_B]: false });
-      expect(form.getRawValue()).toMatchObject({ name: ' Synthetic CLA ' });
+      expect(component['step']()).toBe('projects');
+      expect(component['createError']()).toBe(PROJECT_CLA_WIZARD_ERRORS.projectTaken);
+      expect(component['form'].getRawValue()).toMatchObject({
+        name: ' Synthetic CLA ',
+        projects: { [PROJECT_UID]: false, [CHILD_A]: false, [CHILD_B]: false },
+      });
     });
 
     it('says the user may not create when the server refuses', async () => {
       createClaGroup.mockReturnValue(throwError(() => httpError(403, PROJECT_CLA_ERROR_CODES.forbidden)));
-      await reachProjects();
+      const component = await mount();
+      enter(component);
 
-      await finish();
+      component['onFinish']();
 
       expect(toast).toHaveBeenCalledWith({ severity: 'error', summary: COPY.blockedTitle, detail: PROJECT_CLA_CREATE_COPY.staffOnly });
-      expect(query('project-cla-wizard-step-projects')?.getAttribute('aria-current')).toBe('step');
+      expect(component['step']()).toBe('projects');
     });
 
     it.each([
       ['a refusal EasyCLA does not explain', httpError(409, PROJECT_CLA_ERROR_CODES.rejected), PROJECT_CLA_WIZARD_ERRORS.createFailed],
       ['an outage', httpError(502, PROJECT_CLA_ERROR_CODES.unavailable), PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed],
       ['a timeout', httpError(504, PROJECT_CLA_ERROR_CODES.unavailable), PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed],
-    ])('keeps the entries and shows what to do after %s, and lets the user try again', async (_label, error, message) => {
+    ])('keeps the entries and says what to do after %s, and lets the user try again', async (_label, error, message) => {
       createClaGroup.mockReturnValueOnce(throwError(() => error));
-      const form = await reachProjects();
+      const component = await mount();
+      enter(component);
 
-      await finish();
+      component['onFinish']();
 
-      expect(projectsStep().error()).toBe(message);
-      expect(projectsStep().submitting()).toBe(false);
-      expect(form.getRawValue()).toMatchObject({ name: ' Synthetic CLA ', projects: { [PROJECT_UID]: true } });
+      expect(component['createError']()).toBe(message);
+      expect(component['submitPhase']()).toBe('idle');
+      expect(component['form'].getRawValue()).toMatchObject({ name: ' Synthetic CLA ', projects: { [PROJECT_UID]: true } });
 
-      await finish();
+      component['onFinish']();
 
       expect(createClaGroup).toHaveBeenCalledTimes(2);
-      expect(projectsStep().error()).toBeNull();
+      expect(component['createError']()).toBeNull();
     });
   });
 
   describe('leaving', () => {
-    it('goes back to the EasyCLA page of the same project from the first step, and leaves without a question when nothing was typed', async () => {
-      await render();
-      const confirm = vi.spyOn(confirmations(), 'confirm');
+    it('lets the user go without a question while nothing was typed', async () => {
+      const component = await mount();
+      const asked = recordQuestions();
 
-      detailsStep().back.emit();
-
-      expect(navigate).toHaveBeenCalledWith(PROJECT_EASYCLA_LIST_ROUTE, { queryParams: { project: 'synthetic-project' } });
-      expect(fixture.componentInstance.canLeave()).toBe(true);
-      expect(confirm).not.toHaveBeenCalled();
+      expect(component.canLeave()).toBe(true);
+      expect(asked).toHaveLength(0);
     });
 
     it.each([
       ['Yes', true],
       ['No', false],
     ])('asks the cancel question once something was typed, and follows %s', async (_label, leaves) => {
-      await render();
-      detailsStep().form().markAsDirty();
-      const asked: Confirmation[] = [];
-      vi.spyOn(confirmations(), 'confirm').mockImplementation((confirmation) => {
-        asked.push(confirmation);
-        return confirmations();
-      });
+      const component = await mount();
+      const asked = recordQuestions();
+      component['form'].markAsDirty();
 
-      const answer = fixture.componentInstance.canLeave();
+      const answer = component.canLeave();
 
       expect(asked[0]).toMatchObject({ message: COPY.leaveMessage, acceptLabel: COPY.leaveYes, rejectLabel: COPY.leaveNo });
       if (leaves) asked[0].accept?.();
@@ -481,12 +521,12 @@ describe('ProjectClaGroupCreateComponent', () => {
     });
 
     it("asks through the browser's own prompt on reload or tab close only while there are entries, and stops listening when the page goes", async () => {
-      await render();
+      const component = await mount();
       const pristine = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(pristine);
       expect(pristine.defaultPrevented).toBe(false);
 
-      detailsStep().form().markAsDirty();
+      component['form'].markAsDirty();
       const dirty = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(dirty);
       expect(dirty.defaultPrevented).toBe(true);
@@ -495,6 +535,49 @@ describe('ProjectClaGroupCreateComponent', () => {
       const afterwards = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(afterwards);
       expect(afterwards.defaultPrevented).toBe(false);
+    });
+  });
+
+  // The sidebar moves the lens to the picked project before the router asks `canLeave()`.
+  describe('another project picked in the sidebar', () => {
+    it('follows the lens while nothing was typed', async () => {
+      const component = await mount();
+
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+
+      expect(getClaGroupWizard).toHaveBeenLastCalledWith(OTHER_UID);
+      expect(component['project']()?.uid).toBe(OTHER_UID);
+      expect(component['form'].getRawValue()).toMatchObject({ name: '', projects: { [OTHER_UID]: true } });
+    });
+
+    it('stays on its project with every entry while there are entries, so answering No to the question loses nothing', async () => {
+      const component = await mount();
+      enter(component);
+
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+
+      expect(getClaGroupWizard).toHaveBeenCalledTimes(1);
+      expect(component['project']()?.uid).toBe(PROJECT_UID);
+      expect(component['context']()?.projectUid).toBe(PROJECT_UID);
+      expect(component['step']()).toBe('projects');
+      expect(component['form'].getRawValue()).toMatchObject({ name: ' Synthetic CLA ', templateId: TEMPLATE_ID, projects: { [PROJECT_UID]: true } });
+    });
+
+    it('stays on its project while a create runs, and reads the answer for the project it was sent for', async () => {
+      const pending = new Subject<ProjectClaGroupCreated>();
+      createClaGroup.mockReturnValue(pending);
+      const component = await mount();
+      enter(component);
+      component['onFinish']();
+
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+      expect(component.canLeave()).toBe(false);
+      pending.next({ claGroupId: CLA_GROUP_ID, missingDocuments: [] });
+
+      expect(getClaGroupWizard).not.toHaveBeenCalledWith(OTHER_UID);
+      expect(navigate).toHaveBeenCalledWith(['/project/easycla/cla-groups', CLA_GROUP_ID], {
+        queryParams: { project: 'synthetic-project', tab: 'repositories' },
+      });
     });
   });
 });

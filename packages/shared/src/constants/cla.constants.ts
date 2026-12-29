@@ -1817,7 +1817,6 @@ export const PROJECT_CLA_WIZARD_COPY = {
   nameColumn: 'Name',
   totalProjectsColumn: 'Total Projects',
   selectColumn: 'Select',
-  selectLabel: 'Select',
   projectGroupTag: 'Project Group',
   projectGroupTip: 'Please select this box if you want to create a CLA Group at Project Group Level',
   rowLocks: {
