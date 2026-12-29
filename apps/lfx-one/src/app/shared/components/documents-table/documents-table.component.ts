@@ -61,6 +61,9 @@ export class DocumentsTableComponent {
   // Whether the viewer may change the documents shown. Rows still need `manageableType` set by the page to get actions.
   public readonly canManage = input<boolean>(false);
 
+  /** Disables Delete on rows managed through the project API, which refuses writes while impersonating (#7869). */
+  public readonly blockProjectDelete = input<boolean>(false);
+
   /** The folders a document could be moved into. "Move to…" is offered only on non-folder rows, and only when there is a folder to move to. */
   public readonly folders = input<{ label: string; value: string }[]>([]);
 
@@ -147,6 +150,7 @@ export class DocumentsTableComponent {
           label: 'Delete',
           icon: 'fa-light fa-trash',
           styleClass: 'text-red-600',
+          disabled: this.isDeleteBlocked(doc),
           command: () => this.onDeleteClick(doc),
         });
         menus.set(doc.id, items);
@@ -155,8 +159,12 @@ export class DocumentsTableComponent {
     });
   }
 
+  private isDeleteBlocked(doc: MyDocumentItem): boolean {
+    return this.blockProjectDelete() && doc.source !== 'mailing_list';
+  }
+
   private onDeleteClick(doc: MyDocumentItem): void {
-    if (!doc.manageableType) return;
+    if (!doc.manageableType || this.isDeleteBlocked(doc)) return;
 
     // A folder with documents in it is never deleted: say what to do instead. The BFF enforces this too.
     if (doc.isFolder && (doc.childCount ?? 0) > 0) {

@@ -261,6 +261,29 @@ Both writes behind **Edit formation details** use `blockDuringImpersonation` and
 
 The drawer says editing is not available and disables **Save** while `userService.impersonating()` is true, so neither write is sent.
 
+### Project writes (#7869)
+
+These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+
+- `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username` (adding, changing and removing a person, including the formation invite).
+- `PUT /api/projects/:uid/staff`.
+- `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
+- `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them).
+
+The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Committee and mailing-list documents are not project writes and are unchanged.
+
+### Every project and formation write
+
+| Writes                                                                        | Refused by |
+| ----------------------------------------------------------------------------- | ---------- |
+| Permissions, staff, documents, checklist items (above)                        | Route      |
+| Formation settings and formation record                                       | Route      |
+| `/api/project-applications`: create, revise, withdraw, accept, deny, delete   | Route      |
+| `/api/projects/:projectUid/newsletters` and `newsletter-publications` writes  | Route      |
+| `/api/projects/:projectUid/easycla`, every request other than `GET` or `HEAD` | Router     |
+
+Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
+
 ### Project Lens EasyCLA writes
 
 Every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla` is refused with **403 `IMPERSONATION_READ_ONLY`** before the project lookup, so write routes added to that router inherit the block (#6709).

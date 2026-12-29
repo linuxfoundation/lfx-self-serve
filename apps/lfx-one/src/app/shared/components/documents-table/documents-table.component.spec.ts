@@ -262,6 +262,27 @@ describe('DocumentsTableComponent row actions menu', () => {
     expect(deleted).toEqual([]);
   });
 
+  it('does not delete a project row while project delete is blocked (#7869)', async () => {
+    fixture.componentRef.setInput('blockProjectDelete', true);
+    await render(doc({ manageableType: 'link', url: 'https://example.com' }));
+
+    await clickDelete();
+
+    expect(confirmButton('accept')).toBeNull();
+    expect(deleted).toEqual([]);
+  });
+
+  it('still deletes a mailing list row, which is not a project write (#7869)', async () => {
+    fixture.componentRef.setInput('blockProjectDelete', true);
+    await render(doc({ source: 'mailing_list', manageableType: 'link', url: 'https://example.com' }));
+
+    await clickDelete();
+    confirmButton('accept')?.click();
+    fixture.detectChanges();
+
+    expect(deleted.map((row) => row.id)).toEqual(['doc-1']);
+  });
+
   it('refuses to delete a folder that still has documents and says what to do instead', async () => {
     await render(doc({ manageableType: 'folder', isFolder: true, childCount: 2, name: 'Archive' }));
 

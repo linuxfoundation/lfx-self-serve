@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { signal } from '@angular/core';
+import { UserService } from '@services/user.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PROJECT_PERMISSION_ROLE_COLOR, PROJECT_PERMISSION_ROLE_OPTIONS } from '@lfx-one/shared/constants';
 import { ProjectPermissionRole, ProjectPermissionUser } from '@lfx-one/shared/interfaces';
@@ -8,7 +11,8 @@ import { PermissionsService } from '@services/permissions.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserPermissionsTableComponent } from './user-permissions-table.component';
 
@@ -35,6 +39,7 @@ describe('UserPermissionsTableComponent role filter', () => {
         { provide: ConfirmationService, useValue: {} },
         { provide: MessageService, useValue: {} },
         { provide: DialogService, useValue: {} },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: ProjectContextService, useValue: { activeContext: () => null } },
       ],
     });
@@ -178,6 +183,7 @@ describe('UserPermissionsTableComponent pending invite', () => {
         { provide: PermissionsService, useValue: {} },
         ConfirmationService,
         MessageService,
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: DialogService, useValue: {} },
         { provide: ProjectContextService, useValue: { activeContext: () => null } },
       ],
@@ -200,5 +206,52 @@ describe('UserPermissionsTableComponent pending invite', () => {
 
     expect(element.querySelector('[data-testid="permissions-pending-invite-tag"]')).toBeNull();
     expect(element.textContent).toContain('manager');
+  });
+});
+
+describe('UserPermissionsTableComponent while viewing as someone else (#7869)', () => {
+  async function render(impersonating: boolean) {
+    const removeUserFromProject = vi.fn();
+    const confirm = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [UserPermissionsTableComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: PermissionsService, useValue: { removeUserFromProject } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContext: () => ({ uid: 'project-1' }) } },
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
+      ],
+    });
+    // The component injects the root ConfirmationService, shared with its <p-confirmDialog>.
+    TestBed.overrideProvider(ConfirmationService, { useValue: { confirm, requireConfirmation$: new Subject(), accept: new Subject() } });
+    const fixture = TestBed.createComponent(UserPermissionsTableComponent);
+    fixture.componentRef.setInput('users', [MANAGER]);
+    fixture.componentRef.setInput('canWrite', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const remove = fixture.componentInstance.userActionMenuItems.find((item) => item.label === 'Remove')!;
+    return { el: fixture.nativeElement as HTMLElement, component: fixture.componentInstance, remove, confirm };
+  }
+
+  it('says editing is unavailable, disables Remove and asks for nothing', async () => {
+    const { el, component, remove, confirm } = await render(true);
+
+    component['onRemoveUser'](MANAGER);
+
+    expect(el.querySelector('[data-testid="settings-permissions-impersonating"]')?.textContent).toContain(
+      'Editing is not available while viewing as someone else'
+    );
+    expect(remove.disabled).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('shows no note and keeps Remove enabled otherwise', async () => {
+    const { el, remove } = await render(false);
+
+    expect(el.querySelector('[data-testid="settings-permissions-impersonating"]')).toBeNull();
+    expect(remove.disabled).toBeFalsy();
   });
 });

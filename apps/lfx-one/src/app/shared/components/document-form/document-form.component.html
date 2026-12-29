@@ -2,6 +2,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <form [formGroup]="form" (ngSubmit)="onSubmit()" class="flex flex-col gap-4">
+  @if (blocked) {
+    <p class="text-sm text-gray-600" role="status" data-testid="document-form-impersonating">Editing is not available while viewing as someone else</p>
+  }
+
   @if (isFile()) {
     <!-- File picker -->
     <div>
@@ -177,6 +181,6 @@
       (onClick)="onCancel()"
       size="small"
       type="button"></lfx-button>
-    <lfx-button [label]="submitLabel()" [loading]="submitting()" [disabled]="submitting()" type="submit" size="small"></lfx-button>
+    <lfx-button [label]="submitLabel()" [loading]="submitting()" [disabled]="submitting() || blocked" type="submit" size="small"></lfx-button>
   </div>
 </form>

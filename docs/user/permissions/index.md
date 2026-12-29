@@ -4,7 +4,7 @@ description: See who has access to a project or foundation in LFX Self Serve, wh
 audience: [all]
 product_area: Permissions
 tags: [permissions, access, manage, view, meeting-coordinator, maintainer, contributor, roles]
-last_updated: 2026-12-09
+last_updated: 2026-12-29
 intercom_collection: Permissions
 ---
 
@@ -48,6 +48,8 @@ There is no request-access button in LFX Self Serve. To get access, or a differe
 ## Add, change, or remove a user (Manage only)
 
 These options appear only if you have **Manage** access.
+
+While you are viewing as someone else (impersonating), nothing here can be changed: a note says editing is not available, **Add User**, **Update User** and **Remove** are disabled.
 
 ### Add a user
 

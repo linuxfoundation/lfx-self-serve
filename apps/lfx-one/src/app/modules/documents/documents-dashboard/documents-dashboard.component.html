@@ -29,6 +29,12 @@
           </lfx-card-tabs-bar>
 
           <div class="px-5 pt-4 flex flex-col gap-3">
+            @if (canUpload() && impersonating()) {
+              <p class="text-sm text-gray-600" role="status" data-testid="documents-dashboard-impersonating">
+                Editing is not available while viewing as someone else
+              </p>
+            }
+
             <!-- Toolbar -->
             @if (canUpload()) {
               <div class="flex items-center justify-end gap-2" data-testid="documents-dashboard-toolbar">
@@ -100,6 +106,7 @@
               [loading]="loading()"
               [showFoundation]="false"
               [canManage]="canUpload()"
+              [blockProjectDelete]="impersonating()"
               (folderOpen)="onFolderOpen($event)"
               (documentDelete)="onDocumentDelete($event)"
               (documentRename)="onDocumentRename($event)"
