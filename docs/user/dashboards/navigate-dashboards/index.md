@@ -4,7 +4,7 @@ description: How to switch lenses and use the LFX Self Serve dashboard effective
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, lens, navigation, company, employer, home, project picker, favorites]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Dashboards
 ---
 
@@ -30,6 +30,8 @@ If the navigation shows **Some views couldn't load** at the bottom of its menu, 
 The **Me** lens, labelled **Home** in the lens switcher, is the default view at `/`. It shows your meetings, your pending actions, and either Foundation Health (board members and executive directors) or Recent Progress (contributors and maintainers). If you hold more than one kind of role, it lists your foundations and projects instead. See [What's on each dashboard](../dashboard-sections/#home-dashboard-me-lens).
 
 In the **Meetings** section, the card labelled **Next Meeting** shows the meeting that is about to start, in progress, or coming up first. In the Me lens these are your meetings. In a project or foundation lens, they are that project's or foundation's meetings. When there is more than one upcoming meeting, the card header shows buttons such as **‹ 1 of 3 ›**. Use them to step through up to five upcoming meetings in place, and back again. The label changes to **Upcoming Meeting** once you move past the first one. The buttons are dimmed at the first and last meeting, and pressing a dimmed button does nothing. Switching lens or project, selecting **Retry**, or leaving the page takes you back to the first meeting.
+
+In a project or foundation lens, the **Last Meeting** card also offers **Transcript** when the meeting has one you can open.
 
 If you manage groups, **My Pending Actions** also shows **Join request** rows across all the groups you can manage, with the applicant's email, optional name, and group. Select **View all** to review requests in the Pending Actions drawer. **Approve** asks you to confirm the applicant and group; **Reject** lets you add optional notes. A request disappears only after your decision is saved, and the drawer stays open while the list refreshes. After the final action is resolved, the drawer shows **All caught up!** and stays open until you close it. Users without managed groups or pending requests see no join-request rows.
 

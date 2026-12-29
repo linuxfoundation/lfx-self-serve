@@ -64,7 +64,7 @@
           @if (item.committee.project_name || item.committee.foundation_name) {
             <span class="text-xs text-gray-500">{{ item.committee.project_name || item.committee.foundation_name }}</span>
           }
-          <lfx-badge [value]="item.committee.my_role || 'Member'" [severity]="item.roleBadgeSeverity"></lfx-badge>
+          <lfx-badge [value]="item.roleLabel" [severity]="item.roleBadgeSeverity"></lfx-badge>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 text-xs">

@@ -284,6 +284,10 @@ The user form, permissions table, formation invite dialog, staff dialog, documen
 
 Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
 
+### Mailing list page (#7900)
+
+The routes for member writes (`POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`), document rename and delete (`PUT` and `DELETE .../artifacts/:artifactId`) and sync apply (`POST .../sync-apply` and `.../sync-apply/start`) use `blockDuringImpersonation`. While `userService.impersonating()` is true, the list's page says editing is not available and disables **Add**, edit, remove, delivery mode and role for subscribers, and **Rename** and **Delete** for documents. **Sync Now** still opens the preview, and its dialog disables **Apply Changes**. Editing the list itself (`PUT /api/mailing-lists/:id`, including the automatic sync toggle) is not guarded and stays enabled.
+
 ### Project Lens EasyCLA writes
 
 Every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla` is refused with **403 `IMPERSONATION_READ_ONLY`** before the project lookup, so write routes added to that router inherit the block (#6709).
@@ -359,6 +363,8 @@ No impersonation-specific environment variables are required. Both the token exc
 When the impersonation token expires, the auth middleware clears the session and falls through to the real user's token. The user is silently returned to their own identity. To re-impersonate, they must initiate a new session.
 
 ## Audit Trail
+
+A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path. The request logger's own `req.url`, on the same log line, still does.
 
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 

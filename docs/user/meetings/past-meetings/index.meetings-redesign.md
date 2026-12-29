@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -16,7 +16,7 @@ Once a meeting has run, it moves from the **Upcoming** tab to the **Past** tab. 
 2. Select the **Past** tab. It shows your meeting history, including meetings organized by other people.
 3. Select a meeting to open its details next to the list.
 
-Each row shows the meeting's attendance, such as "6 of 10 attended · 60%", an **Attended** tag if you were there, and **Recording** and **AI Summary** buttons when those exist. In the Me lens, the **Last meeting** card on the right shows your most recent past meeting the same way.
+Each row shows the meeting's attendance, such as "6 of 10 attended · 60%", an **Attended** tag if you were there, and **Recording**, **AI Summary**, and **Transcript** buttons when those exist and you can open them. In the Me lens, the **Last meeting** card on the right shows your most recent past meeting the same way.
 
 Organizers who open a past meeting's title in a new tab (Ctrl-click, or Cmd-click on a Mac) reach an older details page for the meeting, with the same attendance, recording, and summary.
 
@@ -71,7 +71,7 @@ Select **Recording** on the meeting's row, the **Last meeting** card, or in **Me
 
 ### Read the transcript
 
-Select **View Transcript** in the meeting's **Meeting Tools**. The **Transcript** window lists who said what, with timestamps.
+Select **Transcript** on the meeting's row or the **Last meeting** card, or **View Transcript** in its **Meeting Tools**. The **Transcript** window lists who said what, with timestamps.
 
 ### AI summary approval
 
@@ -95,6 +95,8 @@ Organizers can delete a past meeting's recording, transcript, or AI summary, for
 1. Find the **Recording**, **AI Summary**, or **View Transcript** button in the meeting's **Meeting Tools**. **Recording** and **AI Summary** also appear on the meeting's row and the **Last meeting** card.
 2. Select the **⋯** next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary window, or **Delete transcript** in the transcript window.
 3. Confirm in the window that opens.
+
+You can also delete a transcript from the **Transcript** button on the meeting's row or the **Last meeting** card: open it, then select **Delete transcript** in the window. Those two **Transcript** buttons then go away.
 
 Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays but is greyed out and crossed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for 30 days.
 

@@ -4,7 +4,7 @@ description: What the Overview and About tabs show on a group's page, including 
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, overview, about, charter, chairs, calendar]
-last_updated: 2026-10-30
+last_updated: 2026-12-30
 intercom_collection: Committees
 ---
 
@@ -26,7 +26,7 @@ When engagement metrics are turned on for your account and you have access to th
 
 ### Next Meeting and Past Meeting
 
-Two cards show the group's next upcoming meeting and its most recent one, each with **View All** to open the Meetings tab. Visitors see the cards only when the group's calendar is public, and without **View All**.
+Two cards show the group's next upcoming meeting and its most recent one, each with **View All** to open the Meetings tab. Visitors see the cards only when the group's calendar is public, and without **View All**. The past meeting's card also offers **Transcript** when it has one you can open.
 
 ### My Pending Actions
 

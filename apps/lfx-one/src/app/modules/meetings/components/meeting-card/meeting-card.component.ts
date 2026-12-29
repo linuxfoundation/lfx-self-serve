@@ -96,6 +96,7 @@ import {
   isSameOccurrenceId,
   retainConfirmedRsvp,
 } from '@lfx-one/shared/utils';
+import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { RecordingModalComponent } from '@components/recording-modal/recording-modal.component';
 import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
@@ -109,6 +110,7 @@ import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifac
 import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -191,6 +193,7 @@ export class MeetingCardComponent implements OnInit {
   private readonly userService = inject(UserService);
   private readonly composer = inject(MeetingComposerService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   private readonly destroyRef = inject(DestroyRef);
@@ -842,6 +845,19 @@ export class MeetingCardComponent implements OnInit {
     });
   }
 
+  public openTranscriptModal(): void {
+    if (!this.hasTranscript()) return;
+    this.dialogService.open(TranscriptModalComponent, {
+      header: 'Transcript',
+      width: '700px',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      // View only: deleting stays on the meeting's own pages.
+      data: { pastMeetingUid: this.pastMeetingResourceId(), meetingTitle: this.meetingTitle(), canDelete: false },
+    });
+  }
+
   public openRecordingModal(): void {
     if (!this.recordingShareUrl()) {
       return;
@@ -1443,7 +1459,12 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasTranscript(): Signal<boolean> {
-    return computed(() => getPastMeetingTranscriptUrl(this.transcript()) !== null);
+    return computed(() => {
+      const change = this.transcriptState.changeOf(this.pastMeetingResourceId());
+      // A change made this session outranks a fetched tombstone the index has not replaced yet.
+      if (change === 'deleted' || (change !== 'restored' && isPastMeetingArtifactDeleted(this.transcript()))) return false;
+      return getPastMeetingTranscriptUrl(this.transcript()) !== null;
+    });
   }
 
   private initSummaryContent(): Signal<string | null> {

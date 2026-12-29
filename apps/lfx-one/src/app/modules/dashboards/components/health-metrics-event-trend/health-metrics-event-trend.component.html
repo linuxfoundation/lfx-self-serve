@@ -190,8 +190,12 @@
             <div class="col-start-2 pt-[4px] text-center text-[11px] font-medium text-gray-500" aria-hidden="true">Days to event</div>
           </div>
 
-          <!-- The navigator: the whole 180 days on their own scale, with the visible span to drag or resize, also by arrow keys. -->
-          <div class="grid flex-none grid-cols-[44px_1fr] gap-x-[6px] max-[640px]:grid-cols-[0_1fr] max-[640px]:gap-x-0">
+          <!-- The navigator: the whole 180 days on their own scale, with the visible span to drag or resize, also by arrow keys.
+               A short window hides it in the dialog (see `navigatorClass`). -->
+          <div
+            class="grid flex-none grid-cols-[44px_1fr] gap-x-[6px] max-[640px]:grid-cols-[0_1fr] max-[640px]:gap-x-0"
+            [class]="navigatorClass()"
+            data-testid="overview-trend-navigator-row">
             <div class="col-start-2 flex min-w-0 flex-col gap-[4px]">
               <div
                 #navigator
