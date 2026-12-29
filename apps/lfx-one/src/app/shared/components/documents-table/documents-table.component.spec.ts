@@ -268,6 +268,10 @@ describe('DocumentsTableComponent row actions menu', () => {
 
     await clickDelete();
 
+    // Rendered and disabled: a menu with no Delete at all would pass the two checks below.
+    const deleteItem = Array.from(body().querySelectorAll('li[role="menuitem"]')).find((el) => el.textContent?.trim() === 'Delete');
+    expect(deleteItem).toBeTruthy();
+    expect(deleteItem?.getAttribute('aria-disabled')).toBe('true');
     expect(confirmButton('accept')).toBeNull();
     expect(deleted).toEqual([]);
   });
