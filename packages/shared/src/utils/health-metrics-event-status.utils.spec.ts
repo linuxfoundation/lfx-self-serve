@@ -139,7 +139,13 @@ describe('formatHealthMetricsEventMoney', () => {
     expect(formatHealthMetricsEventMoney(999995000)).toBe('$1B');
   });
 
+  it('rounds a shortened figure once, from the exact amount, never from whole dollars first', () => {
+    expect(formatHealthMetricsEventMoney(1249.6)).toBe('$1.2K');
+    expect(formatHealthMetricsEventMoney(1074999.6)).toBe('$1.07M');
+  });
+
   it('keeps the sign of a negative figure', () => {
     expect(formatHealthMetricsEventMoney(-59812)).toBe('-$59.8K');
+    expect(formatHealthMetricsEventMoney(-999.6)).toBe('-$1K');
   });
 });

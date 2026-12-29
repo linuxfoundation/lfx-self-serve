@@ -86,6 +86,11 @@ export function formatHealthMetricsEventGoalProgress(registrations: number | nul
 export function formatHealthMetricsEventMoney(value: number): string {
   if (!Number.isFinite(value)) return '$0';
 
-  const dollars = Math.round(Math.abs(value));
-  return dollars === 0 ? '$0' : formatCompact(dollars, value < 0 ? '-' : '', '$', 2);
+  // Only a figure shown in whole dollars is rounded to them; a shortened one rounds once, from the exact amount.
+  const abs = Math.abs(value);
+  const dollars = Math.round(abs);
+  if (dollars === 0) return '$0';
+
+  const sign = value < 0 ? '-' : '';
+  return dollars < 1_000 ? `${sign}$${dollars}` : formatCompact(Math.max(abs, 1_000), sign, '$', 2);
 }
