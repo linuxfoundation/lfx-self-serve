@@ -1632,6 +1632,19 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrationRevenueUsd: 1074000 }, curve, inPerson).kpis[2].value).toBe('$1.07M');
   });
 
+  it('reads "—" for the registrations and change of an event with no registration data, never 0 or a fall', () => {
+    const figures = (registrations: number | null) =>
+      buildHealthMetricsOverviewPastTrendView({ ...row, registrations }, curve, inPerson).kpis.map((kpi) => [kpi.label, kpi.value, kpi.aside, kpi.tone]);
+
+    expect(figures(0).slice(0, 2)).toEqual([
+      ['Registrations', '—', null, null],
+      ['vs 2025', '—', null, null],
+    ]);
+    expect(figures(null).slice(0, 2)).toEqual(figures(0).slice(0, 2));
+    // The edition before's count is still a fact, so a phone keeps it under Registrations.
+    expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrations: 0 }, curve, inPerson).kpis[0].phoneSub).toBe('2025: 430');
+  });
+
   it('carries the edition before under Registrations on a phone, where the change is hidden', () => {
     const phone = (curveIn: typeof curve, rowIn = row) =>
       buildHealthMetricsOverviewPastTrendView(rowIn, curveIn, inPerson).kpis.map((kpi) => [kpi.key, kpi.phoneSub, kpi.phoneHidden]);
