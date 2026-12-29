@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { afterNextRender, computed, effect, inject, Injectable, Signal, signal } from '@angular/core';
 import { MKTG_OS_EMBED_NAV_STORAGE_PREFIX } from '@lfx-one/shared/constants';
 import type { MktgOsEmbedNavNode } from '@lfx-one/shared/interfaces';
 import { parseMktgOsEmbedNav } from '@lfx-one/shared/utils';
@@ -29,8 +29,9 @@ import { UserService } from './user.service';
 export class MktgOsEmbedNavService {
   private readonly userService = inject(UserService);
 
-  /** Instance and project (`navKey`) to navigation. Filled from storage after the first render, then kept by `report`. */
+  /** Instance and project (`navKey`) to navigation. Filled from storage after hydration and whenever the signed-in person changes. */
   private readonly navByProject = signal<Record<string, MktgOsEmbedNavNode[]>>({});
+  private readonly hydrated = signal(false);
   private readonly storageKey: Signal<string | null> = computed(() => {
     const username = this.userService.viewerUsername();
     return username ? `${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}${username}` : null;
@@ -39,7 +40,17 @@ export class MktgOsEmbedNavService {
   public constructor() {
     // After the first render, never during it: the server has no storage, so reading it while the
     // sidebar hydrates would draw a section the server-rendered page does not have.
-    afterNextRender(() => this.navByProject.set(this.readStored()));
+    afterNextRender(() => this.hydrated.set(true));
+
+    // Re-read storage once hydrated and whenever the signed-in identity arrives or changes, so a
+    // late-arriving username loads its remembered nav and a user switch drops the previous user's.
+    effect(() => {
+      if (!this.hydrated()) {
+        return;
+      }
+
+      this.navByProject.set(this.readStored(this.storageKey()));
+    });
   }
 
   /** The navigation an instance last reported for a project; empty when it has never reported for it here. */
@@ -64,8 +75,7 @@ export class MktgOsEmbedNavService {
     }
   }
 
-  private readStored(): Record<string, MktgOsEmbedNavNode[]> {
-    const key = this.storageKey();
+  private readStored(key: string | null): Record<string, MktgOsEmbedNavNode[]> {
     if (!key) {
       return {};
     }

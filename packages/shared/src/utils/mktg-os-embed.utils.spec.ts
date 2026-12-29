@@ -149,6 +149,16 @@ describe('parseMktgOsEmbedNav', () => {
     expect(home).toEqual({ kind: 'page', label: 'Home', path: '/' });
   });
 
+  it('drops navigation links whose path carries a query string or fragment', () => {
+    expect(
+      parseMktgOsEmbedNav([
+        { kind: 'page', label: 'Plain', path: '/files' },
+        { kind: 'page', label: 'Query', path: '/files?tab=all' },
+        { kind: 'page', label: 'Hash', path: '/files#top' },
+      ])
+    ).toEqual([{ kind: 'page', label: 'Plain', path: '/files' }]);
+  });
+
   it('reads anything that is not a list as no navigation', () => {
     expect(parseMktgOsEmbedNav({ kind: 'page' })).toEqual([]);
     expect(parseMktgOsEmbedNav(undefined)).toEqual([]);
@@ -490,6 +500,7 @@ describe('refusal screens', () => {
 
     it.each([
       ['impersonating, whatever /access says', { status: 403, code: 'MKTG_OS_EMBED_IMPERSONATION_BLOCKED' }, answer({ member: true }), 'impersonating'],
+      ['missing LFID identity', { status: 403, code: 'MKTG_OS_EMBED_IDENTITY_REQUIRED' }, answer({ member: false }), 'sign-in-failed'],
       ['rate limited', { status: 429, code: 'RATE_LIMITED' }, answer({ member: true }), 'unavailable'],
       ['no /access answer', DENIED, null, 'unavailable'],
       ['the instance unreachable', DENIED, answer({ reachable: false }), 'unavailable'],

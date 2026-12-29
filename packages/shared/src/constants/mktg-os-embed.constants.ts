@@ -270,6 +270,8 @@ export const MKTG_OS_EMBED_DENIAL_SCREENS = {
 export const MKTG_OS_EMBED_ERROR_CODES = {
   /** 403 from `/ticket`: the person is impersonating somebody, and the embedded app would hold a real session for them. */
   IMPERSONATION_BLOCKED: 'MKTG_OS_EMBED_IMPERSONATION_BLOCKED',
+  /** 403 from `/ticket`: the session carries no accepted LFID identity, so LFX One cannot sign a ticket for it. */
+  IDENTITY_REQUIRED: 'MKTG_OS_EMBED_IDENTITY_REQUIRED',
   /** 403 from `/ticket`: the instance did not say `active`, or no ticket could be signed. The browser never learns which. */
   ACCESS_REQUIRED: 'MKTG_OS_EMBED_ACCESS_REQUIRED',
   /**

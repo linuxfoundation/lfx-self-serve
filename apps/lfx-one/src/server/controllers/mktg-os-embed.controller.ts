@@ -60,9 +60,18 @@ export class MktgOsEmbedController {
 
       const org = this.served(await this.service.resolveOrg(req, projectSlug), req, operation);
       const person = this.service.person(req);
-      const answer = person ? await this.service.membership(req, org, person, projectSlug) : 'none';
-      // The audience is the foundation's instance; `project` stays the project the person selected.
-      const ticket = person && answer === 'active' ? await this.service.mintTicket(req, person, org, projectSlug) : null;
+      if (!person) {
+        throw new AuthorizationError('A verified LFID username is required to open Marketing OS', {
+          operation,
+          service: 'mktg_os_embed',
+          path: req.path,
+          code: MKTG_OS_EMBED_ERROR_CODES.IDENTITY_REQUIRED,
+        });
+      }
+
+      const answer = await this.service.membership(req, org, person, projectSlug);
+      // The audience is the instance configured for this project; `project` stays the project the person selected.
+      const ticket = answer === 'active' ? await this.service.mintTicket(req, person, org, projectSlug) : null;
       if (!ticket) {
         throw new AuthorizationError('Marketing OS access is required for this project', {
           operation,

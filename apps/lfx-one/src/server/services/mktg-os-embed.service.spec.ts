@@ -10,10 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MktgOsEmbedService } from './mktg-os-embed.service';
 
 const flag = vi.hoisted(() => vi.fn());
+const getProjectBySlug = vi.hoisted(() => vi.fn());
 vi.mock('./launchdarkly-server.service', () => ({
   LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: flag }) },
 }));
-vi.mock('./project.service', () => ({ ProjectService: class {} }));
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getProjectBySlug = getProjectBySlug;
+  },
+}));
 vi.mock('./logger.service', () => ({ logger: { warning: vi.fn(), debug: vi.fn() } }));
 
 const origins = { tlf: 'https://tlf.example.org', pytorch: 'https://pytorch.example.org', 'agentic-ai-foundation': 'https://aaif.example.org' };
@@ -26,6 +31,7 @@ describe('MktgOsEmbedService', () => {
   beforeEach(() => {
     vi.stubEnv('MKTG_OS_EMBED_INSTANCES', JSON.stringify(origins));
     flag.mockResolvedValue(true);
+    getProjectBySlug.mockImplementation(async (_req: Request, slug: string) => ({ slug }));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -40,10 +46,14 @@ describe('MktgOsEmbedService', () => {
     expect(service.person(request())).toMatchObject({ legacySub: 'auth0|example' });
   });
 
-  it('requires both an exact foundation mapping and an enabled flag', async () => {
+  it('requires an exact mapping, an enabled flag, and LFX project access', async () => {
     await expect(service.resolveOrg(request(), 'tlf-child')).resolves.toBeNull();
     expect(flag).not.toHaveBeenCalled();
+    expect(getProjectBySlug).not.toHaveBeenCalled();
     flag.mockResolvedValueOnce(false);
+    await expect(service.resolveOrg(request(), 'tlf')).resolves.toBeNull();
+    expect(getProjectBySlug).not.toHaveBeenCalled();
+    getProjectBySlug.mockResolvedValueOnce(null);
     await expect(service.resolveOrg(request(), 'tlf')).resolves.toBeNull();
     await expect(service.resolveOrg(request(), 'TLF')).resolves.toEqual({ slug: 'tlf', origin: origins.tlf });
   });

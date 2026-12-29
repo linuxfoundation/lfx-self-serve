@@ -11,8 +11,9 @@ import { map } from 'rxjs';
 /**
  * CanMatch guard for the embedded Marketing OS route.
  *
- * Matches only when LFX One's server says an embedded instance serves the project being opened:
- * the project's own, or its foundation's (`MktgOsEmbedAccessService.access`). Without one, or when
+ * Matches only when LFX One's server says an embedded instance serves the project being opened —
+ * explicitly listed in `MKTG_OS_EMBED_INSTANCES` with no parent or foundation lookup
+ * (`MktgOsEmbedAccessService.access`). Without one, or when
  * the server could not say (a failed or timed-out request), the route does not match and the router
  * falls through to the built-in Marketing kit; the sidebar shows that kit's link for the same
  * project, and the next navigation asks again. The project is read from the address being opened,

@@ -3,7 +3,21 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, ElementRef, inject, linkedSignal, PLATFORM_ID, Signal, signal, untracked, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  linkedSignal,
+  PLATFORM_ID,
+  Signal,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NavigationEnd, NavigationSkipped, Router } from '@angular/router';
@@ -40,7 +54,9 @@ import {
 import { AppService } from '@services/app.service';
 import { MktgOsEmbedAccessService } from '@services/mktg-os-embed-access.service';
 import { MktgOsEmbedNavService } from '@services/mktg-os-embed-nav.service';
+import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { UserService } from '@services/user.service';
 import { filter, finalize, fromEvent, Subscription, take } from 'rxjs';
 
 /**
@@ -88,7 +104,9 @@ export class MktgOsEmbedComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly embedNav = inject(MktgOsEmbedNavService);
   private readonly embedAccess = inject(MktgOsEmbedAccessService);
-  /** The instance that serves the selected project, as LFX One's server answered: its own, or its foundation's. `''` until it has. */
+  private readonly navbarCollapse = inject(NavbarCollapseService, { optional: true });
+  private readonly userService = inject(UserService, { optional: true });
+  /** The instance that serves the selected project, as LFX One's server answered. `''` until it has. */
   private readonly embedOrigin: Signal<string> = computed(() => this.embedAccess.originFor(this.context.activeContext()?.slug));
   private readonly frame = viewChild<ElementRef<HTMLIFrameElement>>('frame');
 
@@ -113,8 +131,30 @@ export class MktgOsEmbedComponent {
   /** The project and instance the current ticket-request throttle state belongs to. */
   private ticketThrottleContext: { slug: string | undefined; origin: string } | null = null;
 
-  /** The frame is a browser-only surface; the server render leaves its place empty. */
+  /** The frame is a browser-only surface; flips after hydration so SSR and initial browser render match. */
   protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  protected readonly rendered = signal(false);
+  /** True while a project is selected and `/access` has not answered for it yet. */
+  protected readonly accessPending: Signal<boolean> = computed(() => {
+    const slug = this.context.activeContext()?.slug;
+    if (!slug) {
+      return false;
+    }
+
+    const decisionFor = (this.embedAccess as { decisionFor?: (projectSlug: string | undefined) => unknown }).decisionFor;
+    const answer = typeof decisionFor === 'function' ? decisionFor.call(this.embedAccess, slug) : this.embedAccess.answerFor(slug);
+    return answer === null;
+  });
+  /** Matches the exact remaining viewport height below the mobile header and impersonation banner. */
+  protected readonly shellHeightClass: Signal<string> = computed(() => {
+    const impersonating = this.userService?.impersonating?.() ?? false;
+    const railAtAnyWidth = this.navbarCollapse?.railAtAnyWidth?.() ?? false;
+    if (impersonating) {
+      return railAtAnyWidth ? 'h-[calc(100dvh-36px)]' : 'h-[calc(100dvh-101px)] lg:h-[calc(100dvh-36px)]';
+    }
+
+    return railAtAnyWidth ? 'h-dvh' : 'h-[calc(100dvh-65px)] lg:h-dvh';
+  });
   /** The project and instance for which this frame has been posted a ticket, awaiting proof of sign-in. */
   private ticketPosted: { slug: string; origin: string } | null = null;
   /** The project and instance for which this frame has proven a session (first `nav` after a posted ticket). */
@@ -145,6 +185,9 @@ export class MktgOsEmbedComponent {
     if (!this.isBrowser) {
       return;
     }
+
+    // Flip after the first browser render so SSR's empty shell hydrates without a markup mismatch.
+    afterNextRender(() => this.rendered.set(true));
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
@@ -221,9 +264,12 @@ export class MktgOsEmbedComponent {
         finalize(() => this.retrying.set(false))
       )
       .subscribe(() => {
+        this.framePath = null;
+        this.framePathOrigin = '';
         this.resetTicketThrottle();
         this.ticketPosted = null;
         this.signedIn.set(null);
+        this.frameAttempt.update((attempt) => attempt + 1);
         this.denial.set(null);
       });
   }

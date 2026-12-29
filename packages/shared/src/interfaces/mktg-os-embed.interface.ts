@@ -138,16 +138,17 @@ export type MktgOsEmbedHostMessage = MktgOsEmbedNavigateMessage | MktgOsEmbedTic
  * `MKTG_OS_EMBED_INSTANCES` lists it, otherwise its nearest listed ancestor.
  */
 export interface MktgOsEmbedOrg {
-  /** The listed slug, lower-cased as `MKTG_OS_EMBED_INSTANCES` keys are. */
+  /** The listed project slug, lower-cased as `MKTG_OS_EMBED_INSTANCES` keys are. */
   slug: string;
-  /** The origin of that foundation's instance. */
+  /** The origin of the instance configured for that project slug. */
   origin: string;
 }
 
 /**
  * `GET /api/mktg-os-embed/access`: which instance serves a project, and whether the caller is one of
- * its members. `org` and `origin` are `null` when no instance serves the project (nothing listed on
- * its way up, or the way up could not be read).
+ * its members. `org` and `origin` are `null` when no instance is explicitly listed for the project
+ * in `MKTG_OS_EMBED_INSTANCES`, or when the caller cannot access the LFX project (no parent or
+ * foundation lookup is performed).
  *
  * `member` is `true` only when the instance itself says the caller is an active member. Every other
  * case is `false`: not a member there, removed, the instance down or slow, impersonating, no LFID
@@ -162,7 +163,7 @@ export interface MktgOsEmbedAccessResponse {
    * that the person has no access. `true` otherwise, including when no instance serves the project.
    */
   reachable: boolean;
-  /** The slug of the foundation whose instance serves the project. */
+  /** The listed project slug whose instance serves the project. */
   org: string | null;
   /** That instance's origin. */
   origin: string | null;
