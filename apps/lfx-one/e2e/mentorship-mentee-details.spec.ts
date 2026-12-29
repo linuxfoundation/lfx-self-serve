@@ -107,6 +107,22 @@ test.describe('Mentee details — admin', () => {
     await expect(page.getByTestId('mentorship-past-mentees-tab')).toBeVisible();
   });
 
+  test('keeps the page where it is scrolled when another tab is picked', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await openMentorPage(page, ADMIN_PROGRAM_URL);
+    await expect(page.getByTestId(`mentorship-current-mentee-link-${DETAILS_APPLICATION_ID}`)).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await page.evaluate(() => window.scrollTo(0, 100));
+
+    // A DOM click: Playwright's own would scroll the tab into view first.
+    await page.getByTestId('mentorship-program-detail-tab-past-mentees').evaluate((tab: HTMLElement) => tab.click());
+
+    await expect(page).toHaveURL(/tab=past-mentees/);
+    await expect(page.getByTestId('mentorship-past-mentees-tab')).toBeVisible();
+    // The router's scroll to the top comes a frame after the URL.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBe(100);
+  });
+
   test('shows a note saved here on the row, without a reload', async ({ page }) => {
     await stubMenteeDetails(page);
     await openMentorPage(page, ADMIN_PROGRAM_URL);

@@ -30,7 +30,7 @@ To clear a note, empty it and save.
 
 ## After completing
 
-You see **Note saved** (or **Note cleared**), and the note shows both on the row and on Mentee details. The note is available to the program's other reviewers straight away.
+You see **Note saved** (or **Note cleared**), and the note shows on Mentee details and on the applicant's row. Rows on **Past Mentees** do not show notes. The note is available to the program's other reviewers straight away.
 
 ## Troubleshooting
 

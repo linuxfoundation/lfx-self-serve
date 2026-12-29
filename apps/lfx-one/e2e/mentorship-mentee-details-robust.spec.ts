@@ -17,7 +17,7 @@ import { expect, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profile.helper';
-import { ADMIN_PROGRAM_PAGE, ADMIN_PROGRAM_URL, stubAdminMentees, stubAdminProgramPage } from './helpers/mentorship-admin-program.helper';
+import { ADMIN_PROGRAM_PAGE, ADMIN_PROGRAM_URL, fulfillAdminJson, stubAdminMentees, stubAdminProgramPage } from './helpers/mentorship-admin-program.helper';
 import { DETAILS_APPLICATION_ID, menteeDetails, stubMenteeDetails } from './helpers/mentorship-mentee-details.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
@@ -63,6 +63,15 @@ test.describe('Mentee details — structure', () => {
     for (const section of ['introduction', 'skills', 'improvement', 'additional-notes', 'links', 'note', 'other']) {
       await expect(page.getByTestId(`mentorship-mentee-details-${section}-empty`)).toBeVisible();
     }
+  });
+
+  test('renders an empty state on View Tasks when the application has none', async ({ page }) => {
+    await stubMenteeDetails(page);
+    await page.route('**/api/mentorship/admin/applications/*/tasks', (route) => fulfillAdminJson(route, []));
+    await openMentorPage(page, DETAILS_URL);
+
+    await page.getByTestId('mentorship-mentee-details-view-tasks').getByRole('button').click({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(page.getByTestId('mentorship-mentee-details-tasks-empty')).toBeVisible();
   });
 
   for (const [status, state] of [
