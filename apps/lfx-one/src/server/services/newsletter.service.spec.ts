@@ -432,3 +432,37 @@ describe('NewsletterService.assertLiveSendAllowed', () => {
     await expect(new NewsletterService().assertLiveSendAllowed(lockReq, 'p1', 'n1', 3, 'newsletter_send')).rejects.toBe(err);
   });
 });
+
+describe('NewsletterService.findCommitteeNewsletter', () => {
+  const req = {} as Request;
+  const since = '2026-12-20T00:00:00Z';
+  const row = (subject: string, sentAt: string) => ({ id: subject, subject, sent_at: sentAt });
+  const find = () => new NewsletterService().findCommitteeNewsletter(req, 'committee-a', 'share', since);
+
+  beforeEach(() => {
+    listCommitteeNewsletters.mockReset();
+  });
+
+  it('follows pages until the subject is found', async () => {
+    listCommitteeNewsletters
+      .mockResolvedValueOnce({ newsletters: [row('other', '2026-12-28T00:00:00Z')], next_page_token: 'next' })
+      .mockResolvedValueOnce({ newsletters: [row('share', '2026-12-27T00:00:00Z')] });
+
+    await expect(find()).resolves.toMatchObject({ subject: 'share' });
+    expect(listCommitteeNewsletters).toHaveBeenNthCalledWith(2, req, 'committee-a', 'next');
+  });
+
+  it('stops at the first page older than the week', async () => {
+    listCommitteeNewsletters.mockResolvedValue({ newsletters: [row('other', '2026-12-01T00:00:00Z')], next_page_token: 'next' });
+
+    await expect(find()).resolves.toBeNull();
+    expect(listCommitteeNewsletters).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws at the page cap instead of answering "not sent"', async () => {
+    listCommitteeNewsletters.mockResolvedValue({ newsletters: [], next_page_token: 'more' });
+
+    await expect(find()).rejects.toThrow('page cap');
+    expect(listCommitteeNewsletters).toHaveBeenCalledTimes(20);
+  });
+});

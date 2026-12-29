@@ -16,7 +16,7 @@ const generateBrief = vi.fn();
 const saveBrief = vi.fn();
 const shareBrief = vi.fn();
 const shareToSlack = vi.fn();
-const listCommitteeNewsletters = vi.fn();
+const findCommitteeNewsletter = vi.fn();
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -46,7 +46,7 @@ vi.mock('./weekly-brief.service', () => ({
 }));
 vi.mock('./newsletter.service', () => ({
   NewsletterService: class {
-    public listCommitteeNewsletters = (...args: unknown[]) => listCommitteeNewsletters(...args);
+    public findCommitteeNewsletter = (...args: unknown[]) => findCommitteeNewsletter(...args);
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -85,7 +85,7 @@ describe('FormationStatusBriefService (#7896)', () => {
     getCommittees.mockResolvedValue([committee('c1', 'Formation')]);
     proxyRequest.mockImplementation(() => Promise.resolve({ formation_committee_uid: markedUid }));
     getBriefOnly.mockResolvedValue(brief);
-    listCommitteeNewsletters.mockResolvedValue([]);
+    findCommitteeNewsletter.mockResolvedValue(null);
     service = new FormationStatusBriefService();
   });
 
@@ -117,6 +117,15 @@ describe('FormationStatusBriefService (#7896)', () => {
       expect(result.committee_state).toBe('only');
       expect(result.committee?.uid).toBe('c1');
     }
+  });
+
+  it('needs the settings only when there are several committees to choose from', async () => {
+    proxyRequest.mockRejectedValue(Object.assign(new Error('denied'), { statusCode: 403 }));
+
+    await expect(service.getStatusBrief(req, 'p1')).resolves.toMatchObject({ committee_state: 'only' });
+
+    getCommittees.mockResolvedValue([committee('c1'), committee('c2')]);
+    await expect(service.getStatusBrief(req, 'p1')).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it('asks the team to choose between several unmarked committees, and reads no brief', async () => {
@@ -176,22 +185,20 @@ describe('FormationStatusBriefService (#7896)', () => {
     const result = await service.getStatusBrief(req, 'p1');
 
     expect(result.brief).toBeNull();
-    expect(listCommitteeNewsletters).not.toHaveBeenCalled();
+    expect(findCommitteeNewsletter).not.toHaveBeenCalled();
   });
 
   it("dates the email from the newsletter carrying this week's share subject", async () => {
-    listCommitteeNewsletters.mockResolvedValue([
-      { id: 'n2', subject: 'Something else', sent_at: '2026-12-28T00:00:00Z' },
-      { id: 'n1', subject: '[Weekly Brief] Formation — this week', sent_at: '2026-12-27T12:00:00Z' },
-    ]);
+    findCommitteeNewsletter.mockResolvedValue({ id: 'n1', subject: 'x', sent_at: '2026-12-27T12:00:00Z' });
 
     const result = await service.getStatusBrief(req, 'p1');
 
+    expect(findCommitteeNewsletter).toHaveBeenCalledWith(req, 'c1', '[Weekly Brief] Formation — this week', brief.window_start);
     expect(result.emailed_at).toBe('2026-12-27T12:00:00Z');
   });
 
   it('leaves the email state out when the newsletter lookup fails', async () => {
-    listCommitteeNewsletters.mockRejectedValue(new Error('down'));
+    findCommitteeNewsletter.mockRejectedValue(new Error('down'));
 
     const result = await service.getStatusBrief(req, 'p1');
 

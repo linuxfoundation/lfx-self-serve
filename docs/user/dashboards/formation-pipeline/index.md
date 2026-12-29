@@ -80,7 +80,7 @@ Which group the card reads:
 - With several groups and none picked, the card asks you to pick one in **Edit formation details**.
 - With no group yet, it says so, with a **Create group** link if you can edit the project.
 
-The card shows the brief's text, the week it covers, whether it has been edited or approved, and when it was last updated. The brief is written by AI, so check it before passing it on. It also says when the brief was emailed to the group, and whether it has changed since. A share to Slack is not recorded, so **No email share on record** does not rule one out. Action items show a suggested owner role where the brief gives one; they have no due dates.
+The card shows the brief's text, the week it covers, whether it has been edited or approved, and when it was last updated. The brief is written by AI, so check it before passing it on. It also says when the brief was emailed to the group, and whether it has changed since. A share to Slack is not recorded, so **No email share on record** does not rule one out. While a brief is being generated, select **Refresh** to read it again. Action items show a suggested owner role where the brief gives one; they have no due dates.
 
 **Open in group** takes you to the group's page. If you can edit the group, the link reads **Generate, edit or share in group**. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
 

@@ -2,7 +2,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (!hidden()) {
-  <section class="flex flex-col gap-3" aria-labelledby="formation-brief-heading" data-testid="formation-brief-card">
+  <!-- The brief can hold private source data: keep its text out of Session Replay and click names. -->
+  <section
+    class="flex flex-col gap-3"
+    aria-labelledby="formation-brief-heading"
+    data-dd-privacy="mask"
+    data-dd-action-name="Formation status card"
+    data-testid="formation-brief-card">
     <div class="flex flex-wrap items-center gap-3">
       <h2 id="formation-brief-heading" class="font-display font-light text-xl m-0">Formation status</h2>
       <lfx-tag value="Formation team only" severity="secondary" [rounded]="true" data-testid="formation-brief-team-only-tag" />
@@ -87,6 +93,15 @@
                   }
                 } @else {
                   <p class="m-0 text-gray-500" data-testid="formation-brief-empty">{{ v.emptyMessage }}</p>
+                  @if (v.data.brief?.state === 'generating') {
+                    <button
+                      type="button"
+                      class="self-start font-medium text-blue-600 hover:underline rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      (click)="refresh()"
+                      data-testid="formation-brief-refresh">
+                      Refresh
+                    </button>
+                  }
                 }
 
                 <a

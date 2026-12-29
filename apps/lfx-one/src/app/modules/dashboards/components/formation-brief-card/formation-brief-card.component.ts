@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, Signal } from '@angular/core';
+import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CardComponent } from '@components/card/card.component';
@@ -39,6 +39,7 @@ export class FormationBriefCardComponent {
   public readonly reloadKey = input<number>(0);
   public readonly editDetailsRequested = output<void>();
 
+  private readonly refreshCount = signal(0);
   private readonly state: Signal<FormationStatusCardState> = this.initState();
   protected readonly hidden = computed(() => !this.enabled() || this.state().status === 'hidden');
   protected readonly loading = computed(() => this.state().status === 'loading');
@@ -50,10 +51,14 @@ export class FormationBriefCardComponent {
   protected readonly projectParams = computed(() => ({ project: this.projectSlug() }));
   protected readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
 
+  protected refresh(): void {
+    this.refreshCount.update((count) => count + 1);
+  }
+
   private initState(): Signal<FormationStatusCardState> {
     const uid$ = toObservable(computed(() => (this.enabled() ? this.projectUid() : null))).pipe(distinctUntilChanged());
     return toSignal(
-      combineLatest([uid$, toObservable(this.reloadKey)]).pipe(
+      combineLatest([uid$, toObservable(this.reloadKey), toObservable(this.refreshCount)]).pipe(
         switchMap(([uid]) => {
           if (!uid) return of<FormationStatusCardState>({ status: 'loading' });
           return this.formationService.getFormationStatusBrief(uid).pipe(

@@ -156,6 +156,28 @@ describe('FormationBriefCardComponent (#7896)', () => {
     }
   });
 
+  it('reads again from Refresh while the brief is generating', async () => {
+    const base = response().brief!;
+    read.mockReturnValue(of(response({ brief: { ...base, state: 'generating', brief_text: '' } })));
+    await render();
+    read.mockReturnValue(of(response()));
+    q('formation-brief-refresh')!.click();
+    await settle();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(q('formation-brief-text')).not.toBeNull();
+    expect(q('formation-brief-refresh')).toBeNull();
+  });
+
+  it('keeps the brief out of Session Replay and click names', async () => {
+    read.mockReturnValue(of(response()));
+    await render();
+
+    const section = q(card)!;
+    expect(section.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(section.getAttribute('data-dd-action-name')).toBe('Formation status card');
+  });
+
   it('lists action items with the suggested owner role', async () => {
     const item = { source_brief_uid: 'b1', committee_uid: 'c1' };
     readItems.mockReturnValue(

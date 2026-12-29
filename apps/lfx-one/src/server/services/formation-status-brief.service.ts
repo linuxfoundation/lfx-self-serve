@@ -75,10 +75,25 @@ export class FormationStatusBriefService {
   /** The marked formation committee, else the only one. A marker that names no committee of this project counts as unmarked. */
   private async pickCommittee(req: Request, projectUid: string): Promise<{ state: FormationStatusCommitteeState; committee: Committee | null }> {
     // The settings read is direct, not the search index, so a committee picked a moment ago is used at once.
+    let settingsError: unknown;
     const [settings, committees] = await Promise.all([
-      this.microserviceProxy.proxyRequest<Partial<ProjectSettings>>(req, 'LFX_V2_SERVICE', `/projects/${projectUid}/settings`, 'GET'),
+      this.microserviceProxy
+        .proxyRequest<Partial<ProjectSettings>>(req, 'LFX_V2_SERVICE', `/projects/${projectUid}/settings`, 'GET')
+        .catch((error: unknown) => {
+          settingsError = error;
+          return null;
+        }),
       this.committeeService.getCommittees(req, { tags: `project_uid:${projectUid}` }, { skipMailingListEnrichment: true, requireComplete: true }),
     ]);
+
+    // With one committee or none the marker cannot change the answer, so an unreadable settings document only matters with several.
+    if (settingsError) {
+      if (committees.length > 1) throw settingsError;
+      logger.warning(req, 'get_formation_status_brief', 'Could not read the project settings; no committee choice depends on them', {
+        project_uid: projectUid,
+        err: settingsError,
+      });
+    }
 
     const markedUid = settings?.formation_committee_uid?.trim();
     const marked = committees.find((committee) => committee.uid === markedUid);
@@ -94,8 +109,9 @@ export class FormationStatusBriefService {
   private async findEmailedAt(req: Request, committee: Committee, brief: WeeklyBrief): Promise<string | null | undefined> {
     try {
       const subject = buildWeeklyBriefShareSubject(committee.name, brief);
-      const newsletters = await this.newsletterService.listCommitteeNewsletters(req, committee.uid);
-      return newsletters.find((newsletter) => newsletter.subject === subject)?.sent_at ?? null;
+      // A share carries its week in the subject, so none can be older than the week's start.
+      const share = await this.newsletterService.findCommitteeNewsletter(req, committee.uid, subject, brief.window_start);
+      return share?.sent_at ?? null;
     } catch (error) {
       logger.warning(req, 'get_formation_status_brief', 'Could not check whether the brief was emailed', { committee_id: committee.uid, err: error });
       return undefined;
