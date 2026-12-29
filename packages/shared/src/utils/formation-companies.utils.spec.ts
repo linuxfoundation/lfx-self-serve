@@ -85,7 +85,11 @@ describe('countFormationCompanies', () => {
   it('hides a count whose read did not finish', () => {
     const rows = [row({ enrollment: { status: 'signed', date: null }, lf_membership: { status: 'not_member', level: null } })];
     expect(countFormationCompanies(rows, { membershipsComplete: false, orgsComplete: true })).toMatchObject({ fully_signed: null, not_member: 1 });
-    expect(countFormationCompanies(rows, { membershipsComplete: true, orgsComplete: false })).toMatchObject({ fully_signed: 1, not_member: null });
+    expect(countFormationCompanies(rows, { membershipsComplete: true, orgsComplete: false })).toMatchObject({
+      fully_signed: 1,
+      not_member: null,
+      lf_members: null,
+    });
   });
 });
 

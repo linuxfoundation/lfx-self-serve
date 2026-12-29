@@ -123,7 +123,7 @@ export function countFormationCompanies(
     companies: rows.length,
     on_mailing_list: rows.filter((row) => row.mailing_list_subscribers > 0).length,
     attending_meetings: rows.filter((row) => row.meetings_attended > 0).length,
-    lf_members: rows.filter((row) => row.lf_membership.status === 'member').length,
+    lf_members: orgsComplete ? rows.filter((row) => row.lf_membership.status === 'member').length : null,
     fully_signed: membershipsComplete ? rows.filter((row) => row.enrollment.status === 'signed').length : null,
     not_member: orgsComplete ? rows.filter((row) => row.lf_membership.status === 'not_member').length : null,
   };

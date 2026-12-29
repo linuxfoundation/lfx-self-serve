@@ -254,11 +254,12 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
 
     it('hides a count the server could not complete', async () => {
       const response = respond(rows);
-      await render(of({ ...response, counts: { ...response.counts, fully_signed: null, not_member: null } }));
+      await render(of({ ...response, counts: { ...response.counts, fully_signed: null, not_member: null, lf_members: null } }));
 
       expect(q('formation-companies-count-signed')).toBeNull();
       expect(q('formation-companies-count-not-members')).toBeNull();
-      expect(q('formation-companies-count-members')).not.toBeNull();
+      expect(q('formation-companies-count-members')).toBeNull();
+      expect(q('formation-companies-count-mailing-list')).not.toBeNull();
     });
 
     it('offers Retry and marks the CSV partial when a read was cut with no unmatched member', async () => {

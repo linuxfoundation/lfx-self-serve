@@ -224,6 +224,8 @@ export class FormationCompaniesService {
     // A name-only mention of LF has no account id, so the LF account's own name is read to recognise it: its own read, so a
     // failure there cannot blank the other companies' membership.
     const hasNameOnlyRow = Array.from(rows.values()).some((row) => !row.accountId);
+    // Started here rather than after the warehouse read below, which they do not need. None of the three ever rejects.
+    const enrollmentPromise = this.timed(timings, 'enrollment_ms', Promise.all([membershipsPromise, this.readOrgMembers(req, accountIds), fundingPromise]));
     const [membership, lfAccount] = await this.timed(
       timings,
       'membership_ms',
@@ -234,11 +236,7 @@ export class FormationCompaniesService {
       rows.delete(`name:${normalizeCompanyName(lfName)}`);
     }
 
-    const [memberships, orgs, funding] = await this.timed(
-      timings,
-      'enrollment_ms',
-      Promise.all([membershipsPromise, this.readOrgMembers(req, accountIds), fundingPromise])
-    );
+    const [memberships, orgs, funding] = await enrollmentPromise;
 
     const result: FormationCompanyRow[] = Array.from(rows.entries())
       .map(([key, row]) => {
@@ -905,7 +903,8 @@ export class FormationCompaniesService {
     let failed = 0;
     let skipped = 0;
     let cut = false;
-    await this.mapWithConcurrency(chunkArray(accountIds, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE), async (batch) => {
+    const batches = chunkArray(accountIds, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE);
+    await this.mapWithConcurrency(batches, async (batch) => {
       if (Date.now() >= deadlineAt) {
         skipped += 1;
         cut = true;
@@ -951,9 +950,9 @@ export class FormationCompaniesService {
     });
     if (failed > 0 || skipped > 0) {
       logger.warning(req, 'get_formation_companies', 'Some account reads did not finish; LF membership left unknown', {
-        account_count: accountIds.length,
-        failed_count: failed,
-        skipped_count: skipped,
+        batch_count: batches.length,
+        failed_batch_count: failed,
+        skipped_batch_count: skipped,
       });
     }
     return { isMember, complete: failed === 0 && skipped === 0 && (accountIds.length === 0 || isMember.size > 0), cut };

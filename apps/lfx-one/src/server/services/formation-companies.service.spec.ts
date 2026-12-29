@@ -471,14 +471,14 @@ describe('FormationCompaniesService', () => {
     expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: { status: 'not_member', level: null } });
   });
 
-  it('leaves membership unknown when the warehouse read fails, without failing the list', async () => {
-    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }] });
+  it('keeps Member and drops only the tier when the warehouse read fails', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }], orgs: { [ACCT_1]: true } });
     getOrgLensAccountContext.mockRejectedValue(new Error('warehouse down'));
 
     const { rows } = await service.getCompanies(req, 'p1');
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].lf_membership).toEqual({ status: 'unknown', level: null });
+    expect(rows[0].lf_membership).toEqual({ status: 'member', level: null });
     expect(logger.warning).toHaveBeenCalled();
   });
 
@@ -1660,7 +1660,7 @@ describe('FormationCompaniesService', () => {
 
       expect(row?.lf_membership).toEqual({ status: 'unknown', level: null });
       expect(row?.enrollment.status).toBe('signed');
-      expect(result.counts).toMatchObject({ fully_signed: 1, not_member: null });
+      expect(result.counts).toMatchObject({ fully_signed: 1, not_member: null, lf_members: null });
     });
 
     it('never says Not a member for an account with no document, and keeps the count when others answered', async () => {
@@ -1675,7 +1675,7 @@ describe('FormationCompaniesService', () => {
     it('hides Not a member when no account document comes back at all', async () => {
       setUpstream({ committeeMembers: [acme], orgs: {} });
 
-      expect((await acmeRow()).result.counts.not_member).toBeNull();
+      expect((await acmeRow()).result.counts).toMatchObject({ not_member: null, lf_members: null });
     });
 
     it('leaves both values unknown for a row with no account id', async () => {

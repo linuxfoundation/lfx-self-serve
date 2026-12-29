@@ -78,7 +78,8 @@ export interface FormationCompaniesCounts {
   companies: number;
   on_mailing_list: number;
   attending_meetings: number;
-  lf_members: number;
+  /** Null, like `not_member`, when the account read did not finish or returned nothing at all. */
+  lf_members: number | null;
   /** Null when the membership read did not finish, so the count is hidden. */
   fully_signed: number | null;
   /** Null when the account read did not finish or returned nothing at all, so the count is hidden. */
