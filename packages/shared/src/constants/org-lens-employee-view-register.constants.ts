@@ -605,6 +605,19 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     status: 'enforced',
     note: 'Hidden entirely: no nav link, the route redirects to Overview, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before the Crowdfunding service is called.',
   },
+  {
+    id: 'hidden.audit-log',
+    page: 'hidden',
+    surface: 'Audit Log (committee and board membership changes)',
+    endpoint: '/api/orgs/:orgUid/lens/audit-log',
+    field: 'member names before and after a change, the name of whoever made it',
+    example: "actorName: 'Ada Example'",
+    source: 'snowflake',
+    verdict: 'count-only',
+    enforcement: 'blocked-403',
+    status: 'enforced',
+    note: 'Hidden entirely: no nav link, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before Snowflake is queried.',
+  },
 
   // ─── Cross-cutting ─────────────────────────────────────────────────────────
   {

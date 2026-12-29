@@ -61,10 +61,10 @@ describe('OrgAuditLogService', () => {
     expect(received).toEqual(response);
   });
 
-  it('encodes the company segment', () => {
-    service.getAuditLog('family-0014100000MgaAAAAA', { ...QUERY, performedBy: null, types: [], highImpactOnly: false, search: '' }).subscribe();
+  it('encodes the company segment and leaves unset filters out', () => {
+    service.getAuditLog('acme/../x', { ...QUERY, performedBy: null, types: [], highImpactOnly: false, search: '' }).subscribe();
 
-    const request = http.expectOne((req) => req.url === '/api/orgs/family-0014100000MgaAAAAA/lens/audit-log');
+    const request = http.expectOne((req) => req.url === '/api/orgs/acme%2F..%2Fx/lens/audit-log');
     expect(request.request.params.has('performedBy')).toBe(false);
     expect(request.request.params.has('types')).toBe(false);
     request.flush({});

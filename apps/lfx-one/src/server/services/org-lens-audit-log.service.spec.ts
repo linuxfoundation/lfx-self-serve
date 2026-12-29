@@ -261,7 +261,6 @@ describe('OrgLensAuditLogService', () => {
 
     expect(failure).toBeInstanceOf(MicroserviceError);
     expect(failure).toMatchObject({ statusCode: 503, code: 'AUDIT_LOG_UNAVAILABLE' });
-    expect(logger.warning).toHaveBeenCalled();
   });
 
   it('passes any other failure through', async () => {

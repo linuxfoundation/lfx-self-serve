@@ -108,7 +108,6 @@ export class OrgLensAuditLogService {
       summary = summaryResult.rows[0];
     } catch (error) {
       if (isMissingObjectError(error, ORG_AUDIT_LOG_TABLE)) {
-        logger.warning(req, operation, 'Audit log table is not built in this environment', { table: ORG_AUDIT_LOG_TABLE });
         throw new MicroserviceError(ORG_AUDIT_LOG_UNAVAILABLE_MESSAGE, 503, ORG_AUDIT_LOG_UNAVAILABLE_CODE, {
           operation,
           service: 'snowflake',

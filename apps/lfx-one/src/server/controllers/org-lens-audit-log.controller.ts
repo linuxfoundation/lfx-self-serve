@@ -23,29 +23,16 @@ export class OrgLensAuditLogController {
   public async getAuditLog(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_audit_log';
+    const startTime = logger.startOperation(req, operation, { org_uid: orgUid });
 
     try {
       const scope = await this.resolveScope(req, orgUid, operation);
       const query = this.parseQuery(req, operation);
-      const startTime = logger.startOperation(req, operation, {
-        org_uid: orgUid,
-        account_count: scope.accountIds.length,
-        from: query.from,
-        to: query.to,
-        performed_by: query.performedBy,
-        type_count: query.types.length,
-        high_impact_only: query.highImpactOnly,
-        has_search: query.search.length > 0,
-        sort: query.sort,
-        direction: query.direction,
-        page: query.page,
-        page_size: query.pageSize,
-      });
-
       const response = await this.service.getAuditLog(req, scope, query, operation);
 
       logger.success(req, operation, startTime, {
         org_uid: orgUid,
+        account_count: scope.accountIds.length,
         row_count: response.data.length,
         total: response.total,
       });
