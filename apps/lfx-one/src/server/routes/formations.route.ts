@@ -8,6 +8,7 @@ import {
   getFormationItem,
   getFormationPeople,
   getFormationSources,
+  getFormationStatusBrief,
   getProjectFormation,
   updateFormationItem,
   updateFormationItemAssignment,
@@ -49,6 +50,9 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // here; GH-2613 review).
 // Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
 router.get('/formations/:projectUid/companies', getFormationCompanies);
+
+// The formation committee's weekly brief (#7896), read only: formation team only, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/status-brief', getFormationStatusBrief);
 
 // Formation committee and mailing list markers (#7190) and Formation Lead (#7827): formation team + project writer, enforced in the service
 // before any upstream read. The write is refused while impersonating.

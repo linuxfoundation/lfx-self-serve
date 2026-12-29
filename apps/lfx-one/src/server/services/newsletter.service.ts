@@ -222,6 +222,12 @@ export class NewsletterService {
     return this.newsletterClient.listNewsletters(req, projectUid, params);
   }
 
+  /** The first page of sent issues addressed to a group, newest first. Upstream allows the group's members and auditors. */
+  public async listCommitteeNewsletters(req: Request, committeeUid: string): Promise<CommitteeNewsletter[]> {
+    const page = await this.newsletterClient.listCommitteeNewsletters(req, committeeUid);
+    return page.newsletters ?? [];
+  }
+
   /**
    * The newest sent issue addressed to a newsletter group, or null when it has sent none. The
    * committee-scoped upstream list is sent-only and ordered by `sent_at` descending, so the first row

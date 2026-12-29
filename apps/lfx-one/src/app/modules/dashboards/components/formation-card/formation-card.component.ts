@@ -122,6 +122,8 @@ export class FormationCardComponent {
   public readonly recordSaved = output<void>();
   /** Emitted after the Formation Lead was saved or cleared, so the status block can show it before the search index catches up. */
   public readonly formationLeadSaved = output<FormationLeadSaved>();
+  /** Emitted after the settings values (lead, committee, mailing list) were saved, so the status brief card reads again (#7896). */
+  public readonly sourcesSaved = output<void>();
 
   protected readonly view: Signal<FormationCardView | null> = this.initView();
   /**
@@ -217,7 +219,9 @@ export class FormationCardComponent {
   private saveSources(projectUid: string, changes: UpdateFormationSourcesRequest, isDismissing: () => boolean): Observable<void> {
     return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, (saved: FormationSourceMarkers) => {
       this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_SOURCES_SUCCESS_MESSAGE });
-      if ('formation_lead' in changes && !this.destroyed && this.projectUid() === projectUid) {
+      if (this.destroyed || this.projectUid() !== projectUid) return;
+      this.sourcesSaved.emit();
+      if ('formation_lead' in changes) {
         this.formationLeadSaved.emit({ projectUid, lead: saved.formation_lead });
       }
     });
