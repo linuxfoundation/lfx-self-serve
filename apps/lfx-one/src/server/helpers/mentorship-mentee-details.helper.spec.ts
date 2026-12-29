@@ -4,7 +4,7 @@
 import '@angular/compiler';
 
 import type { MentorshipUpstreamMenteeDetails } from '@lfx-one/shared/interfaces';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mapMentorshipMenteeDetails } from './mentorship-mentee-details.helper';
 
@@ -33,6 +33,8 @@ const application = {
 };
 
 describe('mapMentorshipMenteeDetails', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('maps every field', () => {
     expect(
       mapMentorshipMenteeDetails(
@@ -97,10 +99,34 @@ describe('mapMentorshipMenteeDetails', () => {
     });
   });
 
-  it.each(['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/x', 'my profile', ''])('drops the link %s', (link) => {
+  it.each([
+    ['linkedin.com/in/test', 'github.com/test'],
+    [' www.linkedin.com/in/test ', 'GitHub.com/test'],
+  ])('gives %s and %s the scheme they were typed without', (linkedin, github) => {
+    const mapped = mapMentorshipMenteeDetails(upstream({ linkedin_url: linkedin, github_url: github }));
+
+    expect(mapped.linkedinUrl).toBe(`https://${linkedin.trim()}`);
+    expect(mapped.githubUrl).toBe(`https://${github}`);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'ftp://example.com/x',
+    'my profile',
+    '',
+    'jane@example.com',
+    'mailto:jane@example.com',
+    'jane.doe',
+    'github.com.evil.example/x',
+    'https://github.com@evil.example/x',
+    'first line\nsecond line',
+  ])('drops the link %j, and logs nothing of it', (link) => {
+    const logs = (['debug', 'info', 'log', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
     const mapped = mapMentorshipMenteeDetails(upstream({ linkedin_url: link, github_url: link }));
 
     expect(mapped).not.toHaveProperty('linkedinUrl');
     expect(mapped).not.toHaveProperty('githubUrl');
+    for (const log of logs) expect(log).not.toHaveBeenCalled();
   });
 });

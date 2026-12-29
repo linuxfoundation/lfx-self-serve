@@ -46,7 +46,7 @@ The program list and the program page (header, tab counts and its tabs) read the
 
 `GET /api/mentorship/applications/:applicationId/mentee-details` (`MentorshipController.getMenteeDetails`) returns the mentee behind an application, for the page a mentee's name opens on the admin Current and Past Mentees tabs and the mentor Applicants and Mentees tabs (linuxfoundation/lfx-mentorship#559). It sits outside `/admin` and `/mentor` because one read serves both: upstream `GET /mentorship/v1/applications/{id}/mentee-details` checks `reviewer` on the application, which the program's admins, its approved mentors and the project's writers hold and the applicant does not. Its 403 and 404 pass through, and the response is `private, no-store`.
 
-- **Fields.** `mapMentorshipMenteeDetails` builds the response field by field, so a field upstream adds later does not reach the browser until it is listed there. A LinkedIn or GitHub link is kept only as an `http` or `https` address, since the mentee typed it and a reviewer will open it.
+- **Fields.** `mapMentorshipMenteeDetails` builds the response field by field, so a field upstream adds later does not reach the browser until it is listed there. A LinkedIn or GitHub link is kept only as an `http` or `https` address without a user name in it, since the mentee typed it and a reviewer will open it; one typed without a scheme gets `https://` when it starts with `linkedin.com` or `github.com`, or one of their subdomains.
 
 ## Lens pages
 

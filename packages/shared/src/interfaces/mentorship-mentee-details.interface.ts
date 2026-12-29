@@ -80,7 +80,7 @@ export interface MentorshipMenteeDetails {
   skills: string[];
   improvementSkills: string[];
   additionalNotes: string;
-  /** Set only when the stored link is an `http` or `https` address. */
+  /** Set only when the stored link is an `http` or `https` address; a bare LinkedIn or GitHub host gets `https://`. */
   linkedinUrl?: string;
   githubUrl?: string;
   hasPublicPage: boolean;
