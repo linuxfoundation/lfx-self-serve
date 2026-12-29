@@ -3,11 +3,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { ProjectClaAccess, ProjectClaCreateState } from '../interfaces/cla.interface';
+import { PROJECT_CLA_PERMISSION_CHECKS } from '../constants/cla.constants';
+import type { ProjectClaAccess, ProjectClaCreateState, ProjectClaPermissions } from '../interfaces/cla.interface';
 import { projectClaCreateState } from './project-cla-create.utils';
 
+function permissions(overrides: Partial<ProjectClaPermissions>): ProjectClaPermissions {
+  const none = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
+  return { ...none, claGroupView: true, ...overrides };
+}
+
 function access(claGroupCreate: boolean, isLfStaff: boolean): Pick<ProjectClaAccess, 'permissions' | 'isLfStaff'> {
-  return { permissions: { claGroupCreate } as ProjectClaAccess['permissions'], isLfStaff };
+  return { permissions: permissions({ claGroupCreate }), isLfStaff };
 }
 
 describe('projectClaCreateState', () => {
@@ -23,7 +29,10 @@ describe('projectClaCreateState', () => {
     expect(projectClaCreateState(access(claGroupCreate, isLfStaff), impersonating)).toBe(expected);
   });
 
-  it('treats a missing create answer as not allowed', () => {
-    expect(projectClaCreateState({ permissions: {} as ProjectClaAccess['permissions'], isLfStaff: true }, false)).toBe('hidden');
+  it('does not let another permission stand in for create', () => {
+    const everythingButCreate = Object.fromEntries(
+      Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, key !== 'claGroupCreate'])
+    ) as ProjectClaPermissions;
+    expect(projectClaCreateState({ permissions: everythingButCreate, isLfStaff: true }, false)).toBe('hidden');
   });
 });

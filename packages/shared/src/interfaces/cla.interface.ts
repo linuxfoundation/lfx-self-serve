@@ -1940,7 +1940,6 @@ export type ProjectClaPermissionKey =
 
 export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
 
-/** How Create CLA Group shows: `enabled` for LF staff who may create, `staff-only` (disabled, with a note) for others who may create, `hidden` otherwise. */
 export type ProjectClaCreateState = 'enabled' | 'staff-only' | 'hidden';
 
 export type ProjectEasyclaPageState =

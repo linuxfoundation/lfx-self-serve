@@ -12,11 +12,6 @@ import { ProjectEasyclaService } from '../services/project-easycla.service';
 import { ProjectRecoveryService } from '../services/project-recovery.service';
 import { UserService } from '../services/user.service';
 
-/**
- * Lets only users for whom Create CLA Group is enabled open the wizard. Anyone else, and any failed read, goes to the
- * EasyCLA page of the same project, which shows Create disabled with the staff-only note or not at all.
- * On the server it lets the route through: the access read needs the browser session.
- */
 export const projectClaCreateGuard: CanActivateFn = (route) => {
   if (!isPlatformBrowser(inject(PLATFORM_ID))) return true;
 

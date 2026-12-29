@@ -4,7 +4,8 @@
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, convertToParamMap, provideRouter, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import type { Project, ProjectClaAccess } from '@lfx-one/shared/interfaces';
+import { PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
+import type { Project, ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@shared/services/project-easycla.service';
 import { ProjectRecoveryService } from '@shared/services/project-recovery.service';
 import { UserService } from '@shared/services/user.service';
@@ -17,7 +18,8 @@ const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const SLUG = 'test-project';
 
 function access(claGroupCreate: boolean, isLfStaff: boolean): ProjectClaAccess {
-  return { projectUid: PROJECT_UID, permissions: { claGroupCreate } as ProjectClaAccess['permissions'], isLfStaff };
+  const permissions = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
+  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView: true, claGroupCreate }, isLfStaff };
 }
 
 describe('projectClaCreateGuard', () => {

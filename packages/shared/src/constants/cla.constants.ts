@@ -1184,7 +1184,6 @@ export const PROJECT_CLA_GROUP_DETAIL_LOADING_STATE: ProjectClaGroupDetailPageSt
 
 export const PROJECT_EASYCLA_LIST_ROUTE = ['/project/easycla'];
 
-/** The Create CLA Group wizard. The page and its route are added with the wizard (#6716); the entry points and the guard use this address. */
 export const PROJECT_CLA_WIZARD_ROUTE = ['/project/easycla/cla-groups/new'];
 
 export const PROJECT_CLA_CREATE_COPY = {

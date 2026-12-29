@@ -94,11 +94,7 @@ export class ProjectEasyclaComponent {
     return state.kind === 'ready' && state.isLfStaff;
   });
 
-  /** How Create CLA Group shows on the empty state and the list; `hidden` in every other state. */
-  protected readonly create = computed((): ProjectClaCreateState => {
-    const state = this.state();
-    return state.kind === 'empty' || state.kind === 'ready' ? state.create : 'hidden';
-  });
+  protected readonly create = computed((): ProjectClaCreateState => this.initCreate());
 
   private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
 
@@ -160,6 +156,11 @@ export class ProjectEasyclaComponent {
   private initProjectQueryParams(): Params {
     const slug = this.project()?.slug;
     return slug ? { project: slug } : {};
+  }
+
+  private initCreate(): ProjectClaCreateState {
+    const state = this.state();
+    return state.kind === 'empty' || state.kind === 'ready' ? state.create : 'hidden';
   }
 
   private initClaGroups(): ProjectClaGroup[] {
