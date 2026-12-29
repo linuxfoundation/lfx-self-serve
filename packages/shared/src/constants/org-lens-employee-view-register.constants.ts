@@ -789,6 +789,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
 export const ORG_LENS_EMPLOYEE_VIEW_INTERFACE_FILES: Readonly<Record<string, OrgLensEmployeeViewInterfaceFileClass>> = {
   'crowdfunding.interface.ts': 'hidden-page',
   'org-audit-log.interface.ts': 'hidden-page',
+  'org-audit-log.internal.interface.ts': 'hidden-page',
   'org-cache-compact.interface.ts': 'internal',
   'org-commit-filters.interface.ts': 'query-only',
   'org-contributions.interface.ts': 'payload',
