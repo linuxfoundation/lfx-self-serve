@@ -37,6 +37,7 @@ import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils
 import {
   formatHealthMetricsEventGoalProgress,
   formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
@@ -663,6 +664,8 @@ function hasPredictedDays(formats: HealthMetricsEventsForecastCurveSeries[]): bo
  * One past event's registration history: what it drew against the edition before, with no forecast, under the edition
  * years ("2026" / "2025"). The edition before's final count adds each format's last day, which the formats share once
  * registration closes. A first edition has no edition before, so it compares with nothing and draws no last-year line.
+ * An event with no registration data (a count of 0 or none) reads "—" for its registrations and change, as the design
+ * draws it, never 0 or a fall against the edition before.
  */
 export function buildHealthMetricsOverviewPastTrendView(
   row: HealthMetricsEventTrendEvent,
@@ -678,15 +681,16 @@ export function buildHealthMetricsOverviewPastTrendView(
   const lastYear = first || !complete ? null : lastYearFinals.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const year = editionYear(row.startDate);
   const before = year === null ? 'last year' : String(year - 1);
+  const registrations = hasHealthMetricsEventRegistrations(row.registrations) ? row.registrations : null;
 
   return {
     kpis: [
       // A phone hides the change and reads the edition before under Registrations, as the design lays it out.
       {
-        ...trendKpi('registrations', 'Registrations', formatCount(row.registrations)),
+        ...trendKpi('registrations', 'Registrations', formatCount(registrations)),
         phoneSub: first ? 'First edition' : `${capitalize(before)}: ${formatCount(lastYear)}`,
       },
-      { ...pastChangeKpi(row.registrations, lastYear, first, before), phoneHidden: true },
+      { ...pastChangeKpi(registrations, lastYear, first, before), phoneHidden: true },
       trendKpi('registration-revenue', 'Registration revenue', formatEventMoney(row.registrationRevenueUsd)),
     ],
     // The event is over, so nothing is predicted and nothing marks today.
@@ -1394,6 +1398,7 @@ function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean, today
     name: event.eventName,
     meta: buildHealthMetricsOverviewEventMeta(event),
     isPast,
+    openTab: isPast && !hasHealthMetricsEventRegistrations(event.registrations) ? 'snapshot' : 'trend',
     yearBadge: isPast ? null : eventYearBadge(event.startDate, today),
     registrations: buildRegistrationsBar(event, isPast, resolveHealthMetricsEventPhase(event.startDate, event.endDate, today)),
     talks: buildTalksBar(event, isPast),

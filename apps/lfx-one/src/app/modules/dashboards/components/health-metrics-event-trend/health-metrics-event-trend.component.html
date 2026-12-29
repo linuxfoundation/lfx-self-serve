@@ -72,7 +72,12 @@
         </div>
       }
 
-      @if (hasCurve()) {
+      @if (noRegistrations()) {
+        <!-- The design's 24px above and below the empty state. -->
+        <div class="my-[24px]" data-testid="overview-trend-no-data">
+          <lfx-ui-empty-state [heading]="noDataCopy.heading" [description]="noDataCopy.description" icon="fa-light fa-chart-line" size="small" />
+        </div>
+      } @else if (hasCurve()) {
         <div class="flex min-h-0 min-w-0 flex-auto flex-col gap-[16px]">
           <!-- In the dialog the chart's height follows the window, so the dialog never scrolls (see `gridClass`); on a phone
                the y numbers' column closes. -->

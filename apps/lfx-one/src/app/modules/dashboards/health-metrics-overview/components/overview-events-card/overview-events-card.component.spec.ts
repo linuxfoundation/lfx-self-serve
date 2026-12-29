@@ -81,6 +81,8 @@ const EVENTS: HealthMetricsOverviewEvents = {
     event('p1', { registrationsGoal: 300, registrations: 320, totalProposals: 96, acceptedTalks: 38, ranges: ['COMPLETED_YEAR'] }),
     // 87% of its goal: just missed, past the 85% line.
     event('p2', { registrationsGoal: 300, registrations: 260, ranges: ['COMPLETED_YEAR'] }),
+    // No registration data: its row opens on Snapshot.
+    event('p3', { registrationsGoal: null, registrations: 0, ranges: ['COMPLETED_YEAR'] }),
   ],
   truncated: false,
 };
@@ -390,7 +392,7 @@ describe('OverviewEventsCardComponent', () => {
     expect(open.mock.calls[0][1].data).toMatchObject({ event: expect.objectContaining({ eventId: 'u2' }), tab: 'trend' });
   });
 
-  it("lists a past year's events back on the first page, each opening its history", async () => {
+  it("lists a past year's events back on the first page, each opening its history, or Snapshot with no registration data", async () => {
     await render();
     query('overview-events-view-all')?.click();
     fixture.detectChanges();
@@ -399,7 +401,7 @@ describe('OverviewEventsCardComponent', () => {
     fixture.detectChanges();
 
     expect(text('overview-events-list-title')).toBe('Past events');
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
     expect(query('overview-events-row-p1-registrations-bar')?.className).toContain('bg-emerald-500');
     expect(query('overview-events-row-p2-registrations-bar')?.className).toContain('bg-amber-400');
     expect(text('overview-events-legend')).toBe('Goal reachedJust missedGoal missed');
@@ -408,6 +410,15 @@ describe('OverviewEventsCardComponent', () => {
 
     actionPairs('p2')[1].querySelector<HTMLButtonElement>('[data-testid="ui-split-button-main"] button')?.click();
     expect(open.mock.calls[0][1].data).toMatchObject({ event: expect.objectContaining({ eventId: 'p2' }), isPast: true });
+
+    // A narrow table's row opens the event: on Snapshot with no registration data, else on its history.
+    setTableWidth(800);
+    (query('overview-events-row-p3-open') as HTMLButtonElement).click();
+    (query('overview-events-row-p1-open') as HTMLButtonElement).click();
+    expect(open.mock.calls.slice(1).map(([, config]) => [config.data.event.eventId, config.data.tab])).toEqual([
+      ['p3', 'snapshot'],
+      ['p1', 'trend'],
+    ]);
   });
 
   it('fails as a whole when any of its reads fails', async () => {

@@ -5,11 +5,18 @@ import { Component, computed, input, linkedSignal } from '@angular/core';
 import {
   HEALTH_METRICS_OVERVIEW_TREND_COLORS,
   HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS,
+  HEALTH_METRICS_OVERVIEW_TREND_NO_DATA,
   HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY,
   HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS,
 } from '@lfx-one/shared/constants';
-import { buildHealthMetricsOverviewPastTrendView, buildHealthMetricsOverviewTrendView, pickHealthMetricsEventsForecastFormat } from '@lfx-one/shared/utils';
+import {
+  buildHealthMetricsOverviewPastTrendView,
+  buildHealthMetricsOverviewTrendView,
+  hasHealthMetricsEventRegistrations,
+  pickHealthMetricsEventsForecastFormat,
+} from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { injectMediaQueryMatches } from '@shared/utils/mobile-viewport.util';
 import { SkeletonModule } from 'primeng/skeleton';
 
@@ -35,7 +42,7 @@ import type {
  */
 @Component({
   selector: 'lfx-health-metrics-event-trend',
-  imports: [HealthMetricsInfoTipComponent, SkeletonModule, UiButtonComponent],
+  imports: [HealthMetricsInfoTipComponent, SkeletonModule, UiButtonComponent, UiEmptyStateComponent],
   templateUrl: './health-metrics-event-trend.component.html',
   // On a phone the dialog's tab takes its height, and the chart fills what the metrics leave.
   host: { class: 'flex min-h-0 flex-auto flex-col' },
@@ -123,6 +130,19 @@ export class HealthMetricsEventTrendComponent {
     const { navigator } = this.view();
     return !!(navigator.currentPath || navigator.lastYearPath || navigator.predictedPath);
   });
+  /**
+   * A held event with no registrations, neither a count nor any on its own line in any format, says it has no
+   * registration data in place of the chart, as the design draws it: a line of zeros or last year's alone is no history
+   * of its own. A line that does count registrations is charted, as is one whose count is missing (the line is the data);
+   * an event with a count but no history keeps the plain note, since "no registrations recorded" would not be true of it.
+   */
+  protected readonly noRegistrations = computed(() => {
+    if (!this.isPast() || hasHealthMetricsEventRegistrations(this.event().registrations)) return false;
+
+    const formats = this.reads()?.curve.formats ?? [];
+    return !formats.some((format) => format.points.some((point) => (point.actual ?? 0) > 0));
+  });
+  protected readonly noDataCopy = HEALTH_METRICS_OVERVIEW_TREND_NO_DATA;
 
   private drag: HealthMetricsOverviewTrendDrag | null = null;
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatHealthMetricsEventGoalProgress,
   formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
   resolveHealthMetricsEventGoalStatus,
@@ -19,6 +20,15 @@ describe('hasHealthMetricsEventsGoal', () => {
     expect(hasHealthMetricsEventsGoal(0)).toBe(false);
     expect(hasHealthMetricsEventsGoal(-5)).toBe(false);
     expect(hasHealthMetricsEventsGoal(null)).toBe(false);
+  });
+});
+
+describe('hasHealthMetricsEventRegistrations', () => {
+  it('reads a count above zero as registration data, and none, zero or a negative count as no data', () => {
+    expect(hasHealthMetricsEventRegistrations(1)).toBe(true);
+    expect(hasHealthMetricsEventRegistrations(0)).toBe(false);
+    expect(hasHealthMetricsEventRegistrations(null)).toBe(false);
+    expect(hasHealthMetricsEventRegistrations(-3)).toBe(false);
   });
 });
 

@@ -835,6 +835,24 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
       expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, past, 'COMPLETED_YEAR', '2026-12-28').rows[0].yearBadge).toBeNull();
     });
+
+    it('opens a held event with no registration data on Snapshot, and every other row on its trend', () => {
+      const held = (eventId: string, registrations: number | null) => ({ ...later(eventId, '2025-03-10'), registrations, ranges: ['COMPLETED_YEAR' as const] });
+      const listed = { upcoming: [], past: [held('none', 0), held('unmeasured', null), held('counted', 12)], truncated: false };
+      const tabs = buildHealthMetricsOverviewEventsView(glance, sponsorship, listed, 'COMPLETED_YEAR', '2026-12-28').rows.map((row) => [
+        row.eventId,
+        row.openTab,
+      ]);
+
+      expect(tabs).toEqual([
+        ['none', 'snapshot'],
+        ['unmeasured', 'snapshot'],
+        ['counted', 'trend'],
+      ]);
+      // An upcoming event with no registrations yet still has its forecast to show.
+      const upcoming = { upcoming: [{ ...later('new', '2027-03-10'), registrations: 0 }], past: [], truncated: false };
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, upcoming, 'YTD', '2026-12-28').rows[0].openTab).toBe('trend');
+    });
   });
 
   describe('with a started event', () => {
@@ -1612,6 +1630,19 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     expect(view.todayPct).toBeNull();
     // The same compact format as the Past events table and Snapshot: millions keep two decimals.
     expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrationRevenueUsd: 1074000 }, curve, inPerson).kpis[2].value).toBe('$1.07M');
+  });
+
+  it('reads "—" for the registrations and change of an event with no registration data, never 0 or a fall', () => {
+    const figures = (registrations: number | null) =>
+      buildHealthMetricsOverviewPastTrendView({ ...row, registrations }, curve, inPerson).kpis.map((kpi) => [kpi.label, kpi.value, kpi.aside, kpi.tone]);
+
+    expect(figures(0).slice(0, 2)).toEqual([
+      ['Registrations', '—', null, null],
+      ['vs 2025', '—', null, null],
+    ]);
+    expect(figures(null).slice(0, 2)).toEqual(figures(0).slice(0, 2));
+    // The edition before's count is still a fact, so a phone keeps it under Registrations.
+    expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrations: 0 }, curve, inPerson).kpis[0].phoneSub).toBe('2025: 430');
   });
 
   it('carries the edition before under Registrations on a phone, where the change is hidden', () => {
