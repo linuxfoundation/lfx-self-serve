@@ -110,6 +110,7 @@ import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifac
 import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -192,6 +193,7 @@ export class MeetingCardComponent implements OnInit {
   private readonly userService = inject(UserService);
   private readonly composer = inject(MeetingComposerService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   private readonly destroyRef = inject(DestroyRef);
@@ -1457,12 +1459,12 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasTranscript(): Signal<boolean> {
-    return computed(
-      () =>
-        !this.artifactDelete.isDeleted('transcript', this.pastMeetingResourceId()) &&
-        !isPastMeetingArtifactDeleted(this.transcript()) &&
-        getPastMeetingTranscriptUrl(this.transcript()) !== null
-    );
+    return computed(() => {
+      const change = this.transcriptState.changeOf(this.pastMeetingResourceId());
+      // A change made this session outranks a fetched tombstone the index has not replaced yet.
+      if (change === 'deleted' || (change !== 'restored' && isPastMeetingArtifactDeleted(this.transcript()))) return false;
+      return getPastMeetingTranscriptUrl(this.transcript()) !== null;
+    });
   }
 
   private initSummaryContent(): Signal<string | null> {

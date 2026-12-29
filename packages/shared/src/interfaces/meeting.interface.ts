@@ -1888,6 +1888,9 @@ export interface RecordingFile {
 /** A past meeting artifact an organizer can delete. */
 export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
 
+/** What this session last did to a past meeting's transcript. */
+export type PastMeetingTranscriptChange = 'deleted' | 'restored';
+
 /** How a past meeting artifact is named in buttons, tooltips and confirmations. */
 export interface PastMeetingArtifactCopy {
   /** Sentence-start name, e.g. "AI summary". */

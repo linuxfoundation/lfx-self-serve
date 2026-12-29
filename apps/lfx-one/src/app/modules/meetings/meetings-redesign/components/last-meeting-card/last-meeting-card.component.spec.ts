@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { MeetingVisibility, RecurrenceType } from '@lfx-one/shared/enums';
@@ -110,6 +111,15 @@ describe('LastMeetingCardComponent', () => {
         { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => false } },
       ],
     });
+  });
+
+  it('offers no transcript once any surface deleted it this session', async () => {
+    const value = rowOf(buildMeeting({ has_transcript: true }));
+    const fixture = await render({ row: value, summary: null });
+    TestBed.inject(PastMeetingTranscriptStateService).record(value.key, 'deleted');
+    fixture.detectChanges();
+
+    expect(query(fixture, 'meetings-home-last-card-transcript')).toBeNull();
   });
 
   it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {

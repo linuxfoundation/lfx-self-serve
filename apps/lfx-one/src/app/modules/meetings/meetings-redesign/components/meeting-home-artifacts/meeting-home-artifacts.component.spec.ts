@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -115,6 +116,14 @@ describe('MeetingHomeArtifactsComponent', () => {
     await render(row({ has_recording: false, has_ai_summary: undefined }));
 
     expect(query('meetings-home-row-artifacts')).toBeNull();
+  });
+
+  it('offers no transcript once any surface deleted it this session', async () => {
+    await render(row({ has_transcript: true }));
+    TestBed.inject(PastMeetingTranscriptStateService).record('synthetic-past-key', 'deleted');
+    fixture.detectChanges();
+
+    expect(query('meetings-home-row-transcript')).toBeNull();
   });
 
   it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {

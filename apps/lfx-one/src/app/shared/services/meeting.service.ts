@@ -117,6 +117,7 @@ import {
 } from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
+import { PastMeetingTranscriptStateService } from './past-meeting-transcript-state.service';
 import { UploadQueueService } from './upload-queue.service';
 
 /** A restored recording's lookup that still has no link, because the search index serves the old deleted record. */
@@ -174,6 +175,7 @@ export class MeetingService {
   public readonly attachmentChanges: Signal<MeetingAttachmentChangesByMeeting> = this.attachmentChangesState.asReadonly();
 
   private readonly http = inject(HttpClient);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly uploadQueue = inject(UploadQueueService);
   /** Recordings restored in this session whose link the search index may not return yet; their lookup waits for it. */
   private readonly restoredRecordingUids = new Set<string>();
@@ -1079,7 +1081,10 @@ export class MeetingService {
 
   /** Deletes a past meeting's transcript; organizer only. */
   public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
-    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(
+      take(1),
+      tap(() => this.transcriptState.record(pastMeetingUid, 'deleted'))
+    );
   }
 
   /** Deletes a past meeting's AI summary; organizer only. */
@@ -1106,7 +1111,10 @@ export class MeetingService {
 
   /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
   public restorePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
-    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(take(1));
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(
+      take(1),
+      tap(() => this.transcriptState.record(pastMeetingUid, 'restored'))
+    );
   }
 
   /** Restores a past meeting's deleted recording or transcript; organizer only. An AI summary has no restore. */

@@ -18,6 +18,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { Router } from '@angular/router';
 import { MEETING_VISIBILITY_BG_CLASSES, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
@@ -95,6 +96,7 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
 })
 export class LastMeetingCardComponent {
   private readonly router = inject(Router);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly artifactRestore = inject(MeetingArtifactRestoreService);
@@ -179,6 +181,8 @@ export class LastMeetingCardComponent {
 
   protected readonly shownTranscript: Signal<boolean> = computed(() => {
     const meeting: Partial<PastMeeting> | undefined = this.row()?.meeting;
+    const key = this.row()?.key;
+    if (key && this.transcriptState.changeOf(key) === 'deleted') return false;
     return meeting?.has_transcript === true && !this.isDeleted('transcript');
   });
 

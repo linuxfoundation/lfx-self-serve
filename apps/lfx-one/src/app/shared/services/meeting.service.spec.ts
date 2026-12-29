@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from './past-meeting-transcript-state.service';
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type {
@@ -1454,5 +1455,20 @@ describe('MeetingService restored recording link', () => {
 
     expect(await firstValueFrom(service.getPastMeetingRecording('pm-2'))).toEqual(tombstone);
     expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MeetingService past meeting transcript changes', () => {
+  it('records a successful delete and restore for every surface to read', async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { delete: () => of(null), post: () => of(null) } }] });
+    const service = TestBed.inject(MeetingService);
+    const state = TestBed.inject(PastMeetingTranscriptStateService);
+
+    await firstValueFrom(service.deletePastMeetingTranscript('synthetic-past'));
+    expect(state.changeOf('synthetic-past')).toBe('deleted');
+
+    await firstValueFrom(service.restorePastMeetingTranscript('synthetic-past'));
+    expect(state.changeOf('synthetic-past')).toBe('restored');
   });
 });

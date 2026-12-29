@@ -8,6 +8,7 @@ import { MEETINGS_HOME_SUMMARY_ARTIFACT, RESTORED_RECORDING_PENDING_TOOLTIP } fr
 import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
 import { getPastMeetingArtifactDeletedTooltip, getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
@@ -37,6 +38,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 })
 export class MeetingHomeArtifactsComponent {
   private readonly meetingService = inject(MeetingService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly toast = inject(UiToastService);
@@ -70,6 +72,7 @@ export class MeetingHomeArtifactsComponent {
   });
   protected readonly hasTranscript: Signal<boolean> = computed(() => {
     const meeting: Partial<PastMeeting> = this.row().meeting;
+    if (this.transcriptState.changeOf(this.row().key) === 'deleted') return false;
     return meeting.has_transcript === true && !this.store.isArtifactDeleted(this.row(), 'transcript');
   });
   /** Only the organizer (write access) may delete; upstream enforces it too. */

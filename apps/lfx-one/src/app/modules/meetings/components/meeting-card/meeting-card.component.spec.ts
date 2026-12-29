@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, Component, input, output, signal } from '@angular/core';
@@ -29,7 +30,6 @@ import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/m
 import { LensService } from '@services/lens.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingService } from '@services/meeting.service';
-import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -477,12 +477,22 @@ describe('MeetingCardComponent — invitee panels', () => {
 
     it('is not rendered once the transcript was deleted this session', async () => {
       pastTranscript = transcript;
-      const isDeleted = vi.spyOn(PastMeetingArtifactDeleteService.prototype, 'isDeleted').mockImplementation((kind) => kind === 'transcript');
+      const changeOf = vi.spyOn(PastMeetingTranscriptStateService.prototype, 'changeOf').mockReturnValue('deleted');
 
       const card = await render(INVITED, { pastMeeting: true });
 
       expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
-      isDeleted.mockRestore();
+      changeOf.mockRestore();
+    });
+
+    it('is rendered for a transcript restored this session while the read still returns it as deleted', async () => {
+      pastTranscript = { ...transcript, deleted_at: '2026-12-07T12:00:00Z' };
+      const changeOf = vi.spyOn(PastMeetingTranscriptStateService.prototype, 'changeOf').mockReturnValue('restored');
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).not.toBeNull();
+      changeOf.mockRestore();
     });
 
     it.each([false, true])('is rendered when a transcript exists (organizer: %s)', async (organizer) => {

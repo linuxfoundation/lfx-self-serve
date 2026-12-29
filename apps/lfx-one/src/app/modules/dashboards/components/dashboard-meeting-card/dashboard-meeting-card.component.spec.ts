@@ -1,13 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { Meeting, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
-import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -53,7 +53,6 @@ describe('DashboardMeetingCardComponent', () => {
   let toastAdd: ReturnType<typeof vi.fn>;
   let removedIds: WritableSignal<ReadonlySet<string>>;
   let openDialog: ReturnType<typeof vi.fn>;
-  let deletedThisSession = false;
 
   const render = async (
     meeting: Meeting,
@@ -92,7 +91,6 @@ describe('DashboardMeetingCardComponent', () => {
         },
         { provide: MessageService, useValue: { add: toastAdd } },
         { provide: DialogService, useValue: { open: openDialog } },
-        { provide: PastMeetingArtifactDeleteService, useValue: { isDeleted: () => deletedThisSession } },
       ],
     }).compileComponents();
 
@@ -116,9 +114,9 @@ describe('DashboardMeetingCardComponent', () => {
   });
 
   it('offers no transcript once it was deleted this session', async () => {
-    deletedThisSession = true;
-    await render(buildMeeting({ has_transcript: true } as Partial<Meeting>), { pastMeeting: true });
-    deletedThisSession = false;
+    await render(buildMeeting({ has_transcript: true, meeting_and_occurrence_id: 'meeting-1-123' } as Partial<Meeting>), { pastMeeting: true });
+    TestBed.inject(PastMeetingTranscriptStateService).record('meeting-1-123', 'deleted');
+    fixture.detectChanges();
 
     expect(transcriptButton()).toBeNull();
   });
