@@ -107,7 +107,7 @@ describe('MktgOsEmbedAccessService', () => {
     http.expectNone(ACCESS_URL);
   });
 
-  it("asks the server for the menu project and holds nothing until it answers, then the foundation's instance", () => {
+  it('waits for the server to identify the instance mapped to the menu project', () => {
     menuContext.set({ slug: 'aaif-labs' });
     const service = boot();
 
@@ -330,7 +330,7 @@ describe('MktgOsEmbedAccessService', () => {
       return isObservable(result) ? firstValueFrom(result as Observable<boolean>) : Promise.resolve(result as boolean);
     }
 
-    it("matches a sub-project the server says its foundation's instance serves", async () => {
+    it('matches a project when the server returns an instance for its exact slug', async () => {
       enabled.set(false);
       activeContext.set({ slug: 'aaif-labs' });
       boot();
