@@ -6,7 +6,6 @@ import { NextFunction, Request, Response } from 'express';
 import { AuthorizationError } from '../errors';
 import { logger } from '../services/logger.service';
 import { isImpersonating } from '../utils/auth-helper';
-import { redactPersonPath } from '../utils/redact-person-path.util';
 
 // Guards three distinct classes of write during impersonation, all of which produce a result
 // wrongly attributed to (or wrongly stored against) an account other than the one that actually
@@ -36,15 +35,19 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     return;
   }
 
-  // The route pattern, never the request path: a permission path ends in a username or email. A `router.use` guard has no route.
-  const path = req.route ? `${req.baseUrl}${req.route.path}` : redactPersonPath(`${req.baseUrl}${req.path}`);
+  // The route pattern, never the request path: on the permission routes the path ends in a person's
+  // username or email (#7901). A `router.use` guard has no matched route, so only the mount is named.
+  const route = `${req.baseUrl}${req.route?.path ?? ''}`;
+  // `:uid` names a project only on the projects router; elsewhere it is a meeting, vote or application.
+  const projectUid = req.params['projectUid'] ?? (req.baseUrl === '/api/projects' ? req.params['uid'] : undefined);
   const action =
-    path
+    route
       .split('/')
       .filter((segment) => segment && !segment.startsWith(':'))
       .at(-1) ?? req.method.toLowerCase();
   logger.warning(req, 'impersonation_readonly', 'Blocked write during impersonation', {
-    path,
+    route,
+    ...(projectUid && { project_uid: projectUid }),
     method: req.method,
     action,
     outcome: 'blocked',
@@ -56,7 +59,7 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     new AuthorizationError('This action is not available while impersonating a user', {
       operation: 'impersonation_readonly',
       service: 'authorization',
-      path,
+      path: route,
       code: 'IMPERSONATION_READ_ONLY',
     })
   );

@@ -97,12 +97,14 @@ Select a list's name to open its page. The top shows:
 
 If you came from your own view, a note says "You're viewing this mailing list in its" followed by "project" or "foundation" and "context", and explains that some options may differ from your personal view. Use **Back to Mailing Lists** to return.
 
+While you are viewing as someone else (impersonating), the page says "Editing is not available while viewing as someone else". Subscriber controls and document **Rename** and **Delete** are disabled. **Edit Mailing List**, **Manage Groups**, and the sync settings still work and still save changes.
+
 Below that are:
 
 - **Linked Groups**: groups whose members are automatically subscribed to the list, or "No groups linked to this mailing list". Select a group's name to open its details page. **Manage Groups** opens the edit form so you can change the link.
 - **Enabled Features**: the list's **Audience & Access**, **Posting Permission**, and **Visibility**. Hover over an item for a short explanation.
 - **Subscribers**: the people on the list. See [Manage Subscribers](../manage-subscribers/).
-- **Documents**: the files and links shared on the list, with a count in the heading. Select a document to open or download it, and use the search box to filter by name. The table has no group or source columns, because every document is from this list. If you have write access to the list, **More actions** on a row lets you rename or delete the document. While you are viewing as someone else, a note says editing is not available, **Delete** is disabled, and a rename cannot be saved. See [Mailing list documents](../../documents/manage-documents/#mailing-list-documents). If nothing has been shared, you see "No documents have been shared on this list yet".
+- **Documents**: the files and links shared on the list, with a count in the heading. Select a document to open or download it, and use the search box to filter by name. The table has no group or source columns, because every document is from this list. If you have write access to the list, **More actions** on a row lets you rename or delete the document. See [Mailing list documents](../../documents/manage-documents/#mailing-list-documents). If nothing has been shared, you see "No documents have been shared on this list yet".
 
 ## Edit a list
 

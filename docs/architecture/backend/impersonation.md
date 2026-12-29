@@ -270,7 +270,7 @@ These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_O
 - `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
 - `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them). On a formation that is not live, the lifecycle gate runs first and answers **409 `CHECKLIST_READ_ONLY`**.
 
-The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog, the Documents page and the Documents section of a mailing list's own page disable them too. Committee documents are not project writes and are unchanged.
+The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog and the Documents page disable them too. Committee documents are not project writes and are unchanged.
 
 ### Every project and formation write
 
@@ -283,6 +283,10 @@ The user form, permissions table, formation invite dialog, staff dialog, documen
 | `/api/projects/:projectUid/easycla`, every request other than `GET` or `HEAD` | Router     |
 
 Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
+
+### Mailing list page (#7900)
+
+The routes for member writes (`POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`), document rename and delete (`PUT` and `DELETE .../artifacts/:artifactId`) and sync apply (`POST .../sync-apply` and `.../sync-apply/start`) use `blockDuringImpersonation`. While `userService.impersonating()` is true, the list's page says editing is not available and disables **Add**, edit, remove, delivery mode and role for subscribers, and **Rename** and **Delete** for documents. **Sync Now** still opens the preview, and its dialog disables **Apply Changes**. Editing the list itself (`PUT /api/mailing-lists/:id`, including the automatic sync toggle) is not guarded and stays enabled.
 
 ### Project Lens EasyCLA writes
 
@@ -360,6 +364,10 @@ When the impersonation token expires, the auth middleware clears the session and
 
 ## Audit Trail
 
+A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path.
+
+Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in the auth middleware's log lines and in the request logger's `req.url`, on every request log line. Other routes that carry a username or email in the path are not covered.
+
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 
 ```text
@@ -368,8 +376,6 @@ impersonation_request: Request under impersonation
   target_sub: auth0|jdoe
   path: /api/user/meetings
 ```
-
-Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` on those routes: in the auth middleware's log lines, and in the request URL on every request log line. Other routes that carry a username or email in the path are not covered. `blockDuringImpersonation` logs the route pattern, such as `/api/projects/:uid/permissions/:username`, never the path.
 
 Impersonation start/stop events are logged at INFO level:
 

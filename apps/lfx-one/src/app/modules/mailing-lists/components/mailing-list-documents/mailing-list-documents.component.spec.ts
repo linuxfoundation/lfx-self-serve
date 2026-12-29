@@ -5,8 +5,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import type { GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
+import { DocumentsTableComponent } from '@components/documents-table/documents-table.component';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
@@ -84,29 +86,6 @@ describe('MailingListDocumentsComponent', () => {
 
     const byId = Object.fromEntries(component.documents().map((doc) => [doc.id, doc.manageableType]));
     expect(byId).toEqual({ 'groupsio_artifact:w': 'file', 'groupsio_artifact:r': undefined, 'groupsio_artifact:n': undefined });
-  });
-
-  it.each([true, false])('disables Delete and says why only while viewing as someone else: %s (#7869)', async (viewingAs) => {
-    impersonating.set(viewingAs);
-    getArtifacts.mockReturnValue(of([row('a1')]));
-    const { fixture, element } = await mount();
-
-    element.querySelector<HTMLElement>('[data-testid="mailing-list-documents-actions-groupsio_artifact:a1"] button')?.click();
-    await fixture.whenStable();
-
-    const deleteItem = Array.from(document.body.querySelectorAll('li[role="menuitem"]')).find((item) => item.textContent?.trim() === 'Delete');
-    expect(deleteItem).toBeTruthy();
-    expect(deleteItem?.getAttribute('aria-disabled') === 'true').toBe(viewingAs);
-    const note = element.querySelector('[data-testid="mailing-list-documents-impersonating"]');
-    expect(note?.textContent?.trim()).toBe(viewingAs ? 'Editing is not available while viewing as someone else' : undefined);
-  });
-
-  it('shows no impersonation note to a viewer who has nothing to edit (#7869)', async () => {
-    impersonating.set(true);
-    getArtifacts.mockReturnValue(of([row('a1', { mailingListWritable: false })]));
-    const { element } = await mount();
-
-    expect(element.querySelector('[data-testid="mailing-list-documents-impersonating"]')).toBeNull();
   });
 
   it('shows an alert rather than the empty message when the documents cannot be loaded', async () => {
@@ -199,5 +178,27 @@ describe('MailingListDocumentsComponent', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
 
     expect(component.filteredDocuments().map((doc) => doc.name)).toEqual(['Meeting minutes']);
+  });
+
+  it.each([true, false])('blocks Rename and Delete on the table only while viewing as someone else (%s)', async (active) => {
+    impersonating.set(active);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+
+    const { fixture } = await mount();
+
+    const table = fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance as DocumentsTableComponent;
+    expect([table.blockRename(), table.blockDelete()]).toEqual([active, active]);
+  });
+
+  it('sends no rename or delete while viewing as someone else', async () => {
+    impersonating.set(true);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+    const { component } = await mount();
+
+    component.onDocumentRename(component.documents()[0]);
+    component.onDocumentDelete(component.documents()[0]);
+
+    expect(open).not.toHaveBeenCalled();
+    expect(deleteArtifact).not.toHaveBeenCalled();
   });
 });

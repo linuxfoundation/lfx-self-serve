@@ -38,7 +38,7 @@ export class MailingListDocumentsComponent {
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
 
-  /** Mailing list document writes are refused while impersonating (#7869). */
+  /** Document rename and delete are refused while impersonating (#7900). */
   protected readonly impersonating = inject(UserService).impersonating;
 
   // === Inputs ===
@@ -62,12 +62,12 @@ export class MailingListDocumentsComponent {
   protected readonly documents: Signal<MyDocumentItem[]> = this.initDocuments();
   protected readonly searchQuery: Signal<string> = this.initSearchQuery();
   protected readonly filteredDocuments: Signal<MyDocumentItem[]> = this.initFilteredDocuments();
-  /** Shown only to a viewer who would otherwise have a Rename or Delete here. */
-  protected readonly showImpersonationNote = computed(() => this.impersonating() && this.documents().some((doc) => !!doc.manageableType));
 
   // === Protected Methods ===
   /** Removes a document from LFX after the user confirmed it in the table. The Groups.io message is untouched. */
   protected onDocumentDelete(doc: MyDocumentItem): void {
+    if (this.impersonating()) return;
+
     // Row ids are `groupsio_artifact:<artifact id>`.
     this.mailingListService
       .deleteArtifact(doc.mailingListUid ?? '', getArtifactId(doc.id))
@@ -88,6 +88,8 @@ export class MailingListDocumentsComponent {
   }
 
   protected onDocumentRename(doc: MyDocumentItem): void {
+    if (this.impersonating()) return;
+
     const type = doc.manageableType;
     if (!type) return;
 

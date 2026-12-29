@@ -195,6 +195,9 @@ describe('reqSerializer', () => {
     expect(url('/api/orgs/o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs/o-1/lens/cla-groups/s-1/managers/[redacted]');
     expect(url('/api/profile/emails/person%40example.com/primary')).toBe('/api/profile/emails/[redacted]/primary');
     expect(url('/api/profile/emails/meeting-invite')).toBe('/api/profile/emails/meeting-invite');
+    expect(url('/api/projects//p-1/permissions//synthetic-user')).toBe('/api/projects//p-1/permissions//[redacted]');
+    expect(url('/api/orgs//o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs//o-1/lens/cla-groups/s-1/managers/[redacted]');
+    expect(url('/api/profile//emails/person%40example.com/primary')).toBe('/api/profile//emails/[redacted]/primary');
     expect(url('/api/projects/p-1/permissions')).toBe('/api/projects/p-1/permissions');
   });
 

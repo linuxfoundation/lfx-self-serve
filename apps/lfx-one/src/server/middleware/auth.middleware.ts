@@ -518,6 +518,8 @@ async function executeAuthDecision(decision: AuthDecision, req: Request, res: Re
 export function createAuthMiddleware(config: AuthConfig = DEFAULT_CONFIG) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const startTime = Date.now();
+    // Taken on entry: after `next()`, a router mounted at a prefix (the `/api/` body parsers) can still have `req.path` shortened.
+    const loggedPath = redactPersonPath(req.path);
 
     try {
       // 1. Route classification
@@ -525,7 +527,7 @@ export function createAuthMiddleware(config: AuthConfig = DEFAULT_CONFIG) {
       req.impersonationActive = routeConfig.auth === 'public' ? false : hasActiveImpersonationSession(req);
 
       logger.debug(req, 'auth_middleware', 'Starting authentication check', {
-        path: redactPersonPath(req.path),
+        path: loggedPath,
         method: req.method,
         routeType: routeConfig.type,
         authLevel: routeConfig.auth,
@@ -568,14 +570,14 @@ export function createAuthMiddleware(config: AuthConfig = DEFAULT_CONFIG) {
       await executeAuthDecision(decision, req, res, next);
 
       logger.debug(req, 'auth_middleware', 'Authentication decision made', {
-        path: redactPersonPath(req.path),
+        path: loggedPath,
         decision: decision.action,
         authenticated,
         hasToken,
       });
     } catch (error) {
       logger.error(req, 'auth_middleware', startTime, error, {
-        path: redactPersonPath(req.path),
+        path: loggedPath,
         method: req.method,
       });
       next(error);

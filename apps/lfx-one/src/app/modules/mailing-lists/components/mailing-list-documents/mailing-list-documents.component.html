@@ -22,12 +22,6 @@
     </div>
   </div>
 
-  @if (showImpersonationNote()) {
-    <p class="text-sm text-gray-600 mb-4" role="status" data-testid="mailing-list-documents-impersonating">
-      Editing is not available while viewing as someone else
-    </p>
-  }
-
   @if (loadFailed()) {
     <p class="text-sm text-gray-500 py-6 text-center" role="alert" data-testid="mailing-list-documents-error">
       Documents could not be loaded. Please refresh the page to try again.
@@ -38,9 +32,10 @@
       [loading]="loading()"
       [showFoundation]="false"
       [showOrigin]="false"
+      [blockRename]="impersonating()"
+      [blockDelete]="impersonating()"
       (documentRename)="onDocumentRename($event)"
       (documentDelete)="onDocumentDelete($event)"
-      [blockDelete]="impersonating()"
       testIdPrefix="mailing-list-documents"
       [emptyMessage]="searchQuery() ? 'No documents match your search' : 'No documents have been shared on this list yet'">
     </lfx-documents-table>

@@ -78,7 +78,7 @@ You can also select a document's name to open, download, or preview it.
 
 ## Upload files, create folders, and add links
 
-While you are viewing as someone else (impersonating), the project's own documents cannot be uploaded, added, renamed, moved, or deleted, and mailing-list documents cannot be renamed or deleted, and on the Documents page and a mailing list's own page a note says editing is not available, and the save and **Delete** actions are disabled.
+While you are viewing as someone else (impersonating), the project's own documents cannot be uploaded, added, renamed, moved, or deleted, and mailing-list documents cannot be renamed or deleted. A note says editing is not available, and the save and **Delete** actions are disabled. On a mailing list's own page, **Rename** is disabled too.
 
 The **Upload Files**, **New Folder**, and **Add Link** buttons appear above the list only if you have write access to the active project or foundation. If you don't see them, ask a project administrator for access.
 
