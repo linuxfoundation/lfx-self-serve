@@ -1,0 +1,136 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormGroup } from '@angular/forms';
+import { provideRouter } from '@angular/router';
+import type { CampaignBriefLoadResult, CampaignBriefOutput, CampaignEventBriefMatch, CampaignProgramTypeOption, SSEEvent } from '@lfx-one/shared/interfaces';
+import { CampaignService } from '@services/campaign.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { MessageService } from 'primeng/api';
+import { of } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+
+import { PlanningTabComponent } from './planning-tab.component';
+
+/**
+ * Finding an event's saved briefs by its page (#7859). Wiring only: which briefs match, and which key a generated brief
+ * takes, are `campaign-event-brief.utils` and `campaign-brief-edition.utils`.
+ */
+describe('PlanningTabComponent saved briefs of an event page', () => {
+  const PAGE = 'https://events.example.org/con-europe/co-located-events/tofu-day/';
+  const DATES = 'March 15, 2027';
+
+  interface Internals {
+    briefForm: FormGroup;
+    step: { set(value: string): void };
+    eventDetails(): { slug: string } | null;
+    savedBrief(): CampaignBriefOutput | null;
+    onUrlInput(): void;
+    handleSSEEvent(event: SSEEvent): void;
+    onProceedToImplementation(): void;
+  }
+
+  let fixture: ComponentFixture<PlanningTabComponent>;
+  let listEventBriefs: Mock;
+  let proceeded: Mock;
+  const internals = (): Internals => fixture.componentInstance as unknown as Internals;
+  const all = (testId: string): HTMLElement[] => [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
+
+  const match = (eventSlug: string): CampaignEventBriefMatch => ({ eventSlug, name: 'Tofu Day', dates: DATES, platforms: [] });
+  const stored = (slug: string): CampaignBriefLoadResult => ({
+    status: 'loaded',
+    briefId: `id-${slug}`,
+    etag: 'W/"1"',
+    approved: true,
+    brief: {
+      eventDetails: { name: 'Tofu Day', dates: DATES, slug, eventPageUrl: PAGE },
+      structuredCopy: null,
+      keywords: [],
+      selectedPlatforms: ['google-ads'],
+    } as unknown as CampaignBriefOutput,
+  });
+
+  async function render(): Promise<void> {
+    TestBed.tick();
+    await fixture.whenStable();
+  }
+
+  /** The generator's `event` message, with its own wording for the slug, then `done`. */
+  async function generate(slug: string): Promise<void> {
+    internals().handleSSEEvent({ type: 'event', data: { name: 'Tofu Day', dates: DATES, slug } } as SSEEvent);
+    internals().handleSSEEvent({ type: 'done', data: '' } as SSEEvent);
+    await render();
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-29T00:00:00Z'));
+    await TestBed.configureTestingModule({
+      imports: [PlanningTabComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        ProjectContextService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    }).compileComponents();
+    const service = TestBed.inject(CampaignService);
+    listEventBriefs = vi.fn();
+    vi.spyOn(service, 'listEventBriefs').mockImplementation(listEventBriefs);
+    vi.spyOn(service, 'loadBrief').mockImplementation((slug) => of(stored(slug)));
+    const context = TestBed.inject(ProjectContextService);
+    context.setRouteLensKind('foundation');
+    context.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);
+
+    fixture = TestBed.createComponent(PlanningTabComponent);
+    fixture.componentRef.setInput('programTypeConfig', { id: 'events', label: 'Events' } as CampaignProgramTypeOption);
+    proceeded = vi.fn();
+    fixture.componentInstance.proceedToImplementation.subscribe(proceeded);
+    await render();
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  async function enterPage(): Promise<void> {
+    internals().briefForm.controls['url'].setValue(PAGE);
+    internals().onUrlInput();
+    vi.advanceTimersByTime(500);
+    await render();
+  }
+
+  it('offers the brief saved for the page before anything is generated, and keeps its key for the next generation', async () => {
+    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-europe-2027')] }));
+
+    await enterPage();
+    expect(listEventBriefs).toHaveBeenCalledWith('foundation-a', PAGE, 'paid-marketing', '');
+    expect(internals().savedBrief()?.eventDetails.slug).toBe('tofu-day-europe-2027');
+
+    await generate('tofu-day-con-europe');
+    expect(internals().eventDetails()?.slug).toBe('tofu-day-europe-2027');
+  });
+
+  it('lists several briefs of the page, and holds Proceed until one is chosen', async () => {
+    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')] }));
+
+    await enterPage();
+    await generate('tofu-day');
+    expect(internals().savedBrief()).toBeNull();
+    expect(all('planning-saved-brief-choice')).toHaveLength(2);
+    internals().onProceedToImplementation();
+    expect(proceeded).not.toHaveBeenCalled();
+
+    all('planning-saved-brief-choose')[1].querySelector('button')?.click();
+    await render();
+    expect(all('planning-saved-brief-choice')).toHaveLength(0);
+    internals().onProceedToImplementation();
+    expect(proceeded.mock.calls[0][0].eventDetails.slug).toBe('tofu-day-europe-2027');
+  });
+});

@@ -55,7 +55,13 @@ import {
   campaignBriefLookupKeepsLooking,
   campaignBriefLookupPick,
   campaignEditedEditionSlug,
+  campaignEditionBriefSlug,
+  campaignEventAddressesDiffer,
+  campaignEventBriefPick,
+  campaignEventBriefsForEdition,
   campaignEventEditionYear,
+  campaignEventKeyedDetails,
+  campaignEventUrlSlug,
   campaignGeneratedBriefSlug,
   campaignPickedEditionFacts,
   campaignSurveySourceTextLength,
@@ -97,6 +103,7 @@ import {
 } from 'rxjs';
 
 import { CampaignBriefTargetingComponent } from '../campaign-brief-targeting/campaign-brief-targeting.component';
+import { CampaignSavedBriefChooserComponent } from '../campaign-saved-brief-chooser/campaign-saved-brief-chooser.component';
 import { NewsletterProgressComponent } from '../newsletter-progress/newsletter-progress.component';
 
 import type {
@@ -108,6 +115,7 @@ import type {
   CampaignBriefLoadResult,
   CampaignBriefLookupHit,
   CampaignBriefOutput,
+  CampaignEventBriefMatch,
   CampaignEventEntryMode,
   CampaignUpcomingEvent,
   CampaignBriefRefineRequest,
@@ -187,6 +195,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     NgClass,
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
+    CampaignSavedBriefChooserComponent,
     NewsletterProgressComponent,
     GoogleCopyWidthPipe,
   ],
@@ -984,6 +993,14 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly savedBrief = signal<CampaignBriefOutput | null>(null);
   /**
+   * The saved briefs that share this event's page when there are several and none is chosen yet (#7859). Listed rather
+   * than picked for the operator, and Proceed waits: saving beside them would file one more brief for the event.
+   */
+  protected readonly savedBriefMatches = signal<CampaignEventBriefMatch[]>([]);
+  protected readonly mustChooseSavedBrief = computed(() => !this.editingExistingBrief() && this.savedBriefMatches().length > 1);
+  /** The brief last asked for from that list, so an earlier choice answering late does not replace it. */
+  private requestedSavedBrief: string | null = null;
+  /**
    * The saved brief the Plan tab offers to restore or open (#7313, rule 1): `savedBrief` when it covers every ticked
    * platform (`savedBriefCoversSelection`), and always on the email planner, which has no tiles. Otherwise null: the
    * missing platforms are generated and merged into it on Proceed.
@@ -1018,6 +1035,7 @@ export class PlanningTabComponent implements OnInit {
   protected readonly savedBriefAnnouncement = computed(() => {
     const saved = this.offeredBrief();
     const warning = this.savedBriefWarning();
+    if (this.mustChooseSavedBrief()) return `This event has ${this.savedBriefMatches().length} saved briefs. Choose the one to use before you proceed.`;
     // Found but not offered (#7313, rule 1): its warning speaks of restoring it, so neither is announced here.
     if (saved === null && this.savedBrief() !== null) return '';
     if (saved !== null) {
@@ -1077,10 +1095,10 @@ export class PlanningTabComponent implements OnInit {
   /**
    * Whether Proceed merges into the saved brief on screen (#7313): it is stored under the slug this brief is saved under,
    * the only one `briefWithSavedPlatforms` combines with. A brief found under another slug is saved beside. Without
-   * event details Proceed saves under the url's last segment, so that is the slug compared.
+   * event details Proceed saves under the url's own slug (`slugFromUrl`), so that is the slug compared.
    */
   protected readonly notOfferedSavedBriefMerges = computed(() => {
-    const slug = this.eventDetails()?.slug ?? this.extractSlug(this.eventUrlValue().trim());
+    const slug = this.eventDetails()?.slug ?? this.slugFromUrl(this.eventUrlValue().trim());
     return slug !== '' && this.savedBriefSlug() === slug;
   });
 
@@ -1102,6 +1120,7 @@ export class PlanningTabComponent implements OnInit {
   protected readonly reviewSavedBriefAnnouncement = computed(() => {
     // Silent off the review step, where its region stays mounted (see the template), and while editing a saved brief.
     if (this.step() !== 'review' || this.editingExistingBrief()) return '';
+    if (this.mustChooseSavedBrief()) return this.savedBriefAnnouncement();
     const saved = this.savedBrief();
     if (saved === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
     // Not offered (#7313, rule 1): the banner only says what Proceed does with it (`notOfferedSavedBriefMerges`).
@@ -1173,10 +1192,11 @@ export class PlanningTabComponent implements OnInit {
 
   /**
    * The generation's event details as the generator wrote them, and the key `withEditionSlug` gave
-   * them (#6654). Kept so the key can be decided again when the URL lookup answers after the
-   * generation did (`rekeyGeneratedBrief`); only a key this page set is ever changed.
+   * them (#6654). An event's `details` carry the slug and address of its page, and `writtenSlug` the generator's own
+   * wording, which an older brief may be filed under (#7859). Kept so the key can be decided again when the URL lookup
+   * answers after the generation did (`rekeyGeneratedBrief`); only a key this page set is ever changed.
    */
-  private generatedEdition: { details: CampaignEventDetails; slug: string; urlSlug: string } | null = null;
+  private generatedEdition: { details: CampaignEventDetails; slug: string; urlSlug: string; writtenSlug: string } | null = null;
 
   /**
    * The edition of the event last picked from the upcoming-events list, with the page it set (#6851). The saved-brief
@@ -1585,6 +1605,7 @@ export class PlanningTabComponent implements OnInit {
           return;
         }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
+        this.savedBriefMatches.set(hit.matches ?? []);
         this.rekeyGeneratedBrief();
       });
 
@@ -1609,6 +1630,7 @@ export class PlanningTabComponent implements OnInit {
       this.reset();
       this.platformsChosenByOperator.set(platformsChosenByOperator);
       this.savedBrief.set(null);
+      this.savedBriefMatches.set([]);
       this.generatedSlugOffer.set(null);
       this.savedBriefSlug.set(null);
       this.savedBriefIdSignal.set(null);
@@ -1719,6 +1741,7 @@ export class PlanningTabComponent implements OnInit {
         // key that row belongs to the stage that was selected when it was looked up. So it is
         // cleared here, after the reset that preserves it.
         this.savedBrief.set(null);
+        this.savedBriefMatches.set([]);
         this.generatedSlugOffer.set(null);
         this.savedBriefSlug.set(null);
         this.savedBriefIdSignal.set(null);
@@ -2009,6 +2032,33 @@ export class PlanningTabComponent implements OnInit {
     if (offer !== null) {
       this.restoreSavedBriefRequested.emit(offer);
     }
+  }
+
+  /** Offer the brief the operator picked among several for this event (#7859), and save this session's brief under its key. */
+  protected chooseSavedBrief(slug: string): void {
+    const project = this.activeFoundationSlug();
+    const delivery = this.deliveryType();
+    const stage = this.emailStage();
+    const token = this.savedBriefRefreshToken();
+    this.requestedSavedBrief = slug;
+    this.campaignService
+      .loadBrief(slug, project, delivery, stage)
+      .pipe(
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((result) => {
+        const listed = this.savedBriefMatches().some((match) => match.eventSlug === slug);
+        const moved = project !== this.activeFoundationSlug() || delivery !== this.deliveryType() || stage !== this.emailStage();
+        if (!listed || moved || this.requestedSavedBrief !== slug) return;
+        // The list stays, and Proceed keeps waiting: this choice gives the save no brief to meet.
+        if (result === null || result.status !== 'loaded') {
+          this.savedBriefWarning.set('That saved brief could not be opened. Try again, or choose another.');
+          return;
+        }
+        this.applySavedBrief(result, token, slug);
+        this.rekeyGeneratedBrief();
+      });
   }
 
   /**
@@ -2423,6 +2473,7 @@ export class PlanningTabComponent implements OnInit {
   }
 
   protected onProceedToImplementation(): void {
+    if (this.mustChooseSavedBrief()) return;
     if (this.isEditing()) {
       this.saveEdits();
       // Refused (a changed Registration URL that is not a full https:// address): the editor stays
@@ -2444,7 +2495,7 @@ export class PlanningTabComponent implements OnInit {
     }
     const url = this.briefForm.controls.url.value.trim();
     const fallbackName = this.extractEventName(url);
-    const fallbackSlug = this.extractSlug(url);
+    const fallbackSlug = this.slugFromUrl(url);
     // Every field here is EMPTY except the name and slug, which are derived from the URL the user
     // typed. `countryCode` was 'US' -- the one invented value in an otherwise honest blank record,
     // and the one that does damage: it reaches campaign-service's audience builder as `country`,
@@ -3141,6 +3192,7 @@ export class PlanningTabComponent implements OnInit {
   private recordSavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
     // Every answer is from the URL lookup unless `lookUpGeneratedSlug` marks it again after this call.
     this.generatedSlugOffer.set(null);
+    this.savedBriefMatches.set([]);
     const stored = result !== null && (result.status === 'loaded' || result.status === 'unreadable');
     this.savedBriefSlug.set(stored ? matchedSlug : null);
     this.savedBriefIdSignal.set(stored ? (result?.briefId ?? null) : null);
@@ -3282,6 +3334,7 @@ export class PlanningTabComponent implements OnInit {
       if (slug !== this.currentSlug) {
         this.currentSlug = slug;
         this.savedBrief.set(null);
+        this.savedBriefMatches.set([]);
         this.generatedSlugOffer.set(null);
         this.savedBriefSlug.set(null);
         this.savedBriefIdSignal.set(null);
@@ -3321,15 +3374,23 @@ export class PlanningTabComponent implements OnInit {
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
    * found, unreadable or failed answer is the answer, except that a brief for another edition
    * counts as a miss (`skipOtherEdition`, #6654, #6666), and a brief that names no edition at all is
-   * offered only when no year-suffixed key holds one (#6803). A survey is skipped, since its
-   * slug is not a URL segment and the generator does not write it.
+   * offered only when no year-suffixed key holds one (#6803). An event is looked up by its page address first, which
+   * finds a brief under any slug (#7859); these keys answer for a brief saved before the address was, or when that read
+   * fails. A survey is skipped, since its slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
    */
   private findSavedBrief(slug: string, project: string, delivery: CampaignDeliveryType, stage: CampaignSendStage | ''): Observable<CampaignBriefLookupHit> {
     const now = new Date();
+    const url = this.briefForm.controls.url.value.trim();
+    // A page under another event's was filed under its last segment alone before #7859. Those keys can also hold the same
+    // day at another event, so a brief there that names another page is a miss.
+    const lastSegment = this.offersEventPicker() ? this.extractSlug(url) : slug;
+    const lastSegmentKeys =
+      lastSegment === '' || lastSegment === slug ? [] : [lastSegment, ...briefSlugYearCandidates(lastSegment, now.getFullYear(), stage === 'Post-Event')];
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
+        map((result) => (lastSegmentKeys.includes(candidate) ? this.skipOtherEventPage(result, url) : result)),
         map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEditionUnder(candidate, result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
@@ -3339,7 +3400,7 @@ export class PlanningTabComponent implements OnInit {
     // a this-year answer the started-edition skip cannot judge, since the keys run nearest first (#6885). Not for a
     // Post-Event send, which looks back for the edition that just ran.
     const currentYear = stage === 'Post-Event' ? undefined : now.getFullYear();
-    return candidates.reduce(
+    const byKey$ = [...candidates, ...lastSegmentKeys].reduce(
       (found$, candidate) =>
         found$.pipe(
           switchMap((found) =>
@@ -3349,6 +3410,41 @@ export class PlanningTabComponent implements OnInit {
           )
         ),
       lookup(slug)
+    );
+    return this.findByEventPage(url, project, delivery, stage, now).pipe(switchMap((found) => (found !== null ? of(found) : byKey$)));
+  }
+
+  /**
+   * The saved brief planned from the event page at `url`, whatever slug it was filed under (#7859); several come back as
+   * `matches` with nothing on offer. `null` when none matches this edition, for anything but an event, and when the
+   * address read fails: the slug keys are asked then. The rules are in `campaign-event-brief.utils`.
+   */
+  private findByEventPage(
+    url: string,
+    project: string,
+    delivery: CampaignDeliveryType,
+    stage: CampaignSendStage | '',
+    now: Date
+  ): Observable<CampaignBriefLookupHit | null> {
+    if (!this.offersEventPicker() || !isHttpUrl(url)) return of(null);
+    return this.campaignService.listEventBriefs(project, url, delivery, stage).pipe(
+      switchMap(({ briefs }): Observable<CampaignBriefLookupHit | null> => {
+        const generated = this.draftEdition() ?? this.pickedEditionOnForm();
+        const matches = campaignEventBriefsForEdition(briefs, now, { postEvent: stage === 'Post-Event', generated });
+        const slug = campaignEventBriefPick(matches, this.savedBriefSlug());
+        if (slug === null) {
+          const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+          return of(matches.length === 0 ? null : { result: none, matchedSlug: '', matches });
+        }
+        return this.campaignService.loadBrief(slug, project, delivery, stage).pipe(
+          map((result) => {
+            const judged = this.skipOtherEditionUnder(slug, result, now);
+            return judged.status === 'none' ? null : { result: judged, matchedSlug: slug };
+          }),
+          catchError(() => of({ result: null, matchedSlug: slug }))
+        );
+      }),
+      catchError(() => of(null))
     );
   }
 
@@ -3386,10 +3482,17 @@ export class PlanningTabComponent implements OnInit {
     const edition = this.generatedEdition;
     const baseSlug = edition !== null && edition.slug === generatedSlug ? edition.details.slug : generatedSlug;
     const lookUpKey = generatedSlug !== urlSlug && !this.offerIsFor(generatedSlug);
+    // The generator's own wording is asked too, with and without the year: a brief saved before #7859 may be filed under it.
+    const written = edition !== null && edition.slug === generatedSlug ? edition.writtenSlug : '';
+    const writtenSlugs = [campaignEditionBriefSlug(written, edition === null ? null : campaignEventEditionYear(edition.details)), written];
     // Not when the offer is already the brief under the generated key: the save meets that one, and a brief under the
     // year-less slug that names no edition would otherwise take its place and the key back (#6803).
-    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug) && !this.offerIsFor(generatedSlug);
-    if (!lookUpKey && !lookUpBase) {
+    const fallbacks = this.offerIsFor(generatedSlug)
+      ? []
+      : [...new Set([baseSlug, ...writtenSlugs])].filter((slug) => slug !== '' && slug !== generatedSlug && !this.offerIsFor(slug));
+    const url = this.briefForm.controls.url.value.trim();
+    const lookUpPage = this.offersEventPicker() && !this.offerIsFor(generatedSlug);
+    if (!lookUpKey && !lookUpPage && fallbacks.length === 0) {
       return;
     }
     const project = this.activeFoundationSlug();
@@ -3400,16 +3503,26 @@ export class PlanningTabComponent implements OnInit {
     const now = new Date();
     const load = (slug: string): Observable<CampaignBriefLoadResult | null> =>
       this.campaignService.loadBrief(slug, project, delivery, stage).pipe(catchError(() => of(null)));
-    (lookUpKey ? load(generatedSlug) : of(null))
-      .pipe(
-        switchMap((keyResult) =>
-          (keyResult !== null && keyResult.status !== 'none') || !lookUpBase
-            ? of({ result: keyResult, slug: generatedSlug })
-            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipOtherEdition(result, now), slug: baseSlug })))
+    const found = (hit: CampaignBriefLookupHit): boolean => hit.result !== null && hit.result.status !== 'none';
+    const byKey$ = fallbacks.reduce<Observable<CampaignBriefLookupHit>>(
+      (hit$, slug) =>
+        hit$.pipe(
+          switchMap((hit) =>
+            found(hit)
+              ? of(hit)
+              : load(slug).pipe(
+                  map((result) => ({ result: result === null ? null : this.skipOtherEdition(this.skipOtherEventPage(result, url), now), matchedSlug: slug }))
+                )
+          )
         ),
+      (lookUpKey ? load(generatedSlug) : of(null)).pipe(map((result) => ({ result, matchedSlug: generatedSlug })))
+    );
+    (lookUpPage ? this.findByEventPage(url, project, delivery, stage, now) : of(null))
+      .pipe(
+        switchMap((hit) => (hit !== null && (hit.matches !== undefined || found(hit)) ? of(hit) : byKey$)),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ result, slug }) => {
+      .subscribe(({ result, matchedSlug: slug, matches }) => {
         // Dropped once the page has moved on (a new generation, another event, foundation or send),
         // once the key has changed since the request went out (a late URL lookup re-keyed it, or an
         // edit did), or once an offer for this same slug has gone up in the meantime.
@@ -3421,6 +3534,13 @@ export class PlanningTabComponent implements OnInit {
           project !== this.activeFoundationSlug() ||
           delivery !== this.deliveryType() ||
           stage !== this.emailStage();
+        if (!moved && matches !== undefined) {
+          // Several saved briefs share this page: listed for the operator, and Proceed waits for the choice (#7859).
+          this.applySavedBrief(result, token, slug);
+          this.savedBriefMatches.set(matches);
+          this.generatedSlugOffer.set({ readAt: token });
+          return;
+        }
         if (moved || result === null || result.status === 'none') {
           return;
         }
@@ -3430,7 +3550,7 @@ export class PlanningTabComponent implements OnInit {
           if (edition === null || result.status !== 'loaded' || result.brief === null) {
             return;
           }
-          if (campaignGeneratedBriefSlug(edition.details, result.brief.eventDetails) !== slug) {
+          if (campaignGeneratedBriefSlug(edition.details, result.brief.eventDetails, edition.writtenSlug) !== slug) {
             return;
           }
           this.generatedEdition = { ...edition, slug };
@@ -3501,8 +3621,11 @@ export class PlanningTabComponent implements OnInit {
       return details;
     }
     const yearBefore = this.editionYear();
-    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
-    this.generatedEdition = { details, slug, urlSlug: this.currentSlug };
+    // An event is keyed on its page, not the generator's wording, which can change between two generations (#7859).
+    const url = this.briefForm.controls.url.value.trim();
+    const keyed = this.offersEventPicker() && isHttpUrl(url) ? campaignEventKeyedDetails(details, url) : details;
+    const slug = campaignGeneratedBriefSlug(keyed, this.savedBrief()?.eventDetails ?? null, details.slug);
+    this.generatedEdition = { details: keyed, slug, urlSlug: this.currentSlug, writtenSlug: details.slug };
     // The generated event may name another year than the event picked from the list: match that year (#6935).
     this.rematchEditionMatch(yearBefore);
     return { ...details, slug };
@@ -3521,7 +3644,7 @@ export class PlanningTabComponent implements OnInit {
     if (generated === null || current === null || current.slug !== generated.slug || this.editingExistingBrief()) {
       return;
     }
-    const slug = campaignGeneratedBriefSlug(generated.details, this.savedBrief()?.eventDetails ?? null);
+    const slug = campaignGeneratedBriefSlug(generated.details, this.savedBrief()?.eventDetails ?? null, generated.writtenSlug);
     if (slug !== generated.slug) {
       this.generatedEdition = { ...generated, slug };
       this.eventDetails.set({ ...current, slug });
@@ -3546,7 +3669,7 @@ export class PlanningTabComponent implements OnInit {
       ...edited,
       slug: campaignEditedEditionSlug(edition.details.slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited)),
     };
-    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null, edition.writtenSlug);
     this.generatedEdition = { ...edition, details, slug };
     if (slug !== current.slug) {
       // The brief offered under the old key is another edition's now: a miss on the new key must
@@ -3555,6 +3678,7 @@ export class PlanningTabComponent implements OnInit {
         this.applySavedBrief({ status: 'none', briefId: null, brief: null, etag: null, approved: false }, this.savedBriefRefreshToken(), slug);
       }
       this.eventDetails.set({ ...current, slug });
+      this.savedBriefMatches.set([]);
       this.lookUpGeneratedSlug();
     }
     this.rematchEditionMatch(campaignEventEditionYear(edition.details));
@@ -3577,6 +3701,13 @@ export class PlanningTabComponent implements OnInit {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /** A brief whose stored page is another event's, reported as a miss (#7859). Event briefs only. */
+  private skipOtherEventPage(result: CampaignBriefLoadResult, url: string): CampaignBriefLoadResult {
+    return this.offersEventPicker() && campaignEventAddressesDiffer(result.brief?.eventDetails.eventPageUrl, url)
+      ? { status: 'none', briefId: null, brief: null, etag: null, approved: false }
+      : result;
   }
 
   /**
@@ -3648,7 +3779,7 @@ export class PlanningTabComponent implements OnInit {
       return this.newsletterSlug();
     }
     if (!this.isSurvey()) {
-      return this.extractSlug(url);
+      return this.slugFromUrl(url);
     }
     // '' for an empty or half-typed link, as `extractSlug` gives: the survey derivation falls
     // back to the title, which would otherwise let the restore guard pass with no link at all.
@@ -3717,6 +3848,11 @@ export class PlanningTabComponent implements OnInit {
     } catch {
       return false;
     }
+  }
+
+  /** The slug this URL's brief is keyed on: an event's page address (`campaignEventUrlSlug`, #7859), else the last segment. */
+  private slugFromUrl(url: string): string {
+    return (this.offersEventPicker() ? campaignEventUrlSlug(url) : '') || this.extractSlug(url);
   }
 
   private extractSlug(url: string): string {

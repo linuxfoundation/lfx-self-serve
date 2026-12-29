@@ -59,6 +59,8 @@ import type {
   RedditEntityKind,
   RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
+  CampaignDeliveryType,
+  CampaignEventBriefMatch,
   CampaignAudiencePlatform,
   CampaignLeverUnconfirmedOutcome,
   CampaignMetricsWindow,
@@ -95,6 +97,7 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import { campaignEventBriefMatches } from '@lfx-one/shared/utils/campaign-event-brief.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { toCampaignServiceRedditAdCreativeBody } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
@@ -409,16 +412,7 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
-    const docs = await fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'campaign_brief',
-          parent: `project:${projectSlug}`,
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: true }
-    );
+    const docs = await this.readIndexedBriefs(req, projectSlug);
     const briefs = docs
       .filter(
         (d) => typeof d?.id === 'string' && d.id !== '' && d.status === 'approved' && (d.delivery_type === undefined || d.delivery_type === 'paid-marketing')
@@ -430,6 +424,24 @@ export class CampaignOptimizeService {
         platforms: Array.isArray(d.platforms) ? d.platforms.filter((p): p is string => typeof p === 'string') : [],
       }));
     logger.debug(req, 'list_adoptable_briefs', 'Filtered indexed briefs to approved paid briefs', { indexed: docs.length, adoptable: briefs.length });
+    return briefs;
+  }
+
+  /**
+   * The project's saved briefs planned from one event page, whatever slug each was filed under (#7859), from the Query
+   * Service: campaign-service finds a brief only by its exact slug. The rule is `campaignEventBriefMatches`. The index
+   * trails a write by a moment, so the caller still opens a match through campaign-service.
+   */
+  public async listEventBriefs(
+    req: Request,
+    projectSlug: string,
+    eventUrl: string,
+    deliveryType: CampaignDeliveryType,
+    stage: string
+  ): Promise<CampaignEventBriefMatch[]> {
+    const docs = await this.readIndexedBriefs(req, projectSlug);
+    const briefs = campaignEventBriefMatches(docs, eventUrl, deliveryType, stage);
+    logger.debug(req, 'list_event_briefs', 'Matched indexed briefs on the event page address', { indexed: docs.length, matched: briefs.length });
     return briefs;
   }
 
@@ -884,6 +896,20 @@ export class CampaignOptimizeService {
    * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
    * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
    */
+  /** Every indexed brief of the project. A listing cut short is an error, never a shorter list. */
+  private readIndexedBriefs(req: Request, projectSlug: string): Promise<CampaignServiceBriefIndexDoc[]> {
+    return fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'campaign_brief',
+          parent: `project:${projectSlug}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
+    );
+  }
+
   private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
     req: Request,
     path: string,

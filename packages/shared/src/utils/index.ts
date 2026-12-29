@@ -304,6 +304,8 @@ export * from './campaign-keyword-history.utils';
 export * from './campaign-google-brief-seed.utils';
 export * from './campaign-brief-targeting.utils';
 export * from './campaign-brief-edition.utils';
+export * from './campaign-event-address.utils';
+export * from './campaign-event-brief.utils';
 export * from './campaign-reused-campaign.utils';
 export * from './campaign-budget-overview.utils';
 export * from './campaign-google-channel-split.utils';

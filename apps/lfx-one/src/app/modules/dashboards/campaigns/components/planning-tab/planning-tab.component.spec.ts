@@ -137,6 +137,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
     campaignService = { loadBrief: vi.fn() };
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(campaignService.loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
     projectContextService = TestBed.inject(ProjectContextService);
 
     // Seed the foundation with a starting value so toObservable can emit it.
@@ -203,7 +204,7 @@ describe('PlanningTabComponent brief read-back', () => {
     const component = fixture.componentInstance as unknown as { briefForm: { controls: { sourceText: { setValue(v: string): void } } } };
     component.briefForm.controls.sourceText.setValue('2026 Cloud Native Survey');
     await typeEventUrl('https://docs.google.com/forms/d/e/1FAIpQ/viewform');
-    expect(campaignService.loadBrief).toHaveBeenLastCalledWith('viewform', 'foundation-a', 'email', 'Registration Push');
+    expect(campaignService.loadBrief).toHaveBeenLastCalledWith('viewform-forms-d-e-1faipq', 'foundation-a', 'email', 'Registration Push');
 
     fixture.componentRef.setInput('deliveryType', 'survey');
     fixture.componentRef.setInput('emailStage', 'Survey Promo');
@@ -211,7 +212,7 @@ describe('PlanningTabComponent brief read-back', () => {
     await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
-    // The same link is the survey's TITLE to the survey lookup, not `viewform`.
+    // The same link is the survey's TITLE to the survey lookup, not its address.
     expect(campaignService.loadBrief).toHaveBeenLastCalledWith('2026-cloud-native-survey', 'foundation-a', 'survey', 'Survey Promo');
   });
 
@@ -1866,6 +1867,7 @@ describe('PlanningTabComponent editing an existing brief', () => {
     }).compileComponents();
     loadBrief = vi.fn();
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
     const context = TestBed.inject(ProjectContextService);
     context.setRouteLensKind('foundation');
     context.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);
@@ -2476,6 +2478,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it('re-asks when the email stage changes, because each send is its own brief', async () => {
     const loadBrief = vi.fn().mockReturnValue(new Subject());
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
 
     await build('email');
     fixture.componentRef.setInput('emailStage', 'CFP Launch');
@@ -2571,6 +2574,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it('looks a saved brief up in email mode, scoped to the email surface', async () => {
     const loadBrief = vi.fn().mockReturnValue(new Subject());
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
 
     await build('email');
     // The stage is BOUND, as the parent always binds it. `(email, '')` is not an identity any
@@ -2592,6 +2596,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it('still looks up a saved brief in paid mode', async () => {
     const loadBrief = vi.fn().mockReturnValue(new Subject());
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
 
     await build('paid-marketing');
     const component = fixture.componentInstance as unknown as { briefForm: FormGroup; onUrlInput(): void };
@@ -5913,6 +5918,7 @@ describe('PlanningTabComponent event URL in the page address', () => {
 
     loadBrief = vi.fn().mockReturnValue(of({ status: 'none', brief: null, briefId: null, etag: null, approved: false } as CampaignBriefLoadResult));
     vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+    vi.spyOn(TestBed.inject(CampaignService), 'listEventBriefs').mockReturnValue(of({ briefs: [] }));
     const context = TestBed.inject(ProjectContextService);
     context.setRouteLensKind('foundation');
     context.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);

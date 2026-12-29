@@ -101,6 +101,10 @@ router.get('/monitor', requireGoogleMonitorAccess, (req, res, next) => campaignC
 // project must get the same authorization and the same briefs whichever identifier names it (#4507).
 router.get('/briefs', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listAdoptableBriefs(req, res, next));
 
+// The saved briefs planned from one event page, for the Plan tab's offer (Query Service, #7859). Same flag, same order and
+// same reason as the list above.
+router.get('/briefs/by-event', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listEventBriefs(req, res, next));
+
 // The enabled conversion actions on the Google Ads account a create uses, for the Implement tab's
 // picker (#4991). The account is shared, so the list names every foundation's actions: answered only
 // to `global_marketing_ops` on the project, as campaign-service answers (lfx-v2-campaign-service#486).

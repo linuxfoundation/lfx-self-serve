@@ -388,6 +388,10 @@
           -->
           <div role="status" aria-live="polite" class="sr-only" data-testid="planning-saved-brief-live">{{ savedBriefAnnouncement() }}</div>
 
+          @if (mustChooseSavedBrief()) {
+            <lfx-campaign-saved-brief-chooser [briefs]="savedBriefMatches()" (chosen)="chooseSavedBrief($event)" />
+          }
+
           @if (offeredBrief(); as saved) {
             <div class="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2" data-testid="planning-saved-brief">
               <i class="fa-light fa-rotate-left mt-0.5 text-blue-600" aria-hidden="true"></i>
@@ -973,6 +977,14 @@
       (`savedBriefBlocksSave`) does it say the generated brief can't be saved over it; no other offer stops
       the save. Its live region sits above this step's @if: see there.
     -->
+    @if (mustChooseSavedBrief()) {
+      <lfx-campaign-saved-brief-chooser [briefs]="savedBriefMatches()" (chosen)="chooseSavedBrief($event)" />
+      @if (savedBriefWarning(); as warning) {
+        <p class="text-xs text-amber-700" data-testid="planning-review-choose-warning">
+          <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
+        </p>
+      }
+    }
     @if (!editingExistingBrief() && savedBrief(); as saved) {
       <div class="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2" data-testid="planning-review-saved-brief">
         <i class="fa-light fa-rotate-left mt-0.5 text-blue-600" aria-hidden="true"></i>
@@ -1529,6 +1541,7 @@
           [label]="saveProceedLabel()"
           icon="fa-light fa-arrow-right"
           severity="primary"
+          [disabled]="mustChooseSavedBrief()"
           (onClick)="onProceedToImplementation()"
           [ariaLabel]="saveProceedAriaLabel()"
           data-testid="planning-save-proceed-btn" />
@@ -1866,6 +1879,7 @@
           [label]="proceedLabel()"
           icon="fa-light fa-arrow-right"
           severity="primary"
+          [disabled]="mustChooseSavedBrief()"
           (onClick)="onProceedToImplementation()"
           [ariaLabel]="proceedAriaLabel()"
           data-testid="planning-proceed-btn" />

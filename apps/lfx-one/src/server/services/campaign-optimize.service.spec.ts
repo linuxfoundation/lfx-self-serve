@@ -1027,6 +1027,28 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   });
 });
 
+describe('CampaignOptimizeService.listEventBriefs', () => {
+  it('reads every page of the index and returns the briefs planned from that event page', async () => {
+    const doc = (eventSlug: string, eventPageUrl: string) => ({
+      type: 'campaign_brief',
+      id: eventSlug,
+      data: { id: eventSlug, event_slug: eventSlug, status: 'approved', delivery_type: 'paid-marketing', stage: '', event_details: { eventPageUrl } },
+    });
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [doc('day-2027', 'https://events.example.org/con/day/')], page_token: 'p2' })
+      .mockResolvedValueOnce({ resources: [doc('con-2027', 'https://events.example.org/con/'), doc('day-con-2027', 'https://events.example.org/con/day')] });
+
+    const briefs = await new CampaignOptimizeService().listEventBriefs(req, 'tlf', 'https://events.example.org/con/day/', 'paid-marketing', '');
+
+    expect(briefs.map((brief) => brief.eventSlug)).toEqual(['day-2027', 'day-con-2027']);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'campaign_brief',
+      parent: 'project:tlf',
+      page_token: 'p2',
+    });
+  });
+});
+
 describe('CampaignOptimizeService.updateGoogleBidStrategy', () => {
   const change = { ...ref, strategy: 'target-cpa' as const, targetCpa: 25 };
 

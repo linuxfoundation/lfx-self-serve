@@ -8,9 +8,12 @@ import {
   CAMPAIGN_AUDIENCE_NOT_ENABLED_MESSAGE,
   CAMPAIGN_AUDIENCE_PLATFORMS_PENDING_UPSTREAM,
   CAMPAIGN_AUDIENCE_WINDOWS,
+  CAMPAIGN_DELIVERY_TYPES,
   CAMPAIGN_ETAG_HEADER_PATTERN,
+  CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_METRICS_WINDOWS,
   CAMPAIGN_REF_PLATFORMS_PENDING_UPSTREAM,
+  CAMPAIGN_SEND_STAGES,
   isValidCampaignRefId,
   MAX_KEYWORD_TARGETING_KEYWORD_LENGTH,
   MAX_KEYWORD_TARGETING_REMOVALS,
@@ -26,6 +29,7 @@ import type {
   CampaignAdoptPlatform,
   CampaignAdoptRequest,
   CampaignAudiencePlatform,
+  CampaignEventBriefsResponse,
   CampaignMetricsWindow,
   CampaignRecordResult,
   CampaignRefPlatform,
@@ -40,6 +44,7 @@ import type {
   RedditAdCreativeChangeRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
+import { campaignEventAddress } from '@lfx-one/shared/utils/campaign-event-address.utils';
 import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
@@ -296,6 +301,47 @@ export class CampaignOptimizeController {
       const briefs = await this.optimizeService.listAdoptableBriefs(req, projectSlug);
       logger.success(req, operation, startTime, { count: briefs.length });
       res.json({ briefs } satisfies CampaignAdoptableBriefsResponse);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `GET /api/campaigns/briefs/by-event?project=&event_url=&delivery_type=&stage=`: the saved briefs planned from one
+   * event page, for the Plan tab's saved-brief offer (#7859). 404 while campaign-service briefs are off.
+   */
+  public async listEventBriefs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_event_briefs';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const eventUrl = req.query['event_url'];
+    if (typeof eventUrl !== 'string' || eventUrl.length > CAMPAIGN_EVENT_URL_MAX_LENGTH || campaignEventAddress(eventUrl) === null) {
+      next(fieldError('event_url', 'event_url must be an http(s) event page address', operation, req));
+      return;
+    }
+    const deliveryType = CAMPAIGN_DELIVERY_TYPES.find((type) => type.id === (req.query['delivery_type'] ?? 'paid-marketing'))?.id;
+    if (deliveryType === undefined) {
+      next(fieldError('delivery_type', 'delivery_type is not a known delivery type', operation, req));
+      return;
+    }
+    const stage = req.query['stage'] ?? '';
+    if (typeof stage !== 'string' || (stage !== '' && !(CAMPAIGN_SEND_STAGES as readonly string[]).includes(stage))) {
+      next(fieldError('stage', 'stage is not a known send stage', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { deliveryType });
+    try {
+      const briefs = await this.optimizeService.listEventBriefs(req, projectSlug, eventUrl, deliveryType, stage);
+      logger.success(req, operation, startTime, { count: briefs.length });
+      res.json({ briefs } satisfies CampaignEventBriefsResponse);
     } catch (error) {
       next(error);
     }
