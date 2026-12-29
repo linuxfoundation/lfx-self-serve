@@ -296,7 +296,8 @@ export function renderSurveyEmailForRecipient(survey: Survey, item: SurveyRespon
     ProjectName: item.project?.name || committee?.project_name || context.projectName || '',
     CommitteeName: committee?.committee_name ?? '',
     CommitteeType: survey.committee_category ?? '',
-    OrganizationName: getPersonCompanyName(item.organization?.name) ?? '',
+    // The stored name, placeholder included: the survey service sends it as is, and this shows what was sent.
+    OrganizationName: item.organization?.name ?? '',
     MembershipTier: item.membership_tier ?? '',
     SurveyLink: surveyLink,
     CutoffDate: formatSurveyCutoffDate(survey.survey_cutoff_date),
