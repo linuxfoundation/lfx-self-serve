@@ -20,7 +20,7 @@ import {
   EVENT_COMPANY_CODE_REASON_MESSAGES,
   ORG_CATALOGUE_SEARCH_MIN_CHARS,
 } from '@lfx-one/shared/constants';
-import { isCompanyCodeCapacity, isCompanyCodeValue, toLocalDateOnlyString } from '@lfx-one/shared/utils';
+import { isCompanyCodeCapacity, isCompanyCodeValue, toLocalDateOnlyString, tryParseLocalDateString } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { AutoCompleteCompleteEvent } from 'primeng/autocomplete';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -53,11 +53,6 @@ function validUses(control: AbstractControl): ValidationErrors | null {
 /** Uses to add when a new expiry date may be picked instead: none is fine. */
 function optionalUses(control: AbstractControl): ValidationErrors | null {
   return control.value === null ? null : validUses(control);
-}
-
-function fromDateOnly(value: string): Date {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, month - 1, day);
 }
 
 /**
@@ -141,14 +136,14 @@ export class CompanyCodeDialogComponent {
   /** The earliest and latest new expiry dates the picker offers; the service has the last word. */
   protected readonly minExpiry = computed<Date | null>(() => {
     const code = this.existing();
-    if (!code) return null;
-    const next = fromDateOnly(code.expiresOn);
+    const next = tryParseLocalDateString(code?.expiresOn);
+    if (!next) return null;
     next.setDate(next.getDate() + 1);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return next > today ? next : today;
   });
-  protected readonly maxExpiry = this.data.eventEndDate ? fromDateOnly(this.data.eventEndDate) : null;
+  protected readonly maxExpiry = tryParseLocalDateString(this.data.eventEndDate);
 
   /** The code as it is after a change. */
   protected readonly changed = signal<EventCompanyCodeStaffRow | null>(null);
@@ -161,15 +156,20 @@ export class CompanyCodeDialogComponent {
   /** One key per distinct request, kept for retries so a lost answer returns the same result instead of a second one. */
   private readonly attempts = new Map<'issue' | 'uses' | 'expiry', { signature: string; key: string }>();
 
+  /** The existing code the change fields were last set for. */
+  private shownUid: string | null = null;
+
   public constructor() {
     // The event's last day, while it is still ahead, is the usual expiry; it stays editable.
     const end = this.data.eventEndDate;
     if (end && end > toLocalDateOnlyString(new Date())) {
-      this.form.controls.expiresOn.setValue(fromDateOnly(end));
+      this.form.controls.expiresOn.setValue(tryParseLocalDateString(end));
     }
     this.form.controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.namedUid.set(null);
-      this.resetChange();
+      this.errorMessage.set('');
+      // Only when another code is shown: uses already typed for a new code stay.
+      if ((this.existing()?.uid ?? null) !== this.shownUid) this.resetChange();
     });
   }
 
@@ -226,8 +226,8 @@ export class CompanyCodeDialogComponent {
   }
 
   protected close(): void {
-    // The new or changed row goes back to the panel; the code itself stays here.
-    this.dialogRef.close(this.changed() ?? this.issued()?.row);
+    // The new or changed row goes back to the panel; the code itself stays here. A new row wins: the list lacks it.
+    this.dialogRef.close(this.issued()?.row ?? this.changed() ?? undefined);
   }
 
   private keyFor(kind: 'issue' | 'uses' | 'expiry', request: unknown): string {
@@ -245,7 +245,10 @@ export class CompanyCodeDialogComponent {
     this.eventsService
       .getCompanyCodes(this.data.foundationSlug, this.data.eventId)
       .pipe(
-        catchError(() => of(null)),
+        catchError((error: HttpErrorResponse) => {
+          console.error('Company codes could not be read', error.status);
+          return of(null);
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((list) => {
@@ -264,6 +267,7 @@ export class CompanyCodeDialogComponent {
 
   /** The change fields, as they start for the code now shown. */
   private resetChange(): void {
+    this.shownUid = this.existing()?.uid ?? null;
     const { capacity, newExpiry } = this.form.controls;
     const optional = this.canExtend();
     capacity.setValidators(optional ? optionalUses : validUses);
@@ -358,7 +362,7 @@ export class CompanyCodeDialogComponent {
   }
 
   private dateLabel(value: string): string {
-    return fromDateOnly(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return (tryParseLocalDateString(value) ?? new Date(value)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   private takesUses(code: EventCompanyCodeStaffRow): boolean {

@@ -53,7 +53,7 @@ export class OrgEventsTableComponent {
   public readonly emptyStateSubtitle = input<string>(ORG_EVENTS_PAGE_COPY.upcomingEmpty);
   public readonly emptyStateIcon = input<string>('fa-light fa-calendar-plus');
 
-  /** The "Your code" column (#7832), by event ID; no column when null. */
+  /** Code cells (#7832) by event ID; when null, the column shows only for past rows that have shared counts. */
   public readonly codeCells = input<ReadonlyMap<string, OrgEventCodeCell> | null>(null);
   /** Events the viewer can share, by ID. */
   public readonly shareEventIds = input<ReadonlySet<string>>(new Set<string>());

@@ -112,9 +112,9 @@ export interface EventCompanyCodeEvent {
 export interface CompanyCodeDialogData {
   foundationSlug: string;
   eventId: string;
-  /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead. */
+  /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead, and the latest a code can be extended to. */
   eventEndDate?: string;
-  /** The event's codes: a company that has one gets more uses on it, never a second code (#7832). */
+  /** The event's codes: a company that has one gets more uses or a later expiry on it, never a second code (#7832, #7866). */
   codes?: EventCompanyCodeStaffRow[];
 }
 

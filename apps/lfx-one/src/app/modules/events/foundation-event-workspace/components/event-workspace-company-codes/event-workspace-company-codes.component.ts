@@ -44,7 +44,7 @@ export class EventWorkspaceCompanyCodesComponent {
   /** The event service's details, when a read carries them: the heading of an unlisted event (#7626). */
   public readonly details = output<EventServiceEventSummary>();
 
-  /** The default expiry of a new code. */
+  /** The event's last day: the default expiry of a new code and the latest an extension can reach. */
   private readonly eventEndDate = signal<string | undefined>(undefined);
 
   /** Null until the list answers, and after any error: the panel is then not shown. */

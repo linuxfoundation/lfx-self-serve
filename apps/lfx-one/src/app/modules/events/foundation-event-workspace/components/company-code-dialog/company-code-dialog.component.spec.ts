@@ -64,6 +64,12 @@ describe('CompanyCodeDialogComponent', () => {
     expect(events.createCompanyCode).not.toHaveBeenCalled();
   });
 
+  it('keeps the uses typed when the company is picked afterwards', () => {
+    component.form.controls.capacity.setValue(50);
+    component.form.controls.company.setValue(COMPANY);
+    expect(component.form.controls.capacity.value).toBe(50);
+  });
+
   it('marks each missing field invalid and ties it to its announced error', async () => {
     fill({ company: null, expiresOn: null });
     await submit();
