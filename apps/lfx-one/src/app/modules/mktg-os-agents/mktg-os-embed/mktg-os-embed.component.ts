@@ -258,7 +258,7 @@ export class MktgOsEmbedComponent {
         ticket?.subject === message.username &&
         ticket.slug === message.project &&
         ticket.origin === origin &&
-        this.ticketPosted === ticket &&
+        this.sameTicketPosted(ticket) &&
         active?.slug === message.project &&
         active.origin === origin &&
         this.signedIn() === active &&
@@ -288,8 +288,7 @@ export class MktgOsEmbedComponent {
       const active = this.signedIn();
       const ticket = this.ticketPosted;
       const current = () =>
-        !!ticket &&
-        this.ticketPosted === ticket &&
+        this.sameTicketPosted(ticket) &&
         isMktgOsMemberPilot(message.project, origin) &&
         !!active &&
         active.slug === message.project &&
@@ -692,5 +691,16 @@ export class MktgOsEmbedComponent {
     }
 
     return lastPath ?? toMktgOsEmbedFramePath(this.router.url);
+  }
+
+  /** Whether `ticketPosted` still names the same project, instance origin, and login subject across renewals. */
+  private sameTicketPosted(ticket: { slug: string; origin: string; subject: string | null } | null): boolean {
+    return (
+      !!ticket &&
+      !!this.ticketPosted &&
+      this.ticketPosted.slug === ticket.slug &&
+      this.ticketPosted.origin === ticket.origin &&
+      this.ticketPosted.subject === ticket.subject
+    );
   }
 }

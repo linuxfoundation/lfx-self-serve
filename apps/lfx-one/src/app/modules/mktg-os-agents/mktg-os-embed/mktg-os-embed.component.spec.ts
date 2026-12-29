@@ -198,6 +198,103 @@ describe('MktgOsEmbedComponent', () => {
     expect(reply.close).toHaveBeenCalledTimes(3);
   });
 
+  it('delivers in-flight summary and search replies across a same-subject ticket renewal, but drops them if the subject changes', () => {
+    const lf = 'http://localhost:9301';
+    origin.set(lf);
+    activeContext.set({ slug: 'tlf', name: 'LF' });
+    answer.set({ member: true, reachable: true, origin: lf, org: 'tlf' });
+    const makeTicket = (sub: string) =>
+      of({
+        ticket: 'header.' + btoa(JSON.stringify({ ver: 2, use: 'sign-in', iss: 'lfx-one', aud: lf, project: 'tlf', org: 'tlf', sub })) + '.sig',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        audience: lf,
+      });
+    ticket.mockImplementation(() => makeTicket('test-user'));
+    fixture.detectChanges();
+    const { frameWindow } = frame();
+    askForTicket(frameWindow, lf);
+    frameProvesSession(frameWindow, lf);
+
+    const summaryReply = { postMessage: vi.fn(), close: vi.fn() };
+    const summaryResult = { ok: true, ticket: 'signed.summary.proof' };
+    const pendingSummary = new Subject();
+    memberSummary.mockReturnValueOnce(pendingSummary);
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: lf,
+        source: frameWindow,
+        ports: [summaryReply as unknown as MessagePort],
+        data: {
+          source: MKTG_OS_EMBED_FRAME_SOURCE,
+          type: 'lfx-member-summary',
+          project: 'tlf',
+          username: 'test-user',
+          days: 30,
+          challenge: '3dd61ace-9381-49ee-a77c-a85956391c77',
+        },
+      })
+    );
+
+    const searchReply = { postMessage: vi.fn(), close: vi.fn() };
+    const searchResult = { ok: true, companies: [{ name: 'Acme' }], hasMore: false };
+    const pendingSearch = new Subject();
+    searchMembers.mockReturnValueOnce(pendingSearch);
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: lf,
+        source: frameWindow,
+        ports: [searchReply as unknown as MessagePort],
+        data: {
+          source: MKTG_OS_EMBED_FRAME_SOURCE,
+          type: 'lfx-member-search',
+          project: 'tlf',
+          username: 'test-user',
+          searchName: 'Acme',
+        },
+      })
+    );
+
+    // Same-subject ticket renewal lands while both requests are in flight.
+    vi.advanceTimersByTime(MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS);
+    askForTicket(frameWindow, lf);
+
+    pendingSummary.next(summaryResult);
+    pendingSummary.complete();
+    pendingSearch.next(searchResult);
+    pendingSearch.complete();
+
+    expect(summaryReply.postMessage).toHaveBeenCalledWith(summaryResult);
+    expect(searchReply.postMessage).toHaveBeenCalledWith(searchResult);
+
+    // Different-subject renewal lands while a new summary request is in flight: must fail closed.
+    const changedReply = { postMessage: vi.fn(), close: vi.fn() };
+    const pendingChanged = new Subject();
+    memberSummary.mockReturnValueOnce(pendingChanged);
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: lf,
+        source: frameWindow,
+        ports: [changedReply as unknown as MessagePort],
+        data: {
+          source: MKTG_OS_EMBED_FRAME_SOURCE,
+          type: 'lfx-member-summary',
+          project: 'tlf',
+          username: 'test-user',
+          days: 30,
+          challenge: '3dd61ace-9381-49ee-a77c-a85956391c77',
+        },
+      })
+    );
+
+    ticket.mockImplementation(() => makeTicket('other-user'));
+    vi.advanceTimersByTime(MKTG_OS_EMBED_TICKET_REQUEST_MIN_INTERVAL_MS);
+    askForTicket(frameWindow, lf);
+
+    pendingChanged.next(summaryResult);
+    pendingChanged.complete();
+    expect(changedReply.postMessage).toHaveBeenCalledWith({ ok: false });
+  });
+
   it('grants the embedded iframe only the browser permissions the instance app uses and sends strict-origin referrer (M3)', () => {
     const element = find('mktg-os-embed-frame') as HTMLIFrameElement | null;
     expect(element?.getAttribute('allow')).toBe('clipboard-write; microphone');
