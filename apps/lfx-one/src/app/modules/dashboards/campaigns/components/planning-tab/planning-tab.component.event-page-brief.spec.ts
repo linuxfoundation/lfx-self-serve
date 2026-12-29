@@ -3,6 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
 import { provideRouter } from '@angular/router';
@@ -10,10 +11,14 @@ import type { CampaignBriefLoadResult, CampaignBriefOutput, CampaignEventBriefMa
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { PlanningTabComponent } from './planning-tab.component';
+
+/** The real component with nothing rendered, for the tests that read state only (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-planning-tab-state', template: '' })
+class PlanningTabStateComponent extends PlanningTabComponent {}
 
 /**
  * Finding an event's saved briefs by its page (#7859). Wiring only: which briefs match, and which key a generated brief
@@ -28,6 +33,8 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     step: { set(value: string): void };
     eventDetails(): { slug: string } | null;
     savedBrief(): CampaignBriefOutput | null;
+    mustChooseSavedBrief(): boolean;
+    reviewSavedBriefAnnouncement(): string;
     onUrlInput(): void;
     handleSSEEvent(event: SSEEvent): void;
     onProceedToImplementation(): void;
@@ -59,8 +66,8 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
   }
 
   /** The generator's `event` message, with its own wording for the slug, then `done`. */
-  async function generate(slug: string): Promise<void> {
-    internals().handleSSEEvent({ type: 'event', data: { name: 'Tofu Day', dates: DATES, slug } } as SSEEvent);
+  async function generate(slug: string, dates = DATES): Promise<void> {
+    internals().handleSSEEvent({ type: 'event', data: { name: 'Tofu Day', dates, slug } } as SSEEvent);
     internals().handleSSEEvent({ type: 'done', data: '' } as SSEEvent);
     await render();
   }
@@ -85,13 +92,15 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     const context = TestBed.inject(ProjectContextService);
     context.setRouteLensKind('foundation');
     context.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);
+  });
 
-    fixture = TestBed.createComponent(PlanningTabComponent);
+  async function mount(component: Type<PlanningTabComponent>): Promise<void> {
+    fixture = TestBed.createComponent(component);
     fixture.componentRef.setInput('programTypeConfig', { id: 'events', label: 'Events' } as CampaignProgramTypeOption);
     proceeded = vi.fn();
     fixture.componentInstance.proceedToImplementation.subscribe(proceeded);
     await render();
-  });
+  }
 
   afterEach(() => {
     fixture?.destroy();
@@ -99,14 +108,15 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     vi.useRealTimers();
   });
 
-  async function enterPage(): Promise<void> {
-    internals().briefForm.controls['url'].setValue(PAGE);
+  async function enterPage(url = PAGE): Promise<void> {
+    internals().briefForm.controls['url'].setValue(url);
     internals().onUrlInput();
     vi.advanceTimersByTime(500);
     await render();
   }
 
   it('offers the brief saved for the page before anything is generated, and keeps its key for the next generation', async () => {
+    await mount(PlanningTabStateComponent);
     listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-europe-2027')] }));
 
     await enterPage();
@@ -115,9 +125,35 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
 
     await generate('tofu-day-con-europe');
     expect(internals().eventDetails()?.slug).toBe('tofu-day-europe-2027');
+
+    // Another event on the same path: its page is asked for, and the first one's offer does not outlive the change.
+    listEventBriefs.mockReturnValue(EMPTY);
+    await enterPage(`${PAGE}?id=6`);
+    expect(listEventBriefs).toHaveBeenLastCalledWith('foundation-a', `${PAGE}?id=6`, 'paid-marketing', '');
+    expect(internals().savedBrief()).toBeNull();
+  });
+
+  it('says when the page could not be asked, and drops a list for an edition that is not the one generated', async () => {
+    await mount(PlanningTabStateComponent);
+    const service = TestBed.inject(CampaignService);
+    vi.spyOn(service, 'loadBrief').mockReturnValue(of({ status: 'none', briefId: null, brief: null, etag: null, approved: false }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')] }));
+    await enterPage();
+    expect(internals().mustChooseSavedBrief()).toBe(true);
+
+    await generate('tofu-day', 'March 20, 2028');
+    expect(internals().mustChooseSavedBrief()).toBe(false);
+    expect(internals().reviewSavedBriefAnnouncement()).toBe('');
+
+    listEventBriefs.mockReturnValue(throwError(() => new Error('502')));
+    await generate('tofu-day', 'March 20, 2028');
+    expect(internals().reviewSavedBriefAnnouncement()).toContain('Could not check');
+    expect(logged).toHaveBeenCalled();
   });
 
   it('lists several briefs of the page, and holds Proceed until one is chosen', async () => {
+    await mount(PlanningTabComponent);
     listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')] }));
 
     await enterPage();

@@ -26,6 +26,8 @@ describe('campaignEventAddress (#7859)', () => {
     ['a sub-page', `${KUBECON}register/`],
     ['nested sub-pages', `${KUBECON}program/cfp/`],
     ['tracking parameters and a fragment', `${KUBECON}?utm_source=x&gclid=1#top`],
+    ['ad click ids', `${KUBECON}?twclid=a&ttclid=b&gbraid=c&gad_source=1&rdt_cid=d`],
+    ['referral and email ids', `${KUBECON}?ref=a&mc_cid=b&_hsenc=c&_gl=d`],
   ])('is the same event with %s', (_, url) => {
     expect(campaignEventAddress(url)).toBe(campaignEventAddress(KUBECON));
   });

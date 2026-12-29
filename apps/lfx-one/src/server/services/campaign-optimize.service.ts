@@ -891,11 +891,6 @@ export class CampaignOptimizeService {
     }
   }
 
-  /**
-   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
-   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
-   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
-   */
   /** Every indexed brief of the project. A listing cut short is an error, never a shorter list. */
   private readIndexedBriefs(req: Request, projectSlug: string): Promise<CampaignServiceBriefIndexDoc[]> {
     return fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
@@ -910,6 +905,11 @@ export class CampaignOptimizeService {
     );
   }
 
+  /**
+   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
+   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
+   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
+   */
   private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
     req: Request,
     path: string,

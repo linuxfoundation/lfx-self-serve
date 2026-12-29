@@ -314,7 +314,7 @@ describe('PlanningTabComponent brief read-back', () => {
   });
 
   it('still offers restore when the stored brief slug differs from the url segment', async () => {
-    // The lookup runs BEFORE generation, so its only key is the url's last segment; persistence
+    // The lookup runs BEFORE generation, so its keys come from the url (its slug and its page); persistence
     // keys on `eventDetails.slug`, which the scraper returns and may normalise or resolve through
     // a redirect. Copilot flagged the divergence as a missed-row bug.
     //

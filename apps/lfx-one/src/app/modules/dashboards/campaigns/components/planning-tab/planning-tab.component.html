@@ -1046,6 +1046,12 @@
       </p>
     }
 
+    @if (!editingExistingBrief() && !mustChooseSavedBrief() && savedBrief() === null && eventPageUnchecked()) {
+      <p class="text-xs text-amber-700" data-testid="planning-review-event-page-unchecked">
+        <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ eventPageUncheckedText }}
+      </p>
+    }
+
     <!--
       The email brief itself (LFXV2-2770). An email brief returns event details and a UTM token
       and no `structuredCopy`, so the paid editor above is hidden for it — but the SCRAPE is what
