@@ -237,6 +237,7 @@ export class MeetingCardComponent implements OnInit {
    * its participant list is fetched by the drawer, so between opening the drawer and that fetch landing
    * there is a window where a `0` would be a claim nobody made. It is set back to `null` on
    * {@link refreshMeeting} for the same reason — a reloaded meeting has no drawer answer any more.
+   * An upcoming recurring meeting's header ignores this and reads {@link listedGuestCount} instead.
    */
   public drawerGuestCount: WritableSignal<number | null> = signal(null);
   /** Guests listed for the card's date, or `null` while that list is not loaded. Only the registrants drawer writes it (#7844). */

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { FormControl, FormGroup } from '@angular/forms';
@@ -604,6 +604,10 @@ describe('MeetingRegistrantsDisplayComponent — guest rows on mobile (#4864)', 
   });
 });
 
+/** The real panel without its template, for tests that only read state. Providers are repeated because component metadata is not inherited. */
+@Component({ selector: 'lfx-meeting-registrants-display-state-only', template: '', providers: [ConfirmationService] })
+class StateOnlyMeetingRegistrantsDisplayComponent extends MeetingRegistrantsDisplayComponent {}
+
 /**
  * "Add myself" (#5798) in the guests drawer of a meeting card or the join page.
  * @description The drawer saves each guest straight away, so the button sends the create call itself:
@@ -641,6 +645,8 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       visible?: boolean;
       /** The drawer's own fetch, as on a meeting card, instead of a parent-supplied list. */
       fetched?: Observable<MeetingRegistrant[]>;
+      /** Skips the template, for tests that never read the DOM. */
+      stateOnly?: boolean;
     } = {}
   ) {
     TestBed.configureTestingModule({
@@ -670,7 +676,7 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     });
     await TestBed.compileComponents();
 
-    const fixture = TestBed.createComponent(MeetingRegistrantsDisplayComponent);
+    const fixture = TestBed.createComponent(options.stateOnly ? StateOnlyMeetingRegistrantsDisplayComponent : MeetingRegistrantsDisplayComponent);
     fixture.componentRef.setInput('meeting', options.meeting ?? ({ id: 'meeting-1', timezone: 'UTC' } as Meeting));
     fixture.componentRef.setInput('occurrence', options.occurrence ?? null);
     // A parent-supplied list, as on the join page, unless the test has the drawer fetch its own.
@@ -755,6 +761,7 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         meeting: { ...RECURRING_MEETING, registrant_count: 10 } as Meeting,
         occurrence: OCCURRENCE,
         visible: false,
+        stateOnly: true,
       });
       const counts: (number | null)[] = [];
       fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
