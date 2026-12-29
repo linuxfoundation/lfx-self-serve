@@ -77,7 +77,7 @@ export class CommitteeController {
 
     try {
       const committees = await this.committeeService.getCommittees(req, req.query);
-      // Only a project's own listing is a Groups page with a role column.
+      // The Groups pages read a project's listing; group pickers share it, so they pay the one team check too.
       const isProjectListing = typeof req.query['tags'] === 'string' && req.query['tags'].startsWith('project_uid:');
       const data = isProjectListing ? await markViewerFormationManagers(req, this.accessCheckService, this.projectService, committees) : committees;
 

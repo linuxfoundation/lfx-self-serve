@@ -31,7 +31,7 @@ export class GroupCardComponent {
   /** A project or foundation page: no scope link; the viewer's role shows as a badge after the name. */
   public readonly projectScope = input<boolean, unknown>(false, { transform: booleanAttribute });
 
-  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
+  /** `Manager` for a formation team member on a project in formation; else the member role (`Member` when none), empty for a non-member. */
   protected readonly role: Signal<string> = computed(() => getViewerGroupRoleLabel(this.group()));
 
   protected readonly classDisplay: Signal<BehavioralClassDisplayConfig> = computed(

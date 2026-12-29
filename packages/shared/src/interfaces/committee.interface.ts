@@ -124,7 +124,7 @@ export interface GroupsTableRow extends Record<string, unknown>, GroupNameParts 
   typeLabel: string;
   typeIcon: string;
   typeTone: UiTone;
-  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
+  /** `Manager` for a formation team member on a project in formation; else the member role (`Member` when none), empty for a non-member. */
   role: string;
   members: string;
   commands: string[];
