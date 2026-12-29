@@ -45,7 +45,7 @@ function toSqlite(sql: string): string {
     .replaceAll('ANALYTICS.PLATINUM_LFX_ONE.', '')
     .replace(
       /SELECT([\s\S]*?)FROM (\S+)\s+WHERE ([\s\S]*?)QUALIFY (ROW_NUMBER\(\) OVER \([^)]*\)) <= (\d+)/,
-      'SELECT * FROM (SELECT$1, ORG_PROJECT_RANK, $4 AS rn FROM $2 WHERE $3) WHERE rn <= $5'
+      'SELECT * FROM (SELECT$1, PROJECT_NAME, ORG_PROJECT_RANK, $4 AS rn FROM $2 WHERE $3) WHERE rn <= $5'
     )
     .replaceAll('DATEADD(day, 0 - ?, CURRENT_DATE())', "date('now', (0 - ?) || ' days')")
     .replaceAll('CURRENT_DATE()', "date('now')");
@@ -68,6 +68,9 @@ const SCHEMA = `
   CREATE TABLE ORG_LENS_PROJECT_PEOPLE (
     ACCOUNT_ID TEXT, PROJECT_SLUG TEXT, PARTICIPANT_ID TEXT, INVOLVEMENT_ROLE TEXT, PARTICIPANT_NAME TEXT,
     PARTICIPANT_AVATAR_URL TEXT, IS_INSIGHTS_SCOPE INTEGER, IS_CDP_TEAM_MEMBER INTEGER
+  );
+  CREATE TABLE ORG_LENS_DEFAULT_WORKSPACE_PROJECTS (
+    ACCOUNT_ID TEXT, PROJECT_SLUG TEXT, PROJECT_NAME TEXT, ORG_PROJECT_RANK INTEGER, DEFAULT_WORKSPACE_RANK INTEGER
   );
   CREATE TABLE ORG_MAINTAINER_ROLES (
     ACCOUNT_ID TEXT, INSIGHTS_PROJECT_SLUG TEXT, MEMBER_ID TEXT, MAINTAINER_NAME TEXT, ROLE_START_DATE TEXT, ROLE_END_DATE TEXT
@@ -230,5 +233,30 @@ describe('Projects family roll-up reads run against SQLite (lfx-self-serve#5396)
       expect(narrowed.organizations).toHaveLength(2);
       expect(narrowed.dataUpdatedAt).toBe(single.dataUpdatedAt);
     }
+  });
+});
+
+describe('Default workspace projects read from the dbt model (lfx-self-serve-ops#2615)', () => {
+  function addDefaultProject(accountId: string, slug: string, rank: number): void {
+    database
+      .prepare(
+        'INSERT INTO ORG_LENS_DEFAULT_WORKSPACE_PROJECTS (ACCOUNT_ID, PROJECT_SLUG, PROJECT_NAME, ORG_PROJECT_RANK, DEFAULT_WORKSPACE_RANK) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(accountId, slug, `Project ${slug}`, rank + 50, rank);
+  }
+
+  const defaultSlugs = async (accountId: string): Promise<string[]> => (await service.getEmployeeViewWorkspaces(accountId)).workspaces[0]!.projectSlugs;
+
+  it('returns the account rows in default_workspace_rank order', async () => {
+    addDefaultProject(ACME, 'second', 2);
+    addDefaultProject(ACME, 'first', 1);
+
+    expect(await defaultSlugs(ACME)).toEqual(['first', 'second']);
+  });
+
+  it("does not return another account's rows", async () => {
+    addDefaultProject(LABS, 'labs-only', 1);
+
+    expect(await defaultSlugs(ACME)).toEqual([]);
   });
 });

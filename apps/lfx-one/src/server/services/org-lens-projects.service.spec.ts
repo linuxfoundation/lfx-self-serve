@@ -787,6 +787,101 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
       .map((call) => call[5].projects.map((p: { project_slug: string }) => p.project_slug));
     expect(bulkBodies).toEqual([['k8s', 'envoy'], ['cilium']]);
   });
+
+  describe('when the derived list needs two bulk adds (lfx-self-serve-ops#2615)', () => {
+    const derived = Array.from({ length: 150 }, (_, index) => `project-${index}`);
+
+    /** Fails the given bulk-add requests, counted from 1, and passes everything else to the store. */
+    function failBulkAdds(failing: number | number[], onFailure?: () => void): void {
+      const store = proxyRequest.getMockImplementation()!;
+      let bulkAdds = 0;
+      proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
+        if (String(args[2]).endsWith('/projects/bulk')) {
+          bulkAdds += 1;
+          if ([failing].flat().includes(bulkAdds)) {
+            onFailure?.();
+            throw new Error('member-service down');
+          }
+        }
+        return store(...args);
+      });
+    }
+
+    beforeEach(() => {
+      execute.mockResolvedValue({ rows: derived.map((slug) => ({ PROJECT_SLUG: slug })) });
+    });
+
+    it('stores the whole list before the edit', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived, 'cilium']);
+    });
+
+    it('completes the list when the second bulk add fails once', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      failBulkAdds(2);
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived, 'cilium']);
+    });
+
+    it('completes the list an editor loads when the second bulk add fails once', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored, { record: false });
+      failBulkAdds(2);
+
+      const response = await service.getWorkspaces(req, ACCOUNT_ID, true);
+
+      expect(response.workspaces[0]?.projectSlugs).toEqual(derived);
+    });
+
+    it('does not restore a project another request removed before the retry', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      failBulkAdds(2, () => stored.splice(stored.indexOf('project-7'), 1));
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived.filter((slug) => slug !== 'project-7'), 'cilium']);
+    });
+
+    it('does not restore a project removed before a partial-success response', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      const store = proxyRequest.getMockImplementation()!;
+      let bulkAdds = 0;
+      proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
+        if (String(args[2]).endsWith('/projects/bulk')) {
+          bulkAdds += 1;
+          if (bulkAdds === 2) {
+            stored.splice(stored.indexOf('project-7'), 1);
+            stored.push(...derived.slice(100, 110));
+            return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+          }
+        }
+        return store(...args);
+      });
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived.slice(0, 100).filter((slug) => slug !== 'project-7'), ...derived.slice(100), 'cilium']);
+    });
+
+    it('does not run the edit when the retry fails too', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      failBulkAdds([2, 3]);
+
+      await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('member-service down');
+
+      expect(stored).toEqual(derived.slice(0, 100));
+    });
+  });
 });
 
 describe('OrgLensProjectsService.getProjects compact cache (GH-1906)', () => {
