@@ -19,7 +19,7 @@ import { MeetingService } from '@services/meeting.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { BehaviorSubject, Observable, of, Subject, take, throwError } from 'rxjs';
+import { BehaviorSubject, defer, Observable, of, Subject, take, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingRegistrantsDisplayComponent } from './meeting-registrants-display.component';
@@ -736,6 +736,106 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     await fixture.whenStable();
 
     expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000', '1894096800']);
+  });
+
+  describe('listed guest count (#7844)', () => {
+    const NEXT_DATE = { ...OCCURRENCE, occurrence_id: '1894096800' };
+    const GUESTS = [listed('a@acme-motors.example'), listed('b@acme-motors.example')];
+
+    /** Opens a recurring meeting's panel with 10 people across the series; each fetch waits for the test to answer it. */
+    async function open() {
+      const requests: Subject<MeetingRegistrant[]>[] = [];
+      const fetched = defer(() => {
+        const request = new Subject<MeetingRegistrant[]>();
+        requests.push(request);
+        return request;
+      });
+      const { fixture } = await mount({
+        fetched,
+        meeting: { ...RECURRING_MEETING, registrant_count: 10 } as Meeting,
+        occurrence: OCCURRENCE,
+        visible: false,
+      });
+      const counts: (number | null)[] = [];
+      fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
+      const settle = async (): Promise<void> => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+      };
+      const setInput = async (name: string, value: unknown): Promise<void> => {
+        fixture.componentRef.setInput(name, value);
+        await settle();
+      };
+      const answer = async (rows: MeetingRegistrant[]): Promise<void> => {
+        const request = requests[requests.length - 1];
+        request.next([...rows]);
+        request.complete();
+        await settle();
+      };
+      await setInput('visible', true);
+      return { fixture, requests, counts, settle, setInput, answer };
+    }
+
+    it('is unknown until the list loads, then counts its rows rather than the series', async () => {
+      const { requests, counts, answer } = await open();
+      expect(requests).toHaveLength(1);
+      expect(counts).toEqual([]);
+
+      await answer(GUESTS);
+      expect(counts).toEqual([2]);
+    });
+
+    it('stays unknown when the list fails to load', async () => {
+      const { requests, counts, settle } = await open();
+      requests[0].error(new Error('upstream down'));
+      await settle();
+
+      expect(counts).toEqual([]);
+    });
+
+    it('is unknown after a date change until that date loads, without the other date’s pending add', async () => {
+      const { fixture, requests, counts, setInput, answer } = await open();
+      await answer(GUESTS);
+      fixture.componentInstance.inviteScopeForm.setValue({ scope: 'occurrence' });
+      fixture.componentInstance.onAddSelf();
+      await answer(GUESTS);
+      expect(counts).toEqual([2, 3]);
+
+      await setInput('occurrence', NEXT_DATE);
+      expect(requests).toHaveLength(3);
+      expect(counts).toEqual([2, 3, null]);
+
+      await answer([GUESTS[0]]);
+      expect(counts).toEqual([2, 3, null, 1]);
+    });
+
+    it('follows an add and a removal while each reload is still pending', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      await answer(GUESTS);
+
+      fixture.componentInstance.onAddSelf();
+      await settle();
+      expect(requests).toHaveLength(2);
+      expect(counts).toEqual([2, 3]);
+
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+      confirm.mock.calls[0][0].accept?.();
+      await settle();
+      expect(requests).toHaveLength(3);
+      expect(counts).toEqual([2, 3, 2]);
+    });
+
+    it('is reported again after closing and reopening on the same date', async () => {
+      const { counts, setInput, answer } = await open();
+      await answer(GUESTS);
+      await setInput('visible', false);
+      await setInput('visible', true);
+      expect(counts).toEqual([2, null]);
+
+      await answer(GUESTS);
+      expect(counts).toEqual([2, null, 2]);
+    });
   });
 
   it('is hidden when the drawer fetch failed, since the list may be incomplete', async () => {

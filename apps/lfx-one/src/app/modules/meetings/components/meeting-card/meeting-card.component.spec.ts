@@ -6,6 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ApplicationRef, Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router, RouterLink } from '@angular/router';
 import {
   Meeting,
@@ -1696,6 +1697,88 @@ describe('MeetingCardComponent — add myself', () => {
     expect(component.guestCount()).toBe(2);
     expect(component.confirmedSelfCountDelta()).toBe(-1);
     expect(component.canAddMyself()).toBe(true);
+  });
+
+  describe('guest panel total for a recurring meeting (#7844)', () => {
+    const DATE = { occurrence_id: '4070944800', start_time: '2099-01-01T10:00:00Z', duration: 30 } as MeetingOccurrence;
+    const RECURRING = {
+      ...ORGANIZER,
+      registrant_count: 10,
+      start_time: DATE.start_time,
+      duration: 30,
+      timezone: 'UTC',
+      recurrence: { type: 2, repeat_interval: 1 },
+      occurrences: [DATE],
+    } as unknown as Meeting;
+
+    it('takes the total only from the list loaded for the date, never the series total', async () => {
+      const component = await mount(RECURRING);
+      component.drawerGuestCount.set(10);
+      expect(component.guestCount()).toBeNull();
+
+      component.listedGuestCount.set(0);
+      expect(component.guestCount()).toBe(0);
+      component.listedGuestCount.set(2);
+      expect(component.guestCount()).toBe(2);
+    });
+
+    it.each([
+      ['a one-time meeting', ORGANIZER, {}],
+      ['a past meeting', { ...RECURRING, registrant_count: 3 } as Meeting, { past: true }],
+    ])('leaves the total of %s as it was', async (_label, meeting, options) => {
+      const component = await mount(meeting, options);
+      component.listedGuestCount.set(1);
+      expect(component.guestCount()).toBe(3);
+    });
+
+    it.each([
+      ['Meeting Guests', '2 guests', {}],
+      ['Meeting Members', '2 members', { committees: [{ uid: 'group-1', name: 'TAC' }] }],
+    ])('shows only the title in the %s header until the list loads, then "%s"', async (title, total, overrides) => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          public observe = vi.fn();
+          public unobserve = vi.fn();
+          public disconnect = vi.fn();
+        }
+      );
+      TestBed.configureTestingModule({
+        deferBlockBehavior: DeferBlockBehavior.Manual,
+        providers: [
+          provideNoopAnimations(),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          { provide: LensService, useValue: { activeLens: signal('project') } },
+          { provide: ProjectService, useValue: { project: signal(null) } },
+          { provide: MeetingComposerService, useValue: { open: vi.fn() } },
+          { provide: MessageService, useValue: { add: vi.fn() } },
+          { provide: DialogService, useValue: { open: vi.fn() } },
+          { provide: MeetingSelfInviteService, useValue: { add$, isPending: () => false, describeFailure: vi.fn() } },
+        ],
+      });
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingCardComponent);
+      fixture.componentRef.setInput('meetingInput', { ...RECURRING, ...overrides } as Meeting);
+      fixture.detectChanges();
+      const headings = (): string[] => Array.from(document.querySelectorAll('h1')).map((heading) => (heading.textContent ?? '').trim());
+      const count = (): string | undefined => document.querySelector('[data-testid="meeting-registrants-drawer-count"]')?.textContent?.trim();
+
+      fixture.componentInstance.showRegistrants.set(true);
+      fixture.detectChanges();
+      expect(headings()).toContain(title);
+      expect(document.body.textContent).not.toContain(total.replace('2', '10'));
+      expect(count()).toBeUndefined();
+
+      const requests = TestBed.inject(HttpTestingController).match((request) => request.url === '/api/meetings/meeting-1/registrants');
+      expect(requests.map((request) => request.request.params.get('occurrence_id'))).toContain(DATE.occurrence_id);
+      const rows = ['a', 'b'].map((id) => ({ uid: `guest-${id}`, email: `${id}@acme-motors.example`, first_name: 'Synthetic', last_name: id, type: 'direct' }));
+      requests.forEach((request) => request.flush(rows));
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(count()).toBe(total);
+    });
   });
 
   it('offers Add Myself again once the viewer confirms Remove Myself, and on the rebuilt card', async () => {

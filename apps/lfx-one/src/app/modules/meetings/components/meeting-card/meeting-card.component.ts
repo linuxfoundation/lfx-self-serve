@@ -239,6 +239,8 @@ export class MeetingCardComponent implements OnInit {
    * {@link refreshMeeting} for the same reason — a reloaded meeting has no drawer answer any more.
    */
   public drawerGuestCount: WritableSignal<number | null> = signal(null);
+  /** Guests listed for the card's date, or `null` while that list is not loaded. Only the registrants drawer writes it (#7844). */
+  public readonly listedGuestCount = signal<number | null>(null);
   private readonly optimisticInvited: WritableSignal<boolean> = signal(false);
   // True once the user has removed themselves, so the card does not offer "Remove" again while a refetched
   // `invited` flag is stale (query-service indexing lag). Read from the service so it outlasts this card.
@@ -411,7 +413,7 @@ export class MeetingCardComponent implements OnInit {
   public readonly canRespondAsOrganizer: Signal<boolean> = computed(
     () => !!this.meeting().organizer && this.effectivelyInvited() && !this.pastMeeting() && this.inviteResponsesEnabled()
   );
-  public readonly guestCount: Signal<number> = this.initGuestCount();
+  public readonly guestCount: Signal<number | null> = this.initGuestCount();
 
   public readonly meetingTitle: Signal<string> = this.initMeetingTitle();
   public readonly groupLinks: Signal<MeetingGroupLink[]> = this.initGroupLinks();
@@ -1602,9 +1604,11 @@ export class MeetingCardComponent implements OnInit {
     });
   }
 
-  private initGuestCount(): Signal<number> {
+  private initGuestCount(): Signal<number | null> {
     return computed(() => {
       const meeting = this.meeting();
+      // A series total also counts guests of other dates, so a recurring meeting only reports its date's loaded list (#7844).
+      if (!this.pastMeeting() && meeting.recurrence) return this.listedGuestCount();
       const meetingBaseCount = resolveMeetingBaseCount(meeting) ?? 0;
       const meetingTotalCount = meetingBaseCount + this.additionalRegistrantsCount() + this.confirmedSelfCountDelta();
       return Math.max(meetingTotalCount, this.drawerGuestCount() ?? 0);
