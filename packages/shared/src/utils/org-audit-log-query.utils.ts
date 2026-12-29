@@ -85,6 +85,9 @@ function readQuery(raw: Readonly<Record<string, unknown>>, today: Date): OrgAudi
   const toValue = readDay(raw, ORG_AUDIT_LOG_QUERY_PARAMS.to);
   const to = toValue ?? defaults.to;
   const from = fromValue ?? shiftDay(to, -ORG_AUDIT_LOG_DEFAULT_RANGE_DAYS);
+  if (!isCalendarDay(from)) {
+    throw new OrgAuditLogQueryFieldError(ORG_AUDIT_LOG_QUERY_PARAMS.to, 'to is too early to start a default range from');
+  }
   if (from > to) {
     throw new OrgAuditLogQueryFieldError(ORG_AUDIT_LOG_QUERY_PARAMS.from, 'from must be on or before to');
   }
@@ -124,7 +127,7 @@ function readEnum<T extends string>(raw: Readonly<Record<string, unknown>>, name
 function readDay(raw: Readonly<Record<string, unknown>>, name: string): string | undefined {
   const value = readString(raw, name);
   if (value === undefined) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isoDay(new Date(`${value}T00:00:00Z`)) !== value) {
+  if (!isCalendarDay(value)) {
     throw new OrgAuditLogQueryFieldError(name, `${name} must be a calendar date (YYYY-MM-DD)`);
   }
   return value;
@@ -173,6 +176,10 @@ function readPageSize(raw: Readonly<Record<string, unknown>>): OrgAuditLogPageSi
     throw new OrgAuditLogQueryFieldError(ORG_AUDIT_LOG_QUERY_PARAMS.pageSize, `pageSize must be one of: ${ORG_AUDIT_LOG_PAGE_SIZES.join(', ')}`);
   }
   return size;
+}
+
+function isCalendarDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && isoDay(new Date(`${value}T00:00:00Z`)) === value;
 }
 
 function isoDay(date: Date): string {

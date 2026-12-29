@@ -94,6 +94,7 @@ describe('parseOrgAuditLogQuery', () => {
     ['from', { from: '2026-02-30' }],
     ['from', { from: '29-12-2026' }],
     ['to', { to: 'yesterday' }],
+    ['to', { to: '0000-01-15' }],
     ['from', { from: '2026-12-02', to: '2026-12-01' }],
     ['performedBy', { performedBy: 'anyone' }],
     ['types', { types: 'board,key_contacts' }],
