@@ -609,12 +609,13 @@ export class OrgLensProjectDetailService {
   ): Promise<OrgLensInfluenceBlock | null> {
     const slug = projectSlug.trim().toLowerCase();
     const timeRangeType = PD_TIME_RANGE_TYPE[range];
+    // `v8`: event sparklines count only company-email people (lfx-self-serve#7848).
     // `v6`: the Maintainer roles sparkline reads the `maintainer-roles` series of the shared sparkline tables, its
     // account line without CDP team members' roles (lf-dbt#3149). (`v5`: the card count and its sparkline series leave
     // CDP team members out, lfx-self-serve#4685; `v4`: the maintainers sparkline counts maintainer roles following the
     // toggle, lfx-self-serve#4605.)
     const { scope, viewing: viewingOrg } = await this.resolveScope(orgUid, orgScope);
-    const key = buildOrgCacheKey(orgUid, `project-detail-influence:v7:${this.paramSignature([slug, range])}:${scope}`);
+    const key = buildOrgCacheKey(orgUid, `project-detail-influence:v8:${this.paramSignature([slug, range])}:${scope}`);
     if (key !== null) {
       const cached = await valkeyService.getJson<OrgLensInfluenceBlock>(
         key,
@@ -675,8 +676,8 @@ export class OrgLensProjectDetailService {
     const slug = projectSlug.trim().toLowerCase();
     // The trend is now range-scoped (`all` reads the bucketed lifetime source), so the cache key
     // carries the range — otherwise a 1y/2y series would be served for an all-time request.
-    // `v2` (lfx-self-serve#5627): event attendance and speaker series count only company-email people; the key had no version before.
-    const key = buildOrgCacheKey(orgUid, `project-detail-trend:v2:${this.paramSignature([slug, range])}`);
+    // `v3`: scores count event attendance and speakers only by a company email (lfx-self-serve#7848).
+    const key = buildOrgCacheKey(orgUid, `project-detail-trend:v3:${this.paramSignature([slug, range])}`);
     if (key !== null) {
       const cached = await valkeyService.getJson<OrgLensTrendBlock>(
         key,
@@ -808,12 +809,13 @@ export class OrgLensProjectDetailService {
     // organization, so an entry can only exist for a caller that already passed the catalog gate
     // below, and own-organization status needs no partition of its own: it is decided by the subject
     // account this key already identifies, so every caller sharing the key shares the visibility.
+    // `v4`: event counts and points follow the company-email rule (lfx-self-serve#7848).
     // `v3`: the clicked organization's maintainer roles (the N of "N of M") leave CDP team members out; every company's
     // total (M) stays inclusive (lfx-self-serve#4685). (`v2`: the maintainer category counts maintainer roles following
     // the toggle, lfx-self-serve#4605.)
     // Own-organization status follows the organization scope (lfx-self-serve-ops#1219), so the key carries it.
     const { scope, viewing } = await this.resolveScope(orgUid, orgScope);
-    const cacheKey = `project-detail-breakdown-${dimension}:v3:${this.paramSignature([slug, range, organizationId])}:${scope}`;
+    const cacheKey = `project-detail-breakdown-${dimension}:v4:${this.paramSignature([slug, range, organizationId])}:${scope}`;
     const key = buildOrgCacheKey(orgUid, cacheKey);
     if (key !== null) {
       const cached = await valkeyService.getJson<OrgLeaderboardDetailBreakdown>(key, OrgLensProjectDetailService.isLeaderboardBreakdown);
@@ -893,7 +895,8 @@ export class OrgLensProjectDetailService {
     // The rows are the same under both scopes; only which row is flagged as the viewing organization differs.
     const { scope, viewing } = await this.resolveScope(orgUid, orgScope);
 
-    const cacheKey = `project-detail-board-${dimension}-${metric}:${this.paramSignature([slug, range, safePage, safeSize, term.toLowerCase()])}:${scope}`;
+    // `v2`: ecosystem scores follow the company-email event rule (lfx-self-serve#7848).
+    const cacheKey = `project-detail-board-${dimension}-${metric}:v2:${this.paramSignature([slug, range, safePage, safeSize, term.toLowerCase()])}:${scope}`;
     const key = buildOrgCacheKey(orgUid, cacheKey);
     if (key !== null) {
       const cached = await valkeyService.getJson<OrgLensLeaderboardPage>(key, OrgLensProjectDetailService.isLeaderboardPage);

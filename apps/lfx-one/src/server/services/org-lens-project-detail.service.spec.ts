@@ -470,14 +470,14 @@ describe('OrgLensProjectDetailService.getLeaderboardBreakdown', () => {
 
     const other = await service.getLeaderboardBreakdown(ORG, SLUG, 'ecosystem', SUBJECT, '1y', 'insights');
     expect(other!.withheldCategories.length).toBeGreaterThan(0);
-    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-ecosystem:v3:.*:insights$/));
+    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-ecosystem:v4:.*:insights$/));
 
     const own = await service.getLeaderboardBreakdown(ORG, SLUG, 'ecosystem', INSIGHTS_ORG, '1y', 'insights');
     expect(own!.withheldCategories).toEqual([]);
 
     const all = await service.getLeaderboardBreakdown(ORG, SLUG, 'ecosystem', SUBJECT, '1y', 'all');
     expect(all!.withheldCategories).toEqual([]);
-    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-ecosystem:v3:.*:all$/));
+    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-ecosystem:v4:.*:all$/));
   });
 
   // The Insights organization's row credited to another account (an override seed pick, say) is not the caller's own:
@@ -583,7 +583,7 @@ describe('OrgLensProjectDetailService.getLeaderboardBreakdown', () => {
 
     await service.getLeaderboardBreakdown(ORG, SLUG, 'technical', SUBJECT, '1y', 'all');
 
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-technical:v3:/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-breakdown-technical:v4:/));
     expect(setJson).toHaveBeenCalledWith('breakdown-key', expect.objectContaining({ organizationId: SUBJECT }), expect.anything());
   });
 
@@ -637,7 +637,7 @@ describe('OrgLensProjectDetailService.getInfluenceBlock commits card', () => {
     const commits = block!.technical.find((card) => card.key === 'commits');
     expect(commits?.label).toBe('Commits');
     expect(commits?.caption).toEqual({ prefix: 'Employees made ', emphasis: '12.3%', suffix: ' of all commits.' });
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v7:/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v8:/));
   });
 });
 
@@ -1030,7 +1030,7 @@ describe('OrgLensProjectDetailService maintainer roles sparkline and drawer tota
 
     await service.getInfluenceBlock(ORG, SLUG, '1y', 'all');
 
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v7:/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v8:/));
     expect(setJson).toHaveBeenCalledWith('influence-key', expect.objectContaining({ technical: expect.anything() }), expect.anything());
   });
 
@@ -1213,7 +1213,7 @@ describe('OrgLensProjectDetailService organization scope (lfx-self-serve-ops#121
     const [viewing, binds] = callOn('ORG_LENS_PROJECT_DETAIL_LEADERBOARD\n');
     expect(viewing).toContain('AND ORG_ACCOUNT_ID = ? AND ORG_ORGANIZATION_ID = ?');
     expect(binds.slice(2)).toEqual([ORG, INSIGHTS_ORG]);
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v7:.*:insights$/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v8:.*:insights$/));
   });
 
   it("shows no band chip under insights when only a related organization has the project's leaderboard row", async () => {
@@ -1254,7 +1254,7 @@ describe('OrgLensProjectDetailService organization scope (lfx-self-serve-ops#121
     const [viewing, binds] = callOn('ORG_LENS_PROJECT_DETAIL_LEADERBOARD\n');
     expect(viewing).toContain('AND ORG_ACCOUNT_ID = ?');
     expect(binds[2]).toBe(ORG);
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v7:.*:all$/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v8:.*:all$/));
   });
 
   it('falls back to all for an account without an Insights organization', async () => {
@@ -1264,17 +1264,17 @@ describe('OrgLensProjectDetailService organization scope (lfx-self-serve-ops#121
     await service.getInfluenceBlock(ORG, SLUG, '1y', 'insights');
 
     expect(sqls().some((sql) => SCOPED_READ.test(sql))).toBe(false);
-    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v7:.*:all$/));
+    expect(buildOrgCacheKey).toHaveBeenCalledWith(ORG, expect.stringMatching(/^project-detail-influence:v8:.*:all$/));
   });
 
   it('flags only the Insights organization row as the viewing organization under insights, every account row under all', async () => {
     const insights = await service.getTechnicalBoard(ORG, SLUG, '1y', 'influence', 0, 10, '', 'insights');
     expect(insights!.rows.map((row) => row.isViewingOrg)).toEqual([false, true]);
-    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-board-technical-influence:.*:insights$/));
+    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-board-technical-influence:v2:.*:insights$/));
 
     const all = await service.getTechnicalBoard(ORG, SLUG, '1y', 'influence', 0, 10, '', 'all');
     expect(all!.rows.map((row) => row.isViewingOrg)).toEqual([true, true]);
-    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-board-technical-influence:.*:all$/));
+    expect(buildOrgCacheKey).toHaveBeenLastCalledWith(ORG, expect.stringMatching(/^project-detail-board-technical-influence:v2:.*:all$/));
   });
 
   it('does not flag the Insights organization row under insights when another account carries it', async () => {

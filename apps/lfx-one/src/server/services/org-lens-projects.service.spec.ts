@@ -1038,7 +1038,7 @@ describe('OrgLensProjectsService.getProjects compact cache (GH-1906)', () => {
     // change, so the guard has to reject the shape too — decoding one would read `projects.k`/
     // `projects.r` off an array and serve an empty page for the whole TTL.
     const legacy = { orgSlug: 'acme', orgName: ORG_NAME, dataUpdatedAt: '2026-01-01T00:00:00.000Z', projects: [{ slug: 'k8s', name: 'Kubernetes' }] };
-    cacheValues.set(buildOrgCacheKey(ACCOUNT_ID, `projects:v8:${encodeURIComponent(ORG_NAME)}|__top__:all:exclude`)!, JSON.stringify(legacy));
+    cacheValues.set(buildOrgCacheKey(ACCOUNT_ID, `projects:v9:${encodeURIComponent(ORG_NAME)}|__top__:all:exclude`)!, JSON.stringify(legacy));
 
     const response = await service.getProjects(ACCOUNT_ID, ORG_NAME, null);
 
@@ -1175,7 +1175,7 @@ describe('OrgLensProjectsService.getProjects organization scope (lfx-self-serve-
     expect(resolveOrgScope).toHaveBeenLastCalledWith(expect.anything(), ACCOUNT_ID, 'insights');
 
     expect(peopleSql()).toContain("AND INVOLVEMENT_ROLE <> 'maintainer' AND (INVOLVEMENT_ROLE <> 'contributor' OR COALESCE(IS_INSIGHTS_SCOPE, FALSE))\n");
-    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v8:${encodeURIComponent(ORG_NAME)}|__top__:insights:include`)!)).toBe(true);
+    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v9:${encodeURIComponent(ORG_NAME)}|__top__:insights:include`)!)).toBe(true);
   });
 
   it("reads today's people SQL under all", async () => {
@@ -1184,7 +1184,7 @@ describe('OrgLensProjectsService.getProjects organization scope (lfx-self-serve-
     expect(peopleSql()).toContain("AND INVOLVEMENT_ROLE <> 'maintainer'\n");
     expect(peopleSql()).not.toContain('IS_INSIGHTS_SCOPE');
     expect(resolveOrgScope).toHaveBeenLastCalledWith(expect.anything(), ACCOUNT_ID, 'all');
-    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v8:${encodeURIComponent(ORG_NAME)}|__top__:all:include`)!)).toBe(true);
+    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v9:${encodeURIComponent(ORG_NAME)}|__top__:all:include`)!)).toBe(true);
   });
 
   it('serves all to an account without an Insights organization', async () => {
@@ -1193,7 +1193,7 @@ describe('OrgLensProjectsService.getProjects organization scope (lfx-self-serve-
     await service.getProjects(ACCOUNT_ID, ORG_NAME, null, 'insights', 'include');
 
     expect(peopleSql()).not.toContain('IS_INSIGHTS_SCOPE');
-    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v8:${encodeURIComponent(ORG_NAME)}|__top__:all:include`)!)).toBe(true);
+    expect(cacheValues.has(buildOrgCacheKey(ACCOUNT_ID, `projects:v9:${encodeURIComponent(ORG_NAME)}|__top__:all:include`)!)).toBe(true);
   });
 });
 
@@ -1204,7 +1204,7 @@ describe('OrgLensProjectsService.getProjects team members (lfx-self-serve-ops#12
   const peopleCalls = (): unknown[][] =>
     execute.mock.calls.filter(([query]) => String(query).includes('ORG_LENS_PROJECT_PEOPLE') && !String(query).includes('ORG_MAINTAINER_ROLES'));
   const keyFor = (scope: string, teamMembers: string): string =>
-    buildOrgCacheKey(ACCOUNT_ID, `projects:v8:${encodeURIComponent(ORG_NAME)}|__top__:${scope}:${teamMembers}`)!;
+    buildOrgCacheKey(ACCOUNT_ID, `projects:v9:${encodeURIComponent(ORG_NAME)}|__top__:${scope}:${teamMembers}`)!;
 
   beforeEach(() => {
     resolveOrgScope.mockImplementation(async (_snowflake: unknown, _accountId: string, scope: string) => scope);

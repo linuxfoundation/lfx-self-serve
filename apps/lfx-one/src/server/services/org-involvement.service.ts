@@ -75,9 +75,10 @@ export class OrgInvolvementService {
    * an empty state instead of treating the call as an error.
    */
   public async getFoundationCoverage(accountId: string): Promise<OrgFoundationCoverageResponse> {
+    // `v2`: events count toward coverage only by a company email (lfx-self-serve#7849).
     return withOrgCache(
       accountId,
-      'coverage',
+      'coverage:v2',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       () => this.fetchFoundationCoverage(accountId),
       OrgInvolvementService.hasAccountId
@@ -91,7 +92,7 @@ export class OrgInvolvementService {
     }
     const response = await withOrgCache(
       scope.rollUpKey,
-      `coverage-family:v1:${OrgInvolvementService.digest(companies)}`,
+      `coverage-family:v2:${OrgInvolvementService.digest(companies)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       () => this.fetchFamilyFoundationCoverage(scope.rollUpKey, companies),
       OrgInvolvementService.hasAccountId
