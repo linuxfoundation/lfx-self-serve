@@ -68,7 +68,7 @@ export class OrgLensAuditLogService {
         IS_IMPERSONATED,
         IS_HIGH_IMPACT,
         HIGH_IMPACT_REASON
-      FROM ${table}
+      FROM ${table} AS AUDIT_LOG
       WHERE ${base.sql} AND ${performedBy.sql} AND ${highImpact}
       ORDER BY ${this.orderBy(query)}
       LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
@@ -183,7 +183,7 @@ export class OrgLensAuditLogService {
     const tieBreak = 'HISTORY_ENTRY_KEY ASC, ACCOUNT_ID ASC';
     switch (query.sort) {
       case 'change':
-        return `CHANGE_KIND ${direction} NULLS LAST, ARRAY_TO_STRING(CHANGED_FIELDS, ',') ${direction}, OCCURRED_TS DESC, ${tieBreak}`;
+        return `CHANGE_KIND ${direction} NULLS LAST, ARRAY_TO_STRING(AUDIT_LOG.CHANGED_FIELDS, ',') ${direction}, OCCURRED_TS DESC, ${tieBreak}`;
       case 'type':
         return `GROUP_TYPE ${direction} NULLS LAST, OCCURRED_TS DESC, ${tieBreak}`;
       case 'performedBy':

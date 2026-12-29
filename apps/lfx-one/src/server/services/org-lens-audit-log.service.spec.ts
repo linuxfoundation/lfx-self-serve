@@ -158,7 +158,7 @@ describe('OrgLensAuditLogService', () => {
     await service.getAuditLog(REQ, SINGLE, BASE_QUERY, OPERATION);
 
     const { sql, binds, options } = pageCall();
-    expect(sql).toContain('FROM PLATINUM_TEST.ORG_LENS_AUDIT_LOG');
+    expect(sql).toContain('FROM PLATINUM_TEST.ORG_LENS_AUDIT_LOG AS AUDIT_LOG');
     expect(sql).toContain('ACCOUNT_ID IN (?)');
     expect(sql).not.toContain('FAMILY_ACCOUNT_ID');
     expect(binds).toEqual([ORG_UID, '2026-11-29', '2026-12-29']);
@@ -234,7 +234,7 @@ describe('OrgLensAuditLogService', () => {
   it.each([
     ['date', 'desc', 'ORDER BY OCCURRED_TS DESC, HISTORY_ENTRY_KEY ASC, ACCOUNT_ID ASC'],
     ['date', 'asc', 'ORDER BY OCCURRED_TS ASC, HISTORY_ENTRY_KEY ASC, ACCOUNT_ID ASC'],
-    ['change', 'asc', "ORDER BY CHANGE_KIND ASC NULLS LAST, ARRAY_TO_STRING(CHANGED_FIELDS, ',') ASC, OCCURRED_TS DESC"],
+    ['change', 'asc', "ORDER BY CHANGE_KIND ASC NULLS LAST, ARRAY_TO_STRING(AUDIT_LOG.CHANGED_FIELDS, ',') ASC, OCCURRED_TS DESC"],
     ['type', 'desc', 'ORDER BY GROUP_TYPE DESC NULLS LAST, OCCURRED_TS DESC'],
     ['performedBy', 'asc', 'ORDER BY ACTOR_NAME ASC NULLS LAST, ACTOR_TYPE ASC NULLS LAST, OCCURRED_TS DESC'],
   ] as const)('sorts by %s %s', async (sort, direction, expected) => {
