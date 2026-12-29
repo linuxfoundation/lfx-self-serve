@@ -1,12 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+// The route's import graph reaches Angular's partially-compiled @angular/common, which needs the JIT compiler under vitest.
+import '@angular/compiler';
+
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { roleGate, gate, getProjectBySlug, getSummary, getList, getOrgLensLinks, exportCsv } = vi.hoisted(() => ({
+const { roleGate, gate, getProjectBySlug, getSummary, getList, getOrgLensLinks, exportCsv, updateFormationRecord, isImpersonating } = vi.hoisted(() => ({
   roleGate: vi.fn(),
   gate: vi.fn(),
   getProjectBySlug: vi.fn((_req: unknown, res: Response) => res.json({ handler: 'project' })),
@@ -14,11 +17,14 @@ const { roleGate, gate, getProjectBySlug, getSummary, getList, getOrgLensLinks, 
   getList: vi.fn((_req: unknown, res: Response) => res.json({ handler: 'list' })),
   getOrgLensLinks: vi.fn((_req: unknown, res: Response) => res.json({ handler: 'org-lens-links' })),
   exportCsv: vi.fn((_req: unknown, res: Response) => res.json({ handler: 'export' })),
+  updateFormationRecord: vi.fn((_req: unknown, res: Response) => res.json({ handler: 'formation-record' })),
+  isImpersonating: vi.fn(() => false),
 }));
 
 vi.mock('../controllers/project.controller', () => ({
   ProjectController: class {
     public getProjectBySlug = getProjectBySlug;
+    public updateFormationRecord = updateFormationRecord;
   },
 }));
 vi.mock('../controllers/project-participating-orgs.controller', () => ({
@@ -35,14 +41,28 @@ vi.mock('../middleware/require-dashboard-access.middleware', () => ({
 vi.mock('../middleware/require-project-participating-orgs-access.middleware', () => ({
   requireProjectParticipatingOrgsAccess: gate,
 }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating() }));
+vi.mock('../services/logger.service', () => ({
+  logger: {
+    info: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+    startOperation: vi.fn(() => Date.now()),
+    success: vi.fn(),
+    getLastOperation: vi.fn(() => undefined),
+  },
+}));
 
-import router from './projects.route';
+const router = (await import('./projects.route')).default;
+const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 
 let server: Server;
 let baseUrl: string;
 beforeAll(async () => {
   const app = express();
   app.use('/api/projects', router);
+  app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -99,5 +119,31 @@ describe('participating-orgs routes', () => {
 
     expect(await response.json()).toEqual({ handler });
     expect(getProjectBySlug).not.toHaveBeenCalled();
+  });
+});
+
+describe('formation record write while impersonating (#7864)', () => {
+  const put = () =>
+    fetch(`${baseUrl}/api/projects/synthetic-uid/formation-record`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: 'Formation - Engaged' }),
+    });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('refuses with 403 before the controller is called', async () => {
+    isImpersonating.mockReturnValueOnce(true);
+
+    const response = await put();
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe('IMPERSONATION_READ_ONLY');
+    expect(updateFormationRecord).not.toHaveBeenCalled();
+  });
+
+  it('reaches the controller otherwise', async () => {
+    expect((await put()).status).toBe(200);
+    expect(updateFormationRecord).toHaveBeenCalledOnce();
   });
 });

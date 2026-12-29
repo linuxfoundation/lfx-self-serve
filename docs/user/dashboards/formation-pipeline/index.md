@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 intercom_collection: Dashboards
 ---
 
@@ -87,7 +87,7 @@ LF membership shows **Member** when it is known and a dash otherwise. A dash mea
 
 Formation team members who can edit the project set the Formation Lead from the project dashboard. Next to the **Project in formation** heading, select the pencil icon (**Edit formation details**). Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
 
-The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. You can't change the Formation Lead, the committee or the mailing list while impersonating another user.
+The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. While you are impersonating another user, the drawer says editing is not available and **Save changes** is disabled, so nothing in it can be changed.
 
 ### Choose the committee and mailing list to read
 

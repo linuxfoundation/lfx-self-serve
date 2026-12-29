@@ -252,9 +252,14 @@ These restrictions apply only while actively impersonating another user, not to 
 
 Creating, updating, deleting, sending, scheduling and test-sending a newsletter, cancelling a schedule, and deleting an opt-out all use `blockDuringImpersonation`, and return **403 `IMPERSONATION_READ_ONLY`** (#4358).
 
-### Formation settings write (#7827)
+### Formation writes (#7827, #7864)
 
-`PUT /api/formations/:projectUid/sources` (Formation Lead, formation committee and formation mailing list) uses `blockDuringImpersonation` and returns **403 `IMPERSONATION_READ_ONLY`**. The `GET` on the same path stays open. The stage and legal-entity write, `PUT /api/projects/:uid/formation-record`, is not behind this guard.
+Both writes behind **Edit formation details** use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+
+- `PUT /api/formations/:projectUid/sources` (Formation Lead, formation committee and formation mailing list). The `GET` on the same path stays open.
+- `PUT /api/projects/:uid/formation-record` (stage and legal entity).
+
+The drawer says editing is not available and disables **Save** while `userService.impersonating()` is true, so neither write is sent.
 
 ### Project Lens EasyCLA writes
 

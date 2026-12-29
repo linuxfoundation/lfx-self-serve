@@ -5,6 +5,7 @@ import { Router } from 'express';
 
 import { ProjectController } from '../controllers/project.controller';
 import { ProjectParticipatingOrgsController } from '../controllers/project-participating-orgs.controller';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import { requireExecutiveOrLFStaff } from '../middleware/require-dashboard-access.middleware';
 import { requireProjectParticipatingOrgsAccess } from '../middleware/require-project-participating-orgs-access.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
@@ -51,7 +52,7 @@ router.delete('/:uid/permissions/:username', (req, res, next) => projectControll
 
 router.put('/:uid/staff', (req, res, next) => projectController.updateProjectStaff(req, res, next));
 
-router.put('/:uid/formation-record', (req, res, next) => projectController.updateFormationRecord(req, res, next));
+router.put('/:uid/formation-record', blockDuringImpersonation, (req, res, next) => projectController.updateFormationRecord(req, res, next));
 
 router.get('/:uid/sfid', (req, res, next) => projectController.getProjectSfid(req, res, next));
 
