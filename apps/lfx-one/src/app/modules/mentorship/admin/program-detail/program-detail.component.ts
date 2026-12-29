@@ -40,6 +40,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { catchError, map, of, startWith, switchMap, take, tap } from 'rxjs';
 
+import { ProgramTabUrlService } from '../../services/program-tab-url.service';
 import { ActivityTabComponent } from './components/activity-tab/activity-tab.component';
 import { CurrentMenteesTabComponent } from './components/current-mentees-tab/current-mentees-tab.component';
 import { MentorsTabComponent } from './components/mentors-tab/mentors-tab.component';
@@ -81,6 +82,7 @@ export class ProgramDetailComponent {
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly programTabUrlService = inject(ProgramTabUrlService);
 
   protected readonly isLoading = signal(true);
   protected readonly page = signal<MentorshipAdminProgramPage | null>(null);
@@ -150,12 +152,7 @@ export class ProgramDetailComponent {
   /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipProgramDetailTab): void {
     this.requestedTab.set(tab);
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { ...this.lensQueryParams(), tab },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    this.programTabUrlService.write(this.route, { ...this.lensQueryParams(), tab });
   }
 
   /** Opens the enroll wizard in edit mode for this program. */

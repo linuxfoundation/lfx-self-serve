@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { isBffValidationError, serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -26,6 +26,7 @@ import { MenteeNoteDialogComponent } from '../../components/mentee-note-dialog/m
 import { MentorNoteSaveService } from '../../services/mentor-note-save.service';
 import { MentorTaskReviewService } from '../../services/mentor-task-review.service';
 import { MentorshipTaskCreateService } from '../../services/mentorship-task-create.service';
+import { ProgramTabUrlService } from '../../services/program-tab-url.service';
 import { MentorApplicantsTabComponent } from './components/mentor-applicants-tab/mentor-applicants-tab.component';
 import { MentorMenteesTabComponent } from './components/mentor-mentees-tab/mentor-mentees-tab.component';
 import { MentorProgramDetailHeaderComponent } from './components/mentor-program-detail-header/mentor-program-detail-header.component';
@@ -57,12 +58,12 @@ import { MentorTasksTabComponent } from './components/mentor-tasks-tab/mentor-ta
 })
 export class MentorProgramDetailComponent {
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
   private readonly mentorService = inject(MentorshipMentorService);
   private readonly dialogService = inject(DialogService);
   private readonly noteSaveService = inject(MentorNoteSaveService);
   private readonly taskCreateService = inject(MentorshipTaskCreateService);
   private readonly taskReviewService = inject(MentorTaskReviewService);
+  private readonly programTabUrlService = inject(ProgramTabUrlService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly programsPath = MENTORSHIP_MENTOR_PROGRAMS_PATH;
@@ -130,7 +131,7 @@ export class MentorProgramDetailComponent {
   /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipMentorProgramDetailTab): void {
     this.activeTab.set(tab);
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.programTabUrlService.write(this.route, { tab });
   }
 
   protected retry(): void {

@@ -11,7 +11,7 @@ import {
   MENTORSHIP_ADMIN_NOTE_SAVE_SUCCESS_SUMMARY,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
 } from '@lfx-one/shared/constants';
-import { MentorshipAdminSavedNote } from '@lfx-one/shared/interfaces';
+import { MentorshipSavedNote } from '@lfx-one/shared/interfaces';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MessageService } from 'primeng/api';
 import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
@@ -85,7 +85,7 @@ describe('AdminNoteSaveService', () => {
   it('reports the note as saving until the save settles, then announces it', () => {
     const pending = new Subject<void>();
     updateApplicationNote.mockReturnValueOnce(pending);
-    const saved: MentorshipAdminSavedNote[] = [];
+    const saved: MentorshipSavedNote[] = [];
     service.saved$.subscribe((note) => saved.push(note));
 
     service.save(APPLICATION_ID, 'Strong screening call.').subscribe();
@@ -102,7 +102,7 @@ describe('AdminNoteSaveService', () => {
 
   it('stops reporting a failed save as saving and announces nothing', async () => {
     updateApplicationNote.mockReturnValueOnce(throwError(() => httpError(500)));
-    const saved: MentorshipAdminSavedNote[] = [];
+    const saved: MentorshipSavedNote[] = [];
     service.saved$.subscribe((note) => saved.push(note));
 
     await firstValueFrom(service.save(APPLICATION_ID, 'Note'));
@@ -121,6 +121,22 @@ describe('AdminNoteSaveService', () => {
 
     expect(service.notesSavedSince(readStarted)).toEqual(new Map([[APPLICATION_ID, '']]));
     expect(service.notesSavedSince(service.currentVersion()).size).toBe(0);
+  });
+
+  it('unlocks only the application a single-application read was for', () => {
+    const OTHER_ID = '6e2d9f3a-4b5c-4d7e-9f0a-1b2c3d4e5f6a';
+    for (const id of [APPLICATION_ID, OTHER_ID]) {
+      service.lock(id);
+      service.markLanded(id);
+    }
+    const readStarted = service.currentLandedSequence();
+
+    service.releaseReadSince(readStarted, APPLICATION_ID);
+    expect(service.isLocked(APPLICATION_ID)).toBe(false);
+    expect(service.isLocked(OTHER_ID)).toBe(true);
+
+    service.releaseReadSince(readStarted);
+    expect(service.isLocked(OTHER_ID)).toBe(false);
   });
 
   it('hands a read no note from a failed save', async () => {

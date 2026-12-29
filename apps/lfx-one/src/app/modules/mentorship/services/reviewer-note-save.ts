@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MentorshipAdminSavedNote, MentorshipAdminVersionedNote } from '@lfx-one/shared/interfaces';
+import { MentorshipSavedNote, MentorshipVersionedNote } from '@lfx-one/shared/interfaces';
 import { defer, finalize, Observable, Subject, tap } from 'rxjs';
 
 /**
@@ -13,16 +13,16 @@ import { defer, finalize, Observable, Subject, tap } from 'rxjs';
  */
 export abstract class ReviewerNoteSave {
   private readonly savingIds = new Set<string>();
-  private readonly savedNotes = new Subject<MentorshipAdminSavedNote>();
+  private readonly savedNotes = new Subject<MentorshipSavedNote>();
   /**
    * The last note saved for each application, with the version it was saved at. Never pruned: a save overwrites its
    * application's entry, so this holds at most one entry per application the user saved a note on this session.
    */
-  private readonly latestSaved = new Map<string, MentorshipAdminVersionedNote>();
+  private readonly latestSaved = new Map<string, MentorshipVersionedNote>();
   private savedVersion = 0;
 
   /** Each note once saved, for the view on screen to write into its row, whichever view started the save. */
-  public readonly saved$: Observable<MentorshipAdminSavedNote> = this.savedNotes.asObservable();
+  public readonly saved$: Observable<MentorshipSavedNote> = this.savedNotes.asObservable();
 
   /** Whether the application's note is being saved; its dialog stays shut meanwhile, so it never opens on a stale note. */
   public isSaving(applicationId: string): boolean {
