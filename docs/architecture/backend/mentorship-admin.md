@@ -49,7 +49,7 @@ The program list and the program page (header, tab counts and its tabs) read the
 - **Fields.** `mapMentorshipMenteeDetails` builds the response field by field, so a field upstream adds later does not reach the browser until it is listed there. A LinkedIn or GitHub link is kept only as an `http` or `https` address without a user name in it, since the mentee typed it and a reviewer will open it; one typed without a scheme gets `https://` when it starts with `linkedin.com` or `github.com`, or one of their subdomains.
 - **Routes.** `MenteeDetailsComponent` is mounted at `<program page>/applications/:applicationId` for the admin pages, the lens pages and the mentor pages. `data.side` picks the back link and the note route. An application of another program than the URL's reads as not found.
 - **Back.** The program pages keep their open tab in `?tab=` (replacing the history entry), and a name's link carries it, so both the back link and the browser's Back return to that tab. The tab's filters and page start over.
-- **Notes.** `AdminNoteSaveService` and `MentorNoteSaveService` extend `ReviewerNoteSave`, which records each saved note with a version. A note saved on Mentee details therefore shows on the tab even when the tab's read started before the save landed.
+- **Notes.** `AdminNoteSaveService` and `MentorNoteSaveService` share `ReviewerNoteStore`, which records each saved note with a version, since an application has one note whichever side writes it. A note saved on Mentee details therefore shows on the tab even when the tab's read started before the save landed.
 - **Tasks.** View Tasks uses the admin tasks route for mentors too: upstream opens an application's tasks to everyone who reviews it.
 
 ## Lens pages

@@ -231,6 +231,14 @@ describe('MenteeDetailsComponent', () => {
     expect(byId('-back')?.querySelector('a')?.getAttribute('href')).toBe(href);
   });
 
+  it('shows an introduction written before the rich editor as it was typed', () => {
+    build({ read: of(details({ introduction: 'I know C, C++ & Go.\nTests: a < b.\n\nThanks' })) });
+
+    const paragraphs = [...byId('-introduction')!.querySelectorAll('p')];
+    expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual(['I know C, C++ & Go.Tests: a < b.', 'Thanks']);
+    expect(paragraphs[0].querySelector('br')).not.toBeNull();
+  });
+
   it.each([
     [403, '-no-access'],
     [404, '-not-found'],
@@ -320,6 +328,20 @@ describe('MenteeDetailsComponent', () => {
       settle();
 
       expect(byId('-load-error')).not.toBeNull();
+    });
+
+    it.each([
+      [403, '-no-access'],
+      [404, '-not-found'],
+    ])('takes the page away when a refresh answers %i', (status, id) => {
+      build();
+      getMenteeDetails.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+
+      TestBed.inject(AdminNoteSaveService).markLanded('app_1');
+      settle();
+
+      expect(byId(id)).not.toBeNull();
+      expect(byId('-header')).toBeNull();
     });
 
     it('shows the status of the latest of two refreshes, whichever answers first', () => {

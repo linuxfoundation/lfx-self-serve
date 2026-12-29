@@ -18,7 +18,7 @@ import {
   MENTORSHIP_MENTEE_PROFILE_SKILLS_WANT_LABEL,
 } from '@lfx-one/shared/constants';
 import { MentorshipMenteeDetails } from '@lfx-one/shared/interfaces';
-import { mentorshipDescriptionLength } from '@lfx-one/shared/utils';
+import { mentorshipDescriptionLength, plainTextToHtml } from '@lfx-one/shared/utils';
 
 /** The mentee's own answers on Mentee details, with the ones the public site never shows set apart. */
 @Component({
@@ -44,7 +44,10 @@ export class MenteeDetailsProfileComponent {
   protected readonly notesEmpty = MENTORSHIP_MENTEE_DETAILS_NOTES_EMPTY;
   protected readonly linksEmpty = MENTORSHIP_MENTEE_DETAILS_LINKS_EMPTY;
 
-  /** Written in a rich editor, so it is HTML; an empty answer is stored as empty tags, so emptiness is judged on the text. */
-  protected readonly introductionHtml = computed(() => this.sanitizer.sanitize(SecurityContext.HTML, this.details().introduction) ?? '');
+  /**
+   * Written in a rich editor, so it is HTML; a profile older than the editor may hold plain text, whose line breaks would
+   * collapse. An empty answer is stored as empty tags, so emptiness is judged on the text.
+   */
+  protected readonly introductionHtml = computed(() => this.sanitizer.sanitize(SecurityContext.HTML, plainTextToHtml(this.details().introduction)) ?? '');
   protected readonly hasIntroduction = computed(() => mentorshipDescriptionLength(this.introductionHtml()) > 0);
 }
