@@ -22,7 +22,7 @@ You must be a Program Admin or an approved mentor on the program, or have **Mana
 ## Steps
 
 1. Open the program and find the applicant, on **Current Mentees** as an admin or on **Applicants** as a mentor.
-2. Select **Add note**.
+2. Select **Add note** on the row. You can also select the applicant's name and use the **Reviewer note** card on [Mentee details](../review-applications/#mentee-details), which is the only way to change a note on **Past Mentees**.
 3. Write the note in the **Reviewer note** dialog. Up to 2,000 characters, with a live counter. Ending a mentorship without graduating adds its reason to the end of this note; if that takes the note past 2,000 characters, shorten it before you can save an edit.
 4. Save.
 
@@ -30,7 +30,7 @@ To clear a note, empty it and save.
 
 ## After completing
 
-You see **Note saved** (or **Note cleared**). The note is available to the program's other reviewers straight away.
+You see **Note saved** (or **Note cleared**), and the note shows both on the row and on Mentee details. The note is available to the program's other reviewers straight away.
 
 ## Troubleshooting
 

@@ -3,9 +3,9 @@ title: Review Applicants and Tasks
 description: How a mentor reviews applicants, manages tasks and records notes on a program they mentor.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, mentor, applicants, tasks, review, notes, contact, mentee messages]
+tags: [mentorship, mentor, applicants, mentee-details, tasks, review, notes, contact, mentee messages]
 last_generated: 2026-10-26
-last_updated: 2026-12-17
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -35,7 +35,18 @@ The page opens on **Tasks**. Each tab shows a count.
 3. Select **View Tasks** on the row to expand their prerequisite tasks. Next to a submitted file, the eye icon opens it in a new tab and the download icon saves it.
 4. Select **Add note**, or the existing note on the row, to record context for the other reviewers. See [Leave a Reviewer Note](../reviewer-notes/).
 
-Select an applicant's name to open their public mentee page in a new tab. The row itself does not open anything, and there is no cover letter to read — what you review is their tasks and the notes on the row. The **Other Active Applications** column shows the other programs they have live applications on.
+Select a name, on **Applicants** or **Mentees**, to open [Mentee details](#mentee-details). The row itself does not open anything, and there is no cover letter to read — what you review is their profile, their tasks and the notes. The **Other Active Applications** column shows the other programs they have live applications on.
+
+## Mentee details
+
+Mentee details is the page behind a mentee's name, whatever the application's status. It shows:
+
+- **At the top**: the mentee's name, picture, email address and country of residence, the application's status, the date they applied, the program and the term.
+- **Profile**: their **Introduction**, **Skills** and profile links, and two answers that are never shown on the public site: **Areas to Improve** and **Additional Notes**.
+- **Reviewer note**: the note on this application, which you can add or edit here.
+- **Applications in other programs**: every application the mentee made to another program, newest first, with its status and date. Declined and withdrawn ones are included. Select a program's name to open its public page in a new tab. You never see another program's reviewer notes.
+
+Select **View Tasks** to see the mentee's tasks for this program and open or download the files they submitted. **View Public Page** appears only when the mentee has a page on the public site: accepted and graduated mentees of an approved program. The link at the top left goes back to the tab you came from.
 
 ## Contact a mentee
 
