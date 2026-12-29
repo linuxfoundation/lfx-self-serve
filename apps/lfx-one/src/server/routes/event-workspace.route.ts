@@ -34,5 +34,8 @@ router.post('/:foundationSlug/events/:eventId/company-codes', ...companyCodesGua
 router.post('/:foundationSlug/events/:eventId/company-codes/:codeUid/capacity', ...companyCodesGuards, (req, res, next) =>
   companyCodes.addUses(req, res, next)
 );
+router.post('/:foundationSlug/events/:eventId/company-codes/:codeUid/expiry', ...companyCodesGuards, (req, res, next) =>
+  companyCodes.extendExpiry(req, res, next)
+);
 
 export default router;

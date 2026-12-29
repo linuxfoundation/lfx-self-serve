@@ -17,7 +17,7 @@ const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
 const CODE = 'LFX-SECRETSECRET1';
 const BODY = { companyUid: '0014100000Te2QKAAZ', companyName: 'Example Corp', method: 'percent', value: 100, capacity: 5, expiresOn: '2027-03-31' };
 
-const service = { list: vi.fn(), create: vi.fn(), addUses: vi.fn() };
+const service = { list: vi.fn(), create: vi.fn(), addUses: vi.fn(), extendExpiry: vi.fn() };
 const flags = { isFlagEnabled: vi.fn() };
 const controller = new EventCompanyCodesController(service, flags);
 
@@ -154,5 +154,49 @@ describe('EventCompanyCodesController', () => {
     await controller.addUses(req, res as never, next);
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({ error: "That's fewer than the uses already taken or held.", code: 'capacity_below_in_use' });
+  });
+
+  const extend = (body: Record<string, unknown>) => {
+    const request = call(body);
+    (request.req as { params: Record<string, string> }).params['codeUid'] = KEY;
+    return request;
+  };
+
+  it('extends an expiry with the key, the code UID and the new date', async () => {
+    service.extendExpiry.mockResolvedValue({ uid: KEY, expiresOn: '2027-04-30' });
+    const { req, res, next } = extend({ expiresOn: '2027-04-30' });
+    await controller.extendExpiry(req, res as never, next);
+    expect(service.extendExpiry).toHaveBeenCalledWith(req, { foundationSlug: 'acme', eventId: 'evt-1' }, KEY, KEY, '2027-04-30');
+    expect(res.json).toHaveBeenCalledWith({ uid: KEY, expiresOn: '2027-04-30' });
+  });
+
+  it.each([{ expiresOn: '30/04/2027' }, { expiresOn: 20270430 }, {}])('refuses extending with %j', async (body) => {
+    const { req, res, next } = extend(body);
+    await controller.extendExpiry(req, res as never, next);
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(service.extendExpiry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['expiry_not_later', 'Pick a date after the current expiry date.'],
+    ['expiry_after_event_end', "The code can't expire after the event ends."],
+  ])('says why an expiry could not be extended: %s', async (code, message) => {
+    service.extendExpiry.mockRejectedValue(upstream(409, code));
+    const { req, res, next } = extend({ expiresOn: '2027-04-30' });
+    await controller.extendExpiry(req, res as never, next);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(res.json).toHaveBeenCalledWith({ error: message, code });
+  });
+
+  it.each([
+    ['a UID', KEY, { codeUid: KEY }],
+    ['anything else', 'SECRET-CODE', {}],
+  ])('passes on the existing code of a second issue only when it is %s', async (_name, uid, forwarded) => {
+    service.create.mockRejectedValue(
+      MicroserviceError.fromMicroserviceResponse(409, 'upstream', { code: 'company_code_exists', uid }, 'api_client_service', '/p', 'op')
+    );
+    const { req, res, next } = call();
+    await controller.create(req, res as never, next);
+    expect(res.json).toHaveBeenCalledWith({ error: expect.any(String), code: 'company_code_exists', ...forwarded });
   });
 });

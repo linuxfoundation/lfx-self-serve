@@ -14,7 +14,13 @@ const COMPANY = { uid: '0014100000Te2QKAAZ', accountId: '0014100000Te2QKAAZ', na
 const CODE = 'LFX-EXAMPLECODE123';
 
 describe('CompanyCodeDialogComponent', () => {
-  const events = { createCompanyCode: vi.fn(), addCompanyCodeUses: vi.fn(), searchCompanies: vi.fn(() => of([COMPANY])) };
+  const events = {
+    createCompanyCode: vi.fn(),
+    addCompanyCodeUses: vi.fn(),
+    extendCompanyCodeExpiry: vi.fn(),
+    getCompanyCodes: vi.fn(),
+    searchCompanies: vi.fn(() => of([COMPANY])),
+  };
   const ref = { close: vi.fn() };
   const writeText = vi.fn();
   let fixture: ComponentFixture<CompanyCodeDialogComponent>;
@@ -179,8 +185,8 @@ describe('CompanyCodeDialogComponent', () => {
       expiresOn: '2999-03-31',
       addsUses: true,
     };
-    const open = async (codes: unknown[]) => {
-      TestBed.inject(DynamicDialogConfig).data = { foundationSlug: 'acme', eventId: 'evt-1', codes };
+    const open = async (codes: unknown[], eventEndDate?: string) => {
+      TestBed.inject(DynamicDialogConfig).data = { foundationSlug: 'acme', eventId: 'evt-1', codes, eventEndDate };
       fixture = TestBed.createComponent(CompanyCodeDialogComponent);
       component = fixture.componentInstance;
       element = fixture.nativeElement;
@@ -244,6 +250,126 @@ describe('CompanyCodeDialogComponent', () => {
 
       expect(byId('company-code-existing')).toBeNull();
       expect(byId('company-code-method')).not.toBeNull();
+    });
+
+    describe('and the service can extend it (#7866)', () => {
+      const EXPIRED = { ...EXISTING, expiresOn: '2000-01-01', extendsExpiry: true };
+      const pick = () => component.form.controls.newExpiry.setValue(new Date(3000, 0, 15));
+      const extended = { ...EXPIRED, expiresOn: '3000-01-15' };
+      const error = () => byId('company-code-error')?.textContent;
+
+      it('extends an expired code before adding uses, each with its own key', async () => {
+        events.extendCompanyCodeExpiry.mockReturnValue(of(extended));
+        events.addCompanyCodeUses.mockReturnValue(of({ ...extended, capacity: 15 }));
+        await open([EXPIRED]);
+
+        expect(byId('company-code-existing')?.textContent).toContain('expired Jan 1, 2000');
+        expect(byId('company-code-submit')?.textContent).toContain('Update existing code');
+        pick();
+        component.form.controls.capacity.setValue(5);
+        await submit();
+
+        expect(events.extendCompanyCodeExpiry).toHaveBeenCalledWith('acme', 'evt-1', 'c1', '3000-01-15', expect.any(String));
+        expect(events.addCompanyCodeUses).toHaveBeenCalledWith('acme', 'evt-1', 'c1', 15, expect.any(String));
+        expect(events.addCompanyCodeUses.mock.calls[0][4]).not.toBe(events.extendCompanyCodeExpiry.mock.calls[0][4]);
+        expect(byId('company-code-added')?.textContent).toContain('expires on Jan 15, 3000');
+        expect(byId('company-code-added')?.textContent).toContain('15 uses');
+      });
+
+      it('extends alone when the service cannot add uses', async () => {
+        events.extendCompanyCodeExpiry.mockReturnValue(of(extended));
+        await open([{ ...EXPIRED, addsUses: undefined }]);
+
+        expect(byId('company-code-capacity')).toBeNull();
+        expect(byId('company-code-submit')?.textContent).toContain('Extend expiry');
+        pick();
+        await submit();
+
+        expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+        component.close();
+        expect(ref.close).toHaveBeenLastCalledWith(extended);
+      });
+
+      it.each([
+        ['nothing to change', null, 'Enter uses to add, pick a new expiry date, or both.'],
+        ['uses for an expired code without a date', 5, 'This code has expired. Pick a new expiry date to add uses.'],
+      ])('sends nothing for %s', async (_name, uses, message) => {
+        await open([EXPIRED]);
+        component.form.controls.capacity.setValue(uses);
+        await submit();
+
+        expect(error()).toContain(message);
+        expect(events.extendCompanyCodeExpiry).not.toHaveBeenCalled();
+        expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+      });
+
+      it('says the date moved when uses then fail, and retries only the uses with the same key', async () => {
+        events.extendCompanyCodeExpiry.mockReturnValue(of(extended));
+        events.addCompanyCodeUses.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+        await open([EXPIRED]);
+        pick();
+        component.form.controls.capacity.setValue(5);
+        await submit();
+
+        expect(error()).toContain("The code now expires on Jan 15, 3000. Uses weren't added.");
+        await submit();
+        expect(events.extendCompanyCodeExpiry).toHaveBeenCalledTimes(1);
+        expect(events.addCompanyCodeUses).toHaveBeenCalledTimes(2);
+        expect(events.addCompanyCodeUses.mock.calls[1][4]).toBe(events.addCompanyCodeUses.mock.calls[0][4]);
+        component.close();
+        expect(ref.close).toHaveBeenLastCalledWith(extended);
+      });
+
+      it('says why the date could not move, and adds no uses', async () => {
+        events.extendCompanyCodeExpiry.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'expiry_after_event_end' } })));
+        await open([EXPIRED]);
+        pick();
+        component.form.controls.capacity.setValue(5);
+        await submit();
+
+        expect(error()).toContain("The code can't expire after the event ends.");
+        expect(events.addCompanyCodeUses).not.toHaveBeenCalled();
+      });
+
+      it('offers no new date once the code already lasts to the end of the event', async () => {
+        await open([{ ...EXISTING, extendsExpiry: true }], '2999-03-31');
+
+        expect(byId('company-code-new-expiry')).toBeNull();
+        expect(byId('company-code-submit')?.textContent).toContain('Add uses to existing code');
+      });
+    });
+
+    describe('and the create is refused for it (#7866)', () => {
+      const refuse = () =>
+        events.createCompanyCode.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'company_code_exists', codeUid: 'c1' } }))
+        );
+
+      it('switches to the code the service named', async () => {
+        refuse();
+        events.getCompanyCodes.mockReturnValue(of({ codes: [EXISTING] }));
+        await open([]);
+        component.form.patchValue({ value: 100, capacity: 5, expiresOn: new Date(2999, 2, 31) });
+        await submit();
+
+        expect(byId('company-code-existing')?.textContent).toContain('4 of 10 used');
+        expect(byId('company-code-submit')?.textContent).toContain('Add uses to existing code');
+        expect(component.form.controls.capacity.value).toBe(1);
+      });
+
+      it.each([
+        ['it is not listed yet', () => of({ codes: [] })],
+        ['the list cannot be read', () => throwError(() => new HttpErrorResponse({ status: 503 }))],
+      ])('asks to try again when %s', async (_name, list) => {
+        refuse();
+        events.getCompanyCodes.mockReturnValue(list());
+        await open([]);
+        component.form.patchValue({ value: 100, capacity: 5, expiresOn: new Date(2999, 2, 31) });
+        await submit();
+
+        expect(byId('company-code-error')?.textContent).toContain('This company already has a code for this event. Try again shortly.');
+        expect(byId('company-code-method')).not.toBeNull();
+      });
     });
   });
 });

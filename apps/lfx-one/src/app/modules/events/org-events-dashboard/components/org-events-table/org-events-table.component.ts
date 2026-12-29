@@ -74,7 +74,12 @@ export class OrgEventsTableComponent {
 
   protected readonly copy = computed(() => this.pageCopy() ?? (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
 
-  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0) + (this.codeCells() ? 1 : 0));
+  // A past row has no Action column, so what it was shared with is read here (#7866), with or without codes.
+  protected readonly showCodeColumn = computed<boolean>(
+    () => !!this.codeCells() || (!this.showAction() && this.rows().some((row) => !!this.sharedCounts().get(row.eventId)))
+  );
+
+  protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0) + (this.showCodeColumn() ? 1 : 0));
   protected readonly menuItems = signal<MenuItem[]>([]);
   protected readonly codeToneClasses = ORG_EVENT_CODE_TONE_CLASSES;
 

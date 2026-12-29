@@ -55,8 +55,10 @@ export class EventWorkspaceCompanyCodesComponent {
     const listed = this.listed();
     if (!listed) return null;
     const here = this.issuedHere();
-    // Uses only go up, so a listed row with fewer than this page saw is an index that has not caught up.
-    const merged = listed.map((row) => here.find((issued) => issued.uid === row.uid && issued.capacity > row.capacity) ?? row);
+    // Uses and the expiry only go up, so a listed row behind what this page saw is an index that has not caught up.
+    const merged = listed.map(
+      (row) => here.find((issued) => issued.uid === row.uid && (issued.capacity > row.capacity || issued.expiresOn > row.expiresOn)) ?? row
+    );
     return [...here.filter((issued) => !listed.some((row) => row.uid === issued.uid)), ...merged];
   });
   private readonly reload$ = new Subject<void>();

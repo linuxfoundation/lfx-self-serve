@@ -37,6 +37,8 @@ export interface EventCompanyCodeStaffRow extends EventCompanyCodeRow {
   companyUid?: string;
   /** The event service can add uses to this code (lfx-v2-event-service#170). Absent before its release. */
   addsUses?: boolean;
+  /** The event service can move this code's expiry later (lfx-v2-event-service#173). Absent before its release. */
+  extendsExpiry?: boolean;
 }
 
 export interface EventCompanyCodeList {
@@ -72,6 +74,8 @@ export interface EventServiceCompanyCode {
   company_uid?: string;
   /** Staff routes only (lfx-v2-event-service#170). */
   adds_uses?: boolean;
+  /** Staff routes only (lfx-v2-event-service#173). */
+  extends_expiry?: boolean;
   /** Staff routes only (lfx-v2-event-service#168). */
   issued_by?: { username?: string; name?: string };
 }
