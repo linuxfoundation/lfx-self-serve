@@ -49,7 +49,7 @@ There is no request-access button in LFX Self Serve. To get access, or a differe
 
 These options appear only if you have **Manage** access.
 
-While you are viewing as someone else (impersonating), nothing here can be changed: a note says editing is not available, **Add User**, **Update User** and **Remove** are disabled.
+While you are viewing as someone else (impersonating), nothing here can be changed. A note says editing is not available. You can still open the add and edit dialogs, but their **Add User** and **Update User** buttons are disabled, and so is **Remove** in the actions menu.
 
 ### Add a user
 
