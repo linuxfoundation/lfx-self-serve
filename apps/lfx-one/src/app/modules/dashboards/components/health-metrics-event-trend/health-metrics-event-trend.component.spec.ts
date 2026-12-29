@@ -1,7 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject, map } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { HealthMetricsEventTrendComponent } from './health-metrics-event-trend.component';
@@ -52,9 +54,19 @@ const point = (daysToEvent: number, actual: number | null, forecast: number | nu
 
 describe('HealthMetricsEventTrendComponent', () => {
   let fixture: ComponentFixture<HealthMetricsEventTrendComponent>;
+  // Whether the window is 700px tall or less; jsdom has no viewport height, so the media query is faked.
+  let shortWindow$: BehaviorSubject<boolean>;
+
+  function configure(): Promise<void> {
+    shortWindow$ = new BehaviorSubject(false);
+    return TestBed.configureTestingModule({
+      imports: [HealthMetricsEventTrendComponent],
+      providers: [{ provide: BreakpointObserver, useValue: { observe: () => shortWindow$.pipe(map((matches) => ({ matches, breakpoints: {} }))) } }],
+    }).compileComponents();
+  }
 
   async function render(curve: HealthMetricsEventsForecastCurve | null, isPast = false, status: HealthMetricsOverviewCardStatus = 'ready'): Promise<void> {
-    await TestBed.configureTestingModule({ imports: [HealthMetricsEventTrendComponent] }).compileComponents();
+    await configure();
     fixture = TestBed.createComponent(HealthMetricsEventTrendComponent);
     fixture.componentRef.setInput('event', EVENT);
     fixture.componentRef.setInput('isPast', isPast);
@@ -112,7 +124,7 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-reset')).toBeNull();
   });
 
-  it('moves the window with the navigator, offering Reset view until it is back on the best fit', async () => {
+  it('moves the window with the navigator, offering Reset view until it is back on the best fit, and shows the best fit while a short window hides it', async () => {
     await render(nearGoal);
     const navigator = query('overview-trend-navigator')!;
     vi.spyOn(navigator, 'getBoundingClientRect').mockReturnValue({ width: 180, left: 0 } as DOMRect);
@@ -151,6 +163,19 @@ describe('HealthMetricsEventTrendComponent', () => {
     fixture.detectChanges();
     expect(query('overview-trend-navigator-selection')?.style.left).toBe('38.89%');
     expect(query('overview-trend-reset')).toBeNull();
+
+    // A short window hides the dialog's zoom strip, so the chart shows its best fit until the window grows again.
+    query('overview-trend-navigator-selection')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    fixture.detectChanges();
+    expect(query('overview-trend-reset')).not.toBeNull();
+    shortWindow$.next(true);
+    fixture.detectChanges();
+    expect(query('overview-trend-navigator-selection')?.style.left).toBe('38.89%');
+    expect(query('overview-trend-reset')).toBeNull();
+    shortWindow$.next(false);
+    fixture.detectChanges();
+    expect(query('overview-trend-navigator-selection')?.style.left).not.toBe('38.89%');
+    expect(query('overview-trend-reset')).not.toBeNull();
   });
 
   it('offers no format filter, charting the format with the most registrations when the event has both', async () => {
@@ -167,7 +192,7 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(fixture.componentInstance['series']()?.format).toBe('In Person');
   });
 
-  it('drops the rotated axis label, and lays the metrics out for a phone with Current spanning both rows', async () => {
+  it('drops the rotated axis label, lays the metrics out for a phone with Current spanning both rows, and hides the zoom strip on a short window', async () => {
     await render(oneFormat);
 
     expect(fixture.nativeElement.textContent).not.toContain('Registration count');
@@ -182,10 +207,16 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-kpi-last-year')?.className).toContain('max-[640px]:row-start-2');
     expect(query('overview-trend-kpi-current-value')?.className).toContain('max-[640px]:text-[40px]');
     expect(query('overview-trend-kpi-predicted-range')?.className).toContain('max-[640px]:hidden');
+    // jsdom has no viewport height, so the media rules are read off the classes the design's rule sets.
+    expect(query('overview-trend-navigator-row')?.classList).toContain('[@media(max-height:700px)]:hidden');
+    expect(query('overview-trend-grid')?.classList).toContain(
+      '[@media(min-width:641px)_and_(max-height:700px)]:grid-rows-[clamp(120px,calc(100vh-482px),320px)_auto_auto]'
+    );
+    expect(query('overview-trend-grid')?.classList).toContain('grid-rows-[clamp(120px,calc(100vh-560px),320px)_auto_auto]');
   });
 
   it('drops the headline figures and holds the 280px chart at every width in the Events card', async () => {
-    await TestBed.configureTestingModule({ imports: [HealthMetricsEventTrendComponent] }).compileComponents();
+    await configure();
     fixture = TestBed.createComponent(HealthMetricsEventTrendComponent);
     fixture.componentRef.setInput('event', EVENT);
     fixture.componentRef.setInput('reads', { forecast: { events: [HEADLINE] }, curve: oneFormat });
@@ -199,7 +230,13 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-chart')).not.toBeNull();
     expect(query('overview-trend-grid')?.className).toContain('grid-rows-[280px_auto_auto]');
     expect(query('overview-trend-grid')?.className).toContain('max-[640px]:grid-cols-[0_1fr]');
+    // The card keeps its zoom strip at every window height, and the span the reader picked with it.
+    expect(query('overview-trend-navigator-row')?.className).not.toContain('max-height:700px');
     expect(query('overview-trend-grid')?.className).not.toContain('max-[640px]:grid-rows');
+    shortWindow$.next(true);
+    query('overview-trend-navigator-selection')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    fixture.detectChanges();
+    expect(query('overview-trend-reset')).not.toBeNull();
   });
 
   it("shows a past event's registrations against the edition before, in green, its revenue and the edition years, with no forecast", async () => {
