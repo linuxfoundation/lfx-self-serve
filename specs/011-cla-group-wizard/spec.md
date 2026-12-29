@@ -130,7 +130,7 @@ On step 3 the user sees the project and the projects under it and chooses which 
 
 **Why this priority**: A project can belong to only one CLA Group, and the choice at Project Group level cannot be undone.
 
-**Independent Test**: On a project group where one project already has a CLA Group, open step 3 and confirm that project is marked as taken, that only Active projects are listed, and that the confirmation appears for the Project Group row.
+**Independent Test**: On a project group where one project already has a CLA Group, open step 3 and confirm that project is marked as taken, that only Active projects are listed, that the Project Group row is locked with its note, and that ticking one project locks its siblings. The confirmation is tested separately, on a top-level project group with no CLA Group under it.
 
 **Acceptance Scenarios**:
 

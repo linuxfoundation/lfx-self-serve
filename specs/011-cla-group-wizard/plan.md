@@ -130,7 +130,7 @@ docs/
 | 2   | `feat(easycla)`: create cla group wizard, name and template steps | route entry, page shell and states, stepper, steps 1 and 2, client methods, specs                                       | 1          |
 | 3   | `feat(easycla)`: create cla group wizard, projects and finish     | step 3, confirmation, create and its answers, leave guard                                                               | 2          |
 
-Each pull request stays behind the M4 flag. After pull request 2 the page ends at a disabled Next on step 2 until pull request 3 merges, so the entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) must not reach users in between: #6858 merges after pull request 3, or pull requests 2 and 3 merge on the same day. Until the buttons exist the page is reachable by its address only.
+Each pull request stays behind the M4 flag. After pull request 2 the page ends at a disabled Next on step 2 until pull request 3 merges. The entry buttons of [lfx-self-serve#6858](https://github.com/linuxfoundation/lfx-self-serve/issues/6858) are built first, as agreed there, so between pull requests 2 and 3 a tester with the flag on can open an unfinished wizard. That is accepted for the team; the rule is that the M4 flag is not turned on for users before pull request 3 has merged.
 
 Pull requests 2 and 3 are opened one after the other, not stacked: a stacked pull request conflicts once its parent is squashed.
 

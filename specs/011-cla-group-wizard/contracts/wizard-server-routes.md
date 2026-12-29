@@ -31,7 +31,7 @@ How it is built:
 
 The project's stage must be Active, otherwise `409 EASYCLA_REJECTED` with the "only available for active projects" message. The Linux Foundation itself (slug `tlf` or `ROOT`) answers `409 EASYCLA_REJECTED`: EasyCLA never accepts it.
 
-Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504` on a timeout). A legal parent that cannot be read gives `entity.status: 'not-found'`, not an error.
+Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504` on a timeout). A legal parent the caller cannot see (`403` or `404`) gives `entity.status: 'not-found'`, not an error; any other failed read of a legal parent is `502`.
 
 ## `GET /cla-group-wizard/name-check?name=<name>`
 
