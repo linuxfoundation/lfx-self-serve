@@ -121,14 +121,17 @@ describe('ProjectClaAccessService', () => {
   });
 
   describe('canCreateClaGroups (#6716)', () => {
+    const CLA_GROUP_VIEW = `cla_group:view:project:${PROJECT_SFID}`;
     const CLA_GROUP_CREATE = `cla_group_create:create:project:${PROJECT_SFID}`;
 
-    it('is true only when ACS allows creating CLA Groups on the project', async () => {
-      answer({ [CLA_GROUP_CREATE]: true }, { Permissions: [] });
-      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).resolves.toBe(true);
+    it.each([
+      [true, true, true],
+      [false, true, false],
+      [true, false, false],
+    ])('with view %s and create %s from ACS answers %s', async (view, create, expected) => {
+      answer({ [CLA_GROUP_VIEW]: view, [CLA_GROUP_CREATE]: create }, { Permissions: [] });
 
-      answer({ [CLA_GROUP_CREATE]: false }, { Permissions: [] });
-      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).resolves.toBe(false);
+      await expect(service.canCreateClaGroups(req, PROJECT_SFID)).resolves.toBe(expected);
     });
 
     it('rejects as unavailable, never as allowed, when ACS cannot answer', async () => {

@@ -457,8 +457,9 @@ export class ProjectClaGroupCreateService {
         if (enrolled.project_sfid) claGroupNameBySfid.set(enrolled.project_sfid, group.cla_group_name ?? '');
       }
     }
-    // Project Group level is one setting for everything filed under the project, so it is not offered once another CLA Group is there.
-    const othersCovered = groups.some((group) => !(group.project_list ?? []).some((enrolled) => enrolled.project_sfid === projectSfid));
+    // Project Group level is one setting for everything filed under a top-level project, so it is not offered once another CLA Group is there.
+    // Below the top the project is filed under its parent, which changes nothing for the projects under it.
+    const othersCovered = parent === null && groups.some((group) => !(group.project_list ?? []).some((enrolled) => enrolled.project_sfid === projectSfid));
     const parentSfid = parent ? (sfidByUid.get(parent.uid) ?? null) : null;
     let ownState: ProjectClaWizardRowState = 'free';
     if (claGroupNameBySfid.has(projectSfid)) ownState = 'taken';

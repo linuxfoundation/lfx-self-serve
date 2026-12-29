@@ -33,8 +33,10 @@ export class ProjectClaAccessService {
     return pending;
   }
 
+  /** View and create together, the pair `projectClaCreateState` reads for the page. */
   public async canCreateClaGroups(req: Request, projectSfid: string): Promise<boolean> {
-    return (await this.checkPermissions(req, projectSfid)).claGroupCreate === true;
+    const permissions = await this.checkPermissions(req, projectSfid);
+    return permissions.claGroupView === true && permissions.claGroupCreate === true;
   }
 
   public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {

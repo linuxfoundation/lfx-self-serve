@@ -1721,7 +1721,7 @@ export const PROJECT_CLA_TEMPLATE_VARIABLES = {
 } as const;
 
 export const PROJECT_CLA_WIZARD_ERRORS = {
-  staffOnly: 'Only LF staff can create a CLA Group. Contact the LF staff member for this project.',
+  staffOnly: PROJECT_CLA_CREATE_COPY.staffOnly,
   linuxFoundation: 'A CLA Group cannot be created for The Linux Foundation itself. Open the project it is for.',
   entityMissing: "The project's legal entity name could not be found. Contact the LF legal team at legal@linuxfoundation.org.",
   templateUnavailable: 'This template is not available. Choose another one.',

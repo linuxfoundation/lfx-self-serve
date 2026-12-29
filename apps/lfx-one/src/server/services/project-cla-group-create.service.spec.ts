@@ -317,6 +317,21 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       expect(resolveV1MappingBatch.mock.calls[0][3].buildLookupKey(CHILD_A_UID)).toBe(`project.uid.${CHILD_A_UID}`);
     });
 
+    it('keeps the project itself selectable below the top when a project under it has a CLA Group', async () => {
+      world({
+        projects: [project({ parent_uid: PARENT_UID }), PARENT],
+        children: [CHILD_A],
+        groups: [{ cla_group_id: CLA_GROUP_ID, cla_group_name: 'Child A CLA', project_list: [{ project_sfid: CHILD_A_SFID }] }],
+      });
+
+      const { rows } = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
+
+      expect(rows.map((row) => [row.name, row.state])).toEqual([
+        ['Synthetic Project', 'free'],
+        ['Child A', 'taken'],
+      ]);
+    });
+
     it('keeps the project itself selectable while only its own CLA Group exists, and blocks the wizard when nothing is free', async () => {
       world({ groups: [{ cla_group_id: CLA_GROUP_ID, cla_group_name: 'Own CLA', project_list: [{ project_sfid: PROJECT_SFID }] }] });
 

@@ -2034,7 +2034,7 @@ export interface ProjectClaWizardTemplate {
   description: string;
 }
 
-/** `children-covered` is for the project the wizard was opened on: a project under it already has a CLA Group. */
+/** `children-covered` is for a top-level project the wizard was opened on: a project under it already has a CLA Group. */
 export type ProjectClaWizardRowState = 'free' | 'taken' | 'unavailable' | 'children-covered';
 
 export interface ProjectClaWizardProjectRow {
