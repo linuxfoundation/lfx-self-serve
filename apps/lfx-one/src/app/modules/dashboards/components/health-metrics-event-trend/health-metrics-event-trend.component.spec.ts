@@ -167,7 +167,7 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(fixture.componentInstance['series']()?.format).toBe('In Person');
   });
 
-  it('drops the rotated axis label, and lays the metrics out for a phone with Current spanning both rows', async () => {
+  it('drops the rotated axis label, lays the metrics out for a phone with Current spanning both rows, and hides the zoom strip on a short window', async () => {
     await render(oneFormat);
 
     expect(fixture.nativeElement.textContent).not.toContain('Registration count');
@@ -182,11 +182,6 @@ describe('HealthMetricsEventTrendComponent', () => {
     expect(query('overview-trend-kpi-last-year')?.className).toContain('max-[640px]:row-start-2');
     expect(query('overview-trend-kpi-current-value')?.className).toContain('max-[640px]:text-[40px]');
     expect(query('overview-trend-kpi-predicted-range')?.className).toContain('max-[640px]:hidden');
-  });
-
-  it("hides the dialog's zoom strip on a window 700px tall or less, and gives the plot its height back above a phone's width", async () => {
-    await render(oneFormat);
-
     // jsdom has no viewport height, so the media rules are read off the classes the design's rule sets.
     expect(query('overview-trend-navigator-row')?.classList).toContain('[@media(max-height:700px)]:hidden');
     expect(query('overview-trend-grid')?.classList).toContain(
