@@ -409,6 +409,16 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       });
     });
 
+    it("answers unavailable, without EasyCLA's text, when EasyCLA refuses the CLA Group list because its own lookup failed", async () => {
+      listClaGroupSummaries.mockRejectedValue(
+        new MicroserviceError('list refused', 400, PROJECT_CLA_ERROR_CODES.rejected, { clientMessage: 'Failed to get salesforce project: RequestError' })
+      );
+
+      const failure = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable, clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable });
+    });
+
     it('answers unavailable when the children cannot be read', async () => {
       proxyRequest.mockRejectedValue(new Error('query service down'));
 
@@ -567,12 +577,12 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       expect(gatewayFetchBinary).not.toHaveBeenCalled();
     });
 
-    it("answers the preview message, not EasyCLA's text, when EasyCLA refuses the template", async () => {
+    it("answers unavailable with the preview message, not EasyCLA's text, when EasyCLA cannot generate the document", async () => {
       gatewayFetchBinary.mockRejectedValue(upstreamError(400, 'bad request: required fields for template were not found'));
 
       await expect(
         service.getTemplatePreview(req(), PROJECT_UID, PROJECT_SFID, 'icla', { templateId: TEMPLATE_ID, contactEmail: 'cla@example.org' })
-      ).rejects.toMatchObject({ statusCode: 422, code: PROJECT_CLA_ERROR_CODES.rejected, clientMessage: PROJECT_CLA_WIZARD_ERRORS.previewFailed });
+      ).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable, clientMessage: PROJECT_CLA_WIZARD_ERRORS.previewFailed });
     });
 
     it('answers unavailable for an answer that is not a PDF', async () => {
@@ -743,6 +753,13 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       [
         'a name another CLA Group uses',
         upstreamError(400, "EasyCLA - 400 Bad Request - bad request: cla_group with name 'Synthetic CLA' already exists"),
+        409,
+        PROJECT_CLA_ERROR_CODES.claGroupNameTaken,
+        PROJECT_CLA_WIZARD_ERRORS.nameTaken,
+      ],
+      [
+        'a taken name that holds a line break',
+        upstreamError(400, "bad request: cla_group with name 'Synthetic\nCLA' already exists"),
         409,
         PROJECT_CLA_ERROR_CODES.claGroupNameTaken,
         PROJECT_CLA_WIZARD_ERRORS.nameTaken,

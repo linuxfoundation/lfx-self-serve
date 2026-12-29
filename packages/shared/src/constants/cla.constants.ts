@@ -1728,7 +1728,7 @@ export const PROJECT_CLA_WIZARD_ERRORS = {
   selectionInvalid: 'These projects cannot be in one new CLA Group.',
   nameTaken: 'A CLA Group with this name already exists. Check the CLA Groups list before choosing another name.',
   projectTaken: 'One of the projects was added to another CLA Group in the meantime.',
-  createFailed: 'Error occurred while creating CLA group. Please contact support for additional help.',
+  createFailed: 'Error occurred while creating CLA group. Check the CLA Groups list before trying again. Please contact support for additional help.',
   createUnconfirmed: 'EasyCLA did not confirm the new CLA Group. Check the CLA Groups list before trying again.',
   previewFailed: 'Error previewing template. Please contact support for additional help.',
 } as const;

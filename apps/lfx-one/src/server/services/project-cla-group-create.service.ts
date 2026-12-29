@@ -100,7 +100,7 @@ export function toClaGroupCreateError(error: unknown, operation: string): unknow
 
   if (mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
     const message = (producerMessageFrom(error.errorBody) ?? '').toLowerCase();
-    if (/cla_group with name .* already exists/.test(message)) {
+    if (/cla_group with name [\s\S]* already exists/.test(message)) {
       return refusal(operation, 409, PROJECT_CLA_ERROR_CODES.claGroupNameTaken, PROJECT_CLA_WIZARD_ERRORS.nameTaken, mapped.message);
     }
     if (message.includes('already enrolled') || message.includes('association already exist')) {
@@ -213,8 +213,9 @@ export class ProjectClaGroupCreateService {
       });
     } catch (error: unknown) {
       const mapped = toProjectClaError(error, operation);
+      // The template and its values were checked above, so EasyCLA's 400 here is a document that could not be generated.
       if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
-        throw refusal(operation, 422, mapped.code, PROJECT_CLA_WIZARD_ERRORS.previewFailed, mapped.message);
+        throw refusal(operation, 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_WIZARD_ERRORS.previewFailed, mapped.message);
       }
       throw mapped;
     }
@@ -434,7 +435,7 @@ export class ProjectClaGroupCreateService {
     const [parent, children, groups] = await Promise.all([
       this.readV2(operation, () => this.readParent(req, project)),
       this.readV2(operation, () => this.listActiveChildren(req, project.uid)),
-      this.projectClaService.listClaGroupSummaries(req, projectSfid, true),
+      this.listFreshClaGroups(req, projectSfid, operation),
     ]);
 
     const lookedUp = [...children.map((child) => child.uid), ...(parent ? [parent.uid] : [])];
@@ -485,6 +486,18 @@ export class ProjectClaGroupCreateService {
     ];
 
     return { topLevel: parent === null, parentSfid, rows, sfidByUid };
+  }
+
+  /** A fresh list, so a project taken a moment ago shows as taken. EasyCLA answers 400 when its own project lookup fails; that is an outage here. */
+  private async listFreshClaGroups(req: Request, projectSfid: string, operation: string): Promise<EasyClaGroupSummary[]> {
+    try {
+      return await this.projectClaService.listClaGroupSummaries(req, projectSfid, true);
+    } catch (error: unknown) {
+      if (error instanceof MicroserviceError && error.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw unavailable(operation, error.message);
+      }
+      throw error;
+    }
   }
 
   /** The parent a CLA Group of this project is filed under, or `null` at the top: no parent, the hidden root, or The Linux Foundation. */
