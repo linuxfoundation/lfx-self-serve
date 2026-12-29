@@ -26,7 +26,6 @@ import {
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_CLA_PAGE_COPY,
   PROJECT_CLA_WIZARD_COPY,
-  PROJECT_CLA_WIZARD_ERRORS,
   PROJECT_CLA_WIZARD_LOADING_STATE as LOADING,
   PROJECT_EASYCLA_LIST_ROUTE,
 } from '@lfx-one/shared/constants';
@@ -44,7 +43,7 @@ import { claWizardIsGroupLevel, claWizardSelectionError, projectClaCreateState }
 import { ConfirmationService, MessageService } from 'primeng/api';
 import type { MenuItem } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { BreadcrumbComponent } from '@components/breadcrumb/breadcrumb.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -201,7 +200,8 @@ export class ProjectClaGroupCreateComponent {
   }
 
   protected retry(): void {
-    const projectUid = this.lensProject()?.uid;
+    // A wizard that holds its project reads that project again, not the one the sidebar moved to.
+    const projectUid = this.holdsEntriesAgainst(this.lensProject()) ? this.project()?.uid : this.lensProject()?.uid;
     if (projectUid) {
       this.projectEasycla.refreshAccess(projectUid);
     } else {
@@ -233,8 +233,12 @@ export class ProjectClaGroupCreateComponent {
   private initState(): Signal<ProjectClaWizardPageState> {
     return toSignal(
       combineLatest([toObservable(this.lensProject), toObservable(this.projectLookupFailed), toObservable(this.attempt)]).pipe(
-        filter(([project]) => !this.holdsEntriesAgainst(project)),
-        switchMap(([project, lookupFailed]) => {
+        // A held wizard keeps its own project, so a reload (`attempt`) reads that project again, and a lens switch alone reads nothing.
+        map(([lensProject, lookupFailed, attempt]) =>
+          this.holdsEntriesAgainst(lensProject) ? { project: this.project(), lookupFailed: false, attempt } : { project: lensProject, lookupFailed, attempt }
+        ),
+        distinctUntilChanged((before, now) => before.project === now.project && before.lookupFailed === now.lookupFailed && before.attempt === now.attempt),
+        switchMap(({ project, lookupFailed }) => {
           this.startOverFor(project);
           return this.load(project, lookupFailed);
         })
@@ -267,6 +271,8 @@ export class ProjectClaGroupCreateComponent {
     const previous = this.project();
     this.project.set(project);
     if (!previous || previous.uid === project.uid) return;
+    // The record is emptied, not only reset: a control goes back to the value it was made with, which may be a tick.
+    for (const projectUid of Object.keys(this.projectControls.controls)) this.projectControls.removeControl(projectUid, { emitEvent: false });
     this.form.reset();
     this.step.set('details');
     this.submitPhase.set('idle');
@@ -380,9 +386,9 @@ export class ProjectClaGroupCreateComponent {
         this.refusedName.set(name);
         this.step.set('details');
         break;
-      case 'project-taken':
-        // The list of projects changed under the user: read it again, which unticks what is no longer free.
-        this.createError.set(PROJECT_CLA_WIZARD_ERRORS.projectTaken);
+      case 'projects-changed':
+        // The projects changed under the user: read them again, which unticks what can no longer be picked.
+        this.createError.set(failure.message);
         this.attempt.update((count) => count + 1);
         break;
       case 'no-access':

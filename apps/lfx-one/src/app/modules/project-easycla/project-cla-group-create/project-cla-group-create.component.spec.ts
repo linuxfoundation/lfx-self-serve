@@ -462,6 +462,36 @@ describe('ProjectClaGroupCreateComponent', () => {
       });
     });
 
+    it('reads the projects again when the server no longer allows the selection, and unticks the row that is now locked', async () => {
+      getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
+      const refusal = new HttpErrorResponse({
+        status: 409,
+        error: { code: PROJECT_CLA_ERROR_CODES.rejected, error: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid },
+      });
+      createClaGroup.mockReturnValue(throwError(() => refusal));
+      const component = await mount();
+      const asked = recordQuestions();
+      enter(component, [PROJECT_UID]);
+      getClaGroupWizard.mockReturnValue(
+        of({
+          ...WITH_CHILDREN,
+          rows: [
+            { ...WITH_CHILDREN.rows[0], state: 'children-covered' },
+            projectRow(CHILD_A, 1, { state: 'taken', claGroupName: 'Other CLA' }),
+            WITH_CHILDREN.rows[2],
+          ],
+        })
+      );
+
+      component['onFinish']();
+      asked[0].accept?.();
+      await settle();
+
+      expect(getClaGroupWizard).toHaveBeenCalledTimes(2);
+      expect(component['createError']()).toBe(PROJECT_CLA_WIZARD_ERRORS.selectionInvalid);
+      expect(component['form'].getRawValue()).toMatchObject({ projects: { [PROJECT_UID]: false, [CHILD_A]: false, [CHILD_B]: false } });
+    });
+
     it('says the user may not create when the server refuses', async () => {
       createClaGroup.mockReturnValue(throwError(() => httpError(403, PROJECT_CLA_ERROR_CODES.forbidden)));
       const component = await mount();
@@ -561,6 +591,40 @@ describe('ProjectClaGroupCreateComponent', () => {
       expect(component['context']()?.projectUid).toBe(PROJECT_UID);
       expect(component['step']()).toBe('projects');
       expect(component['form'].getRawValue()).toMatchObject({ name: ' Synthetic CLA ', templateId: TEMPLATE_ID, projects: { [PROJECT_UID]: true } });
+    });
+
+    it('reads its own project again, not the one the sidebar moved to, when a project was taken while it holds its project', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
+      createClaGroup.mockReturnValue(throwError(() => httpError(409, PROJECT_CLA_ERROR_CODES.claGroupProjectTaken)));
+      const component = await mount();
+      enter(component, [CHILD_A]);
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+
+      component['onFinish']();
+      await settle();
+
+      expect(getClaGroupWizard.mock.calls).toEqual([[PROJECT_UID], [PROJECT_UID]]);
+      expect(component['project']()?.uid).toBe(PROJECT_UID);
+      expect(component['createError']()).toBe(PROJECT_CLA_WIZARD_ERRORS.projectTaken);
+    });
+
+    it('carries no tick over when the wizard follows the lens to a project that lists the previous one', async () => {
+      const component = await mount();
+      expect(component['form'].getRawValue()).toMatchObject({ projects: { [PROJECT_UID]: true } });
+      getClaGroupWizard.mockReturnValue(
+        of(
+          wizardContext({
+            projectUid: OTHER_UID,
+            projectName: 'Other Project',
+            rows: [projectRow(OTHER_UID, 0, { activeChildren: 1 }), projectRow(PROJECT_UID, 1)],
+          })
+        )
+      );
+
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+
+      expect(component['form'].getRawValue()).toMatchObject({ projects: { [OTHER_UID]: false, [PROJECT_UID]: false } });
     });
 
     it('stays on its project while a create runs, and reads the answer for the project it was sent for', async () => {

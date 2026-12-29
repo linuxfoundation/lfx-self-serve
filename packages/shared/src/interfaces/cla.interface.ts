@@ -2150,5 +2150,12 @@ export type ProjectClaWizardRowLock = Exclude<ProjectClaWizardRowState, 'free'> 
 
 export type ProjectClaWizardSubmitPhase = 'idle' | 'submitting' | 'done';
 
-/** What the page does with a refused or failed create. `failed` carries the text shown above the project table. */
-export type ProjectClaWizardCreateFailure = { kind: 'name-taken' } | { kind: 'project-taken' } | { kind: 'no-access' } | { kind: 'failed'; message: string };
+/**
+ * What the page does with a refused or failed create. `projects-changed`: the projects on the screen are out of date, so they are
+ * read again. Both it and `failed` carry the text shown above the project table.
+ */
+export type ProjectClaWizardCreateFailure =
+  | { kind: 'name-taken' }
+  | { kind: 'projects-changed'; message: string }
+  | { kind: 'no-access' }
+  | { kind: 'failed'; message: string };

@@ -108,7 +108,16 @@ describe('projectClaWizardFailureState (#6716)', () => {
 describe('projectClaCreateFailure (#6716)', () => {
   it.each([
     ['a name another CLA Group uses', httpError(409, PROJECT_CLA_ERROR_CODES.claGroupNameTaken), { kind: 'name-taken' }],
-    ['a project taken in the meantime', httpError(409, PROJECT_CLA_ERROR_CODES.claGroupProjectTaken), { kind: 'project-taken' }],
+    [
+      'a project taken in the meantime',
+      httpError(409, PROJECT_CLA_ERROR_CODES.claGroupProjectTaken),
+      { kind: 'projects-changed', message: PROJECT_CLA_WIZARD_ERRORS.projectTaken },
+    ],
+    [
+      'a selection the fresh project list no longer allows',
+      new HttpErrorResponse({ status: 409, error: { code: PROJECT_CLA_ERROR_CODES.rejected, error: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid } }),
+      { kind: 'projects-changed', message: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid },
+    ],
     ['a refusal', httpError(403, PROJECT_CLA_ERROR_CODES.forbidden), { kind: 'no-access' }],
     ['another refusal by EasyCLA', httpError(409, PROJECT_CLA_ERROR_CODES.rejected), { kind: 'failed', message: PROJECT_CLA_WIZARD_ERRORS.createFailed }],
     ['a bad request', httpError(400), { kind: 'failed', message: PROJECT_CLA_WIZARD_ERRORS.createFailed }],
