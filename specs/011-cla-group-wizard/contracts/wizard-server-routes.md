@@ -38,13 +38,14 @@ Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504`
 - `name` is trimmed and must pass `claGroupNameError`, otherwise `400` (field `name`), before EasyCLA is asked.
 - Upstream: `POST /v4/cla-group/validate` with `{ "cla_group_name": "<name>" }`.
 - Answers `200` with `ProjectClaNameCheck`: `available` when EasyCLA answers `valid: true`; `taken`, with EasyCLA's message, when it answers `valid: false` and the message says the name already exists. EasyCLA also answers `valid: false` when its own lookup failed; that, and any other answer, is `502 EASYCLA_UNAVAILABLE`, and its text is not relayed.
+- A name EasyCLA's own pattern refuses answers `400` (field `name`), without EasyCLA's text.
 - Errors: `502` or `504 EASYCLA_UNAVAILABLE`.
 
 ## `POST /cla-group-wizard/previews/:claType`
 
 - `:claType` is `icla` or `ccla`, otherwise `400`.
-- Body `ProjectClaPreviewRequest`. `templateId` must be one of the offered templates and `contactEmail` a valid e-mail, otherwise `400` naming the field.
-- The legal entity must be `ok`, otherwise `409 EASYCLA_REJECTED`.
+- Body `ProjectClaPreviewRequest`. `templateId` must be an id and `contactEmail` a valid e-mail, otherwise `400` naming the field.
+- The legal entity must be `ok` and the template one of the offered ones, otherwise `409 EASYCLA_REJECTED`.
 - Upstream: `POST /v4/template/preview?template_for=<claType>` with `{ "TemplateID": ..., "MetaFields": [...] }`, where the project name and entity name come from the server, never from the request.
 - Answers `200`, `Content-Type: application/pdf`, the PDF bytes, `Content-Disposition: attachment` with `icla.pdf` or `ccla.pdf`.
 - Errors: an upstream `400` answers `422 EASYCLA_REJECTED` with the preview-failed message; `502` or `504 EASYCLA_UNAVAILABLE` otherwise. An answer that is not a PDF (empty, or not starting with `%PDF`) answers `502`.
@@ -59,15 +60,16 @@ Errors: a v2 or EasyCLA read that fails answers `502 EASYCLA_UNAVAILABLE` (`504`
 
 Upstream answers:
 
-| EasyCLA                                                                      | Route answers                                                                    |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `200` with `cla_group_id`                                                    | `201`, `missingDocuments` from `missingClaDocuments`                             |
-| `200` without `cla_group_id`                                                 | `502 EASYCLA_UNAVAILABLE`                                                        |
-| `400` whose message says the name already exists                             | `409 EASYCLA_CLA_GROUP_NAME_TAKEN`                                               |
-| `400` whose message says a project is already enrolled or already associated | `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN`                                            |
-| other `400`, `409`, `422`                                                    | same status, `EASYCLA_REJECTED`, the generic create message                      |
-| `401`, `403`                                                                 | `403 EASYCLA_FORBIDDEN`                                                          |
-| `5xx`, timeout, network                                                      | `502` or `504 EASYCLA_UNAVAILABLE`, with the "check the CLA Groups list" message |
+| EasyCLA                                                                      | Route answers                                                                                 |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `200` with `cla_group_id`                                                    | `201`, `missingDocuments` from `missingClaDocuments`                                          |
+| `200` without `cla_group_id`                                                 | `502 EASYCLA_UNAVAILABLE`                                                                     |
+| `400` whose message says the name already exists                             | `409 EASYCLA_CLA_GROUP_NAME_TAKEN`                                                            |
+| `400` whose message says a project is already enrolled or already associated | `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN`                                                         |
+| `400` saying the newly created CLA Group could not be loaded                 | `502 EASYCLA_UNAVAILABLE`, with the "check the CLA Groups list" message: the CLA Group exists |
+| other `400`, `409`, `422`                                                    | same status, `EASYCLA_REJECTED`, the generic create message                                   |
+| `401`, `403`                                                                 | `403 EASYCLA_FORBIDDEN`                                                                       |
+| `5xx`, timeout, network                                                      | `502` or `504 EASYCLA_UNAVAILABLE`, with the "check the CLA Groups list" message              |
 
 The route makes one upstream create call and never retries.
 
@@ -75,7 +77,7 @@ Logged on success: project uid, CLA Group id, the chosen CLA types, the number o
 
 ## Changed existing behaviour
 
-- `GET /cla-groups` and `GET /cla-groups/:claGroupId` skip the gateway cache, so a CLA Group shows right after it is created.
+- `GET /cla-groups` skips the gateway cache, so a CLA Group shows in the list right after it is created. The CLA Group membership check of the other routes reads the cached list first and a fresh one on a miss, so the pages of a new CLA Group work at once without every request paying for an uncached list.
 - `ProjectClaAccessService` gains `canCreateClaGroups(req, projectSfid)`.
 - The four routes are served by a new `ProjectClaGroupCreateService` (`project-cla-group-create.service.ts`), so the module's main service does not grow.
 

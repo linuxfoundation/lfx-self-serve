@@ -71,7 +71,7 @@ As built: the four routes live in a new `apps/lfx-one/src/server/services/projec
 
 ### Close the pull request
 
-- [ ] T019 Add the four routes to the table of `docs/architecture/backend/easycla-project-lens.md` and a section "Create a CLA Group" (gate, context, name check, preview, create, the cache change), in the style of the GitLab section. Run the checks, open PR 1, then run quickstart.md "Server routes on DEV" with the LF staff user and the project admin and write the result in the pull request, including whether the preview answers a PDF as called · PR 1
+- [ ] T019 (architecture note and pull request 1 are done, lfx-self-serve#7872; the DEV run is still open) Add the four routes to the table of `docs/architecture/backend/easycla-project-lens.md` and a section "Create a CLA Group" (gate, context, name check, preview, create, the cache change), in the style of the GitLab section. Run the checks, open PR 1, then run quickstart.md "Server routes on DEV" with the LF staff user and the project admin and write the result in the pull request, including whether the preview answers a PDF as called · PR 1
 
 **Checkpoint**: a CLA Group can be created on DEV by calling the routes, and the same calls answer 403 for a user who is not LF staff.
 

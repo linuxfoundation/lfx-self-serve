@@ -52,9 +52,9 @@ Sources read: the M4 prototype, PCC's wizard (`lfx-pcc`, `apps/v1-frontend/src/a
 
 ## R7. CLA Group list must skip the gateway cache
 
-- **Decision**: `listClaGroupSummaries` sends the cache-bypass header from now on.
-- **Rationale**: after a create the user lands on the new CLA Group's page, whose route first checks that the CLA Group is in the project's list. A cached list would answer "not in this project". Every other list in the module that follows a write already skips the cache.
-- **Alternatives considered**: bypassing only after a create (the server cannot know a create just happened in another request).
+- **Decision**: the list route (`GET /cla-groups`), the wizard context and create read a fresh list. The CLA Group membership check, which runs on every `/cla-groups/:claGroupId/...` route, reads the cached list first and a fresh one only when the CLA Group is not in it.
+- **Rationale**: after a create the user lands on the new CLA Group's page, whose route first checks that the CLA Group is in the project's list. A cached list would answer "not in this project". EasyCLA's list read is heavy (it also counts signatures per CLA Group), so skipping the cache on all 21 routes behind the check would cost every request.
+- **Alternatives considered**: skipping the cache on every read of the list (found in review: too wide); skipping it only after a create (the server cannot know a create just happened in another request).
 
 ## R8. Name and description rules
 
