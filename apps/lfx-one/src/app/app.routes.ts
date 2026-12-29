@@ -534,11 +534,11 @@ export const routes: Routes = [
       },
       {
         path: 'project/easycla/cla-groups/new',
-        title: 'EasyCLA',
+        title: 'Add new CLA Group',
         data: { lens: 'project' },
         runGuardsAndResolvers: 'paramsOrQueryParamsChange',
         canMatch: [projectLensClaEnabledGuard],
-        canActivate: [projectQueryParamGuard, projectClaCreateGuard],
+        canActivate: [projectClaCreateGuard, projectQueryParamGuard],
         canDeactivate: [(component: { canLeave(): boolean | Promise<boolean> }) => component.canLeave()],
         loadComponent: () =>
           import('./modules/project-easycla/project-cla-group-create/project-cla-group-create.component').then((m) => m.ProjectClaGroupCreateComponent),

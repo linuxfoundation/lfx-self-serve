@@ -119,12 +119,14 @@ describe('ProjectClaWizardDetailsStepComponent', () => {
   });
 
   it('offers Try again when the name cannot be checked, and checks again', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     checkClaGroupName.mockReturnValueOnce(throwError(() => new Error('down')));
     enter('cclaEnabled', true);
     enter('name', 'Synthetic CLA');
     waitForLookup();
 
     expect(text('project-cla-wizard-name-unavailable')).toContain(COPY.nameCheckFailed);
+    expect(logged).toHaveBeenCalledWith('Failed to check the CLA Group name:', 'unknown');
     expect(button('project-cla-wizard-next').disabled).toBe(true);
 
     button('project-cla-wizard-name-retry').click();

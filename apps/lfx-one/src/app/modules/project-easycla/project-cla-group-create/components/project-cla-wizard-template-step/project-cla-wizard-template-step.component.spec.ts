@@ -151,6 +151,8 @@ describe('ProjectClaWizardTemplateStepComponent', () => {
     ]);
     expect(text('project-cla-wizard-previews')).toContain(COPY.previewHeadings.ccla);
     expect(query('project-cla-wizard-preview-frame-ccla')?.getAttribute('src')).toBe('blob:synthetic-1');
+    // The page marks the bytes as a PDF itself, so the frame can show nothing else.
+    expect(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).type)).toEqual(['application/pdf', 'application/pdf']);
     expect(query('project-cla-wizard-preview-frame-icla')?.getAttribute('src')).toBe('blob:synthetic-2');
     expect(query('project-cla-wizard-preview-open-icla')?.getAttribute('href')).toBe('blob:synthetic-2');
     expect(button('project-cla-wizard-next').disabled).toBe(false);
@@ -204,6 +206,7 @@ describe('ProjectClaWizardTemplateStepComponent', () => {
   });
 
   it('shows the error with Try again when a preview cannot be generated, keeps Next off, and tries again', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     getClaGroupTemplatePreview.mockReturnValueOnce(throwError(() => new Error('down')));
     await setUp();
     enter('templateId', TEMPLATE_ID);
@@ -211,6 +214,7 @@ describe('ProjectClaWizardTemplateStepComponent', () => {
     waitForPreviews();
 
     expect(text('project-cla-wizard-preview-error-ccla')).toBe(PROJECT_CLA_WIZARD_ERRORS.previewFailed);
+    expect(logged).toHaveBeenCalledWith('Failed to preview the CLA template:', 'ccla', 'unknown');
     expect(query('project-cla-wizard-preview-frame-icla')).not.toBeNull();
     expect(button('project-cla-wizard-next').disabled).toBe(true);
     expect(button('project-cla-wizard-download').disabled).toBe(true);

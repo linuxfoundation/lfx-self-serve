@@ -154,7 +154,9 @@ export class ProjectEasyclaService {
 
   /** A `POST`, so the contact email stays out of addresses. */
   public getClaGroupTemplatePreview(projectUid: string, claType: ProjectClaTemplateType, body: ProjectClaPreviewRequest): Observable<Blob> {
-    return this.http.post(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/previews/${claType}`, body, { responseType: 'blob' });
+    return this.http.post(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/previews/${encodeURIComponent(claType)}`, body, {
+      responseType: 'blob',
+    });
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {

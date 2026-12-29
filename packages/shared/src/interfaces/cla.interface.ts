@@ -2115,6 +2115,12 @@ export interface ProjectClaWizardFormValue {
   contactEmail: string;
 }
 
+/** Step 1 reads the form as one snapshot. `nameDirty` tells a name that was removed from one never typed. */
+export interface ProjectClaWizardDetailsSnapshot {
+  value: ProjectClaWizardFormValue;
+  nameDirty: boolean;
+}
+
 export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'unavailable';
 
 /** `name` is the name the answer is for, so an answer is never read for a newer name. `message` is EasyCLA's sentence for `taken`. */

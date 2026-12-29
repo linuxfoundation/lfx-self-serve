@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup } from '@angular/forms';
 import { DomSanitizer } from '@angular/platform-browser';
@@ -28,6 +29,9 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
   templateUrl: './project-cla-wizard-template-step.component.html',
 })
 export class ProjectClaWizardTemplateStepComponent {
+  private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly sanitizer = inject(DomSanitizer);
+
   public readonly form = input.required<FormGroup>();
   public readonly context = input.required<ProjectClaWizardContext>();
   /** Keeps Next off until the project step exists. */
@@ -35,25 +39,13 @@ export class ProjectClaWizardTemplateStepComponent {
   public readonly back = output<void>();
   public readonly next = output<void>();
 
-  private readonly projectEasycla = inject(ProjectEasyclaService);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly previewRetry = signal(0);
   private readonly objectUrls: string[] = [];
 
   protected readonly copy = PROJECT_CLA_WIZARD_COPY;
   protected readonly previewFailed = PROJECT_CLA_WIZARD_ERRORS.previewFailed;
 
-  private readonly value = toSignal(
-    toObservable(this.form).pipe(
-      switchMap((form) =>
-        form.valueChanges.pipe(
-          startWith(null),
-          map(() => form.getRawValue() as ProjectClaWizardFormValue)
-        )
-      )
-    ),
-    { initialValue: null }
-  );
+  private readonly value: Signal<ProjectClaWizardFormValue | null> = this.initValue();
 
   protected readonly entityName = computed((): string => {
     const entity = this.context().entity;
@@ -75,38 +67,11 @@ export class ProjectClaWizardTemplateStepComponent {
 
   protected readonly emailInvalid = computed((): boolean => this.email() !== '' && !isValidEmail(this.email()));
 
-  /** What the previews are generated from, or `null` while an entry is missing. */
-  private readonly previewRequest = computed(
-    (): ProjectClaPreviewRequest | null => {
-      const templateId = this.value()?.templateId ?? '';
-      const ready = !this.entityMessage() && this.context().templates.some((template) => template.id === templateId) && isValidEmail(this.email());
-      return ready ? { templateId, contactEmail: this.email() } : null;
-    },
-    { equal: (a, b) => a?.templateId === b?.templateId && a?.contactEmail === b?.contactEmail }
-  );
+  private readonly previewRequest: Signal<ProjectClaPreviewRequest | null> = this.initPreviewRequest();
 
-  /** Corporate first, as PCC shows them. */
-  private readonly claTypes = computed(
-    (): ProjectClaTemplateType[] => {
-      const value = this.value();
-      return [...(value?.cclaEnabled ? (['ccla'] as const) : []), ...(value?.iclaEnabled ? (['icla'] as const) : [])];
-    },
-    { equal: (a, b) => a.join() === b.join() }
-  );
+  private readonly claTypes: Signal<ProjectClaTemplateType[]> = this.initClaTypes();
 
-  private readonly previews = toSignal(
-    toObservable(computed(() => ({ request: this.previewRequest(), claTypes: this.claTypes(), retry: this.previewRetry() }))).pipe(
-      switchMap(({ request, claTypes }) => {
-        this.releaseObjectUrls();
-        if (!request || claTypes.length === 0) return of<ProjectClaWizardPreview[]>([]);
-        return timer(PROJECT_CLA_PREVIEW_DEBOUNCE_MS).pipe(
-          switchMap(() => forkJoin(claTypes.map((claType) => this.loadPreview(claType, request)))),
-          startWith(claTypes.map((claType): ProjectClaWizardPreview => ({ claType, state: { kind: 'loading' } })))
-        );
-      })
-    ),
-    { initialValue: [] as ProjectClaWizardPreview[] }
-  );
+  private readonly previews: Signal<ProjectClaWizardPreview[]> = this.initPreviews();
 
   /** One frame address per preview, made once: a new object on every change detection would reload the frame. */
   protected readonly frames = computed(() =>
@@ -139,14 +104,71 @@ export class ProjectClaWizardTemplateStepComponent {
     }
   }
 
+  private initValue(): Signal<ProjectClaWizardFormValue | null> {
+    return toSignal(
+      toObservable(this.form).pipe(
+        switchMap((form) =>
+          form.valueChanges.pipe(
+            startWith(null),
+            map(() => form.getRawValue() as ProjectClaWizardFormValue)
+          )
+        )
+      ),
+      { initialValue: null }
+    );
+  }
+
+  /** What the previews are generated from, or `null` while an entry is missing. */
+  private initPreviewRequest(): Signal<ProjectClaPreviewRequest | null> {
+    return computed(
+      (): ProjectClaPreviewRequest | null => {
+        const templateId = this.value()?.templateId ?? '';
+        const ready = !this.entityMessage() && this.context().templates.some((template) => template.id === templateId) && isValidEmail(this.email());
+        return ready ? { templateId, contactEmail: this.email() } : null;
+      },
+      { equal: (a, b) => a?.templateId === b?.templateId && a?.contactEmail === b?.contactEmail }
+    );
+  }
+
+  /** Corporate first, as PCC shows them. */
+  private initClaTypes(): Signal<ProjectClaTemplateType[]> {
+    return computed(
+      (): ProjectClaTemplateType[] => {
+        const value = this.value();
+        return [...(value?.cclaEnabled ? (['ccla'] as const) : []), ...(value?.iclaEnabled ? (['icla'] as const) : [])];
+      },
+      { equal: (a, b) => a.join() === b.join() }
+    );
+  }
+
+  private initPreviews(): Signal<ProjectClaWizardPreview[]> {
+    return toSignal(
+      toObservable(computed(() => ({ request: this.previewRequest(), claTypes: this.claTypes(), retry: this.previewRetry() }))).pipe(
+        switchMap(({ request, claTypes }) => {
+          this.releaseObjectUrls();
+          if (!request || claTypes.length === 0) return of<ProjectClaWizardPreview[]>([]);
+          return timer(PROJECT_CLA_PREVIEW_DEBOUNCE_MS).pipe(
+            switchMap(() => forkJoin(claTypes.map((claType) => this.loadPreview(claType, request)))),
+            startWith(claTypes.map((claType): ProjectClaWizardPreview => ({ claType, state: { kind: 'loading' } })))
+          );
+        })
+      ),
+      { initialValue: [] as ProjectClaWizardPreview[] }
+    );
+  }
+
   private loadPreview(claType: ProjectClaTemplateType, request: ProjectClaPreviewRequest): Observable<ProjectClaWizardPreview> {
     return this.projectEasycla.getClaGroupTemplatePreview(this.context().projectUid, claType, request).pipe(
       map((pdf): ProjectClaWizardPreview => {
-        const url = URL.createObjectURL(pdf);
+        // Typed here as well, so the frame shows a PDF whatever type the answer came with.
+        const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
         this.objectUrls.push(url);
         return { claType, state: { kind: 'ready', url } };
       }),
-      catchError(() => of<ProjectClaWizardPreview>({ claType, state: { kind: 'failed' } }))
+      catchError((error: unknown) => {
+        console.error('Failed to preview the CLA template:', claType, error instanceof HttpErrorResponse ? error.status : 'unknown');
+        return of<ProjectClaWizardPreview>({ claType, state: { kind: 'failed' } });
+      })
     );
   }
 

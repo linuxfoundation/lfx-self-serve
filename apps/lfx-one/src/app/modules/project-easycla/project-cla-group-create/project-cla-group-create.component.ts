@@ -55,14 +55,6 @@ export class ProjectClaGroupCreateComponent {
   private readonly projectEasycla = inject(ProjectEasyclaService);
   private readonly userService = inject(UserService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly attempt = signal(0);
-  private enteredForProjectUid = '';
-
-  protected readonly copy = PROJECT_CLA_WIZARD_COPY;
-  protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
-  protected readonly staffOnly = PROJECT_CLA_CREATE_COPY.staffOnly;
-  protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
-  protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
 
   /** The entries live here, not in the steps, so they survive going back and forth. */
   protected readonly form = this.formBuilder.group({
@@ -75,6 +67,14 @@ export class ProjectClaGroupCreateComponent {
   });
 
   protected readonly step = signal<ProjectClaWizardStep>('details');
+  private readonly attempt = signal(0);
+  private enteredForProjectUid = '';
+
+  protected readonly copy = PROJECT_CLA_WIZARD_COPY;
+  protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
+  protected readonly staffOnly = PROJECT_CLA_CREATE_COPY.staffOnly;
+  protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
+  protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
 
   /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */
   protected readonly project = computed((): Project | null => {

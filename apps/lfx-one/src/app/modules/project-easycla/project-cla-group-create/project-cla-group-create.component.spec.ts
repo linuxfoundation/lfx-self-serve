@@ -207,7 +207,7 @@ describe('ProjectClaGroupCreateComponent', () => {
     expect(detailsStep().form().getRawValue()).toMatchObject({ name: 'Synthetic CLA', cclaEnabled: true });
   });
 
-  it('starts over when the user switches to another project, and keeps the entries on Try again', async () => {
+  it('starts over when the user switches to another project', async () => {
     const OTHER_UID = '00000000-0000-4000-8000-000000000009';
     await render();
     detailsStep().form().patchValue({ name: 'Synthetic CLA', contactEmail: 'cla@project.example' });
