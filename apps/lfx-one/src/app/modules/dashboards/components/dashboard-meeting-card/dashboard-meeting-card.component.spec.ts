@@ -7,6 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { Meeting, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -52,6 +53,7 @@ describe('DashboardMeetingCardComponent', () => {
   let toastAdd: ReturnType<typeof vi.fn>;
   let removedIds: WritableSignal<ReadonlySet<string>>;
   let openDialog: ReturnType<typeof vi.fn>;
+  let deletedThisSession = false;
 
   const render = async (
     meeting: Meeting,
@@ -90,6 +92,7 @@ describe('DashboardMeetingCardComponent', () => {
         },
         { provide: MessageService, useValue: { add: toastAdd } },
         { provide: DialogService, useValue: { open: openDialog } },
+        { provide: PastMeetingArtifactDeleteService, useValue: { isDeleted: () => deletedThisSession } },
       ],
     }).compileComponents();
 
@@ -108,6 +111,14 @@ describe('DashboardMeetingCardComponent', () => {
 
   it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
     await render(buildMeeting({ has_transcript: hasTranscript } as Partial<Meeting>), { pastMeeting: true });
+
+    expect(transcriptButton()).toBeNull();
+  });
+
+  it('offers no transcript once it was deleted this session', async () => {
+    deletedThisSession = true;
+    await render(buildMeeting({ has_transcript: true } as Partial<Meeting>), { pastMeeting: true });
+    deletedThisSession = false;
 
     expect(transcriptButton()).toBeNull();
   });

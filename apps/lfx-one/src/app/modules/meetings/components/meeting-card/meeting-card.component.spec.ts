@@ -29,6 +29,7 @@ import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/m
 import { LensService } from '@services/lens.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -472,6 +473,16 @@ describe('MeetingCardComponent — invitee panels', () => {
       const card = await render(INVITED, { pastMeeting: true });
 
       expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
+    });
+
+    it('is not rendered once the transcript was deleted this session', async () => {
+      pastTranscript = transcript;
+      const isDeleted = vi.spyOn(PastMeetingArtifactDeleteService.prototype, 'isDeleted').mockImplementation((kind) => kind === 'transcript');
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
+      isDeleted.mockRestore();
     });
 
     it.each([false, true])('is rendered when a transcript exists (organizer: %s)', async (organizer) => {

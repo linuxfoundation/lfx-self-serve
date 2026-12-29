@@ -92,9 +92,11 @@ Only organizers and Meeting Hosts can edit or approve a summary. Being a Meeting
 
 Organizers can delete a past meeting's recording, transcript, or AI summary, for example when a meeting covered something that shouldn't be kept. Each one is deleted on its own, so you can delete the recording and keep the summary.
 
-1. Find the **Recording**, **AI Summary**, or **View Transcript** button in the meeting's **Meeting Tools**. **Recording**, **AI Summary**, and **Transcript** also appear on the meeting's row and the **Last meeting** card.
+1. Find the **Recording**, **AI Summary**, or **View Transcript** button in the meeting's **Meeting Tools**. **Recording** and **AI Summary** also appear on the meeting's row and the **Last meeting** card.
 2. Select the **⋯** next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary window, or **Delete transcript** in the transcript window.
 3. Confirm in the window that opens.
+
+You can also delete a transcript from the **Transcript** button on the meeting's row or the **Last meeting** card: open it, then select **Delete transcript** in the window. Those two **Transcript** buttons then go away.
 
 Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays but is greyed out and crossed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for 30 days.
 

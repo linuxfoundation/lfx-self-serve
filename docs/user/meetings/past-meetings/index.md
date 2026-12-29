@@ -86,7 +86,7 @@ So a public meeting's recording isn't open to every signed-in user when its sett
 
 ### Read the transcript
 
-The details page shows a **Transcripts** tag when a transcript exists. To read it, open the meeting's join page and use the **Meeting Tools** panel. See [Join a Meeting](../join-meeting/).
+The details page shows a **Transcripts** tag when a transcript exists. To read it, select **See Transcript** on the meeting's card, or open the meeting's join page and use the **Meeting Tools** panel. See [Join a Meeting](../join-meeting/).
 
 ### AI summary approval
 

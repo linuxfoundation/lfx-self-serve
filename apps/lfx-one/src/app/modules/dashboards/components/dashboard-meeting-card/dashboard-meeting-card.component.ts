@@ -28,6 +28,7 @@ import {
 import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { ConfirmationService } from 'primeng/api';
@@ -49,6 +50,7 @@ export class DashboardMeetingCardComponent {
   private readonly userService = inject(UserService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly dialogService = inject(DialogService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly toast = inject(UiToastService);
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,7 +118,11 @@ export class DashboardMeetingCardComponent {
   public readonly resendingInvite: Signal<boolean> = computed(() => this.inviteResend.isResendingOwn(this.meeting().id));
 
   /** Set only by past-meeting reads that asked for artifacts. */
-  public readonly hasTranscriptLink: Signal<boolean> = computed(() => this.pastMeeting() && (this.meeting() as Partial<PastMeeting>).has_transcript === true);
+  public readonly hasTranscriptLink: Signal<boolean> = computed(() => {
+    const meeting = this.meeting() as PastMeeting;
+    // A delete made this session outranks a read the index has not caught up with.
+    return this.pastMeeting() && meeting.has_transcript === true && !this.artifactDelete.isDeleted('transcript', getPastMeetingResourceId(meeting));
+  });
 
   // New signals for the Figma card design
   public readonly meetingDay: Signal<string> = this.initMeetingDay();

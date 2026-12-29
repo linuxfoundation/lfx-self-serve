@@ -68,8 +68,8 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
 /**
  * Last meeting card of the meetings home right column: the viewer's most recent past meeting with its recording, AI summary and transcript.
  * @description Each button shows only once its artifact has loaded and exists; a failed lookup hides it. Recording opens
- * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog. A deleted artifact keeps a
- * disabled, struck-through button, and the organizer's Recording menu then offers the restore.
+ * in a new tab and its split half copies the link; AI Summary opens the meetings home dialog. A deleted recording or summary keeps a
+ * disabled, struck-through button, and the organizer's Recording menu then offers the restore; a deleted transcript's button goes.
  */
 @Component({
   selector: 'lfx-last-meeting-card',

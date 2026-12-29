@@ -2350,6 +2350,9 @@ describe('UserService past meeting transcript flag (#7046)', () => {
 
     expect(transcriptCalls()).toHaveLength(1);
     expect(transcriptCalls()[0][4]).toMatchObject({ tags: ['project_uid:p2', 'project_uid:p1'] });
+    // The caller's own token filters the rows: no override may be passed, or links would show to people who can't read.
+    expect(transcriptCalls()[0][0]).toBe(req);
+    expect(transcriptCalls()[0]).toHaveLength(5);
   });
 
   it('leaves every row false, and the other flags set, when the transcript read fails', async () => {

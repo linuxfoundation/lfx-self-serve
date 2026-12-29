@@ -606,7 +606,7 @@ export class UserService {
   /**
    * Gets past meetings for the current authenticated user.
    * Call refreshUserPastMeetings() to re-fetch.
-   * @param options - `includeArtifactsAndAttendance` adds `has_recording` / `recording_share_url` / `has_ai_summary`, and
+   * @param options - `includeArtifactsAndAttendance` adds `has_recording` / `recording_share_url` / `has_ai_summary` / `has_transcript`, and
    *   `attendance_summary` on meetings the viewer organizes, cached apart from the plain feed
    */
   public getUserPastMeetings(options?: { includeArtifactsAndAttendance?: boolean }): Observable<PastMeeting[]> {

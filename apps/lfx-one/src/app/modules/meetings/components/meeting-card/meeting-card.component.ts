@@ -1457,7 +1457,12 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasTranscript(): Signal<boolean> {
-    return computed(() => !isPastMeetingArtifactDeleted(this.transcript()) && getPastMeetingTranscriptUrl(this.transcript()) !== null);
+    return computed(
+      () =>
+        !this.artifactDelete.isDeleted('transcript', this.pastMeetingResourceId()) &&
+        !isPastMeetingArtifactDeleted(this.transcript()) &&
+        getPastMeetingTranscriptUrl(this.transcript()) !== null
+    );
   }
 
   private initSummaryContent(): Signal<string | null> {
