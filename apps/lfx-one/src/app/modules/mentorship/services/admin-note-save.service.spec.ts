@@ -13,11 +13,13 @@ import {
 } from '@lfx-one/shared/constants';
 import { MentorshipSavedNote } from '@lfx-one/shared/interfaces';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
+import { MentorshipMentorService } from '@services/mentorship-mentor.service';
 import { MessageService } from 'primeng/api';
 import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminNoteSaveService } from './admin-note-save.service';
+import { MentorNoteSaveService } from './mentor-note-save.service';
 
 describe('AdminNoteSaveService', () => {
   const APPLICATION_ID = '5d1c8e2f-3a4b-4c6d-8e9f-0a1b2c3d4e5f';
@@ -37,6 +39,7 @@ describe('AdminNoteSaveService', () => {
       providers: [
         { provide: MessageService, useValue: { add } },
         { provide: MentorshipAdminService, useValue: { updateApplicationNote } },
+        { provide: MentorshipMentorService, useValue: { updateApplicationNote } },
       ],
     });
 
@@ -98,6 +101,24 @@ describe('AdminNoteSaveService', () => {
 
     expect(service.isSaving(APPLICATION_ID)).toBe(false);
     expect(saved).toEqual([{ applicationId: APPLICATION_ID, note: 'Strong screening call.' }]);
+  });
+
+  it('shares a save with the mentor side, since the application has one note', () => {
+    const pending = new Subject<void>();
+    updateApplicationNote.mockReturnValueOnce(pending);
+    const mentorSave = TestBed.inject(MentorNoteSaveService);
+    const readStarted = service.currentVersion();
+    const saved: MentorshipSavedNote[] = [];
+    service.saved$.subscribe((note) => saved.push(note));
+
+    mentorSave.save(APPLICATION_ID, 'Saved as a mentor.').subscribe();
+    expect(service.isSaving(APPLICATION_ID)).toBe(true);
+
+    pending.next();
+    pending.complete();
+    expect(service.isSaving(APPLICATION_ID)).toBe(false);
+    expect(saved).toEqual([{ applicationId: APPLICATION_ID, note: 'Saved as a mentor.' }]);
+    expect(service.notesSavedSince(readStarted)).toEqual(new Map([[APPLICATION_ID, 'Saved as a mentor.']]));
   });
 
   it('stops reporting a failed save as saving and announces nothing', async () => {

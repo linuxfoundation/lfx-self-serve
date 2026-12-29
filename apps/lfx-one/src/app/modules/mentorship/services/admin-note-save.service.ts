@@ -24,7 +24,7 @@ import { ReviewerNoteSave } from './reviewer-note-save';
  * The caller handles no error: `save` emits `true` once the note is saved and `false` when it was not,
  * after showing why. A 403 (no longer an admin of the program) and a 404 (the application is gone) get
  * their own copy; the impersonation guard's 403 shows the server's message.
- * Notes locked by a write that appends to them are tracked here too, on top of what `ReviewerNoteSave` tracks.
+ * Notes locked by a write that appends to them are tracked here too, on top of what `ReviewerNoteStore` tracks.
  */
 @Injectable({ providedIn: 'root' })
 export class AdminNoteSaveService extends ReviewerNoteSave {
@@ -92,20 +92,22 @@ export class AdminNoteSaveService extends ReviewerNoteSave {
 
   /** Saves the note, already trimmed; an empty note clears it. */
   public override save(applicationId: string, note: string): Observable<boolean> {
-    return this.track(applicationId, note, () => this.adminService.updateApplicationNote(applicationId, note)).pipe(
-      map(() => {
-        this.messageService.add({
-          severity: 'success',
-          summary: note ? MENTORSHIP_ADMIN_NOTE_SAVE_SUCCESS_SUMMARY : MENTORSHIP_ADMIN_NOTE_CLEAR_SUCCESS_SUMMARY,
-          life: MENTORSHIP_ADMIN_NOTE_TOAST_LIFE,
-        });
-        return true;
-      }),
-      catchError((err: HttpErrorResponse) => {
-        this.showSaveError(err);
-        return of(false);
-      })
-    );
+    return this.noteStore
+      .track(applicationId, note, () => this.adminService.updateApplicationNote(applicationId, note))
+      .pipe(
+        map(() => {
+          this.messageService.add({
+            severity: 'success',
+            summary: note ? MENTORSHIP_ADMIN_NOTE_SAVE_SUCCESS_SUMMARY : MENTORSHIP_ADMIN_NOTE_CLEAR_SUCCESS_SUMMARY,
+            life: MENTORSHIP_ADMIN_NOTE_TOAST_LIFE,
+          });
+          return true;
+        }),
+        catchError((err: HttpErrorResponse) => {
+          this.showSaveError(err);
+          return of(false);
+        })
+      );
   }
 
   private showSaveError(err: HttpErrorResponse): void {

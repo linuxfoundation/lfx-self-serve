@@ -1,38 +1,26 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ViewportScroller } from '@angular/common';
+import { Location } from '@angular/common';
 import { inject, Injectable } from '@angular/core';
-import { ActivatedRoute, NavigationCancel, NavigationError, NavigationSkipped, NavigationStart, Router, Scroll } from '@angular/router';
-import { filter, take, takeWhile, tap } from 'rxjs';
+import { Router } from '@angular/router';
 
 /** Writes the open tab of an admin or mentor program page into the URL, so Back from a mentee's details, or a refresh, lands on it again. */
 @Injectable({ providedIn: 'root' })
 export class ProgramTabUrlService {
   private readonly router = inject(Router);
-  private readonly viewportScroller = inject(ViewportScroller);
+  private readonly location = inject(Location);
 
-  /** Replaces the history entry, keeping the rest of the query, and leaves the page scrolled where it is. */
-  public write(route: ActivatedRoute, queryParams: Record<string, string>): void {
-    this.keepScroll();
-    void this.router.navigate([], { relativeTo: route, queryParams, queryParamsHandling: 'merge', replaceUrl: true });
-  }
-
-  /** The router scrolls to the top after every navigation (`scrollPositionRestoration: 'top'`), one that only moves the query too. */
-  private keepScroll(): void {
-    const position = this.viewportScroller.getScrollPosition();
-    let navigationId: number | null = null;
-    this.router.events
-      .pipe(
-        tap((event) => {
-          // The next navigation to start is the one `write` is about to make.
-          if (navigationId === null && (event instanceof NavigationStart || event instanceof NavigationSkipped)) navigationId = event.id;
-        }),
-        takeWhile((event) => !((event instanceof NavigationCancel || event instanceof NavigationError) && event.id === navigationId)),
-        filter((event) => event instanceof Scroll && event.routerEvent.id === navigationId),
-        take(1)
-      )
-      // A microtask lands after the router's own scroll, whichever subscribed first, and before paint.
-      .subscribe(() => queueMicrotask(() => this.viewportScroller.scrollToPosition(position, { behavior: 'instant' })));
+  /**
+   * Replaces the tab in the live address, keeping the rest of it and the history entry's state. Not a navigation: opening a
+   * mentee right after could cancel one, the Project and Foundation lenses would look the project up again for each tab, and
+   * the router would scroll to the top. Built from the live address, since a project switch moves `?project=` without the
+   * router seeing it. Skipped while a navigation is in flight, whose own URL comes next.
+   */
+  public write(tab: string): void {
+    if (this.router.getCurrentNavigation()) return;
+    const urlTree = this.router.parseUrl(this.location.path(true));
+    urlTree.queryParams['tab'] = tab;
+    this.location.replaceState(this.router.serializeUrl(urlTree), '', this.location.getState());
   }
 }
