@@ -1351,6 +1351,8 @@ export interface PastMeeting extends Meeting {
   has_recording?: boolean;
   /** Share URL of the largest recording session when `has_recording` is true — /api/user/past-meetings?include=artifacts only */
   recording_share_url?: string;
+  /** Whether a transcript the viewer can read and open exists — `include=artifacts` past-meeting reads only; false when the lookup failed */
+  has_transcript?: boolean;
   /** Whether an AI summary with content is visible to the viewer (organizers include awaiting approval) — /api/user/past-meetings?include=artifacts only; undefined when the lookup failed */
   has_ai_summary?: boolean;
   /** Whether that summary still awaits the viewing organizer's approval — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
@@ -1885,6 +1887,9 @@ export interface RecordingFile {
 
 /** A past meeting artifact an organizer can delete. */
 export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
+
+/** What this session last did to a past meeting's transcript. */
+export type PastMeetingTranscriptChange = 'deleted' | 'restored';
 
 /** How a past meeting artifact is named in buttons, tooltips and confirmations. */
 export interface PastMeetingArtifactCopy {

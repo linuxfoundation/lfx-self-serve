@@ -146,7 +146,7 @@
       <lfx-meeting-home-attendance class="mb-[14px] mt-[4px]" [attendance]="attendance" data-testid="meetings-home-last-card-attendance" />
     }
 
-    @if (shownRecordingUrl() || recordingDeleted() || recordingPending() || shownSummary() || summaryDeleted()) {
+    @if (shownRecordingUrl() || recordingDeleted() || recordingPending() || shownSummary() || summaryDeleted() || shownTranscript()) {
       <div class="spot-actions flex flex-col gap-[8px]">
         @if (shownRecordingUrl(); as recordingUrl) {
           <!-- Full width: the main half grows and the menu half stays square. -->
@@ -278,6 +278,16 @@
               {{ summaryAwaitingReview() ? 'Review summary' : 'AI Summary' }}
             </lfx-ui-button>
           }
+        }
+        @if (shownTranscript()) {
+          <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-file-lines"
+            fullWidth
+            (click)="openTranscript($event)"
+            data-testid="meetings-home-last-card-transcript">
+            Transcript
+          </lfx-ui-button>
         }
       </div>
     }
