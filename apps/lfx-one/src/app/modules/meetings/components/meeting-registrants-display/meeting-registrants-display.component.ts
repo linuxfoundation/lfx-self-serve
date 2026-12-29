@@ -161,7 +161,7 @@ export class MeetingRegistrantsDisplayComponent {
   public readonly selfRemoved: OutputEmitterRef<MeetingSelfRegistrationRemovalEvent> = output<MeetingSelfRegistrationRemovalEvent>();
   public readonly totalCountChange: OutputEmitterRef<number> = output<number>();
   /** How many guests are listed for the shown date; `null` while that date's own list is not loaded (#7844). */
-  public readonly listedGuestCountChange = output<number | null>();
+  public readonly listedGuestCountChange: OutputEmitterRef<number | null> = output<number | null>();
   // Emits the host-flagged people (the organizer set) whenever the list resolves, so a parent
   // can feed the same set to the shared "Organized by" chip — keeping chip and modal in agreement.
   public readonly resolvedHostsChange: OutputEmitterRef<MeetingHostCandidate[]> = output<MeetingHostCandidate[]>();
