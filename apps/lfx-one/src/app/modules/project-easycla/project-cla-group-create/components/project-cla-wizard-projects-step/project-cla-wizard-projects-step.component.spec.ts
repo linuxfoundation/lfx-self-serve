@@ -147,6 +147,25 @@ describe('ProjectClaWizardProjectsStepComponent', () => {
     expect(box(CHILD_B).disabled).toBe(false);
   });
 
+  it('holds every tick while the CLA Group is being created, and gives the rows back afterwards', async () => {
+    await setUp(wizardContext([row(OWN, 0), row(CHILD_A, 1), row(CHILD_B, 1)]));
+    tick(CHILD_A);
+
+    fixture.componentRef.setInput('submitting', true);
+    settle();
+
+    expect(box(OWN).disabled).toBe(true);
+    expect(box(CHILD_A).disabled).toBe(true);
+    expect(box(CHILD_A).checked).toBe(true);
+
+    fixture.componentRef.setInput('submitting', false);
+    settle();
+
+    expect(box(OWN).disabled).toBe(false);
+    expect(box(CHILD_A).disabled).toBe(false);
+    expect(box(CHILD_B).disabled).toBe(true);
+  });
+
   it('reports Go Back and Finish, shows a create answer above the table, and holds both buttons while creating', async () => {
     await setUp(wizardContext([row(OWN, 0), row(CHILD_A, 1)]));
     const back = vi.fn();

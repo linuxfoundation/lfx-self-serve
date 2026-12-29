@@ -55,13 +55,13 @@ export class ProjectClaWizardProjectsStepComponent {
 
   private initTicked(): Signal<string[]> {
     return toSignal(
-      combineLatest([toObservable(this.form), toObservable(this.context)]).pipe(
-        switchMap(([form, context]) => {
+      combineLatest([toObservable(this.form), toObservable(this.context), toObservable(this.submitting)]).pipe(
+        switchMap(([form, context, submitting]) => {
           const projects = form.controls['projects'] as FormGroup;
           return projects.valueChanges.pipe(
             startWith(null),
             map(() => this.tickedIn(projects)),
-            tap((ticked) => this.applyLocks(projects, context, ticked))
+            tap((ticked) => this.applyLocks(projects, context, ticked, submitting))
           );
         })
       ),
@@ -75,12 +75,15 @@ export class ProjectClaWizardProjectsStepComponent {
       .map(([projectUid]) => projectUid);
   }
 
-  /** The checkbox wrapper follows its form control, so a locked row is a disabled control. No event: nothing was ticked. */
-  private applyLocks(projects: FormGroup, context: ProjectClaWizardContext, ticked: readonly string[]): void {
+  /**
+   * The checkbox wrapper follows its form control, so a locked row is a disabled control. No event: nothing was ticked.
+   * While the CLA Group is being created every row is held: the request already carries the selection.
+   */
+  private applyLocks(projects: FormGroup, context: ProjectClaWizardContext, ticked: readonly string[], submitting: boolean): void {
     for (const row of context.rows) {
       const control = projects.controls[row.projectUid];
       if (!control) continue;
-      const locked = context.rows.length === 1 || claWizardRowLock(row, context, ticked) !== null;
+      const locked = submitting || context.rows.length === 1 || claWizardRowLock(row, context, ticked) !== null;
       if (locked && control.enabled) control.disable({ emitEvent: false });
       else if (!locked && control.disabled) control.enable({ emitEvent: false });
     }
