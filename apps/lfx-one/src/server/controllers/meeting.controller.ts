@@ -300,8 +300,9 @@ export class MeetingController {
    * are no longer populated on this response (GH-1731) since the join page now derives its own
    * counts from the roster it already fetches via getMyMeetingRegistrants.
    *
-   * The response keeps ITX's whole-series registrant_count, which can differ from the guest list. The
-   * composer's delete dialog reads it; the meeting details ignore it (#7451).
+   * The response keeps ITX's whole-series registrant_count, which can differ from the guest list.
+   * Clients still read it, including the composer's delete dialog and the meeting card after a refresh;
+   * the meeting details ignore it (#7451).
    */
   public async getMeetingById(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
