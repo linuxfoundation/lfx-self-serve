@@ -265,7 +265,7 @@ export class EventCompanyCodesService {
   }
 
   private notFound(req: Request, eventId: string, reason: string): ResourceNotFoundError {
-    logger.debug(req, EVENT_COMPANY_CODES_OPERATION, 'No company codes for this event', { event_id: eventId, reason });
+    logger.info(req, EVENT_COMPANY_CODES_OPERATION, 'No company codes for this event', { event_id: eventId, reason });
     return new ResourceNotFoundError('Company codes', eventId, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
   }
 }

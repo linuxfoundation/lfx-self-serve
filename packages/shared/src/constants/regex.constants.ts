@@ -100,3 +100,5 @@ export const GITHUB_ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za
 export const GITHUB_REPOSITORY_ID_PATTERN = /^\d{1,20}$/;
 
 export const GITLAB_GROUP_URL_PATTERN = /^https:\/\/gitlab\.com\/([\w.-]+(?:\/[\w.-]+)*)\/?$/i;
+
+export const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;

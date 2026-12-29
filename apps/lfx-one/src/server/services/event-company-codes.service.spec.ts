@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), warning: vi.fn() } }));
+vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock('./event-service-events.service', () => ({ EventServiceEventsService: class {} }));
 vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
 vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
