@@ -177,7 +177,7 @@ function world(
 
   getProjectById.mockImplementation(async (_req: Request, uid: string) => {
     const found = byUid.get(uid);
-    if (!found) throw new Error(`project ${uid} is not readable`);
+    if (!found) throw Object.assign(new Error(`project ${uid} is not visible to the caller`), { statusCode: 404 });
     return found;
   });
   proxyRequest.mockResolvedValue({ resources: (options.children ?? []).map((data) => ({ data })) });
@@ -353,7 +353,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
 
     it.each([
       ['a legal entity without a formal name', project({ legal_entity_name: '' }), { status: 'missing-name', legalProjectName: 'Synthetic Project' }],
-      ['a legal parent that cannot be read', project({ legal_entity_type: 'Subproject', legal_parent_uid: LEGAL_UID }), { status: 'not-found' }],
+      ['a legal parent the caller cannot see', project({ legal_entity_type: 'Subproject', legal_parent_uid: LEGAL_UID }), { status: 'not-found' }],
       ['no legal entity at all', project({ legal_entity_type: 'Internal Allocation' }), { status: 'not-found' }],
     ])('answers the wizard with %s instead of failing', async (_label, own, entity) => {
       world({ projects: [own] });
@@ -368,6 +368,20 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
         topLevel: false,
         rows: [expect.objectContaining({ state: 'unavailable' })],
         blocked: 'no-active-projects',
+      });
+    });
+
+    it('answers unavailable, not "no legal entity", when a legal parent could not be read', async () => {
+      const own = project({ legal_entity_type: 'Subproject', legal_parent_uid: LEGAL_UID });
+      world({ projects: [own] });
+      getProjectById.mockImplementation(async (_req: Request, uid: string) => {
+        if (uid === LEGAL_UID) throw Object.assign(new Error('gateway timeout'), { statusCode: 504 });
+        return own;
+      });
+
+      await expect(service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID)).rejects.toMatchObject({
+        statusCode: 502,
+        code: PROJECT_CLA_ERROR_CODES.unavailable,
       });
     });
 

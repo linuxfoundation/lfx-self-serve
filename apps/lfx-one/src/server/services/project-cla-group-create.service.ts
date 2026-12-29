@@ -338,12 +338,15 @@ export class ProjectClaGroupCreateService {
     project: Project,
     operation: string
   ): Promise<{ entity: ProjectClaWizardEntity; templates: EasyClaTemplate[] }> {
-    const [entity, templates] = await Promise.all([this.resolveLegalEntity(req, project), this.listOfferedTemplates(req, operation)]);
+    const [entity, templates] = await Promise.all([this.resolveLegalEntity(req, project, operation), this.listOfferedTemplates(req, operation)]);
     return { entity, templates };
   }
 
-  /** PCC's walk: up the legal parents until one is an Incorporated Entity or a Series LLC. A parent that cannot be read ends it. */
-  private async resolveLegalEntity(req: Request, project: Project): Promise<ProjectClaWizardEntity> {
+  /**
+   * PCC's walk: up the legal parents until one is an Incorporated Entity or a Series LLC. A parent the caller
+   * cannot see ends it; a parent that could not be read is an outage, never a missing legal entity.
+   */
+  private async resolveLegalEntity(req: Request, project: Project, operation: string): Promise<ProjectClaWizardEntity> {
     const chain: Project[] = [project];
     while (chain.length <= PROJECT_CLA_LEGAL_PARENT_MAX_HOPS) {
       const last = chain[chain.length - 1];
@@ -351,7 +354,11 @@ export class ProjectClaGroupCreateService {
       try {
         chain.push(await this.projectService.getProjectById(req, last.legal_parent_uid, false));
       } catch (error: unknown) {
-        logger.warning(req, 'resolve_project_cla_legal_entity', 'A legal parent could not be read', { project_uid: project.uid, err: error });
+        const statusCode = (error as { statusCode?: unknown } | null)?.statusCode;
+        if (statusCode !== 403 && statusCode !== 404) {
+          throw unavailable(operation, `${operation}: a legal parent could not be read`);
+        }
+        logger.warning(req, 'resolve_project_cla_legal_entity', 'A legal parent is not visible to the caller', { project_uid: project.uid, err: error });
         break;
       }
     }
