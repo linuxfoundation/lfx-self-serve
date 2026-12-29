@@ -850,6 +850,28 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
       expect(stored).toEqual([...derived.filter((slug) => slug !== 'project-7'), 'cilium']);
     });
 
+    it('does not restore a project removed before a partial-success response', async () => {
+      const stored: string[] = [];
+      mockWorkspaceStore(stored);
+      const store = proxyRequest.getMockImplementation()!;
+      let bulkAdds = 0;
+      proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
+        if (String(args[2]).endsWith('/projects/bulk')) {
+          bulkAdds += 1;
+          if (bulkAdds === 2) {
+            stored.splice(stored.indexOf('project-7'), 1);
+            stored.push(...derived.slice(100, 110));
+            return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+          }
+        }
+        return store(...args);
+      });
+
+      await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+      expect(stored).toEqual([...derived.slice(0, 100).filter((slug) => slug !== 'project-7'), ...derived.slice(100), 'cilium']);
+    });
+
     it('does not run the edit when the retry fails too', async () => {
       const stored: string[] = [];
       mockWorkspaceStore(stored);

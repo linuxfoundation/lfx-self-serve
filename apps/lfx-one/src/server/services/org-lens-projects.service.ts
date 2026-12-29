@@ -431,7 +431,7 @@ export class OrgLensProjectsService {
           OrgLensProjectsService.memberServiceWriteHeaders
         );
       } catch (error: unknown) {
-        const partialSlugs = memberServiceSlugs.length ? memberServiceSlugs : [...new Set(chunkSucceeded)];
+        const partialSlugs = [...new Set(chunkSucceeded)];
         if (partialSlugs.length > 0) {
           throw new MicroserviceError('Some of the selected projects could not be added to this workspace.', 400, 'WORKSPACE_PROJECTS_ADD_PARTIAL', {
             operation: 'add_org_lens_workspace_projects',
@@ -452,7 +452,7 @@ export class OrgLensProjectsService {
       chunkSucceeded.push(...confirmedChunkSlugs);
       const chunkMissing = chunk.filter((slug) => !confirmedChunkSlugs.includes(slug));
       if (chunkMissing.length > 0) {
-        const partialSlugs = memberServiceSlugs.length ? memberServiceSlugs : [...new Set(chunkSucceeded)];
+        const partialSlugs = [...new Set(chunkSucceeded)];
         if (partialSlugs.length > 0) {
           throw new MicroserviceError('Some of the selected projects could not be added to this workspace.', 400, 'WORKSPACE_PROJECTS_ADD_PARTIAL', {
             operation: 'add_org_lens_workspace_projects',
@@ -476,7 +476,7 @@ export class OrgLensProjectsService {
     const confirmedAdds = [...new Set(chunkSucceeded)];
     const missingRequested = uniqueSlugs.filter((slug) => !confirmedAdds.includes(slug));
     if (missingRequested.length > 0) {
-      const partialSlugs = memberServiceSlugs.length ? memberServiceSlugs : confirmedAdds;
+      const partialSlugs = confirmedAdds;
       if (partialSlugs.length > 0) {
         throw new MicroserviceError('Some of the selected projects could not be added to this workspace.', 400, 'WORKSPACE_PROJECTS_ADD_PARTIAL', {
           operation: 'add_org_lens_workspace_projects',
