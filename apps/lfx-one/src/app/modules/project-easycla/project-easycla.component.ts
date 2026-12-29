@@ -33,14 +33,7 @@ import { projectClaFailureState, projectNotActiveDetail } from './project-easycl
 
 @Component({
   selector: 'lfx-project-easycla',
-  imports: [
-    PageHeaderComponent,
-    EmptyStateComponent,
-    ProjectClaActivityLogComponent,
-    ProjectClaCreateEntryComponent,
-    ProjectClaGroupCardComponent,
-    RouterLink,
-  ],
+  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaActivityLogComponent, ProjectClaCreateEntryComponent, ProjectClaGroupCardComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-easycla.component.html',
 })
