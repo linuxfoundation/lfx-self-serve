@@ -37,7 +37,7 @@ You see **Logo added.** and the list reloads.
 
 ## Program page header
 
-Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Only Program Admins and people with **Manage** access on the program's project or foundation see these details; mentees and mentors don't.
+Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Program Admins, people with **Manage** access on the program's project or foundation, and the Linux Foundation team that reviews programs can see these details; mentees and mentors can't.
 
 ## Program page actions
 
@@ -69,11 +69,11 @@ An approved program takes its status from its terms. When more than one fits, th
 
 ## Troubleshooting
 
-| What you see                                               | What it means                                                                                                        |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| "No access to this program"                                | You are not a Program Admin on this program and don't have **Manage** access on its project, so you can't manage it. |
-| "We could not load this program. Try again."               | A transient failure reading the program.                                                                             |
-| "You don't have permission to change this program's logo." | Your account can't change this program. Ask another Program Admin to add the logo.                                   |
+| What you see                                               | What it means                                                                                                                      |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| "No access to this program"                                | You are not a Program Admin on this program and don't have **Manage** access on its project or foundation, so you can't manage it. |
+| "We could not load this program. Try again."               | A transient failure reading the program.                                                                                           |
+| "You don't have permission to change this program's logo." | Your account can't change this program. Ask another Program Admin to add the logo.                                                 |
 
 ## Related
 
