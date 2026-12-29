@@ -13,6 +13,7 @@ import { StaffEditDialogData, UpdateProjectStaffRequest, UserSearchResult } from
 import { composeFullName, formatUserLabel } from '@lfx-one/shared/utils';
 import { trimmedRequired } from '@lfx-one/shared/validators';
 import { PermissionsService } from '@services/permissions.service';
+import { UserService } from '@services/user.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -35,6 +36,9 @@ export class StaffEditDialogComponent {
 
   // Create form group internally
   public form = signal<FormGroup>(this.createFormGroup());
+
+  /** The staff write is refused while impersonating (#7869). */
+  protected readonly impersonating = inject(UserService).impersonating;
 
   // Loading state for form submissions
   public submitting = signal<boolean>(false);
@@ -127,7 +131,7 @@ export class StaffEditDialogComponent {
     // second submit, and zoneless change detection doesn't write that attribute to the DOM
     // synchronously with `submitting.set(true)` — two activations inside one frame would both reach
     // here and fire two ETag read-modify-write PUTs for the same role.
-    if (this.submitting()) {
+    if (this.submitting() || this.impersonating()) {
       return;
     }
 
@@ -200,7 +204,7 @@ export class StaffEditDialogComponent {
 
   public onClear(): void {
     const user = this.data?.currentUser;
-    if (!user) {
+    if (!user || this.impersonating()) {
       return;
     }
 

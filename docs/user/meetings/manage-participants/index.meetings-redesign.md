@@ -88,7 +88,7 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 
 In the meeting's details, organizers of an upcoming meeting, and guests who can see its guest list, see a summary of RSVPs, such as "6 of 10 attending · 60%", and the invited people's pictures. When the meeting doesn't collect RSVPs, the summary shows the invited total instead, and keeps showing it after you open **Guests**; select it to open the tab. The **Guests** tab loads the full list the first time you open it. Until then, the summary shows the invited total, or **View guests** if the total can't be loaded; select it to open the tab. The invited total updates within a moment after guests are added or removed. Switching between tabs keeps the list and its filters for the same date.
 
-For a recurring meeting, the guest list for a date shows the guests invited to all occurrences, plus anyone invited to that date only. Someone invited to a single date doesn't appear on the other dates.
+For a recurring meeting, the guest list for a date shows the guests invited to all occurrences, plus anyone invited to that date only. Someone invited to a single date doesn't appear on the other dates. The invited total counts the same guests, in the meeting's details and on its meeting page, so it can change when you switch to another date.
 
 In the **Guests** tab:
 

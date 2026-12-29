@@ -11,15 +11,18 @@
       <p class="m-0 text-[13px] text-gray-500" data-testid="overview-trend-error">{{ errorCopy() }}</p>
     }
     @default {
-      <!-- The design's metrics row: Current, Same point last year, and Predicted with its likely range; two columns on a phone. -->
+      <!-- The design's metrics row: Current, Same point last year, and Predicted with its likely range; a started event's
+           Current registrations, Goal and Goal progress; or a past event's Registrations, vs the edition before, and
+           Registration revenue. Two columns on a phone. -->
       @if (showKpis()) {
         <div
           class="flex flex-none flex-wrap border-y border-gray-200 max-[640px]:grid max-[640px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[640px]:grid-rows-[auto_auto]"
           data-testid="overview-trend-kpis">
           @for (kpi of view().kpis; track kpi.key; let index = $index) {
+            <!-- A metric the design drops on a phone hides there; another's phone line carries what it said. -->
             <div
               class="flex min-w-0 flex-col gap-[2px] py-[18px] pr-[32px]"
-              [class]="kpiItemClasses[index]"
+              [class]="kpiItemClasses[index] + (kpi.phoneHidden ? ' max-[640px]:hidden' : '')"
               [attr.data-testid]="'overview-trend-kpi-' + kpi.key">
               <span class="inline-flex items-center gap-[6px] text-[12px] font-medium text-gray-500 max-[640px]:text-[11px] max-[640px]:leading-[14px]"
                 >{{ kpi.label }}
@@ -28,12 +31,19 @@
                 }
               </span>
               <div class="flex items-center gap-[12px] max-[640px]:flex-wrap max-[640px]:gap-x-[8px] max-[640px]:gap-y-[2px]">
+                <!-- A change against last year reads green up and red down, as the design colours it. -->
                 <span
-                  class="text-[34px] font-light leading-[1.1] tracking-[-0.01em] text-gray-900"
+                  class="text-[34px] font-light leading-[1.1] tracking-[-0.01em]"
                   [class]="kpiValueClasses[index]"
+                  [class.text-gray-900]="!kpi.tone"
+                  [class.text-emerald-700]="kpi.tone === 'up'"
+                  [class.text-red-700]="kpi.tone === 'down'"
                   [attr.data-testid]="'overview-trend-kpi-' + kpi.key + '-value'"
                   >{{ kpi.value }}</span
                 >
+                @if (kpi.aside; as aside) {
+                  <span class="text-[12px] text-gray-500" [attr.data-testid]="'overview-trend-kpi-' + kpi.key + '-aside'">{{ aside }}</span>
+                }
                 @if (kpi.range; as range) {
                   <!-- Phones drop the likely range. -->
                   <div
@@ -50,6 +60,13 @@
                   </div>
                 }
               </div>
+              @if (kpi.phoneSub; as phoneSub) {
+                <span
+                  class="hidden text-[12px] leading-[16px] text-gray-500 max-[640px]:block"
+                  [attr.data-testid]="'overview-trend-kpi-' + kpi.key + '-phone-sub'"
+                  >{{ phoneSub }}</span
+                >
+              }
             </div>
           }
         </div>
@@ -280,19 +297,26 @@
               class="flex min-w-0 flex-wrap items-center justify-center gap-x-[16px] gap-y-[6px] max-[640px]:justify-start max-[640px]:gap-x-[8px] max-[640px]:gap-y-[4px]"
               aria-hidden="true"
               data-testid="overview-trend-legend">
-              <span
-                class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
-                ><span class="h-[3px] w-[14px] rounded-full bg-blue-500 max-[640px]:w-[8px]"></span>This year</span
-              >
-              <span
-                class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
-                ><span class="h-[3px] w-[14px] rounded-full bg-gray-400 max-[640px]:w-[8px]"></span>Last year</span
-              >
-              @if (!isPast()) {
+              @if (view().legend.thisYear; as thisYear) {
+                <span
+                  class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
+                  ><span class="h-[3px] w-[14px] rounded-full bg-blue-500 max-[640px]:w-[8px]"></span>{{ thisYear }}</span
+                >
+              }
+              <!-- The legend names only the lines drawn: no last year for a first edition, no Predicted without a forecast. -->
+              @if (view().legend.lastYear; as lastYear) {
+                <span
+                  class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
+                  ><span class="h-[3px] w-[14px] rounded-full bg-gray-400 max-[640px]:w-[8px]"></span>{{ lastYear }}</span
+                >
+              }
+              @if (view().legend.predicted) {
                 <span
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-0 w-[14px] border-t-2 border-dashed border-blue-500 max-[640px]:w-[8px]"></span>Predicted</span
                 >
+              }
+              @if (view().legend.predictedRange) {
                 <span
                   class="inline-flex items-center gap-[6px] text-[12px] text-gray-500 max-[640px]:gap-[3px] max-[640px]:whitespace-nowrap max-[640px]:text-[10px]"
                   ><span class="h-[8px] w-[14px] rounded-[2px] bg-blue-500/20 max-[640px]:w-[8px]"></span>Predicted range</span

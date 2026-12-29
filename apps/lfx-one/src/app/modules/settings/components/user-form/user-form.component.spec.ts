@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -30,7 +32,7 @@ describe('UserFormComponent', () => {
   let confirm: ReturnType<typeof vi.spyOn>;
   let close: ReturnType<typeof vi.fn>;
 
-  async function mount(data: Record<string, unknown> = {}): Promise<void> {
+  async function mount(data: Record<string, unknown> = {}, impersonating = false): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [UserFormComponent],
       providers: [
@@ -41,6 +43,7 @@ describe('UserFormComponent', () => {
         { provide: PermissionsService, useValue: { addUserToProject, updateUserRole } },
         { provide: MessageService, useValue: { add: messageAdd } },
         ConfirmationService,
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(UserFormComponent);
@@ -57,6 +60,26 @@ describe('UserFormComponent', () => {
     updateUserRole = vi.fn(() => of(undefined));
     messageAdd = vi.fn();
     close = vi.fn();
+  });
+
+  describe('while viewing as someone else (#7869)', () => {
+    it.each([{}, { isEditing: true, user: { name: 'Sam', email: 'sam@example.com', username: 'sam', role: 'view' } }])(
+      'says editing is unavailable, disables submit and writes nothing (%o)',
+      async (data) => {
+        await mount(data, true);
+        component.form().patchValue({ email: 'someone@example.com', role: 'manage' });
+
+        component.onSubmit();
+
+        const el: HTMLElement = fixture.nativeElement;
+        expect(el.querySelector('[data-testid="settings-user-form-impersonating"]')?.textContent).toContain(
+          'Editing is not available while viewing as someone else'
+        );
+        expect(el.querySelector('[data-testid="settings-user-form-submit"] button')?.hasAttribute('disabled')).toBe(true);
+        expect(addUserToProject).not.toHaveBeenCalled();
+        expect(updateUserRole).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('adding a user', () => {

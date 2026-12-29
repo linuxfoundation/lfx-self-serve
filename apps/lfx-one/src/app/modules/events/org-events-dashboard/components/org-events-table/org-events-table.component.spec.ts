@@ -193,6 +193,20 @@ describe('OrgEventsTableComponent company codes (#7832)', () => {
     expect(past.find('org-event-share-event-two')).toBeNull();
   });
 
+  it('says on past rows how many people it was shared with, read only (#7866)', async () => {
+    const { find } = await renderCodes({ showAction: false, sharedCounts: new Map([['event-two', 3]]) });
+    expect(find('org-event-code-header')?.textContent?.trim()).toBe('Shared');
+    expect(find('org-event-shared-event-two')?.textContent?.trim()).toBe('Shared with 3 people');
+    expect(find('org-event-shared-event-one')).toBeNull();
+    expect(find('org-event-share-event-two')).toBeNull();
+  });
+
+  it('names the link count apart from the code count of a past row, so one person is not counted twice', async () => {
+    const { find } = await renderCodes({ showAction: false, codeCells: new Map([['event-one', CELL]]), sharedCounts: new Map([['event-one', 1]]) });
+    expect(find('org-event-code-shared-event-one')?.textContent).toContain('Shared with 2 people');
+    expect(find('org-event-shared-event-one')?.textContent?.trim()).toBe('Link shared with 1 person');
+  });
+
   it('asks to share the event of the row', async () => {
     const { fixture, find } = await renderCodes({ shareEventIds: new Set(['event-two']) });
     const shared: string[] = [];

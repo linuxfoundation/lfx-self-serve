@@ -521,7 +521,8 @@ export const HEALTH_METRICS_OVERVIEW_EVENTS_INFO = {
   total:
     'Total past and upcoming events that had their start date in the selected time period or have their start date in the future and are open for registrations.\n\n(Source: Salesforce)',
   sponsorship: 'Total received sponsorship for all events in the selected period.\n\n(Source: Salesforce)',
-  upcoming: 'All events that have their start date in the future and are open for registrations.\n\n(Source: Salesforce)',
+  upcoming:
+    'Events that haven’t ended yet and are open for registrations.\n\nNext year’s events are listed but don’t count toward this year’s totals.\n\n(Source: Salesforce)',
   past: 'All events that had their start date in the selected time period.\n\n(Source: Salesforce)',
   registrations: 'Total number of registrations for the event.\n\n(Source: Cvent)',
   talks:

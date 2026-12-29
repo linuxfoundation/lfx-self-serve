@@ -6,6 +6,7 @@ import { lfxColors } from './colors.constants';
 import { HEALTH_METRICS_COUNTRY_NAME_EXTRAS } from './health-metrics-world-map.constants';
 import { HEALTH_METRICS_L2_EMPTY_SOURCES } from './health-metrics-l2.constants';
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsEventStatus,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlanceSortKey,
@@ -157,6 +158,12 @@ export const HEALTH_METRICS_EVENTS_QUERY_PARAMS = {
  */
 export const HEALTH_METRICS_EVENT_GOAL_SHARES = { reached: 1, nearMiss: 0.85 } as const;
 
+/** A started event's badge and caption: "Happening now", or "Last day today" on its last day. */
+export const HEALTH_METRICS_EVENT_PHASE_LABELS: Readonly<Record<Exclude<HealthMetricsEventPhase, 'upcoming'>, string>> = {
+  'in-progress': 'Happening now',
+  'last-day': 'Last day today',
+};
+
 /** The shared event status under the forecast card's own status names. */
 export const HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsForecastStatus>> = {
   onTrack: 'on-track',
@@ -181,6 +188,13 @@ export const HEALTH_METRICS_EVENTS_FORECAST_PACES = {
   onTrack: { fillClass: 'bg-emerald-500', label: 'On track' },
   none: { fillClass: 'bg-gray-400', label: 'No forecast' },
 } as const;
+
+/**
+ * The tooltip beside the forecast card's upcoming list title. Its "when included" refers to the Events tab's planned
+ * next-year toggle (#7693); until then next year's events are always listed.
+ */
+export const HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP =
+  'Events that haven’t ended yet and are open for registrations, this year and, when included, next year.\n\n(Source: Salesforce)';
 
 /** The upcoming list's legend order; No forecast shows only when a listed event has a goal but no forecast yet. */
 export const HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER = ['onTrack', 'atRisk', 'action', 'none'] as const;
@@ -207,7 +221,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP = 200;
 export const HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED: HealthMetricsEventsForecast = { events: [] };
 
 /** Read-failed / no-event value for the curve: no formats, which the chart renders as no curve. */
-export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [] };
+export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [], isNewEvent: false };
 
 /** Status pills for a closed event, as design-system badges, by its registrations against its goal; `unmeasured` has no count. */
 export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {
@@ -231,7 +245,12 @@ export const HEALTH_METRICS_EVENTS_PAST_UNMEASURED: HealthMetricsEventsPast = { 
 export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_COMPARED_RANGES: readonly HealthMetricsL2Range[] = ['YTD', 'COMPLETED_YEAR'];
 
 /** Read-failed / no-foundation value: no periods, and `hasEvents` stays true so a failure never reads as a foundation without events. */
-export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_UNMEASURED: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: null, hasEvents: true };
+export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_UNMEASURED: HealthMetricsEventsAtAGlance = {
+  periods: [],
+  upcomingEvents: null,
+  upcomingEventsAnyYear: null,
+  hasEvents: true,
+};
 
 /** Years read per foundation; one past it flags a truncated read. The longest history spans under ten. */
 export const HEALTH_METRICS_EVENTS_REGISTRATIONS_GROWTH_YEAR_CAP = 100;

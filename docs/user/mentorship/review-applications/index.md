@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, applications, accept, decline, graduate, end-without-graduating, undo-graduation, re-open, withdraw, mentees, contact]
 last_generated: 2026-10-26
-last_updated: 2026-12-17
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -15,7 +15,7 @@ The **Current Mentees** tab is where a Program Admin decides on applications for
 
 ## Before you begin
 
-- You must be a Program Admin on the program.
+- You must be a Program Admin on the program, or have **Manage** access on its project or foundation.
 - Open the program from [app.lfx.dev/mentorship/admin](https://app.lfx.dev/mentorship/admin).
 
 ## Steps

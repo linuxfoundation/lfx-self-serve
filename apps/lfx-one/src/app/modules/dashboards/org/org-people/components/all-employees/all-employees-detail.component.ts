@@ -3,7 +3,12 @@
 
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, input, output, Signal } from '@angular/core';
-import { ORG_ALL_EMPLOYEES_TRAINING_WINDOW_NOTE, ORG_MAINTAINER_ROLES_UNAVAILABLE_HINT, PERSON_DETAIL_TRAINING_EMPTY_NOTE } from '@lfx-one/shared/constants';
+import {
+  ORG_ALL_EMPLOYEES_TRAINING_WINDOW_NOTE,
+  ORG_EVENTS_COMPANY_EMAIL_CAPTION_PHRASE,
+  ORG_MAINTAINER_ROLES_UNAVAILABLE_HINT,
+  PERSON_DETAIL_TRAINING_EMPTY_NOTE,
+} from '@lfx-one/shared/constants';
 import type { OrgAllEmployeeDetail, OrgPersonCodeCount } from '@lfx-one/shared/interfaces';
 import { orgPersonCodeCount } from '@lfx-one/shared/utils';
 import { TooltipModule } from 'primeng/tooltip';
@@ -29,6 +34,7 @@ export class AllEmployeesDetailComponent {
   // The code column counts what the row does — the page's range, project type and code count (lfx-self-serve#4404).
   protected readonly codeCount: Signal<OrgPersonCodeCount> = computed(() => orgPersonCodeCount(this.detail()?.codeView));
 
+  protected readonly eventsNote = ORG_EVENTS_COMPANY_EMAIL_CAPTION_PHRASE;
   protected readonly trainingWindowNote = ORG_ALL_EMPLOYEES_TRAINING_WINDOW_NOTE;
   protected readonly trainingEmptyNote = PERSON_DETAIL_TRAINING_EMPTY_NOTE;
 
