@@ -278,11 +278,12 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
     objective: 'awareness',
     videoGoal: null,
     adGroupBudgets: true,
+    adGroupBudgetsOffered: true,
     enabled: true,
     ...patch,
   });
 
-  it.each<[string, Partial<RedditManualBidInput>, 'cpm' | 'cpv' | 'objective' | 'budgets' | 'goal' | 'goalAndBudgets' | 'cpc']>([
+  it.each<[string, Partial<RedditManualBidInput>, 'cpm' | 'cpv' | 'objective' | 'budgets' | 'goal' | 'goalAndBudgets' | 'notOffered' | 'cpc']>([
     ['not offered: the max CPC rule stands', { enabled: false }, 'cpc'],
     ['unanswered: the max CPC rule stands', { enabled: null }, 'cpc'],
     ['traffic with budgets: the max CPC rule stands', { objective: 'traffic' }, 'cpc'],
@@ -295,6 +296,8 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
     ['6-second views with budgets: names only the goal', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S' }, 'goal'],
     ['6-second views without budgets: names both', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S', adGroupBudgets: false }, 'goalAndBudgets'],
     ['conversions', { objective: 'conversions' }, 'objective'],
+    ['traffic, budgets not offered', { objective: 'traffic', adGroupBudgets: false, adGroupBudgetsOffered: false }, 'notOffered'],
+    ['conversions, neither offered', { objective: 'conversions', adGroupBudgets: false, adGroupBudgetsOffered: false, enabled: false }, 'notOffered'],
   ])('%s (redditManualBidContext)', (_name, patch, expected) => {
     const context = redditManualBidContext(input(patch));
     expect(context.objective).toBe(input(patch).objective);
@@ -303,6 +306,7 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
       cpm: { manualBid: REDDIT_MANUAL_BID_KINDS.CPM, manualRefusal: undefined },
       cpv: { manualBid: REDDIT_MANUAL_BID_KINDS.CPV15, manualRefusal: undefined },
       budgets: { manualBid: undefined, manualRefusal: expect.stringContaining('needs per-ad-group budgets') },
+      notOffered: { manualBid: undefined, manualRefusal: expect.stringContaining('this deployment cannot send now. Choose Automatic.') },
       goal: { manualBid: undefined, manualRefusal: 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.' },
       goalAndBudgets: { manualBid: undefined, manualRefusal: expect.stringContaining('15-second view goal and per-ad-group budgets') },
       objective: { manualBid: undefined, manualRefusal: expect.stringContaining('needs the Traffic or Awareness objective') },

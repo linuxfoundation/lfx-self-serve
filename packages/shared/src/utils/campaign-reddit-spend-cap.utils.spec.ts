@@ -55,18 +55,26 @@ describe('the spend cap box', () => {
     ['an unreadable box', Number.NaN, true, 'not a number'],
     ['an unreadable box held while the flag is off', Number.NaN, false, 'cannot send now'],
   ])('holds Create for %s', (_name, cap, enabled, expected) => {
-    const refusal = redditSpendCapDraftRefusal(cap, enabled, { budgetType: 'daily', adGroupBudgets: false });
+    const refusal = redditSpendCapDraftRefusal(cap, enabled, { budgetType: 'daily', adGroupBudgets: false, dailyOffered: true, adGroupBudgetsOffered: true });
     if (expected === null) expect(refusal).toBeNull();
     else expect(refusal).toContain(expected);
   });
 
-  it.each<[string, RedditSpendCapBudget, boolean]>([
-    ['one lifetime budget', { budgetType: 'lifetime', adGroupBudgets: false }, true],
-    ['one daily budget', { budgetType: 'daily', adGroupBudgets: false }, false],
-    ['lifetime per-ad-group budgets', { budgetType: 'lifetime', adGroupBudgets: true }, false],
-  ])('with %s, holds Create: %j', (_name, budget, held) => {
-    expect(redditSpendCapDraftRefusal(250, true, budget)?.includes('daily budget or per-ad-group budgets') ?? false).toBe(held);
-    expect(redditSpendCapDraftRefusal(null, true, budget)).toBeNull();
+  const LIFETIME: RedditSpendCapBudget = { budgetType: 'lifetime', adGroupBudgets: false, dailyOffered: true, adGroupBudgetsOffered: true };
+
+  // The refusal names only the budgets this deployment offers.
+  it.each<[string, Partial<RedditSpendCapBudget>, string | null]>([
+    ['one lifetime budget', {}, 'Choose a daily budget or per-ad-group budgets, or clear the cap.'],
+    ['one lifetime budget, only daily offered', { adGroupBudgetsOffered: false }, 'Choose a daily budget, or clear the cap.'],
+    ['one lifetime budget, only per-ad-group offered', { dailyOffered: false }, 'Choose per-ad-group budgets, or clear the cap.'],
+    ['one lifetime budget, neither offered', { dailyOffered: false, adGroupBudgetsOffered: false }, 'can send now. Clear the cap.'],
+    ['one daily budget', { budgetType: 'daily' }, null],
+    ['lifetime per-ad-group budgets', { adGroupBudgets: true }, null],
+  ])('with %s: %j', (_name, change, expected) => {
+    const refusal = redditSpendCapDraftRefusal(250, true, { ...LIFETIME, ...change });
+    if (expected === null) expect(refusal).toBeNull();
+    else expect(refusal).toContain(expected);
+    expect(redditSpendCapDraftRefusal(null, true, { ...LIFETIME, ...change })).toBeNull();
   });
 
   it.each<[string, string, number | null]>([

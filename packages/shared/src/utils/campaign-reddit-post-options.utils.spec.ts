@@ -23,7 +23,7 @@ import {
 
 const ALL_ON = { allowComments: true, displayUrl: true, attributionWindow: true, trafficGoal: true };
 const ALL_OFF = { allowComments: false, displayUrl: false, attributionWindow: false, trafficGoal: false };
-const CAN: RedditPostOptionsCapabilities = { allowComments: true, displayUrl: true, attributionWindow: true };
+const CAN: RedditPostOptionsOffered = { allowComments: true, displayUrl: true, attributionWindow: true };
 const NONE_OFFERED = { allowComments: false, displayUrl: false, attributionWindow: false };
 const TRAFFIC: RedditPostOptionsContext = { postUrl: '', objective: 'traffic' };
 const AUTHORED: RedditPostOptionsContext = { postUrl: '', objective: 'conversions' };

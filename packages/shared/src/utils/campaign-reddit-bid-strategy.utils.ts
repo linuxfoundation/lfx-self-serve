@@ -158,10 +158,14 @@ export function redditManualBidType(objective: string, videoGoal: string, adGrou
  * The Reddit Bidding control's context. While manual CPM and CPV bids are offered (an explicit yes from
  * `CampaignListResult.redditManualCpmCpvEnabled`), a CPM or CPV15 bid carries its kind, and a create that can carry no
  * manual bid says what it needs. Otherwise the objective alone, so the max CPC rule stands. A max CPC on Traffic without
- * per-ad-group budgets is refused whether or not those bids are offered.
+ * per-ad-group budgets is refused whether or not those bids are offered, and every manual bid is while the deployment does
+ * not offer those budgets.
  */
 export function redditManualBidContext(input: RedditManualBidInput): CampaignBiddingContext {
   const { objective } = input;
+  if (!input.adGroupBudgetsOffered) {
+    return { objective, manualRefusal: 'A manual bid on Reddit needs per-ad-group budgets, which this deployment cannot send now. Choose Automatic.' };
+  }
   if (input.enabled !== true && objective !== 'traffic') return { objective };
   const type = redditManualBidType(objective, input.videoGoal ?? '', input.adGroupBudgets);
   if (type === 'CPC') return { objective };

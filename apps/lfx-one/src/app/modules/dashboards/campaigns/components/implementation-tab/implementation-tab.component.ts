@@ -3454,6 +3454,8 @@ export class ImplementationTabComponent implements OnInit {
     redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled(), {
       budgetType: redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities()).budgetType,
       adGroupBudgets: this.redditSendsAdGroupBudgets(),
+      dailyOffered: this.redditBudgetTypeEnabled() === true,
+      adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
     })
   );
   /** The strategies Reddit takes on the chosen objective, plus a held one (`redditBidStrategyOptions`). */
@@ -19256,6 +19258,7 @@ export class ImplementationTabComponent implements OnInit {
           objective: this.redditObjective(),
           videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
           adGroupBudgets: this.redditSendsAdGroupBudgets(),
+          adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
           enabled: this.redditManualCpmCpvEnabled(),
         });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).

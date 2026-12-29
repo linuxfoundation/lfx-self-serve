@@ -553,6 +553,8 @@ export interface RedditManualBidInput {
   videoGoal: RedditVideoGoal | null;
   /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
   adGroupBudgets: boolean;
+  /** Whether the tab offers per-ad-group budgets (`CampaignListResult.redditAdGroupBudgetsEnabled`), so a refusal can name them as the fix. */
+  adGroupBudgetsOffered: boolean;
   /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
   enabled: boolean | null;
 }
@@ -2373,7 +2375,7 @@ export interface CampaignImplementationDraft {
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
   /**
-   * The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), carried only once one differs
+   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs
    * from its default and kept whatever the capabilities say; only the request is gated on them.
    */
   redditPostOptions?: RedditPostOptionsDraft;
@@ -5460,7 +5462,7 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
+  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
@@ -5513,7 +5515,7 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560); absent when the draft carries none. */
+  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
   postOptions?: RedditPostOptionsDraft;
   /** The third-party trackers (D14); absent when the draft carries none. */
   eventTrackers?: RedditEventTracker[];
@@ -5559,7 +5561,7 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
-  /** Comments off, no display URL, Reddit's default attribution window (#7477) and traffic goal (#7560). */
+  /** Comments off, no display URL and Reddit's default attribution window (#7477). */
   postOptions: RedditPostOptionsDraft;
   /** No third-party trackers (D14). */
   eventTrackers: RedditEventTracker[];
@@ -5775,11 +5777,13 @@ export interface RedditPostOptionsCapabilities {
   attributionWindow: boolean | null;
 }
 
-/** The budget choices a Reddit spend cap depends on (`redditSpendCapDraftRefusal`), as the create sends them. */
+/** The budget choices a Reddit spend cap depends on (`redditSpendCapDraftRefusal`), as the create sends them, and which the tab offers. */
 export interface RedditSpendCapBudget {
   budgetType: RedditBudgetType;
   /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`). */
   adGroupBudgets: boolean;
+  dailyOffered: boolean;
+  adGroupBudgetsOffered: boolean;
 }
 
 /** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */

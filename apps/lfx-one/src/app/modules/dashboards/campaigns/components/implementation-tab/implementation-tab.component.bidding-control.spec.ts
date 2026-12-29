@@ -606,6 +606,7 @@ describe('ImplementationTabComponent bidding control', () => {
     });
 
     it('refuses manual Reddit under the default conversions objective, and accepts it under traffic with per-ad-group budgets', async () => {
+      fixture.componentRef.setInput('redditAdGroupBudgetsEnabled', true);
       await pickStrategy('reddit-ads', 'manual');
       await typeBid('reddit-ads', '0.5');
 

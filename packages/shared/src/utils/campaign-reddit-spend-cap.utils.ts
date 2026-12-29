@@ -69,7 +69,9 @@ export function redditSpendCapDraftRefusal(capUsd: number | null, enabled: boole
   const refusal = redditSpendCapAmountRefusal(capUsd);
   if (refusal !== null) return refusal;
   if (budget.adGroupBudgets || budget.budgetType === 'daily') return null;
-  return 'Reddit takes a spend cap only with a daily budget or per-ad-group budgets. Choose one of those, or clear the cap.';
+  const ways = [...(budget.dailyOffered ? ['a daily budget'] : []), ...(budget.adGroupBudgetsOffered ? ['per-ad-group budgets'] : [])];
+  if (ways.length === 0) return 'Reddit takes no spend cap on one lifetime budget, the only kind this deployment can send now. Clear the cap.';
+  return `Reddit takes no spend cap on one lifetime budget. Choose ${ways.join(' or ')}, or clear the cap.`;
 }
 
 /** An amount box's text (the spend cap, an ad group's share) as the draft holds it: blank is none; anything else is read as a number (`NaN` if unreadable, which is refused). */
