@@ -123,10 +123,11 @@ describe('OverviewEventDialogComponent', () => {
     expect(query('overview-event-dialog-days')?.textContent?.trim()).toBe('46 days left');
   });
 
-  it('badges a past event as held, with no goal set, reading its history', async () => {
+  it('badges a past event as held, with no goal set, reading its history under its dates', async () => {
     await render({ event: { ...EVENT, registrationsGoal: null }, isPast: true });
 
     expect(history).toHaveBeenCalledWith({ foundationSlug: 'acme', eventId: 'e1' });
+    expect(query('overview-event-dialog-meta')?.textContent?.trim()).toBe('Springfield · Dec 8–10, 2026');
     expect(query('overview-event-dialog-goal')?.textContent?.trim()).toBe('No registration goal');
     expect(query('overview-event-dialog-days')?.textContent?.trim()).toBe('Event held');
   });
