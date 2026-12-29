@@ -340,6 +340,11 @@
             }
           </div>
         </div>
+      } @else if (noRegistrations()) {
+        <!-- The design's 24px above and below the empty state. -->
+        <div class="my-[24px]" data-testid="overview-trend-no-data">
+          <lfx-ui-empty-state [heading]="noDataCopy.heading" [description]="noDataCopy.description" icon="fa-light fa-chart-line" size="small" />
+        </div>
       } @else {
         <p class="m-0 py-[24px] text-center text-[13px] text-gray-500" data-testid="overview-trend-empty">No registration history for this event yet.</p>
       }

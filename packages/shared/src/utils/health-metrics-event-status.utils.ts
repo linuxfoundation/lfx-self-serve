@@ -13,6 +13,14 @@ export function hasHealthMetricsEventsGoal(goal: number | null): goal is number 
 }
 
 /**
+ * Whether an event has registration data: a count above zero. A held event without it opens its dialog on Snapshot, and
+ * its trend says there is no registration data rather than drawing an empty chart, as the design decides it.
+ */
+export function hasHealthMetricsEventRegistrations(registrations: number | null): boolean {
+  return registrations !== null && registrations > 0;
+}
+
+/**
  * An upcoming event's status from its forecast against its goal: the high forecast short of the goal is action required,
  * the average short of it at risk, else on track. `none` is a goal with no forecast yet, and `null` no goal (zero or less).
  */

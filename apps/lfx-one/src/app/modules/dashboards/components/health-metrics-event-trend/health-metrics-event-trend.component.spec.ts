@@ -287,8 +287,18 @@ describe('HealthMetricsEventTrendComponent', () => {
     await render({ eventId: '', formats: [], isNewEvent: false }, true);
 
     expect(query('overview-trend-empty')?.textContent).toContain('No registration history for this event yet.');
+    expect(query('overview-trend-no-data')).toBeNull();
     expect(query('overview-trend-chart')).toBeNull();
     expect(query('overview-trend-kpi-registrations')).not.toBeNull();
+
+    // With no registrations either, the design's empty state points the reader to Snapshot.
+    fixture.componentRef.setInput('event', { ...EVENT, registrations: 0 });
+    fixture.detectChanges();
+    expect(query('overview-trend-empty')).toBeNull();
+    expect(query('overview-trend-no-data')?.querySelector('[data-testid="ui-empty-state-heading"]')?.textContent?.trim()).toBe('No registration data');
+    expect(query('overview-trend-no-data')?.querySelector('[data-testid="ui-empty-state-description"]')?.textContent).toContain(
+      'Sponsorship and revenue are on the Snapshot tab.'
+    );
   });
 
   it('holds a skeleton while the dialog reads, and says so when the read failed', async () => {

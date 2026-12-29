@@ -835,6 +835,24 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
       expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, past, 'COMPLETED_YEAR', '2026-12-28').rows[0].yearBadge).toBeNull();
     });
+
+    it('opens a held event with no registration data on Snapshot, and every other row on its trend', () => {
+      const held = (eventId: string, registrations: number | null) => ({ ...later(eventId, '2025-03-10'), registrations, ranges: ['COMPLETED_YEAR' as const] });
+      const listed = { upcoming: [], past: [held('none', 0), held('unmeasured', null), held('counted', 12)], truncated: false };
+      const tabs = buildHealthMetricsOverviewEventsView(glance, sponsorship, listed, 'COMPLETED_YEAR', '2026-12-28').rows.map((row) => [
+        row.eventId,
+        row.openTab,
+      ]);
+
+      expect(tabs).toEqual([
+        ['none', 'snapshot'],
+        ['unmeasured', 'snapshot'],
+        ['counted', 'trend'],
+      ]);
+      // An upcoming event with no registrations yet still has its forecast to show.
+      const upcoming = { upcoming: [{ ...later('new', '2027-03-10'), registrations: 0 }], past: [], truncated: false };
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, upcoming, 'YTD', '2026-12-28').rows[0].openTab).toBe('trend');
+    });
   });
 
   describe('with a started event', () => {

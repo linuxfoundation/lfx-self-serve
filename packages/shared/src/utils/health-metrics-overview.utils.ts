@@ -37,6 +37,7 @@ import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils
 import {
   formatHealthMetricsEventGoalProgress,
   formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventGoalStatus,
   resolveHealthMetricsEventPhase,
@@ -1394,6 +1395,7 @@ function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean, today
     name: event.eventName,
     meta: buildHealthMetricsOverviewEventMeta(event),
     isPast,
+    openTab: isPast && !hasHealthMetricsEventRegistrations(event.registrations) ? 'snapshot' : 'trend',
     yearBadge: isPast ? null : eventYearBadge(event.startDate, today),
     registrations: buildRegistrationsBar(event, isPast, resolveHealthMetricsEventPhase(event.startDate, event.endDate, today)),
     talks: buildTalksBar(event, isPast),
