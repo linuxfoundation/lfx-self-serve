@@ -16,6 +16,7 @@ import {
   ORG_AUDIT_LOG_SORT_DIRECTIONS,
   ORG_AUDIT_LOG_SORT_FIELDS,
 } from '../constants/org-audit-log.constants';
+import { ISO_DATE_REGEX } from '../constants/regex.constants';
 import type {
   OrgAuditLogActorType,
   OrgAuditLogGroupType,
@@ -179,7 +180,7 @@ function readPageSize(raw: Readonly<Record<string, unknown>>): OrgAuditLogPageSi
 }
 
 function isCalendarDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && isoDay(new Date(`${value}T00:00:00Z`)) === value;
+  return ISO_DATE_REGEX.test(value) && isoDay(new Date(`${value}T00:00:00Z`)) === value;
 }
 
 function isoDay(date: Date): string {
