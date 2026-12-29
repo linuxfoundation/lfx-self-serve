@@ -5,7 +5,7 @@ import { booleanAttribute, ChangeDetectionStrategy, Component, computed, input, 
 import { RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { BehavioralClassDisplayConfig, GroupLinkState, GroupNameParts, GroupsPageGroup } from '@lfx-one/shared/interfaces';
-import { getGroupCommands, getGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
+import { getGroupCommands, getViewerGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 
 import { GroupChannelsComponent } from '../group-channels/group-channels.component';
@@ -32,7 +32,7 @@ export class GroupCardComponent {
   public readonly projectScope = input<boolean, unknown>(false, { transform: booleanAttribute });
 
   /** The viewer's role, `Member` when they have none; empty when they are not a member. */
-  protected readonly role: Signal<string> = computed(() => getGroupRoleLabel(this.group().my_role));
+  protected readonly role: Signal<string> = computed(() => getViewerGroupRoleLabel(this.group()));
 
   protected readonly classDisplay: Signal<BehavioralClassDisplayConfig> = computed(
     () => this.group().classDisplay ?? BEHAVIORAL_CLASS_CONFIG[this.group().behavioralClass ?? 'other']
