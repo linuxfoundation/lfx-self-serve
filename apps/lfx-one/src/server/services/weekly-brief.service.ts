@@ -72,6 +72,11 @@ function briefTextToHtml(text: string): string {
     .join('');
 }
 
+/** Subject of the email `shareBrief` sends. The Formation status card (#7896) finds a past share by the same text. */
+export function buildWeeklyBriefShareSubject(committeeName: string, brief: Pick<WeeklyBrief, 'window_start' | 'window_end'>): string {
+  return `[Weekly Brief] ${committeeName} — ${formatUtcDateRangeLabel(brief.window_start, brief.window_end)}`;
+}
+
 /**
  * Returns the ISO timestamp for the upcoming Sunday at 00:00:00 UTC. Mirrors upstream's
  * `NextWindowReset()` — the advisory `window_resets_at` value surfaced in throttle bodies
@@ -376,6 +381,14 @@ export class WeeklyBriefService {
       ...(withStale !== response && { staleness: withStale.staleness }),
       ...(currentActivity !== undefined && { current_activity: currentActivity }),
     };
+  }
+
+  /**
+   * The current brief alone, with none of the card's rating, staleness or activity enrichments. Performs no access check: the caller
+   * must run `assertCommitteeRead` first.
+   */
+  public async getBriefOnly(req: Request, committeeId: string): Promise<WeeklyBrief | null> {
+    return (await this.fetchCurrentBrief(req, committeeId)).response.brief;
   }
 
   /**
@@ -891,7 +904,7 @@ export class WeeklyBriefService {
       });
     }
 
-    const subject = `[Weekly Brief] ${committee.name} — ${formatUtcDateRangeLabel(brief.window_start, brief.window_end)}`;
+    const subject = buildWeeklyBriefShareSubject(committee.name, brief);
     const bodyHtml = briefTextToHtml(brief.brief_text);
     // getRealEmail, not getEffectiveEmail (LFXV2-3093) — the reply-to must be the real
     // sender's address, never the impersonated target's, matching the real identity the

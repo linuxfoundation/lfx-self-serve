@@ -246,6 +246,10 @@ export class MeetingsHomeStore {
   private readonly pastAttendanceById: Signal<Map<string, PastMeetingAttendanceSummary>> = computed(
     () => new Map(this.pastMeetings().flatMap((meeting) => (meeting.attendance_summary ? [[meeting.id, meeting.attendance_summary] as const] : [])))
   );
+  // Nor the transcript flag, which the full past feed also carries.
+  private readonly pastTranscriptIds: Signal<Set<string>> = computed(
+    () => new Set(this.pastMeetings().flatMap((meeting) => (meeting.has_transcript ? [meeting.id] : [])))
+  );
   // Past records may outlive their meeting, so past rows are hidden only until their feed answers again.
   private readonly deletedPastIds: WritableSignal<ReadonlySet<string>> = linkedSignal({
     source: this.loadedPastMeetings,
@@ -365,7 +369,7 @@ export class MeetingsHomeStore {
   public readonly lastMeeting: Signal<MeetingHomeRow | null> = computed(
     () =>
       this.latestPast()
-        .map((meeting) => toPastMeetingHomeRow(this.withPastAttendance(meeting)))
+        .map((meeting) => toPastMeetingHomeRow(this.withPastTranscript(this.withPastAttendance(meeting))))
         .find((row) => row !== null && !this.deletedLatestPastIds().has(getMeetingSeriesUid(row.meeting))) ?? null
   );
   private readonly fetchedLastMeetingSummary: Signal<PastMeetingSummary | null | undefined> = this.initLastMeetingArtifact((id) =>
@@ -614,6 +618,10 @@ export class MeetingsHomeStore {
   private withPastAttendance(meeting: PastMeeting): PastMeeting {
     const summary = this.pastAttendanceById().get(meeting.id);
     return summary && !meeting.attendance_summary ? { ...meeting, attendance_summary: summary } : meeting;
+  }
+
+  private withPastTranscript(meeting: PastMeeting): PastMeeting {
+    return !meeting.has_transcript && this.pastTranscriptIds().has(meeting.id) ? { ...meeting, has_transcript: true } : meeting;
   }
 
   private initClock(): Signal<Date> {

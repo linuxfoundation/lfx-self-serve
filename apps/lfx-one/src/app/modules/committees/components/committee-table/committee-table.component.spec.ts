@@ -171,6 +171,13 @@ describe('CommitteeTableComponent consumer behavior', () => {
     expect(element('[data-testid="committee-row-synthetic-alpha"]').textContent).toContain('Synthetic Alpha');
   });
 
+  it.each([true, false])('shows Manager as the role of a formation team member (Me lens: %s) (#7894)', async (isMe) => {
+    fixture.componentInstance.isMe.set(isMe);
+    await showRows([group({ uid: 'managed', viewer_is_formation_manager: true })]);
+
+    expect(element('[data-testid="role-chip-managed"]').textContent?.trim()).toBe('Manager');
+  });
+
   it('clears legacy controls even without a parent reset handler', async () => {
     const legacy = TestBed.createComponent(CommitteeTableComponent);
     const form = fixture.componentInstance.form;

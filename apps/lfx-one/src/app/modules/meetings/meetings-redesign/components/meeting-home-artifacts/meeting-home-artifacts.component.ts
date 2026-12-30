@@ -8,6 +8,7 @@ import { MEETINGS_HOME_SUMMARY_ARTIFACT, RESTORED_RECORDING_PENDING_TOOLTIP } fr
 import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
 import { getPastMeetingArtifactDeletedTooltip, getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
@@ -22,9 +23,10 @@ import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
 /**
- * Recording and AI Summary buttons of a past meetings home row, each shown only when the past feed has it or says it was deleted.
+ * Recording, AI Summary and Transcript buttons of a past meetings home row, each shown only when the past feed has it or says it was deleted.
  * @description Recording opens the feed's share link in a new tab, and its split half copies it. AI Summary fetches the
- * summary on click and opens its dialog; an organizer sees "Review summary" until it is approved. Both stay labelled at every width.
+ * summary on click and opens its dialog; an organizer sees "Review summary" until it is approved. Transcript opens its dialog,
+ * and simply goes once deleted. All stay labelled at every width.
  * A deleted artifact's button is disabled and struck through; the recording's restore is in the row's options menu.
  */
 @Component({
@@ -36,6 +38,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 })
 export class MeetingHomeArtifactsComponent {
   private readonly meetingService = inject(MeetingService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly toast = inject(UiToastService);
@@ -66,6 +69,13 @@ export class MeetingHomeArtifactsComponent {
   protected readonly hasSummary: Signal<boolean> = computed(() => {
     const meeting: Meeting | PastMeeting = this.row().meeting;
     return !this.summaryDeleted() && 'has_ai_summary' in meeting && meeting.has_ai_summary === true;
+  });
+  protected readonly hasTranscript: Signal<boolean> = computed(() => {
+    const meeting: Partial<PastMeeting> = this.row().meeting;
+    // A change made this session outranks the feed flag and any deletion marker.
+    const change = this.transcriptState.changeOf(this.row().key);
+    if (change) return change === 'restored';
+    return meeting.has_transcript === true && !this.store.isArtifactDeleted(this.row(), 'transcript');
   });
   /** Only the organizer (write access) may delete; upstream enforces it too. */
   protected readonly organizer: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
@@ -101,6 +111,13 @@ export class MeetingHomeArtifactsComponent {
     // The store outlives this row, so the deletion lands even if the row is gone when the delete finishes.
     const store = this.store;
     this.artifactDelete.delete(row.key, kind, summaryUid, () => store.applyArtifactDeleted(row.key, kind));
+  }
+
+  protected openTranscript(): void {
+    const row = this.row();
+    // The store outlives this row, as for a delete from the row's own menus.
+    const store = this.store;
+    this.dialogs.openTranscript(row.key, row, { onDeleted: () => store.applyArtifactDeleted(row.key, 'transcript') });
   }
 
   protected openSummary(): void {

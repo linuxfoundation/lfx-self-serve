@@ -35,6 +35,7 @@ import {
   getRepoPlatformLabel,
   toCommitteeEngagementWindow,
 } from '@lfx-one/shared/utils';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { SafeUrlPipe } from '@pipes/safe-url.pipe';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -51,6 +52,7 @@ import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
   imports: [
     DatePipe,
     NgTemplateOutlet,
+    CompanyNamePipe,
     JoinModeLabelPipe,
     UiAvatarComponent,
     UiBadgeComponent,

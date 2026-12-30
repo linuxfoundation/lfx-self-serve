@@ -4,6 +4,8 @@
 import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
+import { SafeUrlPipe } from '@pipes/safe-url.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -25,6 +27,7 @@ import {
   COMMITTEE_LABEL,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
   MEMBER_IMPORT_RECONCILE_MAX_ATTEMPTS,
+  NO_COMPANY_LABEL,
   NO_VOTING_STATUS_LABEL,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
@@ -61,6 +64,7 @@ import {
   formatCommitteeEngagementFreshness,
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
+  getCommitteeCompanyName,
   getCommitteeMemberPermissionLabel,
   getCommitteeMemberPermissionTooltip,
   isCommitteeEngagementRowAtRisk,
@@ -120,6 +124,8 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
     CardComponent,
     CardTabsBarComponent,
     FilterPillsComponent,
+    CompanyNamePipe,
+    SafeUrlPipe,
     FullNamePipe,
     MenuComponent,
     ButtonComponent,
@@ -225,6 +231,8 @@ export class CommitteeMembersComponent implements OnInit {
   public committeeLabel = COMMITTEE_LABEL;
   // Upstream "no role" sentinel for committee invites — kept in one place rather than inline in the template.
   public readonly noRoleSentinel = CommitteeMemberRole.NONE;
+  // Shown for a member with no company; never rendered as a link.
+  public readonly noCompanyLabel = NO_COMPANY_LABEL;
   // Neutral label for legacy members with no recorded voting status (GH-1831).
   public readonly noVotingStatusLabel = NO_VOTING_STATUS_LABEL;
   public readonly engagementWindowOptions = COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS;
@@ -1227,8 +1235,9 @@ export class CommitteeMembersComponent implements OnInit {
       const orgSet = new Set<string>();
 
       members.forEach((member) => {
-        if (member.organization?.name) {
-          orgSet.add(member.organization.name);
+        const company = getCommitteeCompanyName(member.organization);
+        if (company) {
+          orgSet.add(company);
         }
       });
 
@@ -1255,7 +1264,7 @@ export class CommitteeMembersComponent implements OnInit {
             member.first_name?.toLowerCase().includes(searchTerm) ||
             member.last_name?.toLowerCase().includes(searchTerm) ||
             member.email?.toLowerCase().includes(searchTerm) ||
-            member.organization?.name?.toLowerCase().includes(searchTerm) ||
+            getCommitteeCompanyName(member.organization).toLowerCase().includes(searchTerm) ||
             member.job_title?.toLowerCase().includes(searchTerm)
         );
       }
@@ -1275,7 +1284,7 @@ export class CommitteeMembersComponent implements OnInit {
       // Apply organization filter
       const organizationFilter = this.organizationFilter();
       if (organizationFilter) {
-        filtered = filtered.filter((member) => member.organization?.name === organizationFilter);
+        filtered = filtered.filter((member) => getCommitteeCompanyName(member.organization) === organizationFilter);
       }
 
       return filtered;

@@ -56,6 +56,45 @@ describe('OrganizationSearchComponent', () => {
     return el as HTMLInputElement;
   }
 
+  it('greys out the search box while disabled and keeps the selection', async () => {
+    fixture.componentRef.setInput('disabled', true);
+    await fixture.whenStable();
+    expect(searchInput().disabled).toBe(true);
+    expect(searchInput().value).toBe('acme corp');
+
+    fixture.componentRef.setInput('disabled', false);
+    await fixture.whenStable();
+    expect(searchInput().disabled).toBe(false);
+    expect(form.getRawValue()).toEqual({ organization: 'acme corp', organization_id: 'org-123' });
+  });
+
+  it('opens greyed out when it is disabled from the first render', async () => {
+    const initial = TestBed.createComponent(OrganizationSearchComponent);
+    initial.componentRef.setInput('form', form);
+    initial.componentRef.setInput('nameControl', 'organization');
+    initial.componentRef.setInput('disabled', true);
+    await initial.whenStable();
+    expect(initial.nativeElement.querySelector('[data-testid="organization-search"] input').disabled).toBe(true);
+    expect(form.get('organization')!.disabled).toBe(true);
+  });
+
+  it('stays disabled when a resolve finishes', async () => {
+    fixture.componentInstance.resolvingOrg.set(true);
+    await fixture.whenStable();
+    fixture.componentRef.setInput('disabled', true);
+    fixture.componentInstance.resolvingOrg.set(false);
+    await fixture.whenStable();
+    expect(searchInput().disabled).toBe(true);
+    expect(form.get('organization')!.disabled).toBe(true);
+  });
+
+  it('disables "Back to search" in manual mode while disabled', async () => {
+    fixture.componentInstance.switchToManualMode();
+    fixture.componentRef.setInput('disabled', true);
+    await fixture.whenStable();
+    expect((fixture.nativeElement.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('keeps the typed text visible when typing over a selected organization', async () => {
     // Preload a selection (mirrors an edit-mode/previously-resolved org), matching the input's value.
     await fixture.whenStable();

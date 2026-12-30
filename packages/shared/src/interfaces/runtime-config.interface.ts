@@ -7,6 +7,7 @@
  * Angular app through SSR's TransferState mechanism.
  */
 export interface RuntimeConfig {
+  mktgOsEmbedConfigured?: boolean;
   /**
    * LaunchDarkly client-side ID for feature flag evaluation.
    * This is a publicly-publishable ID (safe to expose in browser).

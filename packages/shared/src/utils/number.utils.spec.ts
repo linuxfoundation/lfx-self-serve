@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatCompactRounded, formatCurrency, formatPercent } from './number.utils';
+import { formatCompact, formatCompactRounded, formatCurrency, formatPercent } from './number.utils';
 
 describe('formatPercent', () => {
   // Paid CTR and conversion rate live below 1% routinely, and the server keeps two decimals for
@@ -79,6 +79,18 @@ describe('formatCurrency compact thresholds', () => {
   it('falls back to $0 for non-finite input', () => {
     expect(formatCurrency(Number.NaN)).toBe('$0');
     expect(formatCurrency(Number.POSITIVE_INFINITY)).toBe('$0');
+  });
+});
+
+describe('formatCompact with two decimals for millions', () => {
+  it('keeps two decimals for millions and billions, one for thousands, and switches to billions where 1000.00M would read', () => {
+    expect(formatCompact(1_074_000, '', '$', 2)).toBe('$1.07M');
+    expect(formatCompact(1_000_000, '', '$', 2)).toBe('$1M');
+    expect(formatCompact(59_812, '', '$', 2)).toBe('$59.8K');
+    expect(formatCompact(999_950, '', '$', 2)).toBe('$1M');
+    expect(formatCompact(999_994_999, '', '$', 2)).toBe('$999.99M');
+    expect(formatCompact(999_995_000, '', '$', 2)).toBe('$1B');
+    expect(formatCompact(1_234_000_000, '-', '$', 2)).toBe('-$1.23B');
   });
 });
 

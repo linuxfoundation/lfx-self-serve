@@ -61,6 +61,7 @@ export function isUpstreamCclaSignatureSearch(url) {
 }
 
 const CLA_ACTIVITY_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/(?:cla-groups\/[^/]+\/)?activity\/?$/i;
+const ORG_AUDIT_LOG_SEARCH_PATH = /^\/api\/orgs\/[^/]+\/lens\/audit-log\/?$/i;
 export const CLA_EVENTS_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/events\/(?:foundation|project)\/[^/]+\/?$/;
 
 export function isUpstreamClaEventsSearch(url) {
@@ -130,6 +131,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
+        (ORG_AUDIT_LOG_SEARCH_PATH.test(path) && key === 'search') ||
         (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {

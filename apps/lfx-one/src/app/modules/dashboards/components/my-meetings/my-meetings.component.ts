@@ -126,7 +126,7 @@ export class MyMeetingsComponent {
       this.pastError,
       this.pastRetry,
       () => this.userService.getUserLatestPastMeetings(),
-      (uid) => this.meetingService.getPastMeetingsByProject(uid)
+      (uid) => this.meetingService.getPastMeetingsByProject(uid, { includeArtifacts: true })
     );
   }
 

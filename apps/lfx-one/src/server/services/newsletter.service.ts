@@ -223,6 +223,25 @@ export class NewsletterService {
   }
 
   /**
+   * The newest sent issue to a group with this subject, or null when there is none since `since`. Upstream allows the group's members and
+   * auditors, and lists newest first. Throws at the page cap, so a search cut short is never read as "not sent".
+   */
+  public async findCommitteeNewsletter(req: Request, committeeUid: string, subject: string, since: string): Promise<CommitteeNewsletter | null> {
+    let pageToken: string | undefined;
+    for (let pageCount = 0; pageCount < MAX_COMMITTEE_NEWSLETTER_PAGES; pageCount++) {
+      const page = await this.newsletterClient.listCommitteeNewsletters(req, committeeUid, pageToken);
+      const newsletters = page.newsletters ?? [];
+      const match = newsletters.find((newsletter) => newsletter.subject === subject);
+      if (match) return match;
+
+      const oldest = newsletters.at(-1)?.sent_at;
+      pageToken = page.next_page_token;
+      if (!pageToken || (oldest && Date.parse(oldest) < Date.parse(since))) return null;
+    }
+    throw new Error('Committee newsletter search stopped at the page cap');
+  }
+
+  /**
    * The newest sent issue addressed to a newsletter group, or null when it has sent none. The
    * committee-scoped upstream list is sent-only and ordered by `sent_at` descending, so the first row
    * of the first page is the latest. Only the signed-out guest reader calls this, with an M2M token

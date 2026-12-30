@@ -88,13 +88,24 @@
 
     <!-- Organization Search -->
     <div>
-      <label for="organization-search" class="block text-sm font-medium text-gray-700 mb-1">
-        Company
-        @if (committee?.business_email_required || committee?.enable_voting) {
-          <span class="text-red-500 ml-0.5">*</span>
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <label for="organization-search" class="block text-sm font-medium text-gray-700">
+          Company
+          @if (!noCompany() && (committee?.business_email_required || committee?.enable_voting)) {
+            <span class="text-red-500 ml-0.5">*</span>
+          }
+        </label>
+        @if (!membershipSeat()) {
+          <lfx-checkbox
+            [form]="form()"
+            control="no_company"
+            inputId="member-form-no-company"
+            [label]="noCompanyLabel"
+            data-testid="member-form-no-company"></lfx-checkbox>
         }
-      </label>
+      </div>
       <lfx-organization-search
+        [disabled]="noCompany()"
         [form]="form()"
         nameControl="organization"
         domainControl="organization_url"
@@ -109,6 +120,9 @@
       </lfx-organization-search>
       @if (form().get('organization')?.errors?.['required'] && form().get('organization')?.touched) {
         <p class="mt-1 text-xs text-red-600">Company is required for this group</p>
+      }
+      @if (membershipSeat()) {
+        <p class="mt-1 text-xs text-gray-500" data-testid="member-form-membership-seat-note">{{ membershipSeatNote }}</p>
       }
     </div>
   </div>

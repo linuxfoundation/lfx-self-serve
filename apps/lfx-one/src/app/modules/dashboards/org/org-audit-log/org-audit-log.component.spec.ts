@@ -67,6 +67,17 @@ describe('OrgAuditLogComponent', () => {
     expect(element().querySelector('header button')).toBeNull();
   });
 
+  it('asks for the selected company with the default query: past 30 days, newest first, 50 rows', () => {
+    render();
+
+    expect(getAuditLog).toHaveBeenCalledWith(
+      ACME.uid,
+      expect.objectContaining({ performedBy: null, types: [], highImpactOnly: false, search: '', sort: 'date', direction: 'desc', page: 1, pageSize: 50 })
+    );
+    const [, query] = getAuditLog.mock.calls[0] as [string, { from: string; to: string }];
+    expect(Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)).toBe(30 * 86_400_000);
+  });
+
   it('shows skeletons while the log loads', () => {
     render();
 
@@ -126,6 +137,7 @@ describe('OrgAuditLogComponent', () => {
     fixture.detectChanges();
 
     expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
     expect(byTestId('org-audit-log-title')?.textContent?.trim()).toBe('Audit Log — Globex');
     expect(byTestId('org-audit-log-loading')).not.toBeNull();
   });

@@ -33,6 +33,7 @@ import {
   PastMeetingParticipant,
   PastMeetingRecording,
   PastMeetingSummary,
+  PastMeetingTranscript,
   PendingActionItem,
   PendingInvitation,
   ProfileVisibility,
@@ -60,6 +61,7 @@ import {
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
+  getPastMeetingTranscriptUrl,
   getSurveyDisplayStatus,
   getUpcomingMeetingStartTime,
   isMeetingInviteResponsesEnabled,
@@ -643,8 +645,8 @@ export class UserService {
    * @param email - User's email address for participant lookup (attendance enrichment)
    * @param projectUid - Optional project UID to filter meetings by
    * @param foundationUid - Optional foundation UID to filter meetings by (OR across child projects)
-   * @param options - `includeArtifacts` adds `has_recording` / `recording_share_url` / `has_ai_summary` (batched recording and
-   *   summary index lookups); `includeAttendance` adds `attendance_summary` to the meetings the viewer organizes
+   * @param options - `includeArtifacts` adds `has_recording` / `recording_share_url` / `has_ai_summary` / `has_transcript` (batched
+   *   recording and summary index lookups, plus one project-tagged transcript read); `includeAttendance` adds `attendance_summary` to the meetings the viewer organizes
    * @returns Array of PastMeeting objects the user has some direct FGA grant on
    */
   public async getUserPastMeetings(
@@ -756,10 +758,11 @@ export class UserService {
 
     // No ids means the artifact lookups issue no requests.
     const pastMeetingIds = options?.includeArtifacts ? pastOnly.map((meeting) => meeting.id) : [];
-    const [withProjects, committeeNames, [recordingUrls, primarySummaries]] = await Promise.all([
+    const [withProjects, committeeNames, [recordingUrls, primarySummaries], transcriptIds] = await Promise.all([
       this.meetingService.getMeetingProjectName(req, pastOnly),
       this.meetingService.getCommitteeNameMap(req, pastOnly),
       this.fetchPastMeetingArtifactMaps(req, 'get_user_past_meetings', pastMeetingIds),
+      this.fetchPastMeetingTranscriptIds(req, 'get_user_past_meetings', options?.includeArtifacts ? pastOnly : []),
     ]);
     const enriched = this.withCommitteeNames(withProjects, committeeNames);
 
@@ -769,7 +772,7 @@ export class UserService {
 
     const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
     const withAccess = options?.includeAttendance ? await attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
-    if (options?.includeArtifacts) this.applyPastMeetingArtifacts(withAccess, recordingUrls, primarySummaries);
+    if (options?.includeArtifacts) this.applyPastMeetingArtifacts(withAccess, recordingUrls, primarySummaries, transcriptIds);
     return withAccess;
   }
 
@@ -845,14 +848,18 @@ export class UserService {
   }
 
   /**
-   * Sets `has_recording`, `recording_share_url`, `has_ai_summary` and the organizer's summary approval fields on each
-   * past meeting, keyed by `meeting_and_occurrence_id`. A failed lookup leaves the fields undefined.
+   * Sets `has_recording`, `recording_share_url`, `has_ai_summary`, `has_transcript` and the organizer's summary approval
+   * fields on each past meeting, keyed by `meeting_and_occurrence_id`. A failed lookup leaves the fields undefined, except
+   * `has_transcript`, which is then false.
    */
   public async attachPastMeetingArtifacts(req: Request, meetings: PastMeeting[], operation: string): Promise<void> {
     const ids = [...new Set(meetings.map((meeting) => meeting.meeting_and_occurrence_id).filter((id): id is string => !!id))];
     if (ids.length === 0) return;
-    const [recordingUrls, primarySummaries] = await this.fetchPastMeetingArtifactMaps(req, operation, ids);
-    this.applyPastMeetingArtifacts(meetings, recordingUrls, primarySummaries);
+    const [[recordingUrls, primarySummaries], transcriptIds] = await Promise.all([
+      this.fetchPastMeetingArtifactMaps(req, operation, ids),
+      this.fetchPastMeetingTranscriptIds(req, operation, meetings),
+    ]);
+    this.applyPastMeetingArtifacts(meetings, recordingUrls, primarySummaries, transcriptIds);
   }
 
   /**
@@ -1393,14 +1400,54 @@ export class UserService {
     ]);
   }
 
+  /**
+   * The occurrence ids among these meetings' projects whose transcript can be viewed, from one project-tagged read on
+   * the caller's token, so it lists only transcripts the caller may read. A failed read returns none.
+   */
+  private async fetchPastMeetingTranscriptIds(req: Request, operation: string, meetings: PastMeeting[]): Promise<Set<string>> {
+    const projectUids = [...new Set(meetings.map((meeting) => meeting.project_uid).filter(Boolean))];
+    const ids = new Set<string>();
+    try {
+      // One read covers every project; only more than the OR-tag limit splits it.
+      for (let i = 0; i < projectUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+        const tags = projectUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((uid) => `project_uid:${uid}`);
+        const rows = await fetchAllQueryResources<PastMeetingTranscript>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingTranscript>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'v1_past_meeting_transcript',
+              tags,
+              page_size: QUERY_SERVICE_PAGE_SIZE,
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        );
+        for (const row of rows) {
+          if (row.meeting_and_occurrence_id && !isPastMeetingArtifactDeleted(row) && getPastMeetingTranscriptUrl(row)) {
+            ids.add(row.meeting_and_occurrence_id);
+          }
+        }
+      }
+    } catch (error) {
+      logger.warning(req, operation, 'Past meeting transcript lookup failed, reporting no transcripts', {
+        project_count: projectUids.length,
+        err: error,
+      });
+      return new Set();
+    }
+    return ids;
+  }
+
   /** Writes looked-up artifacts onto past meetings by `meeting_and_occurrence_id`; ids missing from a map stay undefined. */
   private applyPastMeetingArtifacts(
     meetings: PastMeeting[],
     recordings: Map<string, PastMeetingRecording | null>,
-    primarySummaries: Map<string, PastMeetingSummary | null>
+    primarySummaries: Map<string, PastMeetingSummary | null>,
+    transcriptIds: Set<string>
   ): void {
     for (const meeting of meetings) {
       const key = meeting.meeting_and_occurrence_id ?? meeting.id;
+      meeting.has_transcript = transcriptIds.has(key);
       const recording = recordings.get(key);
       // An organizer's deletion leaves a tombstone record, so the home list can say so instead of dropping the button.
       const recordingDeleted = isPastMeetingArtifactDeleted(recording);

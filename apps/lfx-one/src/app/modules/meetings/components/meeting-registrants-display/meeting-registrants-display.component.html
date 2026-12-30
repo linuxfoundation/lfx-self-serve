@@ -222,14 +222,14 @@
               }
             </span>
           }
-          @if (registrant.job_title || registrant.org_name) {
+          @if (registrant.job_title || registrant.companyName) {
             <p class="text-gray-500 text-sm leading-relaxed tracking-tight truncate">
-              @if (registrant.job_title && registrant.org_name) {
-                {{ registrant.job_title }}<span class="sm:hidden"> · </span><span class="hidden sm:inline"> at </span>{{ registrant.org_name }}
+              @if (registrant.job_title && registrant.companyName) {
+                {{ registrant.job_title }}<span class="sm:hidden"> · </span><span class="hidden sm:inline"> at </span>{{ registrant.companyName }}
               } @else if (registrant.job_title) {
                 {{ registrant.job_title }}
               } @else {
-                {{ registrant.org_name }}
+                {{ registrant.companyName }}
               }
             </p>
           }

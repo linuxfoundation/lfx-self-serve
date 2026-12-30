@@ -399,7 +399,8 @@ export interface Meeting {
    * organizers and invitees with `include=join_page` or `include=guest_facts`, from count-only queries so the
    * page can show how many are invited without loading the guest list. When the request names an `occurrence_id`,
    * it is that date's total instead: guests invited to every date plus those invited to that date alone (#7449).
-   * Unset when a count query fails.
+   * Unset when a count query fails: public meeting detail drops the count ITX puts on the meeting (#7738).
+   * `GET /api/meetings/:id` instead passes through ITX's whole-series count, which can differ from the guest list.
    */
   registrant_count?: number;
   /**
@@ -1350,6 +1351,8 @@ export interface PastMeeting extends Meeting {
   has_recording?: boolean;
   /** Share URL of the largest recording session when `has_recording` is true — /api/user/past-meetings?include=artifacts only */
   recording_share_url?: string;
+  /** Whether a transcript the viewer can read and open exists — `include=artifacts` past-meeting reads only; false when the lookup failed */
+  has_transcript?: boolean;
   /** Whether an AI summary with content is visible to the viewer (organizers include awaiting approval) — /api/user/past-meetings?include=artifacts only; undefined when the lookup failed */
   has_ai_summary?: boolean;
   /** Whether that summary still awaits the viewing organizer's approval — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
@@ -1884,6 +1887,9 @@ export interface RecordingFile {
 
 /** A past meeting artifact an organizer can delete. */
 export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
+
+/** What this session last did to a past meeting's transcript. */
+export type PastMeetingTranscriptChange = 'deleted' | 'restored';
 
 /** How a past meeting artifact is named in buttons, tooltips and confirmations. */
 export interface PastMeetingArtifactCopy {

@@ -10,6 +10,7 @@ import type {
   FormationPipelineSummary,
   FormationSourceMarkers,
   FormationSourcesResponse,
+  FormationStatusBriefResponse,
   MyFormationsResponse,
   UpdateFormationSourcesRequest,
 } from '@lfx-one/shared/interfaces';
@@ -104,6 +105,11 @@ export class FormationService {
   /** #5477 — companies found in the project's committees, last past meetings and mailing lists. Formation team only: a 403 means the section is not for this viewer. */
   public getFormationCompanies(projectUid: string): Observable<FormationCompaniesResponse> {
     return this.http.get<FormationCompaniesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/companies`);
+  }
+
+  /** #7896 — the formation committee's current weekly brief and action items. Formation team only; read only. */
+  public getFormationStatusBrief(projectUid: string): Observable<FormationStatusBriefResponse> {
+    return this.http.get<FormationStatusBriefResponse>(`/api/formations/${encodeURIComponent(projectUid)}/status-brief`);
   }
 
   /** #7190 — the project's formation committee and mailing list markers plus its own committees and mailing lists to pick from. Formation team only. */

@@ -62,11 +62,20 @@
       </dl>
     }
     <lfx-formation-stage-strip [stage]="stage()" />
+    @if (isFormationTeam() && isCurrentProject() && projectUid(); as uid) {
+      <lfx-formation-brief-card
+        [projectUid]="uid"
+        [projectSlug]="projectSlug()"
+        [canEditRecord]="canEditRecord()"
+        [reloadKey]="briefReloadKey()"
+        (editDetailsRequested)="onEditDetails()" />
+    }
     @if (isCurrentProject()) {
       <lfx-formation-card
         #formationCard
         [actionsOnly]="true"
         (formationLeadSaved)="onLeadSaved($event)"
+        (sourcesSaved)="onSourcesSaved()"
         class="empty:hidden"
         data-testid="formation-status-block-actions" />
     }

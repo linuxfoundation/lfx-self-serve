@@ -438,6 +438,7 @@ export * from './profile-visibility.interface';
 
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
 export * from './org-audit-log.interface';
+export * from './org-audit-log.internal.interface';
 export * from './org-lens-roi.interface';
 export * from './org-lens-employer-affiliation-probe.interface';
 export * from './org-lens-employer-affiliation.internal.interface';
@@ -511,4 +512,6 @@ export * from './wallet-pass.interface';
 export * from './formation-companies.interface';
 export * from './meeting-export-document.interface';
 export * from './formation-sources.interface';
+export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
+export * from './mktg-os-embed.interface';
