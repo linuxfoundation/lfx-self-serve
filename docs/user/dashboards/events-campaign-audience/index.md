@@ -4,7 +4,7 @@ description: Pick the event for an events campaign from the upcoming events on t
 audience: [executive-director]
 product_area: Dashboards
 tags: [campaigns, events, audience, hubspot, suppression, registrants, exclusions]
-last_updated: 2026-12-02
+last_updated: 2026-12-30
 ---
 
 An events campaign starts from one event. You pick it once, on the **Plan** tab, and the **Audience** tab builds the email audience for that same event.
@@ -19,15 +19,22 @@ If the list of upcoming events can't be loaded, the tab asks you to paste the ad
 
 ## Build the audience on the Audience tab
 
-The Audience tab uses the event from the brief, so you don't enter it again.
+The Audience tab walks you through five steps, one at a time. A step rail at the top shows where you are and summarises each finished step in one line; a bar at the bottom shows the counts so far and carries the one button that moves you on.
 
-- **Draft from event page** drafts the event's audience: its past registrants, education enrollees in the brand's courses, and the event page's visitors. **Visitors only (not registered)** drafts only the page's visitors. Nothing is created in HubSpot until you preview and confirm.
+1. **Event** — the event from the brief, so you don't enter it again. Use **Change** only for the rare other page.
+2. **Who to reach** — when you arrive, a list is already drafted from the event page: its past registrants, education enrollees in the brand's courses, and the event page's visitors. Review the criteria and create the list, use **Visitors only (not registered)** or describe the audience yourself to draft again, or switch to **Use existing lists** to find the event's lists in HubSpot and reuse an earlier send's audience. Nothing is created in HubSpot until you preview and confirm.
+3. **Exclusions** — ticked for you (see below). Untick what doesn't apply and add anything else to suppress.
+4. **Review and attach** — what the email will reach, in plain English, with **Preview audience size**. **Use these lists for this email** at the bottom attaches the lists as they are; **Or combine them into one HubSpot master list** is under a disclosure for the rare send that needs one.
+5. **Quality check** — the checks to run against the attached audience before scheduling the send.
+
+Finished steps collapse to their one-line summary on the rail. Click a finished step on the rail, or **Back** at the bottom, to go back and change it; the later steps keep what you chose.
+
 - Lists found for the event are grouped: **This event** (lists built for this event), **Opt-ins** (people who asked to hear from the project or the Linux Foundation), and **Other lists** (lists you added and lists that need a look before use).
 - **List name** is prefilled as the quarter and the event, for example `26Q4 - PyTorch Day Japan 2026`. You can change it before you create the list.
 
 ## Exclusions
 
-The **Exclusions** step lists what the send suppresses, grouped as this event's lists, brand opt-outs and the standard suppressions.
+The **Exclusions** step lists what the send suppresses, grouped as this event's lists, brand opt-outs and the standard suppressions. The standard suppressions and this event's current registrants are ticked for you; at least one must stay ticked.
 
 - The picked event's **current registrants** are suppressed through a `<edition> - Current Registrants` list, found or created in HubSpot by name, so people who already registered don't get the promotion.
 - For a co-located event, list the other editions under **Also suppress the current registrants of these editions**, one per line, with the year (for example `Embedded Linux Conference Asia 2026`). Each edition gets its own registrants list. Lines without a year are ignored and flagged. A line that is too long, or more editions than one send allows, is flagged in red, and compose and attach wait until you fix it.
