@@ -188,7 +188,7 @@ export class FormationBriefCardComponent {
     const committee = view?.data.committee;
     const brief = view?.data.brief;
     // Revisions count within one week's brief, so the week is part of the key.
-    return view?.text && committee && brief ? `${committee.uid}|${weekKey(brief)}` : '';
+    return view?.text && committee && brief ? `${committee.uid}|${brief.window_start}|${brief.revision}` : '';
   });
   protected readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
   protected readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
@@ -235,7 +235,7 @@ export class FormationBriefCardComponent {
     if (this.emailDisabled() || !data?.committee || revision === undefined) return;
     this.pendingShare.set({
       committeeUid: data.committee.uid,
-      briefKey: weekKey(data.brief!),
+      briefKey: this.briefKey(),
       revision,
       message: weeklyBriefEmailConfirmMessage(weeklyBriefAudienceLabel(data.committee.name)),
     });
@@ -412,7 +412,7 @@ export class FormationBriefCardComponent {
   private initSharedLabel(): string | null {
     const view = this.view();
     const sent = this.sent();
-    if (view?.text && view.data.brief && sent && sent.briefKey === weekKey(view.data.brief)) return `Emailed to the group on ${dayLabel(sent.at)}`;
+    if (view?.text && sent && sent.briefKey === this.briefKey()) return `Emailed to the group on ${dayLabel(sent.at)}`;
     return view?.sharedLabel ?? null;
   }
 
@@ -436,10 +436,6 @@ export class FormationBriefCardComponent {
 /** Only the team refusal hides the card; a refused committee read is a failed read like any other. */
 function isNotTeam(error: HttpErrorResponse): boolean {
   return error.status === 403 && (error.error as { code?: string } | null)?.code === FORMATION_TEAM_REQUIRED_CODE;
-}
-
-function weekKey({ window_start: week, revision }: { window_start: string; revision: number }): string {
-  return `${week}|${revision}`;
 }
 
 function committeeLabel({ committee, committee_state: state }: FormationStatusBriefResponse): string {
