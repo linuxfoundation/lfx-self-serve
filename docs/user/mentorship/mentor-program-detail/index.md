@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentor, applicants, tasks, review, notes, contact, mentee messages]
 last_generated: 2026-10-26
-last_updated: 2026-12-17
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -20,7 +20,7 @@ A program's detail page is where a mentor does their day-to-day work: reading ap
 
 ## The tabs
 
-The page opens on **Tasks**. Each tab shows a count.
+The page opens on **Tasks** by default. The page address remembers the tab you select, so refreshing the page or opening a saved link shows that tab again. Each tab shows a count.
 
 | Tab            | What it holds                                                                                   |
 | -------------- | ----------------------------------------------------------------------------------------------- |
