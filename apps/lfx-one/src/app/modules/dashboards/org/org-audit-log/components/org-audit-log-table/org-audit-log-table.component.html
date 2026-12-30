@@ -1,0 +1,144 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@let pageRange = range();
+<div class="flex min-w-0 flex-col" data-testid="org-audit-log-table">
+  <lfx-ui-table
+    class="transition-opacity duration-ui-fast ease-ui [&_table]:min-w-[960px]"
+    [class.opacity-60]="refreshing()"
+    [attr.aria-busy]="refreshing()"
+    label="Audit log"
+    rowKey="id"
+    data-dd-privacy="mask"
+    [columns]="columns"
+    [rows]="rows()"
+    [sort]="tableSort()"
+    (sortChange)="onSort($event)"
+    emptyLabel="No changes on this page"
+    data-testid="org-audit-log-table-grid">
+    <ng-template lfxUiTableCell="date" let-row>
+      @let item = row | orgAuditLogTableRow;
+      <span class="flex flex-col whitespace-nowrap" data-testid="org-audit-log-table-date">
+        <span class="font-medium text-gray-900">{{ item.date }}</span>
+        <span class="text-xs text-gray-500">{{ item.time }}</span>
+      </span>
+    </ng-template>
+
+    <ng-template lfxUiTableCell="change" let-row>
+      @let item = row | orgAuditLogTableRow;
+      <span class="break-words text-gray-700" data-testid="org-audit-log-table-change">
+        {{ item.change }}
+        @if (item.target; as target) {
+          <span aria-hidden="true"> · </span>
+          @if (target.committeeUid; as uid) {
+            <a [routerLink]="[groupRoute, uid]" class="font-medium text-blue-600 hover:underline" data-testid="org-audit-log-table-target-link">{{
+              target.label
+            }}</a>
+          } @else {
+            <span class="font-medium text-gray-900" data-testid="org-audit-log-table-target">{{ target.label }}</span>
+          }
+        }
+      </span>
+    </ng-template>
+
+    <ng-template lfxUiTableCell="type" let-row>
+      @let item = row | orgAuditLogTableRow;
+      @if (item.type; as type) {
+        <span class="flex items-center gap-2" data-testid="org-audit-log-table-type">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md" [class]="typeTileClasses[type.groupType]" aria-hidden="true">
+            <i [class]="type.icon" class="text-xs"></i>
+          </span>
+          <span class="text-gray-900">{{ type.label }}</span>
+        </span>
+      } @else {
+        <span class="text-gray-400" data-testid="org-audit-log-table-type-none">—</span>
+      }
+    </ng-template>
+
+    <ng-template lfxUiTableCell="valueChanges" let-row>
+      @let item = row | orgAuditLogTableRow;
+      <span class="flex flex-col gap-1" data-testid="org-audit-log-table-values">
+        @for (value of item.valueChanges; track value) {
+          @switch (value.kind) {
+            @case ('add') {
+              <span class="break-words font-medium text-emerald-600" data-testid="org-audit-log-table-value-add"
+                ><span class="sr-only">Added </span><span aria-hidden="true">+ </span>{{ value.after }}</span
+              >
+            }
+            @case ('remove') {
+              <span class="break-words font-medium text-red-600 line-through" data-testid="org-audit-log-table-value-remove"
+                ><span class="sr-only">Removed </span><span aria-hidden="true">− </span>{{ value.before }}</span
+              >
+            }
+            @default {
+              <span class="flex flex-wrap items-center gap-x-1.5 break-words" data-testid="org-audit-log-table-value-replace">
+                @if (value.before) {
+                  <span class="text-gray-500 line-through"><span class="sr-only">From </span>{{ value.before }}</span>
+                  <i class="fa-light fa-arrow-right text-xs text-gray-400" aria-hidden="true"></i>
+                }
+                @if (value.after) {
+                  <span class="font-medium text-gray-900"><span class="sr-only">to </span>{{ value.after }}</span>
+                }
+              </span>
+            }
+          }
+        } @empty {
+          <span class="text-gray-400" data-testid="org-audit-log-table-values-none">—</span>
+        }
+      </span>
+    </ng-template>
+
+    <ng-template lfxUiTableCell="performedBy" let-row>
+      @let item = row | orgAuditLogTableRow;
+      @if (item.actor; as actor) {
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="org-audit-log-table-actor">
+          @if (actor.name) {
+            <span class="break-words font-medium text-gray-900" data-testid="org-audit-log-table-actor-name">{{ actor.name }}</span>
+          }
+          @if (actor.label) {
+            <lfx-ui-badge size="sm" [tone]="actor.tone" data-testid="org-audit-log-table-actor-badge">{{ actor.label }}</lfx-ui-badge>
+          }
+        </span>
+      } @else {
+        <span class="text-gray-400" data-testid="org-audit-log-table-actor-none">—</span>
+      }
+    </ng-template>
+  </lfx-ui-table>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3" data-testid="org-audit-log-table-footer">
+    <span class="text-sm text-gray-600" aria-live="polite" data-testid="org-audit-log-table-range"
+      >Showing {{ pageRange.first }}–{{ pageRange.last }} of {{ pageRange.total }}</span
+    >
+    <div class="flex items-center gap-2">
+      <span class="text-sm text-gray-600" aria-hidden="true">Rows per page</span>
+      <lfx-ui-select
+        size="small"
+        ariaLabel="Rows per page"
+        [value]="pageSizeValue()"
+        (valueChange)="onPageSize($event)"
+        data-testid="org-audit-log-table-page-size">
+        @for (size of pageSizes; track size) {
+          <lfx-ui-option [value]="size" [label]="size" />
+        }
+      </lfx-ui-select>
+      <lfx-ui-button
+        variant="tertiary"
+        size="small"
+        iconOnly
+        icon="fa-light fa-chevron-left"
+        ariaLabel="Previous page"
+        [disabled]="!pageRange.hasPrevious"
+        (click)="step(-1)"
+        data-testid="org-audit-log-table-previous" />
+      <lfx-ui-button
+        variant="tertiary"
+        size="small"
+        iconOnly
+        icon="fa-light fa-chevron-right"
+        ariaLabel="Next page"
+        [disabled]="!pageRange.hasNext"
+        (click)="step(1)"
+        data-testid="org-audit-log-table-next" />
+    </div>
+  </div>
+</div>
