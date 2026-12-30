@@ -170,6 +170,7 @@ import {
   mentorshipMenteeApplyBlockedState,
   mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
+  toMentorshipMenteeDetailsRow,
 } from './mentorship.utils';
 import {
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
@@ -3109,5 +3110,18 @@ describe('buildMentorshipGraduateTaskWarning', () => {
   it('counts the outstanding tasks, singular for one', () => {
     expect(buildMentorshipGraduateTaskWarning(4, 1)).toBe("3 tasks aren't Submitted or Completed.");
     expect(buildMentorshipGraduateTaskWarning(4, 3)).toBe("1 task isn't Submitted or Completed.");
+  });
+});
+
+describe('toMentorshipMenteeDetailsRow', () => {
+  const application = { programId: 'p1', programName: 'Program One', status: 'pending', prerequisitesDone: false, createdOn: '2026-11-14' } as const;
+
+  it('splits pending on the prerequisites, as the applicant list does', () => {
+    expect(toMentorshipMenteeDetailsRow(application)).toMatchObject({ statusLabel: 'Applied', createdLabel: 'Nov 14, 2026' });
+    expect(toMentorshipMenteeDetailsRow({ ...application, prerequisitesDone: true }).statusLabel).toBe('Tasks Completed');
+  });
+
+  it('shows every other status as it is, whatever the prerequisites, and no date without one', () => {
+    expect(toMentorshipMenteeDetailsRow({ ...application, status: 'withdrawn', createdOn: '' })).toMatchObject({ statusLabel: 'Withdrawn', createdLabel: '' });
   });
 });
