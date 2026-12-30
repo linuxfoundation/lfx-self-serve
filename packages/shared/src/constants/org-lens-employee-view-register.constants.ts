@@ -605,6 +605,19 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     status: 'enforced',
     note: 'Hidden entirely: no nav link, the route redirects to Overview, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before the Crowdfunding service is called.',
   },
+  {
+    id: 'hidden.audit-log',
+    page: 'hidden',
+    surface: 'Audit Log (committee and board membership changes)',
+    endpoint: '/api/orgs/:orgUid/lens/audit-log',
+    field: 'member names before and after a change, the name of whoever made it',
+    example: "actorName: 'Ada Example'",
+    source: 'snowflake',
+    verdict: 'count-only',
+    enforcement: 'blocked-403',
+    status: 'enforced',
+    note: 'Hidden entirely: no nav link, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before Snowflake is queried.',
+  },
 
   // ─── Cross-cutting ─────────────────────────────────────────────────────────
   {
@@ -682,6 +695,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'POST', path: '/:p/lens/access/users', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'DELETE', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'PUT', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
+  { method: 'GET', path: '/:p/lens/audit-log', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/contributions', page: 'code-contributions', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/edit-check', page: 'navigation', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/employees', page: 'hidden', treatment: 'blocked' },

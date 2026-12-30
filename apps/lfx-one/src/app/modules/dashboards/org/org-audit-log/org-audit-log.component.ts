@@ -6,6 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import type { OrgAuditLogViewState } from '@lfx-one/shared/interfaces';
+import { orgAuditLogDefaultQuery } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgAuditLogService } from '@services/org-audit-log.service';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -42,13 +43,13 @@ export class OrgAuditLogComponent {
       distinctUntilChanged()
     );
     return toSignal(
-      combineLatest([orgUid$, toObservable(this.reloads)]).pipe(switchMap(([orgUid]) => (orgUid ? this.load() : of<OrgAuditLogViewState>('loading')))),
+      combineLatest([orgUid$, toObservable(this.reloads)]).pipe(switchMap(([orgUid]) => (orgUid ? this.load(orgUid) : of<OrgAuditLogViewState>('loading')))),
       { initialValue: 'loading' }
     );
   }
 
-  private load(): Observable<OrgAuditLogViewState> {
-    return this.auditLogService.getAuditLog().pipe(
+  private load(orgUid: string): Observable<OrgAuditLogViewState> {
+    return this.auditLogService.getAuditLog(orgUid, orgAuditLogDefaultQuery(new Date())).pipe(
       map((page): OrgAuditLogViewState => (page.total > 0 ? 'ready' : 'empty')),
       catchError((error: unknown) => {
         console.error('Failed to load the company audit log', error);

@@ -20,6 +20,7 @@ import { blockEmployeeView } from '../middleware/block-employee-view.middleware'
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import { OrgCompanyCodesController } from '../controllers/org-company-codes.controller';
 import { OrgLensAccessController } from '../controllers/org-lens-access.controller';
+import { OrgLensAuditLogController } from '../controllers/org-lens-audit-log.controller';
 import { OrgLensBoardCommitteeController } from '../controllers/org-lens-board-committee.controller';
 import { OrgLensContributionsController } from '../controllers/org-lens-contributions.controller';
 import { OrgLensDocumentsController } from '../controllers/org-lens-documents.controller';
@@ -103,6 +104,7 @@ function buildOrgsRouter(): Router {
   const orgLensPeopleController = new OrgLensPeopleController();
   const orgLensKeyContactsController = new OrgLensKeyContactsController();
   const orgLensAccessController = new OrgLensAccessController();
+  const orgLensAuditLogController = new OrgLensAuditLogController();
   const orgLensGroupsController = new OrgLensGroupsController();
   const orgLensTrainingController = new OrgLensTrainingController();
   const orgLensContributionsController = new OrgLensContributionsController();
@@ -294,6 +296,7 @@ function buildOrgsRouter(): Router {
   router.use('/:orgUid/lens/people', blockEmployeeView);
   router.use('/:orgUid/lens/access', blockEmployeeView);
   router.get('/:orgUid/lens/governance-roles', blockEmployeeView, (req, res, next) => orgLensPeopleController.getGovernanceRoles(req, res, next));
+  router.get('/:orgUid/lens/audit-log', blockEmployeeView, (req, res, next) => orgLensAuditLogController.getAuditLog(req, res, next));
 
   // #2961 — the gate above is the whole check; this only reports that it passed (204), so the page can
   // ask "may this caller read this organization?" with the server's own answer.
