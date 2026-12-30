@@ -391,6 +391,8 @@ export type WeeklyBriefOwnerGroup = 'linux_foundation' | 'community';
 export interface WeeklyBriefStatusLine {
   status: 'on_track' | 'at_risk' | 'off_track';
   risk_count: number;
+  /** Decisions the brief reports or asks for (#7928); shown where there is no verdict. */
+  decision_count: number;
   headline: string;
 }
 

@@ -4,9 +4,11 @@
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, PLATFORM_ID, Signal, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
+import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -26,6 +28,7 @@ import {
   WEEKLY_BRIEF_TERMINAL_STATES,
   WEEKLY_BRIEF_TEXT_MAX_LENGTH,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
+  PROJECT_ACCESS_LOOKUP,
 } from '@lfx-one/shared/constants';
 import {
   Committee,
@@ -40,11 +43,16 @@ import {
   WeeklyBriefSourceChip,
   WeeklyBriefSourceChipAction,
   WeeklyBriefSourceChipSection,
+  WeeklyBriefActionItem,
   WeeklyBriefStaleness,
+  WeeklyBriefStatusLine,
   WeeklyBriefThrottle,
+  Project,
 } from '@lfx-one/shared/interfaces';
-import { formatUtcDateRangeLabel, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
+import { formatIsoDateLabel, formatUtcDateRangeLabel, isFormationBlockStage, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectService } from '@services/project.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { weeklyBriefAudienceLabel, weeklyBriefGenerateErrorDetail, weeklyBriefShareError } from '@shared/utils/weekly-brief-messages.util';
@@ -63,6 +71,7 @@ import {
   Observable,
   of,
   skip,
+  startWith,
   switchMap,
   take,
   takeUntil,
@@ -76,6 +85,8 @@ import {
 @Component({
   selector: 'lfx-weekly-brief-card',
   imports: [
+    BriefActionItemsCardComponent,
+    BriefSummaryCardComponent,
     CardComponent,
     ButtonComponent,
     SkeletonModule,
@@ -100,6 +111,8 @@ export class WeeklyBriefCardComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly userService = inject(UserService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly projectContextService = inject(ProjectContextService);
+  private readonly projectService = inject(ProjectService);
   private readonly router = inject(Router);
 
   // Inputs
@@ -320,6 +333,28 @@ export class WeeklyBriefCardComponent {
       ? `${this.currentActivityPrefix} ${this.currentActivityEmptyText()}`
       : `${this.currentActivityPrefix} ${sections.map((section) => section.countText).join(', ')}`;
   });
+
+  public readonly updatedLabel: Signal<string> = computed(() => {
+    const updatedAt = this.renderableBrief()?.updated_at;
+    return updatedAt ? `Updated ${formatIsoDateLabel(updatedAt.slice(0, 10))}` : '';
+  });
+
+  // The brief the AI reads run against, `''` while there is none: they are read again when the group or revision changes.
+  private readonly aiReadKey: Signal<string> = computed(() => {
+    const b = this.renderableBrief();
+    if (!b || !WEEKLY_BRIEF_SHAREABLE_STATES.includes(b.state) || !b.brief_text?.trim()) return '';
+    return b.committee_uid === this.committee().uid ? `${b.committee_uid}|${b.uid}|${b.revision}` : '';
+  });
+  public readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
+  private readonly groupProject: Signal<Project | null> = this.initGroupProject();
+  // The verdict follows the stage of the group's own project (#7928): the active context is another project on some
+  // routes. Until the group's project is known, no verdict is shown.
+  public readonly showVerdict: Signal<boolean> = computed(() => {
+    const uid = this.committee().project_uid;
+    const project = [this.projectContextService.activeProject(), this.groupProject()].find((candidate) => candidate?.uid === uid);
+    return isFormationBlockStage(project?.stage);
+  });
+  public readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
 
   // "no_sources" is the only error_reason meaningful to the UI today (LFXV2-3000) —
   // a committee with zero activity in the lookback window, not a genuine generation
@@ -756,6 +791,67 @@ export class WeeklyBriefCardComponent {
   }
 
   // Private initializer functions
+  private initStatusLine(): Signal<WeeklyBriefStatusLine | null> {
+    return toSignal(
+      toObservable(this.aiReadKey).pipe(
+        switchMap((key) => {
+          if (!key || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.weeklyBriefService.getStatusLine(key.split('|')[0]).pipe(
+            map(({ status_line: line }) => line),
+            startWith(null)
+          );
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  private initGroupProject(): Signal<Project | null> {
+    const slug = computed(() => {
+      const { project_uid: uid, project_slug: projectSlug } = this.committee();
+      const isActive = this.projectContextService.activeProject()?.uid === uid;
+      // Enrichment can withhold the slug; the lookup takes the uid too.
+      return this.aiReadKey() && !isActive ? projectSlug || uid : '';
+    });
+
+    return toSignal(
+      toObservable(slug).pipe(
+        switchMap((projectSlug) => {
+          if (!projectSlug || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.projectService.getProject(projectSlug, false, PROJECT_ACCESS_LOOKUP).pipe(startWith(null));
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  // Action items are follow-ups for the group's managers, so only they read them. A new revision keeps the current
+  // items until its own arrive, as does a generation in progress; a brief with no readable text clears them. The items
+  // carry their group, so the previous group's are never handed out under the next one's name.
+  private initActionItems(): Signal<WeeklyBriefActionItem[]> {
+    const none = { uid: '', items: [] as WeeklyBriefActionItem[] };
+    // `null` while generating: nothing to read yet, and nothing to clear.
+    const key$ = toObservable(computed(() => this.aiReadKey() || (this.brief()?.state === 'generating' ? null : ''))).pipe(
+      filter((key): key is string => key !== null)
+    );
+    const reader = computed(() => (this.canEdit() ? this.committee().uid : ''));
+    const read = toSignal(
+      toObservable(reader).pipe(
+        switchMap((uid) => {
+          if (!uid || !isPlatformBrowser(this.platformId)) return of(none);
+          return key$.pipe(
+            filter((key) => !key || key.startsWith(`${uid}|`)),
+            switchMap((key) => (key ? this.weeklyBriefService.getActionItems(uid).pipe(map(({ items }) => ({ uid, items }))) : of(none))),
+            startWith(none)
+          );
+        })
+      ),
+      { initialValue: none }
+    );
+
+    return computed(() => (this.canEdit() && read().uid === this.committee().uid ? read().items : []));
+  }
+
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS
   // (LFXV2-3335), appending a trailing "Other" section for any chip whose kind isn't one of the
   // known ones — kind is an open string (see WeeklyBriefSourceRef's doc comment), so without this

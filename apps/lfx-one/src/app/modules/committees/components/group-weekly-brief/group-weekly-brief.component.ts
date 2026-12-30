@@ -6,6 +6,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING, WEEKLY_BRIEF_IMPERSONATION_NOTE } from '@lfx-one/shared/constants';
+import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
+import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { GroupWeeklyBriefShareRequest, GroupWeeklyBriefStatus } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -37,6 +39,8 @@ import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card
 @Component({
   selector: 'lfx-group-weekly-brief',
   imports: [
+    BriefActionItemsCardComponent,
+    BriefSummaryCardComponent,
     NgTemplateOutlet,
     GroupPastBriefsComponent,
     SourceChipContextDirective,

@@ -4,13 +4,15 @@
 import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Committee, WeeklyBrief, WeeklyBriefCurrentResponse } from '@lfx-one/shared/interfaces';
+import { Committee, Project, WeeklyBrief, WeeklyBriefActionItem, WeeklyBriefCurrentResponse, WeeklyBriefStatusLine } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError, NEVER } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card.component';
@@ -39,7 +41,7 @@ function byTestId(id: string): HTMLElement | null {
   return document.querySelector(`[data-testid="${id}"]`);
 }
 
-const COMMITTEE = { uid: 'c-1', name: 'TAC', project_uid: 'p-1' } as Committee;
+const COMMITTEE = { uid: 'c-1', name: 'TAC', project_uid: 'p-1', project_slug: 'example-project' } as Committee;
 const THROTTLE = { generates_used: 1, generates_limit: 2, regenerations_used: 0, regenerations_limit: 3, window_resets_at: '2026-08-09T00:00:00Z' };
 
 function brief(overrides: Partial<WeeklyBrief> = {}): WeeklyBrief {
@@ -62,10 +64,18 @@ function brief(overrides: Partial<WeeklyBrief> = {}): WeeklyBrief {
   };
 }
 
+interface AiReads {
+  statusLine?: WeeklyBriefStatusLine;
+  items?: WeeklyBriefActionItem[];
+  project?: Partial<Project>;
+  groupProject?: Partial<Project>;
+}
+
 async function setup<T extends GroupWeeklyBriefComponent>(
   type: Type<T>,
   response: Observable<WeeklyBriefCurrentResponse>,
-  canEdit = true
+  canEdit = true,
+  ai: AiReads = {}
 ): Promise<ComponentFixture<T>> {
   const getWeeklyBrief = vi.fn(() => response);
   await TestBed.configureTestingModule({
@@ -76,12 +86,16 @@ async function setup<T extends GroupWeeklyBriefComponent>(
         provide: WeeklyBriefService,
         useValue: {
           getWeeklyBrief,
+          getStatusLine: vi.fn(() => of({ status_line: ai.statusLine ?? null })),
+          getActionItems: vi.fn(() => of({ items: ai.items ?? [] })),
           listWeeklyBriefs: vi.fn(() => of({ data: [] })),
           saveWeeklyBrief: vi.fn(() => of({})),
           shareWeeklyBrief: vi.fn(() => of({ total_recipients: 4 })),
           shareWeeklyBriefToSlack: vi.fn(() => of({})),
         },
       },
+      { provide: ProjectContextService, useValue: { activeProject: signal(ai.project ?? null) } },
+      { provide: ProjectService, useValue: { getProject: vi.fn(() => of(ai.groupProject ?? null)) } },
       { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
       { provide: UiToastService, useValue: { show: vi.fn() } },
@@ -277,5 +291,109 @@ describe('GroupWeeklyBriefComponent modals', () => {
     await fixture.whenStable();
     expect(service()[call]).toHaveBeenCalledWith('c-1', 4);
     expect(byTestId('group-weekly-brief-share-dialog')).toBeNull();
+  });
+});
+
+describe('GroupWeeklyBriefComponent shared layout (#7928)', () => {
+  const LINE: WeeklyBriefStatusLine = { status: 'at_risk', risk_count: 2, decision_count: 3, headline: 'Charter review is late' };
+  const ITEM: WeeklyBriefActionItem = { uid: 'i-1', text: 'Review the charter', owner_group: 'community', source_brief_uid: 'b-1', committee_uid: 'c-1' };
+  const response = () => of({ brief: brief(), throttle: THROTTLE });
+
+  async function render(ai: AiReads): Promise<HTMLElement> {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, ai);
+    fixture.detectChanges();
+    return fixture.nativeElement;
+  }
+  const statusText = (el: HTMLElement) => el.querySelector('[data-testid="brief-summary-status"]')?.textContent ?? '';
+
+  it('shows the verdict and risk count for a group whose project is in formation', async () => {
+    const el = await render({ statusLine: LINE, project: { uid: 'p-1', stage: 'Formation - Exploratory' } });
+    expect(statusText(el)).toContain('At risk');
+    expect(statusText(el)).toContain('2 risks');
+    expect(statusText(el)).not.toContain('decisions');
+    expect(statusText(el)).toContain('Charter review is late');
+  });
+
+  it.each([
+    ['an active project', { uid: 'p-1', stage: 'Active' }],
+    ['a formation project other than the group’s', { uid: 'p-2', stage: 'Formation - Exploratory' }],
+    ['no project read', undefined],
+  ])('shows the headline and counts with no verdict for %s', async (_name, project) => {
+    const el = await render({ statusLine: LINE, project });
+    expect(statusText(el)).not.toMatch(/On track|At risk|Off track/);
+    expect(statusText(el)).toContain('2 risks · 3 decisions');
+    expect(statusText(el)).toContain('Charter review is late');
+  });
+
+  it('reads the group’s own project for the verdict when another project is active', async () => {
+    const el = await render({
+      statusLine: LINE,
+      project: { uid: 'p-2', stage: 'Active' },
+      groupProject: { uid: 'p-1', stage: 'Formation - Exploratory' },
+    });
+    expect(statusText(el)).toContain('At risk');
+  });
+
+  it('keeps the action items while a new revision’s are being read', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { items: [ITEM] });
+    const api = TestBed.inject(WeeklyBriefService) as unknown as Record<'getWeeklyBrief' | 'getActionItems', ReturnType<typeof vi.fn>>;
+    api.getWeeklyBrief.mockReturnValue(of({ brief: brief({ revision: 2 }), throttle: THROTTLE }));
+    api.getActionItems.mockReturnValue(NEVER);
+    fixture.componentInstance.onRetry();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.getActionItems).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[data-testid="group-weekly-brief-action-items"]')?.textContent).toContain('Review the charter');
+  });
+
+  it.each([
+    ['fails', brief({ revision: 2, state: 'error' }), 0],
+    ['is empty', brief({ revision: 2, state: 'empty', brief_text: '' }), 0],
+    ['is still generating', brief({ revision: 2, state: 'generating' }), 1],
+  ])('keeps action items only while they can still apply: the brief %s', async (_name, next, kept) => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { items: [ITEM] });
+    const api = TestBed.inject(WeeklyBriefService) as unknown as { getWeeklyBrief: ReturnType<typeof vi.fn> };
+    api.getWeeklyBrief.mockReturnValue(of({ brief: next, throttle: THROTTLE }));
+    fixture.componentInstance.onRetry();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.actionItems()).toHaveLength(kept);
+  });
+
+  it('keeps the brief’s text out of click-action names', async () => {
+    const el = await render({});
+    expect(el.querySelector('section')?.getAttribute('data-dd-action-name')).toBe('Weekly brief card');
+  });
+
+  it('looks the group’s project up by uid when the slug is withheld', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { statusLine: LINE });
+    fixture.componentRef.setInput('committee', { ...COMMITTEE, project_slug: undefined });
+    await fixture.whenStable();
+    const projects = TestBed.inject(ProjectService) as unknown as { getProject: ReturnType<typeof vi.fn> };
+    expect(projects.getProject).toHaveBeenLastCalledWith('p-1', false, expect.anything());
+  });
+
+  it('reads no action items for a viewer who cannot manage the group', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), false, { items: [ITEM] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="group-weekly-brief-action-items"]')).toBeNull();
+    expect((TestBed.inject(WeeklyBriefService) as unknown as { getActionItems: ReturnType<typeof vi.fn> }).getActionItems).not.toHaveBeenCalled();
+  });
+
+  it('hides the status line when the extraction fails, and keeps the brief', async () => {
+    const el = await render({});
+    expect(el.querySelector('[data-testid="brief-summary-status"]')).toBeNull();
+    expect(el.querySelector('[data-testid="group-weekly-brief-body"]')?.textContent).toContain('The group met twice.');
+  });
+
+  it('shows the AI chip, the updated date and the action items in their own card', async () => {
+    const el = await render({ items: [ITEM] });
+    expect(el.querySelector('[data-testid="brief-summary-chip"]')?.textContent).toContain('AI-generated');
+    expect(el.querySelector('[data-testid="brief-summary-footer"]')?.textContent).toContain('Updated');
+    expect(el.querySelector('[data-testid="group-weekly-brief-action-items"]')?.textContent).toContain('Review the charter');
+  });
+
+  it('shows no action-items card when there are none', async () => {
+    const el = await render({});
+    expect(el.querySelector('[data-testid="group-weekly-brief-action-items"]')).toBeNull();
   });
 });

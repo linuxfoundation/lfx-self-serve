@@ -34,7 +34,13 @@ Members see open votes and surveys they still need to respond to, with **View Al
 
 ### Weekly brief
 
-Members with access to engagement data may also see an AI-written weekly brief card. It isn't available to everyone yet.
+Members with access to engagement data may also see an AI-written weekly brief card. It isn't available to everyone yet. The card is titled **Weekly brief**, carries an **AI-generated** label and shows when the brief was last updated. Review the text before sharing it.
+
+Above the text, a line read from the brief by AI gives a one-line headline. For a group whose project is in formation it starts with **On track**, **At risk** or **Off track** and the number of risks. For other groups it shows the number of risks and decisions instead, with no verdict. The line is left out if it can't be produced.
+
+When the brief has follow-ups, group managers also see an **Action items** card below it that lists them in two columns, **Linux Foundation** and **Community members**, by the suggested owner's role. They are suggestions: review them before assigning anything.
+
+Managers can generate or regenerate the brief (within a weekly limit), edit it, copy it, email it, share it to Slack where that's set up, and rate it. While you are viewing as someone else, generating, emailing, Slack sharing and rating are turned off.
 
 Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. While you are viewing as someone else, **Email Group Members**, **Generate** and **Regenerate** are disabled. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
 
