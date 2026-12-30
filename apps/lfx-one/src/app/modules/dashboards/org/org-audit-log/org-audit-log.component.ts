@@ -135,7 +135,7 @@ export class OrgAuditLogComponent {
 
   private initLoad(): Signal<OrgAuditLogLoad> {
     const orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-      map((account) => account.uid),
+      map((account) => account.uid ?? ''),
       distinctUntilChanged()
     );
     const query$ = toObservable(computed(() => ({ parsed: this.parsedQuery(), query: this.query() }))).pipe(
