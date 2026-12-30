@@ -4,10 +4,17 @@
 import { isPlatformBrowser } from '@angular/common';
 import { afterNextRender, ApplicationRef, Component, computed, DestroyRef, ElementRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY, HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS, lfxColors } from '@lfx-one/shared/constants';
+import {
+  HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL,
+  HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY,
+  HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE,
+  HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS,
+  lfxColors,
+} from '@lfx-one/shared/constants';
 import {
   buildHealthMetricsOverviewEventDialogBadges,
   buildHealthMetricsOverviewEventMeta,
+  buildHealthMetricsOverviewPastTrendView,
   buildHealthMetricsOverviewScrollFadeMask,
   buildHealthMetricsOverviewTrendMeta,
   resolveHealthMetricsEventPhase,
@@ -25,6 +32,7 @@ import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, forkJoin, map, Observable, of, tap } from 'rxjs';
 
+import { HealthMetricsEventKpisComponent } from '../../../components/health-metrics-event-kpis/health-metrics-event-kpis.component';
 import { HealthMetricsEventTrendComponent } from '../../../components/health-metrics-event-trend/health-metrics-event-trend.component';
 import { HealthMetricsTruncationTipDirective } from '../../../components/health-metrics-truncation-tip/health-metrics-truncation-tip.directive';
 import { OverviewEventSnapshotComponent } from '../overview-event-snapshot/overview-event-snapshot.component';
@@ -47,6 +55,7 @@ import type {
 @Component({
   selector: 'lfx-overview-event-dialog',
   imports: [
+    HealthMetricsEventKpisComponent,
     HealthMetricsEventTrendComponent,
     HealthMetricsTruncationTipDirective,
     OverviewEventSnapshotComponent,
@@ -80,7 +89,10 @@ export class OverviewEventDialogComponent {
     : resolveHealthMetricsEventPhase(this.event.startDate, this.event.endDate, toLocalDateOnlyString(new Date()));
   /** A held event reads its dates, as a started one does; an upcoming one when it starts. */
   protected readonly meta = this.isPast ? buildHealthMetricsOverviewEventMeta(this.event) : buildHealthMetricsOverviewTrendMeta(this.event, this.phase);
-  protected readonly tabs: UiTabItem[] = HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS.map((tab) => ({ ...tab }));
+  /** A past event's trend tab reads "Registration history", as the design names it. */
+  protected readonly tabs: UiTabItem[] = HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS.map((tab) =>
+    tab.value === 'trend' && this.isPast ? { ...tab, label: HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL } : { ...tab }
+  );
   protected readonly tab = signal<HealthMetricsOverviewEventDialogTab>(this.dialogConfig.data!.tab);
   /** Latches once Snapshot shows, so going back to it does not read it again. */
   protected readonly snapshotShown = signal<boolean>(this.tab() === 'snapshot');
@@ -94,12 +106,20 @@ export class OverviewEventDialogComponent {
   private readonly fadeBottom = signal<boolean>(false);
   /** The trend never scrolls, so it never fades; the Snapshot fades only at an edge with more to scroll. */
   protected readonly bodyMask = computed(() => {
-    if (this.tab() === 'trend' || (!this.fadeTop() && !this.fadeBottom())) return null;
+    // A capture shows the whole body, so nothing fades.
+    if (this.exporting() || this.tab() === 'trend' || (!this.fadeTop() && !this.fadeBottom())) return null;
     return buildHealthMetricsOverviewScrollFadeMask(this.fadeTop(), this.fadeBottom());
   });
   /** A field so a spec can stand in for the capture, which jsdom cannot draw. */
   protected readonly exportImage = downloadCardAsImage;
   protected readonly reads = this.initReads();
+  /**
+   * A past event's metrics, above the tabs so they head both and their PNG, as the design places them; the trend draws
+   * an upcoming or started event's itself. They wait for the history, which the edition before's count comes from.
+   */
+  protected readonly pastKpis = computed(() =>
+    this.isPast && this.status() === 'ready' ? buildHealthMetricsOverviewPastTrendView(this.event, this.reads()?.curve ?? null, null).kpis : null
+  );
   protected readonly badges = computed<HealthMetricsOverviewEventDialogBadgesView>(() => {
     const headline = this.reads()?.forecast?.events.find((candidate) => candidate.eventId === this.event.eventId) ?? null;
     return buildHealthMetricsOverviewEventDialogBadges(this.event, this.isPast, headline, this.phase);
@@ -108,6 +128,7 @@ export class OverviewEventDialogComponent {
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
   private readonly bodyContent = viewChild.required<ElementRef<HTMLElement>>('bodyContent');
+  private readonly dialogRoot = viewChild.required<ElementRef<HTMLElement>>('dialogRoot');
   private readonly trendPanel = viewChild.required<ElementRef<HTMLElement>>('trendPanel');
   private readonly snapshotPanel = viewChild<ElementRef<HTMLElement>>('snapshotPanel');
   private readonly snapshot = viewChild(OverviewEventSnapshotComponent);
@@ -141,26 +162,34 @@ export class OverviewEventDialogComponent {
     this.dialogRef.close();
   }
 
-  /** Exports the tab on show, named after the event and the tab, on white so it reads outside the dialog. */
+  /**
+   * Exports the event header, a past event's metrics row and the tab on show, as the design's toast says, named after
+   * the event and the tab, on white so it reads outside the dialog. The close button and the tab strip, with this
+   * button, stay out of the image (`ignore-download`).
+   */
   protected async downloadPng(): Promise<void> {
     const tab = this.tabs.find((candidate) => candidate.value === this.tab());
     const panel = this.tab() === 'snapshot' ? this.snapshotPanel() : this.trendPanel();
     if (!tab || !panel || !this.canExport() || this.exporting()) return;
 
+    const capture = this.dialogRoot().nativeElement;
     this.exporting.set(true);
-    // Renders the desktop Snapshot before the capture reads it.
-    this.appRef.tick();
-    // Widens the panel to its tables for the capture, so a narrow screen's scrolled-off columns are in the image.
+    // Widens the Snapshot to its tables and grows the dialog to its whole body for the capture, so a narrow or short
+    // screen's scrolled-off part is in the image.
+    capture.setAttribute('data-exporting', this.tab());
     panel.nativeElement.setAttribute('data-exporting', '');
-    const exported = await this.exportImage(panel.nativeElement, `${slugify(this.event.eventName) || 'event'}-${slugify(tab.label)}`, {
+    // Renders the desktop Snapshot and the unfaded body before the capture reads them.
+    this.appRef.tick();
+    const exported = await this.exportImage(capture, `${slugify(this.event.eventName) || 'event'}-${slugify(tab.label)}`, {
       backgroundColor: lfxColors.white,
     });
     panel.nativeElement.removeAttribute('data-exporting');
+    capture.removeAttribute('data-exporting');
     this.exporting.set(false);
 
     this.toast.show(
       exported
-        ? { variant: 'dark', message: `${tab.label} downloaded as PNG` }
+        ? { variant: 'dark', message: `${tab.label} downloaded as PNG`, description: HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE }
         : { variant: 'error', message: `${tab.label} could not be downloaded. Try again.` }
     );
   }

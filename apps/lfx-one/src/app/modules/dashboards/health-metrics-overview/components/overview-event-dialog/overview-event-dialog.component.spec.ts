@@ -127,6 +127,10 @@ describe('OverviewEventDialogComponent', () => {
     await render({ event: { ...EVENT, registrationsGoal: null }, isPast: true });
 
     expect(history).toHaveBeenCalledWith({ foundationSlug: 'acme', eventId: 'e1' });
+    // A past event's tab is its registration history, and its metrics head both tabs from above them.
+    expect(query('ui-tab-trend')?.textContent?.trim()).toBe('Registration history');
+    expect(query('overview-event-dialog-kpis')?.textContent).toContain('Registration revenue');
+    expect(query('overview-event-dialog-panel-trend')?.querySelector('[data-testid="overview-trend-kpis"]')).toBeNull();
     expect(query('overview-event-dialog-meta')?.textContent?.trim()).toBe('Springfield · Dec 8–10, 2026');
     expect(query('overview-event-dialog-goal')?.textContent?.trim()).toBe('No registration goal');
     expect(query('overview-event-dialog-days')?.textContent?.trim()).toBe('Event held');
@@ -179,10 +183,12 @@ describe('OverviewEventDialogComponent', () => {
     expect(snapshot).toHaveBeenCalledTimes(1);
   });
 
-  it('downloads the tab on show as a PNG named for the event and the tab, widened for the capture, then says so', async () => {
-    let widened = false;
+  it('downloads the header and the tab on show as a PNG named for the event and the tab, grown for the capture, then says so', async () => {
+    let captured: string | null = null;
+    let panelWidened = false;
     downloadCardAsImage.mockImplementation(async (element: HTMLElement) => {
-      widened = element.hasAttribute('data-exporting');
+      captured = element.getAttribute('data-exporting');
+      panelWidened = query('overview-event-dialog-panel-trend')?.hasAttribute('data-exporting') ?? false;
       return true;
     });
     await render();
@@ -190,12 +196,32 @@ describe('OverviewEventDialogComponent', () => {
     query('overview-event-dialog-png')?.querySelector('button')?.click();
     await fixture.whenStable();
 
-    expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog-panel-trend'), 'acme-summit-registration-trend', expect.anything());
-    expect(widened).toBe(true);
-    // The trend grows to its full height for the capture, so a short screen's scrolled-off part is in the image.
+    // The whole dialog, header included, as the design's toast says; the close button and tab strip stay out of it.
+    expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog'), 'acme-summit-registration-trend', expect.anything());
+    expect([captured, panelWidened]).toEqual(['trend', true]);
+    expect(query('overview-event-dialog-close')?.className).toContain('ignore-download');
+    expect(query('overview-event-dialog-tabs')?.parentElement?.className).toContain('ignore-download');
+    // The dialog and the trend grow to their full height for the capture, so a short screen's scrolled-off part is in the image.
+    expect(query('overview-event-dialog')?.className).toContain('data-[exporting]:h-max');
     expect(query('overview-event-dialog-panel-trend')?.className).toContain('data-[exporting]:min-h-max');
+    expect(query('overview-event-dialog')?.hasAttribute('data-exporting')).toBe(false);
     expect(query('overview-event-dialog-panel-trend')?.hasAttribute('data-exporting')).toBe(false);
-    expect(toast.show).toHaveBeenCalledWith({ variant: 'dark', message: 'Registration trend downloaded as PNG' });
+    expect(toast.show).toHaveBeenCalledWith({
+      variant: 'dark',
+      message: 'Registration trend downloaded as PNG',
+      description: 'Includes the event header and the metrics row.',
+    });
+  });
+
+  it("names a past event's history PNG for its tab", async () => {
+    downloadCardAsImage.mockResolvedValue(true);
+    await render({ isPast: true });
+
+    query('overview-event-dialog-png')?.querySelector('button')?.click();
+    await fixture.whenStable();
+
+    expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog'), 'acme-summit-registration-history', expect.anything());
+    expect(toast.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Registration history downloaded as PNG' }));
   });
 
   it('says so when the PNG cannot be made', async () => {
@@ -205,7 +231,9 @@ describe('OverviewEventDialogComponent', () => {
     query('overview-event-dialog-png')?.querySelector('button')?.click();
     await fixture.whenStable();
 
-    expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog-panel-snapshot'), 'acme-summit-snapshot', expect.anything());
+    expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog'), 'acme-summit-snapshot', expect.anything());
+    // The Snapshot's capture is as wide as its tables.
+    expect(query('overview-event-dialog')?.className).toContain('data-[exporting=snapshot]:min-w-[718px]');
     expect(toast.show).toHaveBeenCalledWith({ variant: 'error', message: 'Snapshot could not be downloaded. Try again.' });
   });
 
