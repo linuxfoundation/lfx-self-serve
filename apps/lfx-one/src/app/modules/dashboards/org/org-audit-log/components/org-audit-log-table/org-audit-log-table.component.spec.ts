@@ -185,11 +185,9 @@ describe('OrgAuditLogTableComponent', () => {
     render();
     const sizes: number[] = [];
     fixture.componentInstance.pageSizeChange.subscribe((size) => sizes.push(size));
-    const component = fixture.componentInstance as unknown as { onPageSize(value: string | null): void };
-
-    component.onPageSize('50');
-    component.onPageSize('100');
-    component.onPageSize('7');
+    fixture.componentInstance['onPageSize']('50');
+    fixture.componentInstance['onPageSize']('100');
+    fixture.componentInstance['onPageSize']('7');
     expect(sizes).toEqual([100]);
   });
 

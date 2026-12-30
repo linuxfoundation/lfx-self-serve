@@ -52,7 +52,7 @@
           <span class="text-gray-900">{{ type.label }}</span>
         </span>
       } @else {
-        <span class="text-gray-400" data-testid="org-audit-log-table-type-none">—</span>
+        <span class="text-gray-500" data-testid="org-audit-log-table-type-none">—</span>
       }
     </ng-template>
 
@@ -78,13 +78,14 @@
                   <i class="fa-light fa-arrow-right text-xs text-gray-400" aria-hidden="true"></i>
                 }
                 @if (value.after) {
+                  {{ ' ' }}
                   <span class="font-medium text-gray-900"><span class="sr-only">to </span>{{ value.after }}</span>
                 }
               </span>
             }
           }
         } @empty {
-          <span class="text-gray-400" data-testid="org-audit-log-table-values-none">—</span>
+          <span class="text-gray-500" data-testid="org-audit-log-table-values-none">—</span>
         }
       </span>
     </ng-template>
@@ -97,11 +98,12 @@
             <span class="break-words font-medium text-gray-900" data-testid="org-audit-log-table-actor-name">{{ actor.name }}</span>
           }
           @if (actor.label) {
+            {{ ' ' }}
             <lfx-ui-badge size="sm" [tone]="actor.tone" data-testid="org-audit-log-table-actor-badge">{{ actor.label }}</lfx-ui-badge>
           }
         </span>
       } @else {
-        <span class="text-gray-400" data-testid="org-audit-log-table-actor-none">—</span>
+        <span class="text-gray-500" data-testid="org-audit-log-table-actor-none">—</span>
       }
     </ng-template>
   </lfx-ui-table>

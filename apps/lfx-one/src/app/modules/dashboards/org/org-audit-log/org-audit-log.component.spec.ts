@@ -220,7 +220,7 @@ describe('OrgAuditLogComponent', () => {
     render({ page: '3' });
     answer(page(200, 50, { page: 3 }));
 
-    (fixture.componentInstance as unknown as { onSortChange(change: object): void }).onSortChange({ sort: 'change', direction: 'asc' });
+    fixture.componentInstance['onSortChange']({ sort: 'change', direction: 'asc' });
 
     expect(lastNavigation()).toEqual({ sort: 'change', direction: 'asc', page: null });
   });
@@ -228,22 +228,20 @@ describe('OrgAuditLogComponent', () => {
   it('drops the sort from the URL when it returns to the default, newest first', () => {
     render({ sort: 'type', direction: 'asc' });
 
-    (fixture.componentInstance as unknown as { onSortChange(change: object): void }).onSortChange({ sort: 'date', direction: 'desc' });
+    fixture.componentInstance['onSortChange']({ sort: 'date', direction: 'desc' });
 
     expect(lastNavigation()).toEqual({ sort: null, direction: null, page: null });
   });
 
   it('keeps the page and rows per page in the URL', () => {
     render();
-    const component = fixture.componentInstance as unknown as { onPageChange(page: number): void; onPageSizeChange(size: number): void };
-
-    component.onPageChange(2);
+    fixture.componentInstance['onPageChange'](2);
     expect(lastNavigation()).toEqual({ page: 2 });
-    component.onPageChange(1);
+    fixture.componentInstance['onPageChange'](1);
     expect(lastNavigation()).toEqual({ page: null });
-    component.onPageSizeChange(100);
+    fixture.componentInstance['onPageSizeChange'](100);
     expect(lastNavigation()).toEqual({ pageSize: 100, page: null });
-    component.onPageSizeChange(50);
+    fixture.componentInstance['onPageSizeChange'](50);
     expect(lastNavigation()).toEqual({ pageSize: null, page: null });
   });
 
