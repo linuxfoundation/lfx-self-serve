@@ -81,7 +81,7 @@ describe('PublicEventController.getPublicEvent', () => {
 
   it.each([
     ['the flag is off', () => isFlagEnabled.mockResolvedValue(false), slug],
-    ['the slug is malformed', () => undefined, 'Not_A_Slug'],
+    ['the slug is malformed', () => undefined, 'not.a.slug'],
     ['upstream does not serve the slug', () => proxyRequest.mockRejectedValue({ statusCode: 404 }), slug],
     ['upstream answers without a name', () => proxyRequest.mockResolvedValue({}), slug],
   ])('is not found when %s', async (_label, arrange, eventSlug) => {

@@ -87,7 +87,7 @@ const DEFAULT_ROUTE_CONFIG: RouteAuthConfig[] = [
   { pattern: /^\/events\/[a-z0-9-]+\/share-kit\/?$/, type: 'ssr', auth: 'optional' },
 
   // Public event page (#7936) — one segment only, so the in-shell `/events` dashboard and every nested path stay `required`.
-  { pattern: /^\/events\/[a-z0-9-]+(?:;[^/]*)?\/?$/, type: 'ssr', auth: 'optional' },
+  { pattern: /^\/events\/[A-Za-z0-9_-]+(?:;[^/]*)?\/?$/, type: 'ssr', auth: 'optional' },
 
   // Native event registration deep link (`/events/:eventSlug/register`) — signed-in only, and the SSR handler's gate calls
   // lfx-v2-event-service with the user's token, so bearer extraction must run here (the catch-all `required` row skips it).
