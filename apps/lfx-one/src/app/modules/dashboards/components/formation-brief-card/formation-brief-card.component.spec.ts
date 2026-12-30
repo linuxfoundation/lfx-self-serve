@@ -380,7 +380,7 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
   });
 
   it('shows the status line when there is one', async () => {
-    readStatusLine.mockReturnValue(of({ status_line: { status: 'at_risk', risk_count: 2, headline: 'Charter review is late' } }));
+    readStatusLine.mockReturnValue(of({ status_line: { status: 'at_risk', risk_count: 2, decision_count: 0, headline: 'Charter review is late' } }));
     read.mockReturnValue(of(response()));
     await render();
 

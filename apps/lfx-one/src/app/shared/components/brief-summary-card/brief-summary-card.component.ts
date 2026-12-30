@@ -30,12 +30,27 @@ export class BriefSummaryCardComponent {
   /** Shown as it was written, never as markup. */
   public readonly text = input<string | null>(null);
   public readonly footer = input<string>('');
+  /** Off for a group outside formation (#7928): the line then reads as a headline with its counts, with no verdict. */
+  public readonly verdict = input<boolean>(true);
+  /** Test id of the text block, for hosts that already have one. */
+  public readonly textTestId = input<string>('brief-summary-text');
 
-  protected readonly status: Signal<{ label: string; severity: 'success' | 'warn' | 'danger'; risks: string; headline: string } | null> = computed(() => {
+  protected readonly status: Signal<{
+    tag: (typeof WEEKLY_BRIEF_STATUS_DISPLAY)[WeeklyBriefStatusLine['status']] | null;
+    counts: string;
+    headline: string;
+  } | null> = computed(() => {
     const line = this.statusLine();
     if (!line) return null;
-    const noun = line.risk_count === 1 ? 'risk' : 'risks';
-    const risks = line.risk_count ? `${line.risk_count} ${noun}` : '';
-    return { ...WEEKLY_BRIEF_STATUS_DISPLAY[line.status], risks, headline: line.headline };
+    const verdict = this.verdict();
+    const risks = countLabel(line.risk_count, 'risk');
+    const counts = verdict ? risks : [risks, countLabel(line.decision_count, 'decision')].filter(Boolean).join(' · ');
+    return { tag: verdict ? WEEKLY_BRIEF_STATUS_DISPLAY[line.status] : null, counts, headline: line.headline };
   });
+}
+
+/** `''` for none, so an absent count takes no space. */
+function countLabel(count: number | undefined, noun: string): string {
+  if (!count) return '';
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }

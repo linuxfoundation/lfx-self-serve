@@ -4,8 +4,9 @@
 import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Committee, WeeklyBrief, WeeklyBriefCurrentResponse } from '@lfx-one/shared/interfaces';
+import { Committee, Project, WeeklyBrief, WeeklyBriefActionItem, WeeklyBriefCurrentResponse, WeeklyBriefStatusLine } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -62,10 +63,17 @@ function brief(overrides: Partial<WeeklyBrief> = {}): WeeklyBrief {
   };
 }
 
+interface AiReads {
+  statusLine?: WeeklyBriefStatusLine;
+  items?: WeeklyBriefActionItem[];
+  project?: Partial<Project>;
+}
+
 async function setup<T extends GroupWeeklyBriefComponent>(
   type: Type<T>,
   response: Observable<WeeklyBriefCurrentResponse>,
-  canEdit = true
+  canEdit = true,
+  ai: AiReads = {}
 ): Promise<ComponentFixture<T>> {
   const getWeeklyBrief = vi.fn(() => response);
   await TestBed.configureTestingModule({
@@ -76,12 +84,15 @@ async function setup<T extends GroupWeeklyBriefComponent>(
         provide: WeeklyBriefService,
         useValue: {
           getWeeklyBrief,
+          getStatusLine: vi.fn(() => of({ status_line: ai.statusLine ?? null })),
+          getActionItems: vi.fn(() => of({ items: ai.items ?? [] })),
           listWeeklyBriefs: vi.fn(() => of({ data: [] })),
           saveWeeklyBrief: vi.fn(() => of({})),
           shareWeeklyBrief: vi.fn(() => of({ total_recipients: 4 })),
           shareWeeklyBriefToSlack: vi.fn(() => of({})),
         },
       },
+      { provide: ProjectContextService, useValue: { activeProject: signal(ai.project ?? null) } },
       { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
       { provide: UiToastService, useValue: { show: vi.fn() } },
@@ -277,5 +288,55 @@ describe('GroupWeeklyBriefComponent modals', () => {
     await fixture.whenStable();
     expect(service()[call]).toHaveBeenCalledWith('c-1', 4);
     expect(byTestId('group-weekly-brief-share-dialog')).toBeNull();
+  });
+});
+
+describe('GroupWeeklyBriefComponent shared layout (#7928)', () => {
+  const LINE: WeeklyBriefStatusLine = { status: 'at_risk', risk_count: 2, decision_count: 3, headline: 'Charter review is late' };
+  const ITEM: WeeklyBriefActionItem = { uid: 'i-1', text: 'Review the charter', owner_group: 'community', source_brief_uid: 'b-1', committee_uid: 'c-1' };
+  const response = () => of({ brief: brief(), throttle: THROTTLE });
+
+  async function render(ai: AiReads): Promise<HTMLElement> {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, ai);
+    fixture.detectChanges();
+    return fixture.nativeElement;
+  }
+  const statusText = (el: HTMLElement) => el.querySelector('[data-testid="brief-summary-status"]')?.textContent ?? '';
+
+  it('shows the verdict and risk count for a group whose project is in formation', async () => {
+    const el = await render({ statusLine: LINE, project: { uid: 'p-1', stage: 'Formation - Exploratory' } });
+    expect(statusText(el)).toContain('At risk');
+    expect(statusText(el)).toContain('2 risks');
+    expect(statusText(el)).not.toContain('decisions');
+    expect(statusText(el)).toContain('Charter review is late');
+  });
+
+  it.each([
+    ['an active project', { uid: 'p-1', stage: 'Active' }],
+    ['a formation project other than the group’s', { uid: 'p-2', stage: 'Formation - Exploratory' }],
+    ['no project read', undefined],
+  ])('shows the headline and counts with no verdict for %s', async (_name, project) => {
+    const el = await render({ statusLine: LINE, project });
+    expect(statusText(el)).not.toMatch(/On track|At risk|Off track/);
+    expect(statusText(el)).toContain('2 risks · 3 decisions');
+    expect(statusText(el)).toContain('Charter review is late');
+  });
+
+  it('hides the status line when the extraction fails, and keeps the brief', async () => {
+    const el = await render({});
+    expect(el.querySelector('[data-testid="brief-summary-status"]')).toBeNull();
+    expect(el.querySelector('[data-testid="group-weekly-brief-body"]')?.textContent).toContain('The group met twice.');
+  });
+
+  it('shows the AI chip, the updated date and the action items in their own card', async () => {
+    const el = await render({ items: [ITEM] });
+    expect(el.querySelector('[data-testid="brief-summary-chip"]')?.textContent).toContain('AI-generated');
+    expect(el.querySelector('[data-testid="brief-summary-footer"]')?.textContent).toContain('Updated');
+    expect(el.querySelector('[data-testid="group-weekly-brief-action-items"]')?.textContent).toContain('Review the charter');
+  });
+
+  it('shows no action-items card when there are none', async () => {
+    const el = await render({});
+    expect(el.querySelector('[data-testid="group-weekly-brief-action-items"]')).toBeNull();
   });
 });

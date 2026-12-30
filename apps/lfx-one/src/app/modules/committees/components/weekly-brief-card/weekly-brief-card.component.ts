@@ -4,9 +4,11 @@
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, PLATFORM_ID, Signal, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
+import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -40,11 +42,14 @@ import {
   WeeklyBriefSourceChip,
   WeeklyBriefSourceChipAction,
   WeeklyBriefSourceChipSection,
+  WeeklyBriefActionItem,
   WeeklyBriefStaleness,
+  WeeklyBriefStatusLine,
   WeeklyBriefThrottle,
 } from '@lfx-one/shared/interfaces';
-import { formatUtcDateRangeLabel, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
+import { formatIsoDateLabel, formatUtcDateRangeLabel, isFormationBlockStage, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { weeklyBriefAudienceLabel, weeklyBriefGenerateErrorDetail, weeklyBriefShareError } from '@shared/utils/weekly-brief-messages.util';
@@ -63,6 +68,7 @@ import {
   Observable,
   of,
   skip,
+  startWith,
   switchMap,
   take,
   takeUntil,
@@ -76,6 +82,8 @@ import {
 @Component({
   selector: 'lfx-weekly-brief-card',
   imports: [
+    BriefActionItemsCardComponent,
+    BriefSummaryCardComponent,
     CardComponent,
     ButtonComponent,
     SkeletonModule,
@@ -100,6 +108,7 @@ export class WeeklyBriefCardComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly userService = inject(UserService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly projectContextService = inject(ProjectContextService);
   private readonly router = inject(Router);
 
   // Inputs
@@ -320,6 +329,27 @@ export class WeeklyBriefCardComponent {
       ? `${this.currentActivityPrefix} ${this.currentActivityEmptyText()}`
       : `${this.currentActivityPrefix} ${sections.map((section) => section.countText).join(', ')}`;
   });
+
+  // The group page loads the group's project as the active context, so its stage is already here (#7928). Until the
+  // two match, no verdict is shown.
+  public readonly showVerdict: Signal<boolean> = computed(() => {
+    const project = this.projectContextService.activeProject();
+    return !!project && project.uid === this.committee().project_uid && isFormationBlockStage(project.stage);
+  });
+
+  public readonly updatedLabel: Signal<string> = computed(() => {
+    const updatedAt = this.renderableBrief()?.updated_at;
+    return updatedAt ? `Updated ${formatIsoDateLabel(updatedAt.slice(0, 10))}` : '';
+  });
+
+  // The brief the AI reads run against, `''` while there is none: they are read again when the group or revision changes.
+  private readonly aiReadKey: Signal<string> = computed(() => {
+    const b = this.renderableBrief();
+    if (!b || !WEEKLY_BRIEF_SHAREABLE_STATES.includes(b.state) || !b.brief_text?.trim()) return '';
+    return b.committee_uid === this.committee().uid ? `${b.committee_uid}|${b.uid}|${b.revision}` : '';
+  });
+  public readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
+  public readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
 
   // "no_sources" is the only error_reason meaningful to the UI today (LFXV2-3000) —
   // a committee with zero activity in the lookback window, not a genuine generation
@@ -756,6 +786,36 @@ export class WeeklyBriefCardComponent {
   }
 
   // Private initializer functions
+  private initStatusLine(): Signal<WeeklyBriefStatusLine | null> {
+    return toSignal(
+      toObservable(this.aiReadKey).pipe(
+        switchMap((key) => {
+          if (!key || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.weeklyBriefService.getStatusLine(key.split('|')[0]).pipe(
+            map(({ status_line: line }) => line),
+            startWith(null)
+          );
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  private initActionItems(): Signal<WeeklyBriefActionItem[]> {
+    return toSignal(
+      toObservable(this.aiReadKey).pipe(
+        switchMap((key) => {
+          if (!key || !isPlatformBrowser(this.platformId)) return of<WeeklyBriefActionItem[]>([]);
+          return this.weeklyBriefService.getActionItems(key.split('|')[0]).pipe(
+            map(({ items }) => items),
+            startWith<WeeklyBriefActionItem[]>([])
+          );
+        })
+      ),
+      { initialValue: [] as WeeklyBriefActionItem[] }
+    );
+  }
+
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS
   // (LFXV2-3335), appending a trailing "Other" section for any chip whose kind isn't one of the
   // known ones — kind is an open string (see WeeklyBriefSourceRef's doc comment), so without this
