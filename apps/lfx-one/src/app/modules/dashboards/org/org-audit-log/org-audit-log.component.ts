@@ -159,7 +159,7 @@ export class OrgAuditLogComponent {
     return computed(() => {
       const load = this.load();
       if (load.status === 'error') return 'error';
-      if (!load.response) return 'loading';
+      if (!load.response || (load.status === 'loading' && load.response.total === 0)) return 'loading';
       return load.response.total > 0 ? 'ready' : 'empty';
     });
   }

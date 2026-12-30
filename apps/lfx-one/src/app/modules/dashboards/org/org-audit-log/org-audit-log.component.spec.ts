@@ -377,6 +377,18 @@ describe('OrgAuditLogComponent', () => {
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
   });
 
+  it('shows skeletons, not an empty state, while clearing filters reloads after an empty result', () => {
+    render({ performedBy: 'lf_staff' });
+    answer(page(0));
+
+    queryParamMap.next(convertToParamMap({}));
+    fixture.detectChanges();
+
+    expect(byTestId('org-audit-log-loading')).not.toBeNull();
+    expect(byTestId('org-audit-log-empty')).toBeNull();
+    expect(byTestId('org-audit-log-no-results')).toBeNull();
+  });
+
   it('shows "No changes in this period" when the URL only carries filters that narrow nothing', () => {
     render({ highImpact: 'false' });
     answer(page(0));
