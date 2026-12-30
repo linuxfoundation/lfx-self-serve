@@ -16,9 +16,9 @@ import { NewsletterService } from './newsletter.service';
 import { buildWeeklyBriefShareSubject, WeeklyBriefService } from './weekly-brief.service';
 
 /**
- * The Formation status card (#7896): the current weekly brief of the project's formation committee. Read only; it never generates, saves
- * or shares a brief. Action items are left to the card's own call of the existing action-items endpoint, so their AI extraction never
- * holds the brief back. Formation team only, checked before any upstream read, and the brief itself stays behind the
+ * The Formation status card (#7896): the current weekly brief of the project's formation committee. This read never generates, saves
+ * or shares a brief; the card calls the group's own brief endpoints for that. The status line and action items are likewise left to
+ * the card's own calls, so their AI extraction never holds the brief back. Formation team only, checked before any upstream read, and the brief itself stays behind the
  * same committee read gate as the group page's brief endpoints.
  */
 export class FormationStatusBriefService {
@@ -42,21 +42,26 @@ export class FormationStatusBriefService {
 
     const { state, committee } = await this.pickCommittee(req, projectUid);
     if (!committee) {
-      return { committee_state: state, committee: null, can_edit_group: false, brief: null };
+      return { committee_state: state, committee: null, can_edit_group: false, can_share: false, has_mailing_list: null, throttle: null, brief: null };
     }
 
     await assertCommitteeRead(req, committee.uid, operation);
-    const [brief, canEdit] = await Promise.all([
-      this.weeklyBriefService.getBriefOnly(req, committee.uid),
+    const [{ brief, throttle }, canEdit] = await Promise.all([
+      this.weeklyBriefService.getBriefAndThrottle(req, committee.uid),
       this.accessCheckService.checkSingleAccess(req, { resource: 'committee', id: committee.uid, access: 'writer' }),
     ]);
-    const emailedAt = brief?.brief_text ? await this.findEmailedAt(req, committee, brief) : null;
+    const [emailedAt, share] = await Promise.all([
+      brief?.brief_text ? this.findEmailedAt(req, committee, brief) : Promise.resolve(null),
+      canEdit ? this.readShareAccess(req, committee) : Promise.resolve({ can_share: false, has_mailing_list: null }),
+    ]);
 
     logger.debug(req, operation, 'Read formation status brief', { committee_id: committee.uid, committee_state: state, state: brief?.state });
     return {
       committee_state: state,
       committee: { uid: committee.uid, name: (committee.display_name || committee.name || committee.uid).trim() },
       can_edit_group: canEdit,
+      ...share,
+      throttle: canEdit ? throttle : null,
       brief: brief
         ? {
             state: brief.state,
@@ -66,6 +71,8 @@ export class FormationStatusBriefService {
             window_end: brief.window_end,
             updated_at: brief.updated_at,
             private_source_present: brief.private_source_present,
+            revision: brief.revision,
+            source_kinds: [...new Set((brief.source_refs ?? []).map((ref) => ref.kind))],
           }
         : null,
       ...(emailedAt !== undefined && { emailed_at: emailedAt }),
@@ -100,6 +107,21 @@ export class FormationStatusBriefService {
     if (marked) return { state: 'marked', committee: marked };
     if (committees.length === 1) return { state: 'only', committee: committees[0] };
     return { state: committees.length ? 'choose' : 'none', committee: null };
+  }
+
+  /**
+   * What the group page checks before offering Email: a writer of the committee's project, and a mailing list. Only a hint for
+   * the button; the share endpoint checks both again.
+   */
+  private async readShareAccess(req: Request, committee: Committee): Promise<{ can_share: boolean; has_mailing_list: boolean | null }> {
+    const [canShare, hasMailingList] = await Promise.all([
+      this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: committee.project_uid, access: 'writer_guard' }),
+      this.committeeService.hasMailingListStrict(req, committee.uid).catch((error: unknown) => {
+        logger.warning(req, 'get_formation_status_brief', 'Could not check for a mailing list', { committee_id: committee.uid, err: error });
+        return null;
+      }),
+    ]);
+    return { can_share: canShare, has_mailing_list: hasMailingList };
   }
 
   /**

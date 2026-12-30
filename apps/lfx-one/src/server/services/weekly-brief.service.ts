@@ -19,6 +19,8 @@ import {
   GenerateWeeklyBriefRequest,
   GenerateWeeklyBriefResponse,
   GetWeeklyBriefActionItemsResponse,
+  GetWeeklyBriefStatusLineResponse,
+  WeeklyBriefStatusLine,
   Newsletter,
   NewsletterSendResult,
   PaginatedResponse,
@@ -50,7 +52,7 @@ import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { NewsletterService } from './newsletter.service';
-import { buildWeeklyBriefActionItemsCacheKey, buildWeeklyBriefRatingCacheKey, valkeyService } from './valkey.service';
+import { buildWeeklyBriefActionItemsCacheKey, buildWeeklyBriefStatusCacheKey, buildWeeklyBriefRatingCacheKey, valkeyService } from './valkey.service';
 
 /** Shape guard for a stored rating cache entry — shared by the read (`withCallerRating`) and write (`rateBrief`/`clearBriefRating`, for the `previous_rating` log field) paths so a corrupt/legacy entry degrades to a miss in both. */
 function isStoredRating(value: unknown): value is RateWeeklyBriefResponse {
@@ -384,11 +386,12 @@ export class WeeklyBriefService {
   }
 
   /**
-   * The current brief alone, with none of the card's rating, staleness or activity enrichments. Performs no access check: the caller
-   * must run `assertCommitteeRead` first.
+   * The current brief with its quota, for the Formation status card (#7927): no rating, staleness or activity fan-out. Performs no
+   * access check: the caller must run `assertCommitteeRead` first.
    */
-  public async getBriefOnly(req: Request, committeeId: string): Promise<WeeklyBrief | null> {
-    return (await this.fetchCurrentBrief(req, committeeId)).response.brief;
+  public async getBriefAndThrottle(req: Request, committeeId: string): Promise<Pick<WeeklyBriefCurrentResponse, 'brief' | 'throttle'>> {
+    const { brief, throttle } = (await this.fetchCurrentBrief(req, committeeId)).response;
+    return { brief, throttle };
   }
 
   /**
@@ -617,6 +620,7 @@ export class WeeklyBriefService {
         uid: `${committeeId}-${brief.uid}-${brief.revision}-${index}`,
         text: item.text,
         suggested_owner_role: item.suggested_owner_role,
+        owner_group: item.owner_group,
         source_brief_uid: brief.uid,
         committee_uid: committeeId,
       }));
@@ -655,6 +659,44 @@ export class WeeklyBriefService {
     }
 
     return { items };
+  }
+
+  /**
+   * GET /committees/:committeeId/weekly-briefs/status-line (#7927)
+   *
+   * Cached per brief revision like the action items, and skipped without a cache for the same reason: it is the only
+   * bound on AI spend for this read. Any failure answers `null` so the line is hidden and the brief is never held back.
+   */
+  public async getStatusLine(req: Request, committeeId: string): Promise<GetWeeklyBriefStatusLineResponse> {
+    const { brief } = (await this.fetchCurrentBrief(req, committeeId)).response;
+    if (!brief || !WEEKLY_BRIEF_SHAREABLE_STATES.includes(brief.state) || !brief.brief_text?.trim() || !valkeyService.isEnabled()) {
+      return { status_line: null };
+    }
+
+    const cacheKey = buildWeeklyBriefStatusCacheKey(committeeId, brief.uid, brief.revision);
+    if (!cacheKey) return { status_line: null };
+
+    const cached = await valkeyService.getJson<WeeklyBriefStatusLine>(cacheKey, (value) => !!value && typeof value === 'object');
+    if (cached) return { status_line: cached };
+
+    try {
+      const statusLine = await this.aiService.extractBriefStatus(req, { brief_text: brief.brief_text });
+      const written = await valkeyService.setJson(cacheKey, statusLine, VALKEY_CACHE.WEEKLY_BRIEF_ACTION_ITEMS_TTL_SECONDS);
+      if (!written) {
+        logger.warning(req, 'get_weekly_brief_status_line', 'Status line was not cached and will be extracted again on the next read', {
+          committee_id: committeeId,
+          brief_uid: brief.uid,
+        });
+      }
+      return { status_line: statusLine };
+    } catch (error) {
+      logger.warning(req, 'get_weekly_brief_status_line', 'Status extraction failed, hiding the status line', {
+        committee_id: committeeId,
+        brief_uid: brief.uid,
+        err: error,
+      });
+      return { status_line: null };
+    }
   }
 
   /**
@@ -792,18 +834,10 @@ export class WeeklyBriefService {
    * otherwise, after still enforcing the brief/writer/mailing-list
    * preconditions below (so mock-mode testing exercises the same guards).
    *
-   * Unlike `/share-slack` and `/rating`, this is NOT blocked during impersonation
-   * (LFXV2-3093) — it stays usable so LF staff can trigger a share while
-   * impersonating a chair for support purposes. Instead, the write boundary (from
-   * the project-writer check through the newsletter create/send/cleanup below)
-   * runs under the REAL impersonating staff member's identity/token, resolved via
-   * `resolveRealAccessToken`/`getRealEmail`, not the impersonated target's — so
-   * authorization and attribution stay consistent (whoever is authorized to send
-   * is also who the send is attributed to) and the outgoing email is never sent
-   * under, or misattributed to, a user who never took the action. Preconditions
-   * above this point (brief existence/state, committee lookup, mailing-list
-   * check) stay on the effective/target identity, same as every other read in
-   * this service — impersonation still shows staff what the target sees.
+   * The route refuses this during impersonation (`blockDuringImpersonation`, #7927). The write boundary
+   * (from the project-writer check through the newsletter create/send/cleanup below) still runs under the
+   * REAL caller's identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so a missed route
+   * guard can never send under, or misattribute to, a user who never took the action.
    */
   public async shareBrief(req: Request, committeeId: string, expectedRevision: number): Promise<ShareWeeklyBriefResult> {
     const { brief } = (await this.fetchCurrentBrief(req, committeeId)).response;
