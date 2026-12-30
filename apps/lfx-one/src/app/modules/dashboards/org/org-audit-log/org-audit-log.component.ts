@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
@@ -23,7 +24,7 @@ import type {
   OrgAuditLogSortChange,
   OrgAuditLogViewState,
 } from '@lfx-one/shared/interfaces';
-import { orgAuditLogDefaultQuery, orgAuditLogLastPage, parseOrgAuditLogQuery } from '@lfx-one/shared/utils';
+import { orgAuditLogDefaultQuery, orgAuditLogLastPage, parseOrgAuditLogQuery, redactLoggedUrl } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgAuditLogService } from '@services/org-audit-log.service';
 import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
@@ -137,8 +138,9 @@ export class OrgAuditLogComponent {
       map((account) => account.uid),
       distinctUntilChanged()
     );
-    const query$ = toObservable(this.query).pipe(
+    const query$ = toObservable(computed(() => ({ parsed: this.parsedQuery(), query: this.query() }))).pipe(
       tap(() => this.tidyUrl()),
+      map((state) => state.query),
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
     );
     const initial: OrgAuditLogLoad = { orgUid: '', status: 'loading', response: null };
@@ -187,11 +189,16 @@ export class OrgAuditLogComponent {
       tap((response) => this.correctPage(query, response)),
       map((response): OrgAuditLogLoad => ({ orgUid, status: 'ready', response })),
       catchError((error: unknown) => {
-        console.error('Failed to load the company audit log', error);
+        console.error('Failed to load the company audit log', this.loggableError(error));
         return of<OrgAuditLogLoad>({ orgUid, status: 'error', response: null });
       }),
       startWith<OrgAuditLogLoad>({ orgUid, status: 'loading', response: null })
     );
+  }
+
+  private loggableError(error: unknown): unknown {
+    if (!(error instanceof HttpErrorResponse)) return error;
+    return { status: error.status, statusText: error.statusText, url: error.url ? redactLoggedUrl(error.url, 'http://localhost') : null };
   }
 
   private correctPage(query: OrgAuditLogQuery, response: OrgAuditLogResponse): void {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { signal, WritableSignal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, ParamMap, Params, provideRouter, Router } from '@angular/router';
 import type { Account, OrgAuditLogEntry, OrgAuditLogResponse } from '@lfx-one/shared/interfaces';
@@ -69,9 +70,9 @@ describe('OrgAuditLogComponent', () => {
     ...overrides,
   });
   const lastNavigation = (): Params => (navigate.mock.calls.at(-1) as [unknown[], { queryParams: Params }])[1].queryParams;
-  const answer = (outcome: OrgAuditLogResponse | Error): void => {
+  const answer = (outcome: OrgAuditLogResponse | Error | HttpErrorResponse): void => {
     const latest = responses[responses.length - 1];
-    if (outcome instanceof Error) latest.error(outcome);
+    if (outcome instanceof Error || outcome instanceof HttpErrorResponse) latest.error(outcome);
     else latest.next(outcome);
     fixture.detectChanges();
   };
@@ -193,6 +194,35 @@ describe('OrgAuditLogComponent', () => {
     expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
     expect(byTestId('org-audit-log-title')?.textContent?.trim()).toBe('Audit Log — Globex');
     expect(byTestId('org-audit-log-loading')).not.toBeNull();
+  });
+
+  it('logs a failed load without the search text in the request URL', () => {
+    render({ search: 'Ada Lovelace' });
+    answer(
+      new HttpErrorResponse({
+        status: 500,
+        statusText: 'Server Error',
+        url: 'https://app.example/api/orgs/0014100000MgaAAAAA/lens/audit-log?search=Ada%20Lovelace',
+      })
+    );
+
+    expect(consoleError).toHaveBeenCalledWith('Failed to load the company audit log', {
+      status: 500,
+      statusText: 'Server Error',
+      url: 'https://app.example/api/orgs/0014100000MgaAAAAA/lens/audit-log?search=redacted',
+    });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('Lovelace');
+  });
+
+  it('drops every invalid URL value in turn, not only the first', () => {
+    render({ sort: 'nonsense', pageSize: '7' });
+    expect(lastNavigation()).toEqual({ sort: null });
+
+    queryParamMap.next(convertToParamMap({ pageSize: '7' }));
+    fixture.detectChanges();
+
+    expect(lastNavigation()).toEqual({ pageSize: null });
+    expect(getAuditLog).toHaveBeenCalledTimes(1);
   });
 
   it('opens a newly selected company at its first page instead of the page in the URL', () => {
