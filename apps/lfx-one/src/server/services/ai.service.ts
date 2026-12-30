@@ -383,7 +383,7 @@ export class AiService {
   }
 
   /**
-   * The status line of a weekly brief (#7927): a verdict, a risk count and a one-line headline read from the brief text.
+   * The status line of a weekly brief (#7927): a verdict, risk and decision counts and a one-line headline read from the brief text.
    * Throws on misconfiguration, failure or an answer that does not fit; the caller hides the line.
    */
   public async extractBriefStatus(req: Request, request: ExtractActionItemsRequest): Promise<WeeklyBriefStatusLine> {

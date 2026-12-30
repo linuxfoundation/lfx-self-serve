@@ -7,6 +7,7 @@ import { provideRouter } from '@angular/router';
 import { Committee, Project, WeeklyBrief, WeeklyBriefActionItem, WeeklyBriefCurrentResponse, WeeklyBriefStatusLine } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -40,7 +41,7 @@ function byTestId(id: string): HTMLElement | null {
   return document.querySelector(`[data-testid="${id}"]`);
 }
 
-const COMMITTEE = { uid: 'c-1', name: 'TAC', project_uid: 'p-1' } as Committee;
+const COMMITTEE = { uid: 'c-1', name: 'TAC', project_uid: 'p-1', project_slug: 'example-project' } as Committee;
 const THROTTLE = { generates_used: 1, generates_limit: 2, regenerations_used: 0, regenerations_limit: 3, window_resets_at: '2026-08-09T00:00:00Z' };
 
 function brief(overrides: Partial<WeeklyBrief> = {}): WeeklyBrief {
@@ -67,6 +68,7 @@ interface AiReads {
   statusLine?: WeeklyBriefStatusLine;
   items?: WeeklyBriefActionItem[];
   project?: Partial<Project>;
+  groupProject?: Partial<Project>;
 }
 
 async function setup<T extends GroupWeeklyBriefComponent>(
@@ -93,6 +95,7 @@ async function setup<T extends GroupWeeklyBriefComponent>(
         },
       },
       { provide: ProjectContextService, useValue: { activeProject: signal(ai.project ?? null) } },
+      { provide: ProjectService, useValue: { getProject: vi.fn(() => of(ai.groupProject ?? null)) } },
       { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
       { provide: UiToastService, useValue: { show: vi.fn() } },
@@ -320,6 +323,22 @@ describe('GroupWeeklyBriefComponent shared layout (#7928)', () => {
     expect(statusText(el)).not.toMatch(/On track|At risk|Off track/);
     expect(statusText(el)).toContain('2 risks · 3 decisions');
     expect(statusText(el)).toContain('Charter review is late');
+  });
+
+  it('reads the group’s own project for the verdict when another project is active', async () => {
+    const el = await render({
+      statusLine: LINE,
+      project: { uid: 'p-2', stage: 'Active' },
+      groupProject: { uid: 'p-1', stage: 'Formation - Exploratory' },
+    });
+    expect(statusText(el)).toContain('At risk');
+  });
+
+  it('reads no action items for a viewer who cannot manage the group', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), false, { items: [ITEM] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="group-weekly-brief-action-items"]')).toBeNull();
+    expect((TestBed.inject(WeeklyBriefService) as unknown as { getActionItems: ReturnType<typeof vi.fn> }).getActionItems).not.toHaveBeenCalled();
   });
 
   it('hides the status line when the extraction fails, and keeps the brief', async () => {

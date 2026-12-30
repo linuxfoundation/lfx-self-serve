@@ -63,7 +63,10 @@
             </span>
             <lfx-tag [value]="stateLabel(brief.state)" [severity]="stateSeverity(brief.state)" [attr.data-testid]="'weekly-brief-archive-state-' + brief.uid" />
           </div>
-          <p class="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed m-0" [attr.data-testid]="'weekly-brief-archive-text-' + brief.uid">
+          <p
+            data-dd-privacy="mask"
+            class="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed m-0"
+            [attr.data-testid]="'weekly-brief-archive-text-' + brief.uid">
             {{ brief.brief_text }}
           </p>
         </div>

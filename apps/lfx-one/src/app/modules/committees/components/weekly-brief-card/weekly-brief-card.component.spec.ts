@@ -21,6 +21,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -95,6 +96,7 @@ describe('WeeklyBriefCardComponent — Share to Slack (LFXV2-3080)', () => {
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
         { provide: MessageService, useValue: { add: messageAdd } },
         // Real service — see file docblock.
@@ -290,6 +292,7 @@ describe('WeeklyBriefCardComponent — Sources disclosure (LFXV2-3335)', () => {
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         // Real service — see the Share to Slack describe block's docblock above for why.
@@ -572,6 +575,7 @@ describe('WeeklyBriefCardComponent — Current activity tally (GH-1922)', () => 
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         // Real service — see the Share to Slack describe block's docblock above for why.
@@ -726,6 +730,7 @@ describe('WeeklyBriefCardComponent — Current activity tally (GH-1922)', () => 
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1340,6 +1345,7 @@ describe('WeeklyBriefCardComponent — staleness indicator (GH-1966)', () => {
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1522,6 +1528,7 @@ describe('WeeklyBriefCardComponent — read-only auditor path (GH-2031)', () => 
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1650,6 +1657,7 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
           },
         },
         { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,

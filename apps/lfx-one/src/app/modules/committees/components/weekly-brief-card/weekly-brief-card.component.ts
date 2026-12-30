@@ -28,6 +28,7 @@ import {
   WEEKLY_BRIEF_TERMINAL_STATES,
   WEEKLY_BRIEF_TEXT_MAX_LENGTH,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
+  PROJECT_ACCESS_LOOKUP,
 } from '@lfx-one/shared/constants';
 import {
   Committee,
@@ -46,9 +47,11 @@ import {
   WeeklyBriefStaleness,
   WeeklyBriefStatusLine,
   WeeklyBriefThrottle,
+  Project,
 } from '@lfx-one/shared/interfaces';
 import { formatIsoDateLabel, formatUtcDateRangeLabel, isFormationBlockStage, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectService } from '@services/project.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
@@ -109,6 +112,7 @@ export class WeeklyBriefCardComponent {
   private readonly userService = inject(UserService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly projectService = inject(ProjectService);
   private readonly router = inject(Router);
 
   // Inputs
@@ -330,13 +334,6 @@ export class WeeklyBriefCardComponent {
       : `${this.currentActivityPrefix} ${sections.map((section) => section.countText).join(', ')}`;
   });
 
-  // The group page loads the group's project as the active context, so its stage is already here (#7928). Until the
-  // two match, no verdict is shown.
-  public readonly showVerdict: Signal<boolean> = computed(() => {
-    const project = this.projectContextService.activeProject();
-    return !!project && project.uid === this.committee().project_uid && isFormationBlockStage(project.stage);
-  });
-
   public readonly updatedLabel: Signal<string> = computed(() => {
     const updatedAt = this.renderableBrief()?.updated_at;
     return updatedAt ? `Updated ${formatIsoDateLabel(updatedAt.slice(0, 10))}` : '';
@@ -349,6 +346,14 @@ export class WeeklyBriefCardComponent {
     return b.committee_uid === this.committee().uid ? `${b.committee_uid}|${b.uid}|${b.revision}` : '';
   });
   public readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
+  private readonly groupProject: Signal<Project | null> = this.initGroupProject();
+  // The verdict follows the stage of the group's own project (#7928): the active context is another project on some
+  // routes. Until the group's project is known, no verdict is shown.
+  public readonly showVerdict: Signal<boolean> = computed(() => {
+    const uid = this.committee().project_uid;
+    const project = [this.projectContextService.activeProject(), this.groupProject()].find((candidate) => candidate?.uid === uid);
+    return isFormationBlockStage(project?.stage);
+  });
   public readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
 
   // "no_sources" is the only error_reason meaningful to the UI today (LFXV2-3000) —
@@ -801,9 +806,28 @@ export class WeeklyBriefCardComponent {
     );
   }
 
+  private initGroupProject(): Signal<Project | null> {
+    const slug = computed(() => {
+      const { project_uid: uid, project_slug: projectSlug } = this.committee();
+      const isActive = this.projectContextService.activeProject()?.uid === uid;
+      return this.aiReadKey() && !isActive ? (projectSlug ?? '') : '';
+    });
+
+    return toSignal(
+      toObservable(slug).pipe(
+        switchMap((projectSlug) => {
+          if (!projectSlug || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.projectService.getProject(projectSlug, false, PROJECT_ACCESS_LOOKUP).pipe(startWith(null));
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  // Action items are follow-ups for the group's managers, so only they read them.
   private initActionItems(): Signal<WeeklyBriefActionItem[]> {
     return toSignal(
-      toObservable(this.aiReadKey).pipe(
+      toObservable(computed(() => (this.canEdit() ? this.aiReadKey() : ''))).pipe(
         switchMap((key) => {
           if (!key || !isPlatformBrowser(this.platformId)) return of<WeeklyBriefActionItem[]>([]);
           return this.weeklyBriefService.getActionItems(key.split('|')[0]).pipe(
