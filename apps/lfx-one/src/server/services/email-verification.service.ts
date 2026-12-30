@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NATS_CONFIG } from '@lfx-one/shared/constants';
+import { AUTH_SERVICE_USER_NOT_FOUND_MESSAGES, NATS_CONFIG } from '@lfx-one/shared/constants';
 import { NatsSubjects } from '@lfx-one/shared/enums';
 import {
   AddAliasNatsResponse,
   Auth0Identity,
   EmailManagementData,
+  EmailUsernameLookup,
   LinkIdentityNatsResponse,
   ListIdentitiesNatsResponse,
   ResetPasswordLinkNatsResponse,
@@ -191,6 +192,39 @@ export class EmailVerificationService {
         err: error,
       });
       return null;
+    }
+  }
+
+  /**
+   * Which username holds an address, telling a confirmed miss apart from a lookup that failed. Logs neither the address
+   * nor the provider's error text, which can carry private details.
+   */
+  public async lookupUsernameByEmail(req: Request, email: string): Promise<EmailUsernameLookup> {
+    const codec = this.natsService.getCodec();
+
+    try {
+      const response = await this.natsService.request(NatsSubjects.EMAIL_TO_USERNAME, codec.encode(email), {
+        timeout: NATS_CONFIG.REQUEST_TIMEOUT,
+      });
+      let reply = codec.decode(response.data).trim();
+
+      try {
+        const parsed = JSON.parse(reply);
+        if (typeof parsed === 'string') {
+          reply = parsed.trim();
+        } else if (typeof parsed === 'object') {
+          if (AUTH_SERVICE_USER_NOT_FOUND_MESSAGES.has(parsed?.error)) return { status: 'not_found' };
+          logger.warning(req, 'lookup_username_by_email', 'Email lookup returned an error');
+          return { status: 'failed' };
+        }
+      } catch {
+        // Not JSON: the reply is the raw username.
+      }
+
+      return reply ? { status: 'found', username: reply } : { status: 'failed' };
+    } catch (error) {
+      logger.warning(req, 'lookup_username_by_email', 'Email lookup request failed', { err: error });
+      return { status: 'failed' };
     }
   }
 

@@ -4,6 +4,7 @@
 import {
   DEFAULT_ORG_SCOPE,
   DEFAULT_ORG_TEAM_MEMBERS,
+  NATS_CONFIG,
   ORG_PEOPLE_DIRECTORY_CACHE_ROW_KEYS,
   ORG_UNRANGED_ROSTER_FILTERS,
   VALKEY_CACHE,
@@ -23,6 +24,7 @@ import type {
   OrgAllEmployeesInternalResponse,
   OrgAllEmployeesResponse,
   OrgCommitFilters,
+  OrgPersonAccountCompanyEmailRow,
   OrgLensTimeRange,
   OrgPeopleLiveDirectoryRead,
   OrgPersonSource,
@@ -38,6 +40,7 @@ import { Request } from 'express';
 import { orgPeopleDirectoryNamespace } from '../helpers/org-people-directory-cache.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
 import { coalescePerUserOrgFetch } from '../utils/single-flight';
+import { EmailVerificationService } from './email-verification.service';
 import { logger } from './logger.service';
 import { OrgLensAccessService } from './org-lens-access.service';
 import { OrgLensBoardCommitteeService } from './org-lens-board-committee.service';
@@ -206,7 +209,7 @@ function fromCompactDirectory(entry: CompactOrgPeopleDirectoryEntry): OrgAllEmpl
  * (`resolveMergeKey`); the lowercased email is the key only for a record without one, such as a pending
  * invite or an unresolved seat, and key contacts always match on email. The two kinds of key never
  * match each other, except that a live identity-less row is folded into the one identity row that owns
- * its address (`absorbIdentitylessRows`). The live sources are current state and are not windowed. The
+ * its address, or that of the person the LF account lookup or the company address list names (`absorbIdentitylessRows`). The live sources are current state and are not windowed. The
  * response keeps the exact `OrgAllEmployeesResponse` shape; live-only people surface with zero activity
  * counts and a `sources` provenance array. Each source is fetched with `Promise.allSettled` so a single
  * upstream outage degrades the roster gracefully rather than failing the whole tab.
@@ -216,12 +219,14 @@ export class OrgPeopleDirectoryService {
   private readonly boardCommitteeService: OrgLensBoardCommitteeService;
   private readonly keyContactsService: OrgPeopleKeyContactsService;
   private readonly accessService: OrgLensAccessService;
+  private readonly emailService: EmailVerificationService;
 
   public constructor() {
     this.peopleService = new OrgLensPeopleService();
     this.boardCommitteeService = new OrgLensBoardCommitteeService();
     this.keyContactsService = new OrgPeopleKeyContactsService();
     this.accessService = new OrgLensAccessService();
+    this.emailService = new EmailVerificationService();
   }
 
   /**
@@ -320,6 +325,7 @@ export class OrgPeopleDirectoryService {
     // assignment pickers' read) lists everyone, like the commit filters it is not scoped by.
     const { entry, complete } = await coalescePerUserOrgFetch(namespace, username, accountId, async (isCurrent) => {
       let computedComplete = true;
+      let computedCacheable = true;
       const stored = await withPerUserCache<CompactOrgPeopleDirectoryEntry>(
         namespace,
         username,
@@ -328,24 +334,29 @@ export class OrgPeopleDirectoryService {
         async () => {
           const live = await this.computeLive(req, accountId, range, projectScope, orgScope);
           computedComplete = live.complete;
+          computedCacheable = live.cacheable;
           return toCompactDirectory(live.directory);
         },
         isCompactDirectoryEntry,
-        () => computedComplete && isCurrent()
+        () => computedCacheable && isCurrent()
       );
       return { entry: stored, complete: computedComplete };
     });
     return { directory: fromCompactDirectory(entry), complete };
   }
 
-  /** `orgScope` `null`: the scope could not be resolved, so the stored roster is not read and the result is incomplete. */
+  /**
+   * `orgScope` `null`: the scope could not be resolved, so the stored roster is not read and the result is incomplete.
+   * `complete` says the roster lists everyone (a family roll-up refuses one that does not); `cacheable` also requires
+   * that no duplicate row was left unmerged by a failed company address read.
+   */
   private async computeLive(
     req: Request,
     accountId: string,
     range: OrgLensTimeRange | null,
     projectScope: OrgProjectScope,
     orgScope: OrgScopeFilter | null
-  ): Promise<{ directory: OrgAllEmployeesCountedResponse; complete: boolean }> {
+  ): Promise<{ directory: OrgAllEmployeesCountedResponse; complete: boolean; cacheable: boolean }> {
     // `fetchAllOrgSeats` is the full cross-foundation seat drain — heavier than the picker's bounded read —
     // because this roster also backs the All Employees tab, which needs the complete set. Each source is
     // fetched with `Promise.allSettled` so a single upstream outage degrades the roster gracefully.
@@ -358,12 +369,13 @@ export class OrgPeopleDirectoryService {
     // or Org Lens access — as former. A key-contact role on a currently active membership still asserts employment.
     // Usernames only: the full all-time former roster outgrows its cache on the largest accounts. The unranged
     // picker roster is classified the same way, so the assignment pickers do not offer them.
-    const [snowflake, seats, keyContacts, access, former] = await Promise.allSettled([
+    const [snowflake, seats, keyContacts, access, former, companyEmails] = await Promise.allSettled([
       orgScope === null ? null : this.peopleService.getAllEmployeesInternal(accountId, range, projectScope, orgScope),
       lfEngagement ? this.boardCommitteeService.fetchAllOrgSeats(req, accountId) : Promise.resolve([]),
       this.keyContactsService.getActiveEmployees(req, accountId),
       this.accessService.getAccessPrincipals(req, accountId),
       lfEngagement ? this.peopleService.getFormerUsernames(accountId) : Promise.resolve([]),
+      lfEngagement ? this.peopleService.getCompanyEmailsForAccount(accountId) : Promise.resolve([]),
     ]);
 
     const stored = snowflake.status === 'fulfilled' ? snowflake.value : null;
@@ -388,8 +400,18 @@ export class OrgPeopleDirectoryService {
       });
     }
 
-    const directory = this.merge(req, accountId, base, seats, keyContacts, access, lfEngagement, formerUsernames);
-    return { directory, complete: stored !== null && formerUsernames !== null };
+    if (companyEmails.status === 'rejected') {
+      // Rows it would have folded stay standalone, so the roster is served but kept out of the cache.
+      logger.warning(req, 'get_org_people_directory', 'Company addresses read failed; some people may be listed twice, uncached', {
+        org_uid: accountId,
+        err: companyEmails.reason,
+      });
+    }
+
+    const listed = companyEmails.status === 'fulfilled' ? companyEmails.value : [];
+    const directory = await this.merge(req, accountId, base, seats, keyContacts, access, lfEngagement, formerUsernames, listed);
+    const complete = stored !== null && formerUsernames !== null;
+    return { directory, complete, cacheable: complete && companyEmails.status === 'fulfilled' };
   }
 
   /**
@@ -398,7 +420,7 @@ export class OrgPeopleDirectoryService {
    * carries no key-contact role (a seat or Org Lens access) is tagged former. `null` when they could not be read, and
    * then no live row is tagged, but access-only ones still carry no address or title.
    */
-  private merge(
+  private async merge(
     req: Request,
     accountId: string,
     base: OrgAllEmployeesInternalResponse,
@@ -406,8 +428,9 @@ export class OrgPeopleDirectoryService {
     keyContacts: PromiseSettledResult<KeyContactEmployee[]>,
     access: PromiseSettledResult<OrgAccessUser[]>,
     addLiveOnlyRows: boolean,
-    formerUsernames: ReadonlySet<string> | null
-  ): OrgAllEmployeesCountedResponse {
+    formerUsernames: ReadonlySet<string> | null,
+    companyEmails: readonly OrgPersonAccountCompanyEmailRow[]
+  ): Promise<OrgAllEmployeesCountedResponse> {
     const byKey = new Map<string, OrgAllEmployeeRowInternal>();
     const unkeyedRows: OrgAllEmployeeRowInternal[] = [];
 
@@ -465,7 +488,7 @@ export class OrgPeopleDirectoryService {
           this.fill(existing, { firstName: emp.firstName || null, lastName: emp.lastName || null, title: emp.jobTitle, avatarUrl: emp.avatarUrl ?? null });
           this.addKeyContactRoles(existing, emp.roles);
           // No username backfill onto an email-merged row: the username is member-service's resolution of
-          // this address, and resolving identity from an address is prohibited.
+          // this address, not an identity this row has been verified to hold.
         } else if (addLiveOnlyRows) {
           byKey.set(key, this.rowFromKeyContact(emp, email, key));
         } else {
@@ -498,7 +521,7 @@ export class OrgPeopleDirectoryService {
       this.logSourceFailure(req, accountId, 'access principals', access.reason);
     }
 
-    this.absorbIdentitylessRows(byKey);
+    this.absorbIdentitylessRows(byKey, await this.resolveUnmatchedOwners(req, byKey, companyEmails));
     this.enrichStoredOwnersFromKeyContacts(byKey, unmatchedKeyContacts);
     if (formerUsernames) {
       this.tagFormerLivePrincipals(byKey, formerUsernames);
@@ -524,12 +547,10 @@ export class OrgPeopleDirectoryService {
    * identity rung claims one and the address rung claims the other, and they never meet — the two
    * kinds of key are deliberately disjoint so a single pass stays order-independent.
    *
-   * Left alone that splits a person who was previously whole, since before identity matching existed
-   * both rows keyed on the shared address and merged. This pass restores that, and only that: an
-   * address-keyed row is absorbed strictly when exactly one identity row lists the same address. It
-   * introduces no matching the previous behaviour did not already perform, and it cannot pull two
-   * identities together: only address-keyed rows are candidates, and a candidate is folded without
-   * its username (a key-contact-only row carries one while still keyed on its address).
+   * Left alone that splits one person into two rows. An address-keyed row is absorbed when exactly one
+   * identity row lists the same address, or else when `resolveUnmatchedOwners` names its owner. Neither
+   * can pull two identities together: only address-keyed rows are candidates, and a candidate is folded
+   * without its username (a key-contact-only row carries one while still keyed on its address).
    *
    * Three kinds of orphan are deliberately left standing: a pending invitation (unverified), a stored
    * row (it owns data this fold does not carry), and any row whose address two identities both claim.
@@ -564,6 +585,90 @@ export class OrgPeopleDirectoryService {
   }
 
   /**
+   * Owners for the foldable rows whose address no identity row lists: the row of the LF account that holds the address,
+   * and, only when no account holds it, of the one person the company address list names for it at this account. A lookup
+   * that fails, or names an account with no row here, leaves the row standalone. An address two identity rows already
+   * list is not looked up: it has no correct owner.
+   */
+  private async resolveUnmatchedOwners(
+    req: Request,
+    byKey: Map<string, OrgAllEmployeeRowInternal>,
+    companyEmails: readonly OrgPersonAccountCompanyEmailRow[]
+  ): Promise<Map<string, OrgAllEmployeeRowInternal>> {
+    const claims = OrgPeopleDirectoryService.identityClaimsByEmail(byKey);
+    const candidates = [...byKey]
+      .filter(([key, row]) => OrgPeopleDirectoryService.isFoldable(key, row) && !claims.has(key.slice('email:'.length)))
+      .map(([key]) => key);
+    const listedOwners = OrgPeopleDirectoryService.listedOwnersByEmail(byKey, companyEmails);
+    const owners = new Map<string, OrgAllEmployeeRowInternal>();
+    const deadline = Date.now() + NATS_CONFIG.LOOKUP_BATCH_BUDGET_MS;
+
+    for (let start = 0; start < candidates.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
+      // One answer per batch keeps the all-failed stop below from firing, so slow lookups also need a time limit.
+      if (Date.now() > deadline) {
+        logger.warning(req, 'get_org_people_directory', 'Account lookup budget exceeded; leaving the remaining rows unmerged', {
+          candidates: candidates.length,
+          attempted: start,
+        });
+        break;
+      }
+      const outcomes = await Promise.all(
+        candidates.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY).map(async (key) => {
+          const email = key.slice('email:'.length);
+          const lookup = await this.emailService.lookupUsernameByEmail(req, email);
+          if (lookup.status === 'failed') return lookup.status;
+          const identityKey = lookup.status === 'found' ? resolveMergeKey({ lfUsername: lookup.username, email }) : null;
+          const owner = identityKey ? byKey.get(identityKey) : listedOwners.get(email);
+          if (owner) owners.set(key, owner);
+          return lookup.status;
+        })
+      );
+      // A batch with no answer at all means the lookup is down; each further batch would only wait out its timeout.
+      if (outcomes.every((status) => status === 'failed')) {
+        logger.warning(req, 'get_org_people_directory', 'Every account lookup in a batch failed; leaving the remaining rows unmerged', {
+          candidates: candidates.length,
+          attempted: Math.min(start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY, candidates.length),
+        });
+        break;
+      }
+    }
+    return owners;
+  }
+
+  /**
+   * A row the fold may absorb: keyed on its address, not stored, and not a pending invitation.
+   */
+  private static isFoldable(key: string, row: OrgAllEmployeeRowInternal): boolean {
+    return key.startsWith('email:') && row.accessBadge !== 'invited' && !row.sources.includes('snowflake');
+  }
+
+  /**
+   * Address -> the stored identity row of the one person the company address list names for it. An address listed for two
+   * people has no owner.
+   */
+  private static listedOwnersByEmail(
+    byKey: Map<string, OrgAllEmployeeRowInternal>,
+    companyEmails: readonly OrgPersonAccountCompanyEmailRow[]
+  ): Map<string, OrgAllEmployeeRowInternal> {
+    const storedByPersonKey = new Map<string, OrgAllEmployeeRowInternal>();
+    for (const [key, row] of byKey) {
+      if (key.startsWith('identity:') && row.sources.includes('snowflake')) storedByPersonKey.set(row.personKey, row);
+    }
+    const peopleByEmail = new Map<string, Set<string>>();
+    for (const { PERSON_KEY, EMAIL } of companyEmails) {
+      const email = (EMAIL ?? '').trim().toLowerCase();
+      if (!email || !PERSON_KEY) continue;
+      peopleByEmail.set(email, (peopleByEmail.get(email) ?? new Set<string>()).add(PERSON_KEY));
+    }
+    const ownerByEmail = new Map<string, OrgAllEmployeeRowInternal>();
+    for (const [email, people] of peopleByEmail) {
+      const owner = people.size === 1 ? storedByPersonKey.get([...people][0]) : undefined;
+      if (owner) ownerByEmail.set(email, owner);
+    }
+    return ownerByEmail;
+  }
+
+  /**
    * Address -> the single identity row listing it.
    *
    * An address claimed by more than one identity has no correct owner, so it gets none: picking the
@@ -572,6 +677,15 @@ export class OrgPeopleDirectoryService {
    * address.
    */
   private static identityOwnersByEmail(byKey: Map<string, OrgAllEmployeeRowInternal>): Map<string, OrgAllEmployeeRowInternal> {
+    const ownerByEmail = new Map<string, OrgAllEmployeeRowInternal>();
+    for (const [email, owners] of OrgPeopleDirectoryService.identityClaimsByEmail(byKey)) {
+      if (owners.length === 1) ownerByEmail.set(email, owners[0]);
+    }
+    return ownerByEmail;
+  }
+
+  /** Address -> every identity row listing it. */
+  private static identityClaimsByEmail(byKey: Map<string, OrgAllEmployeeRowInternal>): Map<string, OrgAllEmployeeRowInternal[]> {
     const claims = new Map<string, OrgAllEmployeeRowInternal[]>();
     for (const [key, row] of byKey) {
       if (!key.startsWith('identity:')) continue;
@@ -579,28 +693,22 @@ export class OrgPeopleDirectoryService {
         claims.set(email, [...(claims.get(email) ?? []), row]);
       }
     }
-    const ownerByEmail = new Map<string, OrgAllEmployeeRowInternal>();
-    for (const [email, owners] of claims) {
-      if (owners.length === 1) ownerByEmail.set(email, owners[0]);
-    }
-    return ownerByEmail;
+    return claims;
   }
 
-  private absorbIdentitylessRows(byKey: Map<string, OrgAllEmployeeRowInternal>): void {
+  private absorbIdentitylessRows(byKey: Map<string, OrgAllEmployeeRowInternal>, unmatchedOwners: ReadonlyMap<string, OrgAllEmployeeRowInternal>): void {
     const ownerByEmail = OrgPeopleDirectoryService.identityOwnersByEmail(byKey);
 
     for (const [key, orphan] of byKey) {
-      if (!key.startsWith('email:')) continue;
       // A pending invitation is the one identity-less row that must stay standalone: nothing has yet
       // confirmed the invitee is the person who already holds that address, and an accepted principal
       // always carries a username, so `invited` is exactly the unverified case.
-      if (orphan.accessBadge === 'invited') continue;
+      if (!OrgPeopleDirectoryService.isFoldable(key, orphan)) continue;
       // A stored orphan is left alone. It owns activity counts, engaged foundations and a real
       // personKey that this fold does not carry across, and summing them into the owner would
       // double-count the engagement the stored plane already attributes elsewhere. Absorbing it would
       // trade a duplicate row for silently missing data, which is the worse defect.
-      if (orphan.sources.includes('snowflake')) continue;
-      const owner = ownerByEmail.get(key.slice('email:'.length));
+      const owner = ownerByEmail.get(key.slice('email:'.length)) ?? unmatchedOwners.get(key);
       if (!owner) continue;
 
       // Counters are taken before the orphan's sources land on the owner: `addSource` would otherwise

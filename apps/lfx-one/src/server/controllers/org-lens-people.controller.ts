@@ -12,9 +12,9 @@ import type { OrgPeopleFamilyScope, ReassignCommitteeMemberBody } from '@lfx-one
 import {
   agreedUsername,
   isFilterSafeIdentifier,
-  isFilterSafeUsername,
   isKeyContactRecordId,
   isOrgLensTimeRange,
+  isPathSafeUsername,
   parseOrgProjectScope,
 } from '@lfx-one/shared/utils';
 import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
@@ -796,9 +796,9 @@ export class OrgLensPeopleController {
     }
   }
 
-  /** Username-shaped check, not the identifier one: real LF usernames contain dots the stricter pattern rejects. */
+  /** Username-shaped check, not the identifier one: real LF usernames contain dots the stricter pattern rejects, and legacy ones a single inner space. */
   private assertUsername(username: string | undefined, operation: string): asserts username is string {
-    if (!username || !isFilterSafeUsername(username)) {
+    if (!username || !isPathSafeUsername(username)) {
       throw ServiceValidationError.forField('username', 'username path parameter is required and must be a valid username', { operation });
     }
   }

@@ -7,12 +7,26 @@ import type { OrgItem, OrgRoleGrantSets, OrgRolePersona } from '../interfaces';
 /** Filter-grammar safety allowlist for usernames — accepts every char OIDC username/nickname claims actually use AND excludes the query-service separators `:` and `,`. Not a strict OIDC-claim format check. */
 const FILTER_SAFE_USERNAME = /^[A-Za-z0-9._+\-@|]+$/;
 
+/** `FILTER_SAFE_USERNAME` runs joined by single ASCII spaces: no leading, trailing or doubled space, and still never `:` or `,`. */
+const PATH_SAFE_USERNAME = /^[A-Za-z0-9._+\-@|]+(?: [A-Za-z0-9._+\-@|]+)*$/;
+
 /** Filter-grammar safety allowlist for path-segment identifiers — covers UUIDs and Salesforce IDs as a superset (`[A-Za-z0-9_-]`) AND excludes the query-service separators `:` and `,`. Not a strict UUID/SF-ID format check. */
 const FILTER_SAFE_IDENTIFIER = /^[A-Za-z0-9_-]+$/;
 
 /** True when the value can be safely interpolated into a `writers.username:<value>` / `auditors.username:<value>` query-service filter without altering the filter shape. */
 export function isFilterSafeUsername(value: string): boolean {
   return value.length > 0 && value.length <= 256 && FILTER_SAFE_USERNAME.test(value);
+}
+
+/**
+ * True when the value is a valid `:username` path parameter on the Org Lens person drawer routes: the
+ * {@link isFilterSafeUsername} characters plus single inner spaces, which some legacy LF usernames hold
+ * (lfx-self-serve-ops#2484). Only for values that are bound as query parameters or compared in memory; a
+ * value interpolated into a query-service filter or a cache key must pass {@link isFilterSafeUsername},
+ * which stays without the space because its other callers build both from the session username.
+ */
+export function isPathSafeUsername(value: string): boolean {
+  return value.length > 0 && value.length <= 256 && PATH_SAFE_USERNAME.test(value);
 }
 
 /** True when the value can be safely interpolated into a `uid:<value>` / `sfid:<value>` query-service filter without altering the filter shape. Note: this is a SAFETY check, not a strict UUID/SF-ID format validator. */

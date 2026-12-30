@@ -397,6 +397,55 @@ describe('OrgLensPeopleController team members filter (lfx-self-serve#4685)', ()
   });
 });
 
+// A legacy LF username can hold a single inner space (lfx-self-serve-ops#2484); `:` and `,` still change a filter's meaning.
+describe('OrgLensPeopleController by-username routes with a spaced legacy username', () => {
+  const controller = new OrgLensPeopleController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getCompanyEmailsByUsername.mockResolvedValue({ companyEmails: [], companyEmailsStatus: 'resolved' });
+    getKeyContactsForPerson.mockResolvedValue({ assignments: [], status: 'resolved' });
+    getEmployeeDetailByUsername.mockResolvedValue(null);
+  });
+
+  it('passes the username unchanged to the company-emails read', async () => {
+    const next = vi.fn();
+    await controller.getCompanyEmailsByUsername(buildReq('john doe'), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getCompanyEmailsByUsername).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'john doe');
+  });
+
+  it('passes the username unchanged to the key-contacts read', async () => {
+    const next = vi.fn();
+    await controller.getPersonKeyContactsByUsername(buildReq('john doe'), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getCompanyEmailsByUsername).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'john doe');
+    expect(getKeyContactsForPerson).toHaveBeenCalledWith(expect.anything(), ORG_UID, { username: 'john doe', emails: [], emailsStatus: 'resolved' });
+  });
+
+  it('passes the username unchanged to the detail read', async () => {
+    const next = vi.fn();
+    await controller.getEmployeeDetailByUsername(buildReq('john doe'), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getEmployeeDetailByUsername.mock.calls[0][2]).toBe('john doe');
+  });
+
+  it.each(['a:b', 'a,b', ' john', 'john ', 'john  doe'])('answers 400 for %j on every route, before any lookup', async (username) => {
+    for (const handler of ['getCompanyEmailsByUsername', 'getPersonKeyContactsByUsername', 'getEmployeeDetailByUsername'] as const) {
+      const next = vi.fn();
+      await controller[handler](buildReq(username), buildRes(), next);
+      expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    }
+    expect(getCompanyEmailsByUsername).not.toHaveBeenCalled();
+    expect(getKeyContactsForPerson).not.toHaveBeenCalled();
+    expect(getEmployeeDetailByUsername).not.toHaveBeenCalled();
+  });
+});
+
 describe('OrgLensPeopleController getEmployeeDetailByUsername (lfx-self-serve-ops#894)', () => {
   const controller = new OrgLensPeopleController();
 
