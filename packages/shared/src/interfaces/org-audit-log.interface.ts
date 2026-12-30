@@ -148,7 +148,7 @@ export interface OrgAuditLogTimeFormatters {
   time: Intl.DateTimeFormat;
 }
 
-export interface OrgAuditLogTableRow extends Record<string, unknown>, OrgAuditLogRow, OrgAuditLogDisplayTime {}
+export interface OrgAuditLogTableRow extends Record<string, unknown>, OrgAuditLogDisplayRow, OrgAuditLogDisplayTime {}
 
 export interface OrgAuditLogLoad {
   orgUid: string;
