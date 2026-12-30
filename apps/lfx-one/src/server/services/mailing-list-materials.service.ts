@@ -310,13 +310,15 @@ export class MailingListMaterialsService {
 
     try {
       const [past, scheduled] = await Promise.all([read('v1_past_meeting'), read('v1_meeting')]);
+      // Which read returned a record says whether it is a held date; a past record's fields do not reliably.
+      const held = new Set(past);
       const meetings = [...past, ...scheduled].filter((m) => {
         const id = m.meeting_id || m.id;
         return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
       });
       const starts = meetings.flatMap((m) => {
         const boards = this.boardsAmong(m.committees, boardUids);
-        return this.meetingStarts(m).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null, boardUids: boards }));
+        return this.meetingStarts(m, held.has(m)).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null, boardUids: boards }));
       });
       const dated = starts.flatMap((meeting) => (meeting.date ? [{ ...meeting, date: meeting.date }] : []));
       // A meeting left out for want of a date would let the window reach past it.
@@ -343,11 +345,13 @@ export class MailingListMaterialsService {
    * one may be a date cancelled or never held. Dates further ahead are not worked out from the recurrence: files have only
    * been emailed up to now.
    */
-  private meetingStarts(meeting: Meeting & Partial<PastMeeting>): string[] {
+  private meetingStarts(meeting: Meeting & Partial<PastMeeting>, isPastRecord: boolean): string[] {
+    // Its series' recurrence and occurrences, which it can carry, do not apply to it.
+    if (isPastRecord) {
+      return [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
+    }
     const listed = meeting.occurrences ?? [];
-    // A past meeting record can carry its series' recurrence; it is still one held date.
-    const isSeries = !!meeting.recurrence && !meeting.meeting_and_occurrence_id;
-    const ownStart = isSeries ? [] : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
+    const ownStart = meeting.recurrence ? [] : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
     const starts = listed.length
       ? listed.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences)).map((o) => firstValidTimestamp(o.start_time))
       : ownStart;
