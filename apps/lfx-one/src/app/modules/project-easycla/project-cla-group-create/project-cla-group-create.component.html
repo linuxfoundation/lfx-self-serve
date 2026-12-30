@@ -40,17 +40,28 @@
         </a>
       </lfx-empty-state>
     }
+    @case ('refused') {
+      <lfx-empty-state icon="fa-light fa-circle-info" [title]="copy.blockedTitle" [subtitle]="detail()" data-testid="project-cla-wizard-state-refused">
+        <a
+          class="text-sm text-blue-700 hover:underline"
+          [routerLink]="listRoute"
+          [queryParams]="projectQueryParams()"
+          data-testid="project-cla-wizard-back-to-easycla">
+          {{ copy.backToEasycla }}
+        </a>
+      </lfx-empty-state>
+    }
     @case ('ready') {
       @if (context(); as wizard) {
         <div class="flex flex-col gap-6" data-testid="project-cla-wizard-state-ready">
           <lfx-project-cla-wizard-stepper [current]="step()" />
           @switch (step()) {
             @case ('details') {
-              <lfx-project-cla-wizard-details-step [form]="form" [projectUid]="wizard.projectUid" (back)="leave()" (next)="step.set('template')" />
+              <lfx-project-cla-wizard-details-step [form]="form" [projectUid]="wizard.projectUid" (back)="leave()" (next)="goToStep('template')" />
             }
             @case ('template') {
               <!-- Next stays off until the project step exists; it comes with the next pull request. -->
-              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" [nextDisabled]="true" (back)="step.set('details')" />
+              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" [nextDisabled]="true" (back)="goToStep('details')" />
             }
           }
         </div>

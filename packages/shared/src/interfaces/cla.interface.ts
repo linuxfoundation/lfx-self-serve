@@ -2103,6 +2103,8 @@ export type ProjectClaWizardPageState =
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
   | { kind: 'blocked'; reason: ProjectClaWizardBlockReason }
+  /** The server refused this project for good and says why; trying again gets the same answer. */
+  | { kind: 'refused'; detail: string }
   | { kind: 'ready'; context: ProjectClaWizardContext };
 
 /** The wizard's entries. Nothing is stored: they live in the page's form until Finish. */

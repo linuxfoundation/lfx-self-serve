@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -50,6 +50,8 @@ import { ProjectClaWizardTemplateStepComponent } from './components/project-cla-
 })
 export class ProjectClaGroupCreateComponent {
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly host: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
@@ -95,7 +97,7 @@ export class ProjectClaGroupCreateComponent {
 
   protected readonly detail = computed((): string => {
     const state = this.state();
-    return state.kind === 'not-active' ? state.detail : '';
+    return state.kind === 'not-active' || state.kind === 'refused' ? state.detail : '';
   });
 
   protected readonly blockedDetail = computed((): string => {
@@ -125,6 +127,12 @@ export class ProjectClaGroupCreateComponent {
 
   protected leave(): void {
     void this.router.navigate(PROJECT_EASYCLA_LIST_ROUTE, { queryParams: this.projectQueryParams() });
+  }
+
+  /** A step change removes the step that held the clicked button, so the new one starts at the top with the focus on its place in the steps. */
+  protected goToStep(step: ProjectClaWizardStep): void {
+    this.step.set(step);
+    afterNextRender(() => this.focusCurrentStep(), { injector: this.injector });
   }
 
   protected retry(): void {
@@ -157,6 +165,16 @@ export class ProjectClaGroupCreateComponent {
       this.step.set('details');
     }
     this.enteredForProjectUid = project.uid;
+  }
+
+  private focusCurrentStep(): void {
+    const current = this.host.querySelector<HTMLElement>('[data-testid="project-cla-wizard-stepper"] [aria-current="step"]');
+    if (!current) return;
+    // The step's entry in the list is not focusable by itself; only a step change moves focus to it.
+    current.setAttribute('tabindex', '-1');
+    // To the top first: the sticky header would cover an entry merely scrolled into view.
+    document.documentElement.scrollTop = 0;
+    current.focus({ preventScroll: true });
   }
 
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectClaWizardPageState> {

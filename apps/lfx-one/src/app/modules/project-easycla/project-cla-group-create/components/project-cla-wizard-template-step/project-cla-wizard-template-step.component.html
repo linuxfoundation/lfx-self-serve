@@ -10,11 +10,14 @@
   <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(16rem,24rem)_1fr]">
     <div class="flex flex-col gap-4">
       <div class="flex flex-col gap-1.5">
-        <label for="project-cla-wizard-template" class="text-sm font-medium text-gray-900">{{ copy.templateLabel }} <span aria-hidden="true">*</span></label>
+        <label id="project-cla-wizard-template-label" for="project-cla-wizard-template" class="text-sm font-medium text-gray-900"
+          >{{ copy.templateLabel }} <span aria-hidden="true">*</span></label
+        >
         <lfx-select
           [form]="form()"
           control="templateId"
           inputId="project-cla-wizard-template"
+          ariaLabelledBy="project-cla-wizard-template-label"
           [options]="context().templates"
           optionLabel="name"
           optionValue="id"
@@ -68,11 +71,13 @@
           [required]="true"
           [readonly]="!!entityMessage()"
           [invalid]="emailInvalid()"
-          describedBy="project-cla-wizard-email-help"
+          [describedBy]="emailInvalid() ? 'project-cla-wizard-email-error project-cla-wizard-email-help' : 'project-cla-wizard-email-help'"
           data-testid="project-cla-wizard-email" />
         <p id="project-cla-wizard-email-help" class="text-xs text-gray-500">{{ copy.emailHelper }}</p>
         @if (emailInvalid()) {
-          <p class="text-xs text-red-600" role="alert" data-testid="project-cla-wizard-email-error">{{ copy.emailInvalid }}</p>
+          <p id="project-cla-wizard-email-error" class="text-xs text-red-600" role="alert" data-testid="project-cla-wizard-email-error">
+            {{ copy.emailInvalid }}
+          </p>
         }
       </div>
     </div>

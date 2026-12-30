@@ -127,6 +127,9 @@ describe('ProjectClaWizardTemplateStepComponent', () => {
     waitForPreviews();
 
     expect(text('project-cla-wizard-email-error')).toBe(COPY.emailInvalid);
+    // A user who comes back to the field hears the error, and the picked template does not replace the field's name.
+    expect(query('project-cla-wizard-email')?.querySelector('input')?.getAttribute('aria-describedby')).toContain('project-cla-wizard-email-error');
+    expect(query('project-cla-wizard-template')?.querySelector('[role="combobox"]')?.getAttribute('aria-labelledby')).toBe('project-cla-wizard-template-label');
     expect(text('project-cla-wizard-preview-not-ready')).toBe(COPY.previewNotReady);
     expect(getClaGroupTemplatePreview).not.toHaveBeenCalled();
     expect(button('project-cla-wizard-next').disabled).toBe(true);

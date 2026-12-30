@@ -156,6 +156,19 @@ describe('ProjectClaGroupCreateComponent', () => {
     expect(query('project-cla-wizard-state-no-access')).not.toBeNull();
   });
 
+  it('shows why the server refuses the project, with the way back and no Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const refusal = { code: PROJECT_CLA_ERROR_CODES.rejected, error: 'Synthetic reason.' };
+    getClaGroupWizard.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: refusal })));
+
+    await render();
+
+    expect(text('project-cla-wizard-state-refused')).toContain(PROJECT_CLA_WIZARD_COPY.blockedTitle);
+    expect(text('project-cla-wizard-state-refused')).toContain('Synthetic reason.');
+    expect(query('project-cla-wizard-back-to-easycla')?.getAttribute('href')).toBe('/project/easycla?project=synthetic-project');
+    expect(query('project-cla-wizard-state-refused')?.querySelector('button')).toBeNull();
+  });
+
   it('offers Try again when the wizard data cannot be read, and reads access and data again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     getClaGroupWizard.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502, error: { code: PROJECT_CLA_ERROR_CODES.unavailable } })));
@@ -193,8 +206,11 @@ describe('ProjectClaGroupCreateComponent', () => {
 
     detailsStep().next.emit();
     fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(query('project-cla-wizard-step-template')?.getAttribute('aria-current')).toBe('step');
+    // The clicked button is gone with its step, so the focus moves to the new step's entry in the list.
+    expect(document.activeElement).toBe(query('project-cla-wizard-step-template'));
     expect(query('project-cla-wizard-details-step')).toBeNull();
     expect(templateStep().context().projectName).toBe('Synthetic Project');
     // The project step comes with the next pull request, so there is nothing to go on to yet.

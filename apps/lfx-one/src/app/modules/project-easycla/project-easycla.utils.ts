@@ -21,9 +21,18 @@ export function projectClaFailureState(error: unknown): ProjectClaFailureState {
   return { kind: 'unavailable' };
 }
 
-/** The wizard has no "not available" page: the guard let the user in, so anything but a refusal stays retryable. */
+/**
+ * The wizard has no "not available" page: the guard let the user in, so anything but a refusal stays retryable.
+ * Two answers are refusals: a 403, and a 409 where the server says why this project cannot have the wizard.
+ */
 export function projectClaWizardFailureState(error: unknown): ProjectClaWizardPageState {
-  return error instanceof HttpErrorResponse && error.status === 403 ? { kind: 'no-access' } : { kind: 'unavailable' };
+  if (!(error instanceof HttpErrorResponse)) return { kind: 'unavailable' };
+  if (error.status === 403) return { kind: 'no-access' };
+  const body = error.error as { code?: unknown; error?: unknown } | null;
+  if (error.status === 409 && body?.code === PROJECT_CLA_ERROR_CODES.rejected && typeof body.error === 'string' && body.error) {
+    return { kind: 'refused', detail: body.error };
+  }
+  return { kind: 'unavailable' };
 }
 
 export function githubOrgAddErrorCopy(error: unknown): string {
