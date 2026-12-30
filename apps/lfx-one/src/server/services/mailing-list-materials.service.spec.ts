@@ -490,7 +490,7 @@ describe('MailingListMaterialsService', () => {
 
     describe('the next date of a recurring board meeting', () => {
       const next = '2099-01-25T17:00:00Z';
-      const shownFor = async (extra: Record<string, unknown>): Promise<string[]> => {
+      const shownFor = async (extra: Record<string, unknown>, readAs = 'v1_meeting'): Promise<string[]> => {
         const series = {
           meeting_id: 'meeting-series',
           title: 'Acme Governing Board Sync',
@@ -500,7 +500,7 @@ describe('MailingListMaterialsService', () => {
           next_occurrence_start_time: next,
           ...extra,
         };
-        boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : []));
+        boardMeetingsMock.mockImplementation(async (type: string) => (type === readAs ? [series] : []));
         fetchArtifactsMock.mockResolvedValue([artifact('file', '2099-01-23T17:00:00Z')]);
         return ids();
       };
@@ -528,8 +528,11 @@ describe('MailingListMaterialsService', () => {
         expect(await shownFor({ start_time: next, next_occurrence_start_time: '' })).toEqual(['file']);
       });
 
-      it('leaves a past meeting record its own date, though it carries the series recurrence', async () => {
-        expect(await shownFor({ start_time: next, next_occurrence_start_time: '', meeting_and_occurrence_id: 'meeting-series-1' })).toEqual([]);
+      it.each([
+        ['no occurrences', []],
+        ['the series occurrences', [{ occurrence_id: '1', start_time: '2098-01-05T17:00:00Z' }]],
+      ])('keeps the own date of a past meeting record that lists %s and has no composite id', async (_case, occurrences) => {
+        expect(await shownFor({ start_time: next, next_occurrence_start_time: '', occurrences }, 'v1_past_meeting')).toEqual([]);
       });
     });
 
