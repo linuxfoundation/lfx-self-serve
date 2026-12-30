@@ -19,6 +19,8 @@ router.use('/admin', adminRouter);
 router.use('/mentor', mentorRouter);
 router.use('/mentee', menteeRouter);
 router.use('/tasks', taskRouter);
+// The mentee behind an application, for the admin and the mentor program page alike; upstream checks the caller reviews it.
+router.get('/applications/:applicationId/mentee-details', (req, res, next) => mentorshipController.getMenteeDetails(req, res, next));
 // Approve/reject email links. Proxied to the mentorship service with the caller's token.
 router.get('/program-review/:programId', (req, res, next) => mentorshipController.getProgramReview(req, res, next));
 // The decision is refused while impersonating: upstream would attribute it to the impersonated

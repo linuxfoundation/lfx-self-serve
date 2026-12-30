@@ -12,11 +12,13 @@ import {
   MentorshipLfProject,
   MentorshipLfProjectsQuery,
   MentorshipLfProjectsResponse,
+  MentorshipMenteeDetails,
   MentorshipNameAvailability,
   MentorshipProgramDecisionResult,
   MentorshipProgramReview,
   MentorshipProgramReviewDecision,
   MentorshipLfxProfileFields,
+  MentorshipUpstreamMenteeDetails,
   MentorshipUpstreamProgram,
   MentorshipUpstreamProgramCatalog,
   MentorshipUpstreamProgramDecisionRequest,
@@ -29,6 +31,7 @@ import { Request } from 'express';
 
 import {
   MENTORSHIP_ADMIN_SEARCH_MAX_LENGTH,
+  MENTORSHIP_APPLICATIONS_PATH,
   MENTORSHIP_LF_PROJECT_MAX_LIMIT,
   MENTORSHIP_LF_PROJECT_MAX_READS,
   MENTORSHIP_ME_PROFILES_PATH,
@@ -47,6 +50,7 @@ import {
   resolveMentorshipGithubProfileLink,
   resolveMentorshipPrimaryEmail,
 } from '../helpers/mentorship-lfx-profile.helper';
+import { mapMentorshipMenteeDetails } from '../helpers/mentorship-mentee-details.helper';
 import { readMentorshipProgramSubmitter } from '../helpers/mentorship-program-submitter.helper';
 
 import { EmailVerificationService } from './email-verification.service';
@@ -199,6 +203,21 @@ export class MentorshipService {
     const badge: MentorshipCiiBadge = { projectId, badgeLevel };
     logger.debug(req, 'mentorship_get_cii_badge', 'CII badge resolved', { projectId, badgeLevel: badge.badgeLevel });
     return badge;
+  }
+
+  /**
+   * What a program's admins and mentors may read about the mentee behind an application, in any application or program
+   * status. One route serves the admin and the mentor page: upstream checks `reviewer` on the application (403 otherwise,
+   * the applicant included) and answers 404 for an unknown or a mentor application; both pass through.
+   */
+  public async getMenteeDetails(req: Request, applicationId: string): Promise<MentorshipMenteeDetails> {
+    logger.debug(req, 'mentorship_get_mentee_details', 'Loading mentee details', { applicationId });
+    const details = await proxyMentorshipRequest<MentorshipUpstreamMenteeDetails>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/mentee-details`
+    );
+    return mapMentorshipMenteeDetails(details);
   }
 
   /**

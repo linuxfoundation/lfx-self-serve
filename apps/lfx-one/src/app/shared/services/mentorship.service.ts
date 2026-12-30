@@ -10,6 +10,7 @@ import {
   MentorshipCiiBadge,
   MentorshipLfProjectsResponse,
   MentorshipLfxProfileFields,
+  MentorshipMenteeDetails,
   MentorshipNameAvailability,
   MentorshipProgramDecisionRequest,
   MentorshipProgramDecisionResult,
@@ -78,6 +79,13 @@ export class MentorshipService {
     return this.http
       .get<MentorshipLfProjectsResponse>('/api/mentorship/lf-projects', { params: httpParams })
       .pipe(take(1), catchError(this.rethrowError('getLfProjects')));
+  }
+
+  /** The mentee behind an application, for the program's admins and mentors. The error reaches the page, which branches on 403 and 404. */
+  public getMenteeDetails(applicationId: string): Observable<MentorshipMenteeDetails> {
+    return this.http
+      .get<MentorshipMenteeDetails>(`/api/mentorship/applications/${encodeURIComponent(applicationId)}/mentee-details`)
+      .pipe(take(1), catchError(this.logStatusOnly('getMenteeDetails')));
   }
 
   /** The program a review email link points at, with its details. Rethrows so the page can branch on the status code. */

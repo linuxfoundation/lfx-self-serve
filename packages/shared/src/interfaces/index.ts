@@ -383,6 +383,7 @@ export * from './crowdfunding.interface';
 export * from './mentorship.interface';
 export * from './mentorship-admin.interface';
 export * from './mentorship-activity.interface';
+export * from './mentorship-mentee-details.interface';
 export * from './mentorship-mentee.interface';
 export * from './mentorship-mentor.interface';
 export * from './mentorship-lfx-profile-card.interface';
