@@ -1,15 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Injectable } from '@angular/core';
-import type { OrgAuditLogPage } from '@lfx-one/shared/interfaces';
-import { Observable, of } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import type { OrgAuditLogQuery, OrgAuditLogResponse } from '@lfx-one/shared/interfaces';
+import { orgAuditLogQueryParams } from '@lfx-one/shared/utils';
+import { Observable } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
 })
 export class OrgAuditLogService {
-  public getAuditLog(): Observable<OrgAuditLogPage> {
-    return of({ total: 0 });
+  private readonly http = inject(HttpClient);
+
+  public getAuditLog(orgUid: string, query: OrgAuditLogQuery): Observable<OrgAuditLogResponse> {
+    return this.http.get<OrgAuditLogResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/audit-log`, { params: orgAuditLogQueryParams(query) });
   }
 }

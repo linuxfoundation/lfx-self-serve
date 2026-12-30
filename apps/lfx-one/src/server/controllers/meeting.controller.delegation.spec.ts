@@ -158,6 +158,13 @@ describe('MeetingController.getMeetingRegistrants — delegation', () => {
     expect(meetingSvc.getAuthorizedCompleteRegistrants).toHaveBeenCalledWith(expect.anything(), MEETING_UID, true, 'occ-1', false);
   });
 
+  // The list is filtered by date (#7449), so a blank value must not hide the guests invited to one date.
+  it('reads a whitespace-only occurrence_id as absent', async () => {
+    await controller.getMeetingRegistrants(buildReq({ occurrence_id: ' ' }), buildRes(), vi.fn());
+
+    expect(meetingSvc.getMeetingRegistrants).toHaveBeenCalledWith(expect.anything(), MEETING_UID, false, undefined, false, undefined, undefined, false);
+  });
+
   it('propagates a 403 from the authorized complete-roster read via next, without responding', async () => {
     const authError = Object.assign(new Error('Not authorized'), { statusCode: 403 });
     meetingSvc.getAuthorizedCompleteRegistrants.mockRejectedValue(authError);

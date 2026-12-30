@@ -12,7 +12,10 @@ export const MENTORSHIP_ENROLL_STEP_LABELS: Record<MentorshipEnrollStep, string>
 };
 
 export const MENTORSHIP_ENROLL_NAME_MIN = 3;
-export const MENTORSHIP_ENROLL_NAME_MAX = 100;
+export const MENTORSHIP_ENROLL_NAME_MAX = 255;
+/** What the Mentorship API rejects in a name as a URL. A bare domain is allowed, since "Node.js" is a real name. */
+export const MENTORSHIP_ENROLL_NAME_URL_PATTERN = /:\/\/|\bwww\./i;
+export const MENTORSHIP_ENROLL_NAME_HAS_URL = 'Program name cannot contain a web address, such as one starting with https:// or www.';
 export const MENTORSHIP_ENROLL_DESCRIPTION_MAX = 3000;
 /**
  * Upper bound on the raw rich-text HTML handed to `mentorshipDescriptionLength`, checked before

@@ -8,6 +8,7 @@ import {
   getFormationItem,
   getFormationPeople,
   getFormationSources,
+  getFormationStatusBrief,
   getProjectFormation,
   updateFormationItem,
   updateFormationItemAssignment,
@@ -50,15 +51,19 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
 router.get('/formations/:projectUid/companies', getFormationCompanies);
 
+// The formation committee's weekly brief (#7896), read only: formation team only, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/status-brief', getFormationStatusBrief);
+
 // Formation committee and mailing list markers (#7190) and Formation Lead (#7827): formation team + project writer, enforced in the service
 // before any upstream read. The write is refused while impersonating.
 router.get('/formations/:projectUid/sources', getFormationSources);
 router.put('/formations/:projectUid/sources', blockDuringImpersonation, updateFormationSources);
 
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
-router.post('/formations/:projectUid/items/:itemKey/assignment', updateFormationItemAssignment);
-router.post('/formations/:projectUid/items/:itemKey/status', updateFormationItemStatus);
-router.patch('/formations/:projectUid/items/:itemKey', updateFormationItem);
+// Item writes are refused while impersonating (#7869).
+router.post('/formations/:projectUid/items/:itemKey/assignment', blockDuringImpersonation, updateFormationItemAssignment);
+router.post('/formations/:projectUid/items/:itemKey/status', blockDuringImpersonation, updateFormationItemStatus);
+router.patch('/formations/:projectUid/items/:itemKey', blockDuringImpersonation, updateFormationItem);
 
 // Queue drill-down checklist read (LFXV2-3386, #2690 review): the same controller and response as
 // `GET /projects/:slug/formation` above, but auditor-gated. The drill-down

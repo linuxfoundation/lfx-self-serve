@@ -1,18 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { DatePipe, DecimalPipe, DOCUMENT, isPlatformBrowser, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
-import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE, EVENT_WORKSPACE_NOT_LISTED_CODE } from '@lfx-one/shared/constants';
+import {
+  EVENT_WORKSPACE_COMPANY_FLOOR_NOTE,
+  EVENT_WORKSPACE_NOT_LISTED_CODE,
+  EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY,
+  TRANSIENT_RETRY_DELAY_MS,
+} from '@lfx-one/shared/constants';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
+import { browserSessionStorage } from '@shared/utils/browser-storage.util';
+import { catchError, distinctUntilChanged, filter, map, of, retry, switchMap, tap, throwError, timer } from 'rxjs';
 
 import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
 import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
@@ -50,6 +56,8 @@ export class EventWorkspacePageComponent {
   private readonly eventsService = inject(EventsService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly location = inject(Location);
+  private readonly document = inject(DOCUMENT);
 
   protected readonly status = signal<EventWorkspaceStatus>('loading');
   protected readonly workspace = signal<EventWorkspace | null>(null);
@@ -108,7 +116,18 @@ export class EventWorkspacePageComponent {
         }),
         switchMap(({ slug, eventId }) =>
           this.eventsService.getEventWorkspace(slug, eventId).pipe(
+            // Once, and only for a server or network failure. Narrower than `retryTransientHttpError` on purpose: a 408 or
+            // 429 is not retried here (#7825).
+            retry({
+              count: 1,
+              delay: (error: HttpErrorResponse) => (error.status === 0 || error.status >= 500 ? timer(TRANSIENT_RETRY_DELAY_MS) : throwError(() => error)),
+            }),
             catchError((error: HttpErrorResponse) => {
+              console.error('Event workspace could not be read', error.status);
+              // An expired session is not an unavailable workspace; the page stays loading while the browser leaves.
+              if (error.status === 401 && this.signInAgain()) return of(null);
+              // Any other answer but 401 got past the session, so a later expiry may send to sign in again.
+              if (error.status !== 401 && error.status !== 0) this.forgetSignInAttempt();
               // Not any 404: with the workspace flag off the page stays off, whatever company codes would answer.
               this.notListed.set(error.status === 404 && error.error?.code === EVENT_WORKSPACE_NOT_LISTED_CODE);
               this.status.set('unavailable');
@@ -120,6 +139,7 @@ export class EventWorkspacePageComponent {
       )
       .subscribe((workspace) => {
         if (!workspace) return;
+        this.forgetSignInAttempt();
         this.workspace.set(workspace);
         this.status.set('ready');
       });
@@ -132,5 +152,27 @@ export class EventWorkspacePageComponent {
   /** A failed re-read, after a code was issued, hides only the panel: the page does not turn into "unavailable". */
   protected onCodesOffer(offer: EventCompanyCodesOffer): void {
     this.codesOffer.update((current) => (current === 'unlisted' ? current : offer));
+  }
+
+  private forgetSignInAttempt(): void {
+    browserSessionStorage()?.removeItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY);
+  }
+
+  /**
+   * Leaves for sign-in and back. Once per page address: `/login` returns a session it still holds straight here, so a
+   * second 401 would loop. False when that already happened, or when blocked site storage cannot remember it.
+   */
+  private signInAgain(): boolean {
+    const storage = browserSessionStorage();
+    // The live address: an in-place foundation switch rewrites `?project=` without the router seeing it.
+    const address = this.location.path(true);
+    if (!storage || storage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY) === address) return false;
+    try {
+      storage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, address);
+    } catch {
+      return false;
+    }
+    this.document.defaultView?.location.assign(`/login?returnTo=${encodeURIComponent(address)}`);
+    return true;
   }
 }

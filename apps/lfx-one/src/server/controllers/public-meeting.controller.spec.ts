@@ -709,8 +709,31 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
 
     await controller.getMeetingById(req, res, next);
 
-    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', undefined);
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+  });
+
+  it("counts the requested date's guests when occurrence_id is sent (#7449)", async () => {
+    const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: '4070944800' };
+
+    await controller.getMeetingById(req, res, next);
+
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', '4070944800');
+    expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+  });
+
+  it.each([
+    ['an empty value', ''],
+    ['only whitespace', ' '],
+    ['an array', ['4070944800', '4071031200']],
+  ])('counts the whole series when occurrence_id is %s', async (_name, occurrenceId) => {
+    const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: occurrenceId };
+
+    await controller.getMeetingById(req, res, next);
+
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', undefined);
   });
 
   it('preserves the default response for organizers without querying the count', async () => {
@@ -740,6 +763,7 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
     meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValue([{ uid: 'reg-self' }]);
     const { req, res, next } = buildReqRes(true);
+    req.query = { occurrence_id: '4070944800' };
 
     await controller.getMeetingById(req, res, next);
 
@@ -747,6 +771,7 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     const { meeting } = res.json.mock.calls[0][0];
     expect(meeting.invited).toBe(true);
     expect(meeting.registrant_count).toBe(12);
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token', '4070944800');
   });
 
   it('marks an alias-row invitee invited through the verified-email fallback', async () => {
@@ -785,6 +810,63 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBeUndefined();
+  });
+
+  // ITX puts its own whole-series count on the meeting. It can differ from the guest list, so it must never be sent.
+  describe('when the upstream meeting carries its own count (#7738)', () => {
+    beforeEach(() => {
+      meetingSvc.getMeetingById.mockResolvedValue(buildMeeting({ registrant_count: 5 }));
+    });
+
+    it("gives an invitee the BFF's count instead", async () => {
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+    });
+
+    it('sends no count to an invitee when the count query fails', async () => {
+      meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('query service down'));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting).not.toHaveProperty('registrant_count');
+    });
+
+    it.each([
+      ['an organizer without include', true],
+      ['a signed-in viewer who is not invited', false],
+    ])('sends no count to %s', async (_name, organizer) => {
+      checkSingleAccessMock.mockResolvedValue(organizer);
+      addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.getMeetingRegistrantCount).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting).not.toHaveProperty('registrant_count');
+    });
+
+    it('sends no count to an invitee found only by the email fallback when the count query fails', async () => {
+      meetingSvc.getMeetingById.mockResolvedValue(buildMeeting({ visibility: MeetingVisibility.PRIVATE, registrant_count: 5 }));
+      addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+      meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValueOnce([{ uid: 'reg-self' }]);
+      meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('query service down'));
+      const { req, res, next } = buildReqRes(true);
+
+      await controller.getMeetingById(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      const { meeting } = res.json.mock.calls[0][0];
+      expect(meeting.invited).toBe(true);
+      expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledTimes(1);
+      expect(meeting).not.toHaveProperty('registrant_count');
+    });
   });
 });
 
@@ -2430,5 +2512,104 @@ describe('PublicMeetingController.postMeetingJoinUrl identity while impersonatin
     expect(next).not.toHaveBeenCalled();
     expect(meetingSvc.getMeetingRegistrantsByUsername).toHaveBeenCalledWith(req, MEETING_ID, 'operatoruser');
     expect(meetingSvc.getMeetingJoinUrl).toHaveBeenCalledWith(req, MEETING_ID, 'operator-invite@acme-motors.example');
+  });
+});
+
+describe('PublicMeetingController Confidential project disclosure (#7834)', () => {
+  let controller: PublicMeetingController;
+
+  const CONFIDENTIAL = 'Formation - Confidential';
+  const endpoints = [
+    { name: 'live', call: (c: PublicMeetingController, req: any, res: any, next: any) => c.getMeetingById(req, res, next) },
+    { name: 'past', call: (c: PublicMeetingController, req: any, res: any, next: any) => c.getPublicPastMeetingById(req, res, next) },
+  ];
+
+  const projects = (project: Record<string, unknown>, parent: Record<string, unknown> = {}) => {
+    projectSvc.getProjectById.mockImplementation(async (_req: any, uid: string) => (uid === 'parent' ? buildParentProject(parent) : buildProject(project)));
+  };
+  // Grants are per project, and the check must run as the caller, never as the application.
+  const grants = (...uids: string[]) => {
+    checkSingleAccessMock.mockImplementation(
+      async (_req: any, check: any, options: any) => check.access === 'auditor_guard' && options?.bearerToken === 'user-token' && uids.includes(check.id)
+    );
+  };
+  const projectAccessChecks = () => checkSingleAccessMock.mock.calls.filter(([, check]) => check.resource === 'project' && check.access === 'auditor_guard');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new PublicMeetingController();
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    getEffectiveEmailMock.mockReturnValue('user@example.com');
+    getEffectiveUsernameMock.mockReturnValue('user');
+    meetingSvc.getMeetingRegistrants.mockResolvedValue([]);
+    meetingSvc.getMeetingHostKey.mockResolvedValue(null);
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([]);
+    addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
+    checkPastMeetingAccessMock.mockResolvedValue(true);
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, meetings: any[]) => meetings);
+    const named = () => ({ project_name: 'Proj', project_slug: 'proj', committees: [{ uid: 'committee-1', name: 'Proj TSC' }] });
+    meetingSvc.getMeetingById.mockResolvedValue(buildMeeting(named() as Partial<Meeting>));
+    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting(named() as Partial<PastMeeting>));
+    grants();
+  });
+
+  describe.each(endpoints)('$name meeting', ({ call }) => {
+    const run = async (authenticated: boolean, hasUserToken = true) => {
+      const { req, res, next } = buildReqRes(authenticated, hasUserToken);
+      await call(controller, req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      return res.json.mock.calls[0][0];
+    };
+
+    it.each([
+      ['an anonymous visitor', false, true],
+      ['a signed-in caller with no grant', true, true],
+      ['a signed-in caller with no user token', true, false],
+    ])('does not name a Confidential project to %s', async (_label, authenticated, hasUserToken) => {
+      projects({ stage: CONFIDENTIAL });
+
+      const payload = await run(authenticated, hasUserToken);
+
+      expect(payload.project).toBeNull();
+      expect(payload.meeting.project_name).toBeUndefined();
+      expect(payload.meeting.project_slug).toBeUndefined();
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1' }]);
+    });
+
+    it('names a Confidential project to a caller with a grant on it', async () => {
+      projects({ stage: CONFIDENTIAL });
+      grants(PROJECT_UID);
+
+      const payload = await run(true);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', slug: 'proj', logo_url: 'logo' });
+      expect(payload.meeting.committees).toEqual([{ uid: 'committee-1', name: 'Proj TSC' }]);
+    });
+
+    it('drops a Confidential parent the caller has no grant on', async () => {
+      projects({ stage: 'Active' }, { stage: CONFIDENTIAL });
+
+      const payload = await run(true);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', parent: null });
+    });
+
+    it('keeps a Confidential parent for a caller with a grant on it', async () => {
+      projects({ stage: 'Active' }, { stage: CONFIDENTIAL });
+      grants('parent');
+
+      const payload = await run(true);
+
+      expect(payload.project.parent).toEqual({ uid: 'parent', name: 'Foundation', slug: 'foundation' });
+    });
+
+    it('leaves other stages unchanged, with no extra access check', async () => {
+      projects({ stage: 'Active' }, { stage: 'Active' });
+
+      const payload = await run(false);
+
+      expect(payload.project).toMatchObject({ name: 'Proj', parent: { name: 'Foundation' } });
+      expect(projectAccessChecks()).toHaveLength(0);
+    });
   });
 });

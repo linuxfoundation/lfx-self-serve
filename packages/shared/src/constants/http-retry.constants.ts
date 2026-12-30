@@ -6,7 +6,8 @@
  * `retryTransientHttpError` in `apps/lfx-one/src/app/shared/utils/http-error.utils.ts`, the one
  * retry operator every transient-error retry in the app shares (`ProjectService.getProjects`,
  * `ProjectService.getWriterSummary`, `MeetupsListComponent`). Retry *count* is a per-call-site
- * argument to that operator and isn't part of this constant.
+ * argument to that operator and isn't part of this constant. The event workspace page also uses it, for its narrower
+ * retry of network failures and 5xx only.
  */
 export const TRANSIENT_RETRY_DELAY_MS = 1000;
 

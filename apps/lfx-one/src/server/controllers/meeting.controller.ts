@@ -299,6 +299,10 @@ export class MeetingController {
    * Does not read the registrant roster: individual_registrants_count/committee_members_count
    * are no longer populated on this response (GH-1731) since the join page now derives its own
    * counts from the roster it already fetches via getMyMeetingRegistrants.
+   *
+   * The response keeps ITX's whole-series registrant_count, which can differ from the guest list.
+   * Clients still read it, including the composer's delete dialog and the meeting card after a refresh;
+   * the meeting details ignore it (#7451).
    */
   public async getMeetingById(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
@@ -674,11 +678,11 @@ export class MeetingController {
    */
   public async getMeetingRegistrants(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
-    const { include_rsvp, occurrence_id, fail_on_partial, committee_uid, include_committee, rsvp_scope } = req.query;
+    const { include_rsvp, fail_on_partial, committee_uid, include_committee, rsvp_scope } = req.query;
     const includeRsvp = include_rsvp === 'true';
     const allDatesOnly = rsvp_scope === 'all';
     const includeCommittee = include_committee === 'true';
-    const occurrenceId = typeof occurrence_id === 'string' && occurrence_id.length > 0 ? occurrence_id : undefined;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
     const failOnPartial = fail_on_partial === 'true';
     const committeeUid = typeof committee_uid === 'string' && committee_uid.length > 0 ? committee_uid : undefined;
 
@@ -779,11 +783,11 @@ export class MeetingController {
    */
   public async getMyMeetingRegistrants(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
-    const { include_rsvp, occurrence_id, preview, rsvp_scope } = req.query;
+    const { include_rsvp, preview, rsvp_scope } = req.query;
     const includeRsvp = include_rsvp === 'true';
     const allDatesOnly = rsvp_scope === 'all';
     const isPreview = preview === 'true';
-    const occurrenceId = typeof occurrence_id === 'string' && occurrence_id.length > 0 ? occurrence_id : undefined;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
 
     const startTime = logger.startOperation(req, 'get_my_meeting_registrants', {
       meeting_id: uid,

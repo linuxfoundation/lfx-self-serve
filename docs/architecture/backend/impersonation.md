@@ -252,9 +252,41 @@ These restrictions apply only while actively impersonating another user, not to 
 
 Creating, updating, deleting, sending, scheduling and test-sending a newsletter, cancelling a schedule, and deleting an opt-out all use `blockDuringImpersonation`, and return **403 `IMPERSONATION_READ_ONLY`** (#4358).
 
-### Formation settings write (#7827)
+### Formation writes (#7827, #7864)
 
-`PUT /api/formations/:projectUid/sources` (Formation Lead, formation committee and formation mailing list) uses `blockDuringImpersonation` and returns **403 `IMPERSONATION_READ_ONLY`**. The `GET` on the same path stays open. The stage and legal-entity write, `PUT /api/projects/:uid/formation-record`, is not behind this guard.
+Both writes behind **Edit formation details** use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+
+- `PUT /api/formations/:projectUid/sources` (Formation Lead, formation committee and formation mailing list). The `GET` on the same path stays open.
+- `PUT /api/projects/:uid/formation-record` (stage and legal entity).
+
+The drawer says editing is not available and disables **Save** while `userService.impersonating()` is true, so neither write is sent.
+
+### Project writes (#7869)
+
+These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+
+- `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username` (adding, changing and removing a person, including the formation invite).
+- `PUT /api/projects/:uid/staff`.
+- `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
+- `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them). On a formation that is not live, the lifecycle gate runs first and answers **409 `CHECKLIST_READ_ONLY`**.
+
+The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog and the Documents page disable them too. Committee documents are not project writes and are unchanged.
+
+### Every project and formation write
+
+| Writes                                                                        | Refused by |
+| ----------------------------------------------------------------------------- | ---------- |
+| Permissions, staff, documents, checklist items (above)                        | Route      |
+| Formation settings and formation record                                       | Route      |
+| `/api/project-applications`: create, revise, withdraw, accept, deny, delete   | Route      |
+| `/api/projects/:projectUid/newsletters` and `newsletter-publications` writes  | Route      |
+| `/api/projects/:projectUid/easycla`, every request other than `GET` or `HEAD` | Router     |
+
+Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
+
+### Mailing list page (#7900)
+
+The routes for member writes (`POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`), document rename and delete (`PUT` and `DELETE .../artifacts/:artifactId`) and sync apply (`POST .../sync-apply` and `.../sync-apply/start`) use `blockDuringImpersonation`. While `userService.impersonating()` is true, the list's page says editing is not available and disables **Add**, edit, remove, delivery mode and role for subscribers, and **Rename** and **Delete** for documents. **Sync Now** still opens the preview, and its dialog disables **Apply Changes**. Editing the list itself (`PUT /api/mailing-lists/:id`, including the automatic sync toggle) is not guarded and stays enabled.
 
 ### Project Lens EasyCLA writes
 
@@ -331,6 +363,10 @@ No impersonation-specific environment variables are required. Both the token exc
 When the impersonation token expires, the auth middleware clears the session and falls through to the real user's token. The user is silently returned to their own identity. To re-impersonate, they must initiate a new session.
 
 ## Audit Trail
+
+A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path.
+
+Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in the auth middleware's log lines and in the request logger's `req.url`, on every request log line. Other routes that carry a username or email in the path are not covered.
 
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 

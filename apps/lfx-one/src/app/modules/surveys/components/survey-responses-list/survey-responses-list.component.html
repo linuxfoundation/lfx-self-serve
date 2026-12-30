@@ -144,7 +144,7 @@
                     <!-- Organization -->
                     <td class="px-4 py-3">
                       <div class="flex flex-col gap-0.5">
-                        <span class="text-slate-800">{{ item.organization?.name || '—' }}</span>
+                        <span class="text-slate-800">{{ (item.organization?.name | personCompany) || '—' }}</span>
                         @if (item.job_title) {
                           <span class="text-xs text-slate-500">{{ item.job_title }}</span>
                         }

@@ -21,7 +21,7 @@ tags:
     company-family,
     non-member,
   ]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 intercom_collection: Company
 ---
 
@@ -38,7 +38,7 @@ These steps apply to anyone with access to at least one company in the Company l
 
 ## Who is listed
 
-Everyone counted on the Events page and People → Event Attendees is listed by name in People → Event Attendees and in an event's attendees drawer, so you can review who is counted. A person is counted when they registered or spoke with a company email address on record, or their LF account matches someone on the company roster. Links that still carry the retired `?attribution=` parameter are ignored.
+Everyone counted on the Events page and People → Event Attendees is listed by name in People → Event Attendees and in an event's attendees drawer, so you can review who is counted. A person is counted only when the email address on their registration, or on their speaker record, is a company address. Someone who has a company address but registered or submitted a talk with a personal address is not counted, listed or shown as a speaker for that registration. If a company has no registrations or speaker records with a company email, the page simply shows no attendees or speakers. Links that still carry the retired `?attribution=` parameter are ignored.
 
 Job titles are shown only for the company's current employees on the roster, as on People → Trainees; everyone else is shown by name only. A person whose name or title on record is an email address appears without it: as **Registered attendee** when there is no usable name, and with no title. Email addresses are never shown in these lists. With **Count** set to **All**, the attendees drawer shows each person as **Registered or attended**. An event's speakers drawer lists the company's accepted and submitted speakers for that event, whether or not they registered.
 
@@ -63,7 +63,7 @@ When your company has codes, company admins, Company Admin Viewers and others wh
 
 The column shows the discount and the uses left, or why the code cannot be used. Its **...** menu offers, depending on your access and the code's state: **Show code**, **Copy code**, **Copy register link**, **Register a colleague** and **Shared with**. Only company admins can copy the code, copy the register link or register a colleague; others see only a hint of the code. Sessions viewing as another user never see codes.
 
-On the **Upcoming** tab, company admins also get **Share**, which emails colleagues at the company's own domains. With a code, it sends the code, and each person holds one use until they register. For an event without a code, it sends the event's register link, and the row then shows **Shared with N people**. Sharing without a code appears only where that service is available.
+On the **Upcoming** tab, company admins also get **Share**, which emails colleagues at the company's own domains. With a code, it sends the code, and each person holds one use until they register. For an event without a code, it sends the event's register link, and the row then shows **Shared with N people**. On the **Past** tab the counts are shown for reference only, with no **Share**; where a row has both a code and a shared link, the link reads **Link shared with N people**. Counts for a shared link are removed 90 days after the event ends. Sharing without a code appears only where that service is available.
 
 If the page cannot read the event data, it says so instead of showing zero. The tiles show **Event counts could not be loaded.**, and the Upcoming or Past table shows **Events could not be loaded** with a **Retry** button that reads the counts, the foundation list and the open tab again.
 
@@ -112,8 +112,8 @@ Open **People** and then **Event Attendees**. The filters are **Range**, **Found
 
 ## Company Overview
 
-The Overview cards always use the defaults: **Employee match**, **All** (registered or attended) and the last 2 years. They have no filters. Their headline counts each person once, so it is not the sum of the monthly points in the chart. To see other **Count** or **Range** selections, open the Events page or People → Event Attendees.
+The Overview cards always use the defaults: registrations and speaker records made with a company email, **All** (registered or attended) and the last 2 years. They have no filters. Their headline counts each person once, so it is not the sum of the monthly points in the chart. To see other **Count** or **Range** selections, open the Events page or People → Event Attendees.
 
 ## People → All Employees
 
-The **Event Attendees** tile on **People** → **All Employees** is the same number as **Attendees** on People → Event Attendees at its defaults (**Employee match**, **All**) for the same company and **Range**: the people who registered or attended a foundation event in that range. It does not change with the project scope, because events are Linux Foundation events; the exception is **Non-LF projects**, which have no events, where the tile counts the listed employees who took part in an event. It does not change with the **Employment** view or the **Team members** filter either. If the figure cannot be read, the tile shows a dash (—) instead of counting something else.
+The **Event Attendees** tile on **People** → **All Employees** is the same number as **Attendees** on People → Event Attendees at its defaults (company-email registrations, **All**) for the same company and **Range**: the people who registered or attended a foundation event in that range. It does not change with the project scope, because events are Linux Foundation events; the exception is **Non-LF projects**, which have no events, where the tile counts the listed employees who took part in an event. It does not change with the **Employment** view or the **Team members** filter either. If the figure cannot be read, the tile shows a dash (—) instead of counting something else.

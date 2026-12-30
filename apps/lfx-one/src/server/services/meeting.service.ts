@@ -70,12 +70,15 @@ import {
   buildRecurrenceNeverEndDate,
   getPastMeetingTranscriptUrl,
   isMeetingAttendeeListShared,
+  isMeetingMessageGuestOfOccurrence,
   isSameOccurrenceId,
   isShowMeetingAttendeesLocked,
   isUnresolvableParticipantName,
   mapITXResponseToMeetingRsvp,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
+  occurrenceIdToMs,
+  occurrenceIdToSeconds,
   filterStaleRsvps,
   resolveRsvpFreshnessOccurrenceId,
   selectApplicableRsvp,
@@ -88,6 +91,7 @@ import { ResourceNotFoundError, AuthorizationError, ServiceValidationError } fro
 import { fetchEntityProject, toEntityProjectFields } from '../helpers/entity-project-enrichment.helper';
 import { attachRsvpsToRegistrants, filterRsvpsToActiveRegistrants } from '../helpers/meeting-rsvp.helper';
 import {
+  DATE_SCOPED_REGISTRANT_QUERY,
   NON_NULLABLE_UPSTREAM_REGISTRANT_KEYS,
   RENAMED_REGISTRANT_KEYS,
   UPDATE_ONLY_PASSTHROUGH_REGISTRANT_KEYS,
@@ -102,7 +106,7 @@ import {
   readRollupFilters,
   readRollupRootUid,
 } from '../helpers/meeting-rollup.helper';
-import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { encodePathSegment } from '../helpers/url-validation';
 import { getEffectiveEmail, getEffectiveUsername, getUsernameFromAuth, stripAuthPrefix } from '../utils/auth-helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
@@ -907,11 +911,12 @@ export class MeetingService {
   /**
    * Fetches all registrants for a meeting.
    * @param includeRsvp - If true, includes RSVP status for each registrant.
-   * @param occurrenceId - Optional occurrence id (seconds or ms) whose RSVP each
-   *   registrant should be resolved against. Pass the id of the occurrence the
-   *   caller is rendering; when omitted, each registrant's most recent RSVP is
-   *   returned regardless of scope — correct only for non-recurring meetings or
-   *   aggregate views. See LFXV2-2864 for the seconds↔ms unit mismatch.
+   * @param occurrenceId - Optional occurrence id (seconds or ms) of the date the caller is
+   *   rendering. Only that date's guests are returned: those invited to every date, plus those
+   *   invited to that date alone (#7449), each with the RSVP that applies to it. When omitted,
+   *   every registrant of the series is returned with their most recent RSVP regardless of
+   *   scope — correct only for non-recurring meetings or aggregate views. See LFXV2-2864 for
+   *   the seconds↔ms unit mismatch.
    * @param failOnPartial - If true, throw instead of returning a truncated roster when a
    *   later page fails. Callers that rely on the complete list for correctness (e.g.
    *   importing every registrant) should set this; default preserves the existing
@@ -961,7 +966,7 @@ export class MeetingService {
           options
         ),
       { failOnPartial, maxResults }
-    );
+    ).then((rows) => (occurrenceId ? rows.filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId)) : rows));
 
     // If include_rsvp is false, the RSVP walk isn't needed at all — skip it rather than fetching
     // and discarding it.
@@ -1135,19 +1140,53 @@ export class MeetingService {
    * Counts a meeting's registrants without reading any rows, under the M2M token so the total does
    * not depend on what the caller may list. A count is not personal data, so callers may show it to
    * invitees who cannot see the guest list itself.
+   *
+   * With `occurrenceId` (seconds or ms), counts that date's guests, matching the length of
+   * `getMeetingRegistrants` for the same date (#7449). The query service cannot select "no occurrence",
+   * so the total is every guest, minus those invited to one date only, plus those invited to this date.
+   * Any failed or incomplete (`has_more`) count rejects rather than returning a wrong total.
    */
-  public async getMeetingRegistrantCount(req: Request, meetingUid: string, m2mToken: string): Promise<number> {
-    const { count } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
-      req,
-      'LFX_V2_SERVICE',
-      '/query/resources/count',
-      'GET',
-      { type: 'v1_meeting_registrant', parent: `meeting:${meetingUid}` },
-      undefined,
-      undefined,
-      { bearerToken: m2mToken }
-    );
-    return count;
+  public async getMeetingRegistrantCount(req: Request, meetingUid: string, m2mToken: string, occurrenceId?: string): Promise<number> {
+    const countRegistrants = async (scope: Record<string, string | string[]> = {}): Promise<number> => {
+      const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources/count',
+        'GET',
+        { type: 'v1_meeting_registrant', parent: `meeting:${meetingUid}`, ...scope },
+        undefined,
+        undefined,
+        { bearerToken: m2mToken }
+      );
+      if (has_more) {
+        throw new Error('Registrant count is incomplete (has_more)');
+      }
+      return count;
+    };
+
+    if (!occurrenceId) {
+      return countRegistrants();
+    }
+
+    // Until some indexed registrant has an occurrence, the query service answers 400: nobody is scoped to a date.
+    const countDateScoped = (scope: Record<string, string | string[]>): Promise<number> =>
+      countRegistrants(scope).catch((error) => {
+        if (isUnsatisfiableFilterError(error)) {
+          return 0;
+        }
+        throw error;
+      });
+
+    // Rows may store the occurrence in either unit. An id that cannot be parsed matches no date-scoped guest.
+    const seconds = occurrenceIdToSeconds(occurrenceId);
+    const occurrenceFilters = seconds === null ? null : [`occurrence:${seconds}`, `occurrence:${occurrenceIdToMs(occurrenceId)}`];
+
+    const [total, dateScoped, thisDate] = await Promise.all([
+      countRegistrants(),
+      countDateScoped(DATE_SCOPED_REGISTRANT_QUERY),
+      occurrenceFilters ? countDateScoped({ filters_or: occurrenceFilters }) : Promise.resolve(0),
+    ]);
+    return total - dateScoped + thisDate;
   }
 
   /**

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { computed, signal, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   AKRITES_ENABLED_FLAG,
@@ -13,16 +13,17 @@ import {
   CF_ORG_DONATIONS_FLAG,
   ORG_LENS_AUDIT_LOG_FLAG,
   MARKETING_OPS_FGA_ENABLED_FLAG,
-  MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
-import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavContext, Lens, MktgOsEmbedAccessResponse, MktgOsEmbedNavNode, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
+import { MktgOsEmbedAccessService } from '@services/mktg-os-embed-access.service';
+import { MktgOsEmbedNavService } from '@services/mktg-os-embed-nav.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -35,6 +36,7 @@ import { WriterGrantsService } from '@services/writer-grants.service';
 import { Observable, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '../providers/runtime-config.provider';
 import { SidebarNavService } from './sidebar-nav.service';
 
 describe('SidebarNavService', () => {
@@ -44,7 +46,6 @@ describe('SidebarNavService', () => {
   const mktgOsEnabled = signal(false);
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
-  const mentorshipEnabled = signal(false);
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
@@ -70,6 +71,8 @@ describe('SidebarNavService', () => {
   const selectedProject = signal<{ slug: string } | null>(null);
   const activeProject = signal<{ uid: string; parent_uid?: string } | null>(null);
   const selectedFoundation = signal<{ slug: string } | null>(null);
+  const mktgOsMenuAccess = signal<MktgOsEmbedAccessResponse | null>({ member: false, reachable: true, org: null, origin: null });
+  const mktgOsEmbedNavItems = signal<MktgOsEmbedNavNode[]>([]);
   let pipelineAccess = { isFormationTeam: true, isLfStaff: false };
   const hasBoardRole = signal(false);
   const getSocialListeningAccess = vi.fn(() => of({ canView: false, reason: 'none' }));
@@ -105,11 +108,12 @@ describe('SidebarNavService', () => {
     selectedProject.set(null);
     activeProject.set(null);
     selectedFoundation.set(null);
+    mktgOsMenuAccess.set({ member: false, reachable: true, org: null, origin: null });
+    mktgOsEmbedNavItems.set([]);
     pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
-    mentorshipEnabled.set(false);
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
@@ -153,7 +157,6 @@ describe('SidebarNavService', () => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
               if (key === ORG_LENS_AUDIT_LOG_FLAG) return orgAuditLogEnabled;
-              if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
               if (key === FORMATION_ENABLED_FLAG) return formationEnabled;
               if (key === MARKETING_OPS_FGA_ENABLED_FLAG) return marketingOpsEnabled;
@@ -188,12 +191,15 @@ describe('SidebarNavService', () => {
           useValue: {
             selectedFoundation,
             selectedProject,
+            menuContext: computed(() => (activeLens() === 'foundation' ? selectedFoundation() : selectedProject())),
             menuProject: activeProject,
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
           },
         },
+        { provide: MktgOsEmbedAccessService, useValue: { menuAccess: mktgOsMenuAccess } },
+        { provide: MktgOsEmbedNavService, useValue: { itemsFor: () => mktgOsEmbedNavItems() } },
         { provide: UserService, useValue: { authenticated, impersonating } },
         {
           provide: WriterGrantsService,
@@ -352,7 +358,6 @@ describe('SidebarNavService', () => {
 
   it('shows Mentorship Programs right after Crowdfunding Initiatives on the project and foundation lenses only for writers', () => {
     const service = TestBed.inject(SidebarNavService);
-    mentorshipEnabled.set(true);
 
     for (const lens of ['project', 'foundation'] as const) {
       activeLens.set(lens);
@@ -367,19 +372,6 @@ describe('SidebarNavService', () => {
         expect.objectContaining({ label: 'Mentorship Programs', testId: `sidebar-${lens}-mentorship-programs` })
       );
       expect(itemLabels.indexOf('Mentorship Programs')).toBe(itemLabels.indexOf('Crowdfunding Initiatives') + 1);
-    }
-  });
-
-  it('hides Mentorship Programs on both lenses, writers included, while mentorship-enabled is off', () => {
-    const service = TestBed.inject(SidebarNavService);
-    canWrite.set(true);
-
-    for (const lens of ['project', 'foundation'] as const) {
-      activeLens.set(lens);
-      const items = service.sidebarItems();
-      expect(findByLink(items, `/${lens}/mentorship`)).toBeUndefined();
-      // Crowdfunding Initiatives keeps its place under its own canWrite gate.
-      expect(findByLink(items, `/${lens}/initiatives`)).toBeDefined();
     }
   });
 
@@ -1703,6 +1695,81 @@ describe('SidebarNavService', () => {
       retryCncf.next({ error: null });
       retryCncf.complete();
       expect(service.menuLookupFailed()).toBe(true);
+    });
+  });
+
+  describe('embedded Marketing OS sidebar', () => {
+    const EMBED_ORIGIN = 'https://tlf.example.org';
+
+    beforeEach(() => {
+      activeLens.set('foundation');
+      selectedFoundation.set({ slug: 'tlf' });
+      mktgOsEnabled.set(true);
+      TestBed.inject(TransferState).set(RUNTIME_CONFIG_KEY, { ...DEFAULT_RUNTIME_CONFIG, mktgOsEmbedConfigured: true });
+    });
+
+    it('hides Marketing OS while /access is unanswered or the user is not an instance member', () => {
+      const service = TestBed.inject(SidebarNavService);
+
+      mktgOsMenuAccess.set(null);
+      expect(labels(service.sidebarItems())).not.toContain(MKTG_OS_AGENTS_LABEL.nav);
+
+      mktgOsMenuAccess.set({ member: false, reachable: true, org: 'tlf', origin: EMBED_ORIGIN });
+      expect(labels(service.sidebarItems())).not.toContain(MKTG_OS_AGENTS_LABEL.nav);
+    });
+
+    it('shows the plain Marketing OS link for an active member with no reported navigation', () => {
+      const service = TestBed.inject(SidebarNavService);
+      mktgOsMenuAccess.set({ member: true, reachable: true, org: 'tlf', origin: EMBED_ORIGIN });
+      mktgOsEmbedNavItems.set([]);
+
+      const link = findByLink(service.sidebarItems(), '/foundation/mktg-os-agents');
+      expect(link?.label).toBe(MKTG_OS_AGENTS_LABEL.nav);
+      expect(link?.isSection).toBeUndefined();
+    });
+
+    it('renders the Marketing OS section with groups, bots, pages, and root path mapping', () => {
+      const service = TestBed.inject(SidebarNavService);
+      mktgOsMenuAccess.set({ member: true, reachable: true, org: 'tlf', origin: EMBED_ORIGIN });
+      mktgOsEmbedNavItems.set([
+        { kind: 'page', label: 'Home', path: '/' },
+        { kind: 'page', label: 'Files', path: '/files', matchSubpaths: true },
+        {
+          kind: 'group',
+          label: 'Bots',
+          collapsed: false,
+          items: [{ kind: 'bot', label: 'CMO Bot', path: '/dm/cmo', badge: 2 }],
+        },
+      ]);
+
+      const section = service.sidebarItems().find((item) => item.isSection && item.label === MKTG_OS_AGENTS_LABEL.nav);
+      expect(section?.testId).toBe('sidebar-mktg-os-section');
+      expect(section?.expanded).toBe(true);
+
+      const items = section?.items ?? [];
+      expect(items[0]).toMatchObject({
+        label: 'Home',
+        routerLink: '/foundation/mktg-os-agents',
+        testId: 'sidebar-mktg-os-page-home',
+      });
+      expect(items[1]).toMatchObject({
+        label: 'Files',
+        routerLink: '/foundation/mktg-os-agents/files',
+        activeOnSubpaths: true,
+        testId: 'sidebar-mktg-os-page-files',
+      });
+      expect(items[2]).toMatchObject({
+        label: 'Bots',
+        isGroup: true,
+        expanded: true,
+        testId: 'sidebar-mktg-os-group-bots',
+      });
+      expect(items[2]?.items?.[0]).toMatchObject({
+        label: 'CMO Bot',
+        routerLink: '/foundation/mktg-os-agents/dm/cmo',
+        badge: 2,
+        testId: 'sidebar-mktg-os-bot-cmo-bot',
+      });
     });
   });
 });

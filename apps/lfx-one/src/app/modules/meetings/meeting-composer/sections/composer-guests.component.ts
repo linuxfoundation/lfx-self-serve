@@ -22,6 +22,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   avatarInitials,
+  getPersonCompanyName,
   getSavedAttendeeVisibility,
   getShowMeetingAttendeesLockedNote,
   isMeetingInviteResponsesEnabled,
@@ -579,7 +580,7 @@ export class ComposerGuestsComponent {
           trackId: guest.uid || guest.tempId || `guest-${index}`,
           initials: avatarInitials(guest.first_name, guest.last_name, guest.email),
           displayName,
-          secondaryLine: [guest.email, guest.org_name].filter(Boolean).join(' · '),
+          secondaryLine: [guest.email, getPersonCompanyName(guest.org_name)].filter(Boolean).join(' · '),
           // The button's only content is an icon, so this string is the whole accessible name. A
           // nameless registrant would otherwise announce a bare "Remove", leaving a screen-reader
           // user to count rows to find out which guest they are about to drop — the email is what

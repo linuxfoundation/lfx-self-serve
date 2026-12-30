@@ -38,6 +38,7 @@ import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } fro
 import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseDocumentUpdateRequest } from '../helpers/document-update.helper';
+import { markViewerFormationManagers } from '../helpers/formation-team-groups.helper';
 import { markFormationTeamManagers } from '../helpers/formation-team-roster.helper';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
 import { getStringQueryParam, validateFoundationUidParameter } from '../helpers/validation.helper';
@@ -45,9 +46,11 @@ import { GroupsEngagementStatsService } from '../services/groups-engagement-stat
 import { logger } from '../services/logger.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { CommitteeMemberNameLookupService } from '../services/committee-member-name-lookup.service';
+import { AccessCheckService } from '../services/access-check.service';
 import { CommitteeService } from '../services/committee.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
+import { ProjectService } from '../services/project.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
 
 const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +64,8 @@ export class CommitteeController {
   private meetingService: MeetingService = new MeetingService();
   private committeeMemberNameLookupService: CommitteeMemberNameLookupService = new CommitteeMemberNameLookupService();
   private groupsEngagementStatsService: GroupsEngagementStatsService = new GroupsEngagementStatsService();
+  private readonly accessCheckService = new AccessCheckService();
+  private readonly projectService = new ProjectService();
 
   /**
    * GET /committees
@@ -71,7 +76,10 @@ export class CommitteeController {
     });
 
     try {
-      const data = await this.committeeService.getCommittees(req, req.query);
+      const committees = await this.committeeService.getCommittees(req, req.query);
+      // The Groups pages read a project's listing; group pickers share it, so they pay the one team check too.
+      const isProjectListing = typeof req.query['tags'] === 'string' && req.query['tags'].startsWith('project_uid:');
+      const data = isProjectListing ? await markViewerFormationManagers(req, this.accessCheckService, this.projectService, committees) : committees;
 
       logger.success(req, 'get_committees', startTime, {
         committee_count: data.length,
@@ -141,7 +149,8 @@ export class CommitteeController {
     const startTime = logger.startOperation(req, 'get_my_committees', { project_uid: projectUid, foundation_uid: foundationUid });
 
     try {
-      const myCommittees = await this.committeeService.getMyCommittees(req, projectUid, foundationUid);
+      const memberships = await this.committeeService.getMyCommittees(req, projectUid, foundationUid);
+      const myCommittees = await markViewerFormationManagers(req, this.accessCheckService, this.projectService, memberships);
 
       logger.success(req, 'get_my_committees', startTime, {
         committee_count: myCommittees.length,

@@ -57,6 +57,7 @@ function eventRow(overrides: Record<string, unknown> = {}) {
     EVENT_ID: 'evt-1',
     EVENT_NAME: 'Acme Summit',
     EVENT_START_DATE: new Date('2026-11-04T00:00:00.000Z'),
+    EVENT_END_DATE: new Date('2026-11-06T00:00:00.000Z'),
     FORECAST_AVG: 812.4,
     FORECAST_LOW: 700,
     FORECAST_HIGH: 900,
@@ -93,9 +94,10 @@ function pastRow(overrides: Record<string, unknown> = {}) {
     REGISTRATIONS: 900,
     GOAL: 1000,
     HAS_GOAL: true,
-    REVENUE_USD: 0,
+    REGISTRATION_REVENUE_USD: 0,
     EVENT_CITY: 'Springfield',
     EVENT_LOCATION: null,
+    EVENT_END_DATE: new Date('2026-03-12T00:00:00.000Z'),
     IS_IN_PERIOD_YTD: true,
     SCOPE_PAST_EVENTS_COUNT_YTD: 4,
     SCOPE_REGISTRATIONS_COUNT_YTD: 2400,
@@ -137,16 +139,19 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
     expect(sql).not.toContain('event_start_date >= CURRENT_DATE()');
     expect(sql).toContain(`LIMIT ${HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP + 1}`);
     expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY f.event_id');
-    expect(sql).toContain('BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id)');
+    // An unknown flag reads as not new, so it never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(f.is_new_event, FALSE)) OVER (PARTITION BY f.event_id)');
   });
 
-  it("joins the registrations view's city and location, one row per event so the headline never repeats", async () => {
+  it("joins the registrations view's city, location and last day, one row per event so the headline never repeats", async () => {
     await new HealthMetricsEventsService().getRegistrationForecast(req, { foundationSlug: 'acme' });
 
     const [sql] = execute.mock.calls[0];
     expect(sql).toContain('LEFT JOIN (');
     expect(sql).toContain("MAX(NULLIF(TRIM(event_city), '')) AS event_city");
     expect(sql).toContain("MAX(NULLIF(TRIM(event_location), '')) AS event_location");
+    expect(sql).toContain('MAX(event_end_date) AS event_end_date');
+    expect(sql).toContain('p.event_end_date,');
     expect(sql).toContain('GROUP BY event_id');
     expect(sql).toContain(') p ON p.event_id = f.event_id');
   });
@@ -188,6 +193,7 @@ describe('HealthMetricsEventsService.getRegistrationForecast', () => {
         eventId: 'evt-1',
         eventName: 'Acme Summit',
         eventStartDate: '2026-11-04',
+        eventEndDate: '2026-11-06',
         forecastAvg: 812.4,
         forecastLow: 700,
         forecastHigh: 900,
@@ -262,6 +268,18 @@ describe('HealthMetricsEventsService.getRegistrationForecastCurve', () => {
     expect(curve.formats[1].points[0]).toMatchObject({ actual: 90, priorYear: null });
   });
 
+  it('reads the event as a first edition only when every format is one', async () => {
+    const read = async (flags: (boolean | null)[]) => {
+      execute.mockResolvedValueOnce({ rows: flags.map((isNew, index) => curveRow({ EVENT_REGISTRATION_TYPE: `F${index}`, IS_NEW_EVENT: isNew })) });
+      return (await new HealthMetricsEventsService().getRegistrationForecastCurve(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent;
+    };
+
+    expect(await read([true, true])).toBe(true);
+    expect(await read([true, false])).toBe(false);
+    expect(await read([true, null])).toBe(false);
+    expect(execute.mock.calls[0][0]).toContain('is_new_event');
+  });
+
   it('draws known days as this year and predicted days as the forecast, joined at the last known day', async () => {
     execute.mockResolvedValue({
       rows: [
@@ -316,6 +334,17 @@ describe('HealthMetricsEventsService.getRegistrationHistory', () => {
     // Blank or padded formats fold into one series rather than splitting the curve.
     expect(sql).toContain("NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type");
     expect(sql).toContain("GROUP BY NULLIF(TRIM(h.event_registration_type), ''), h.days_to_event");
+    // An unknown flag reads as not new, so a null never makes an event a first edition.
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(h.is_new_event, FALSE)) AS is_new_event');
+  });
+
+  it('reads a past event as a first edition only when every format and day is one', async () => {
+    execute.mockResolvedValueOnce({ rows: [historyRow({ IS_NEW_EVENT: true }), historyRow({ DAYS_TO_EVENT: 0, IS_NEW_EVENT: true })] });
+    execute.mockResolvedValueOnce({ rows: [historyRow({ IS_NEW_EVENT: true }), historyRow({ EVENT_REGISTRATION_TYPE: 'Virtual', IS_NEW_EVENT: false })] });
+    const service = new HealthMetricsEventsService();
+
+    expect((await service.getRegistrationHistory(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent).toBe(true);
+    expect((await service.getRegistrationHistory(req, { foundationSlug: 'acme', eventId: 'evt-1' })).isNewEvent).toBe(false);
   });
 
   it('maps every day as measured, by format, with no forecast', async () => {
@@ -451,10 +480,12 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     // The place join binds the slug ahead of the outer query.
     expect(binds).toEqual(['acme', 'acme']);
     expect(sql).toContain('MARKETING_EVENT_PAST_EVENTS');
-    expect(sql).toContain('is_all_projects = TRUE');
-    expect(sql).toContain('is_in_period_3rd_last_completed_year OR is_in_period_prev_completed_year OR is_in_period_last_completed_year OR is_in_period_ytd');
-    expect(sql).toContain('scope_registrations_count_3rd_last_completed_year');
-    expect(sql).toContain('ORDER BY event_start_date DESC');
+    expect(sql).toContain('e.is_all_projects = TRUE');
+    expect(sql).toContain(
+      'e.is_in_period_3rd_last_completed_year OR e.is_in_period_prev_completed_year OR e.is_in_period_last_completed_year OR e.is_in_period_ytd'
+    );
+    expect(sql).toContain('e.scope_registrations_count_3rd_last_completed_year');
+    expect(sql).toContain('ORDER BY e.event_start_date DESC');
     expect(sql).toContain(`LIMIT ${HEALTH_METRICS_EVENTS_PAST_EVENT_CAP + 1}`);
   });
 
@@ -466,9 +497,24 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     expect(sql).toContain('WHERE event_id IN (SELECT event_id FROM ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_PAST_EVENTS WHERE foundation_slug = ?)');
     expect(sql).toContain('GROUP BY event_id\n      ) p ON p.event_id = e.event_id');
     expect(sql).toContain('p.event_city,');
+    // The event dialog's header reads the end date the same join carries.
+    expect(sql).toContain('p.event_end_date,');
   });
 
-  it('maps an event with the periods it closed in, keeping $0 revenue as measured', async () => {
+  it('reads registration revenue from the revenue view, one row per event and foundation, not the total the past-events view carries', async () => {
+    await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
+
+    const [sql] = execute.mock.calls[0];
+    expect(sql).toContain('v.registration_revenue_usd,');
+    expect(sql).not.toContain('total_event_revenue_usd');
+    expect(sql).toMatch(
+      /LEFT JOIN ANALYTICS\.PLATINUM_LFX_ONE\.MARKETING_EVENT_REVENUE v\s+ON v\.event_id = e\.event_id\s+AND v\.foundation_slug = e\.foundation_slug/
+    );
+    // The revenue view shares column names with the past-events view, so the outer filters name theirs.
+    expect(sql).toContain('WHERE e.foundation_slug = ?');
+  });
+
+  it('maps an event with the periods it closed in, keeping $0 registration revenue as measured', async () => {
     const { events } = await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
 
     expect(events).toEqual([
@@ -476,9 +522,10 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
         eventId: 'past-1',
         eventName: 'Acme Summit',
         eventStartDate: '2026-03-10',
+        eventEndDate: '2026-03-12',
         registrations: 900,
         goal: 1000,
-        revenueUsd: 0,
+        registrationRevenueUsd: 0,
         ranges: ['YTD'],
         city: 'Springfield',
         isVirtual: false,
@@ -499,13 +546,13 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
 
   it('clears the goal when the view flags no goal, and drops an event with no id', async () => {
     execute.mockResolvedValue({
-      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
+      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, REGISTRATION_REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
     });
 
     const { events } = await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ goal: null, revenueUsd: null });
+    expect(events[0]).toMatchObject({ goal: null, registrationRevenueUsd: null });
   });
 
   it('returns measured zeros for every period when the foundation has no closed events', async () => {
@@ -530,6 +577,7 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
 function glanceRow(overrides: Record<string, unknown> = {}) {
   return {
     UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 3,
+    UPCOMING_EVENTS_COUNT: 9,
     REGISTRATIONS_COUNT_YTD: 2000,
     ATTENDEES_COUNT_YTD: 1500,
     ORGANIZATIONS_COUNT_YTD: 400,
@@ -566,6 +614,7 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     expect(binds).toEqual(['acme']);
     expect(sql).toContain('MARKETING_EVENT_AT_A_GLANCE');
     expect(sql).toContain('is_all_projects = TRUE');
+    expect(sql).toContain('upcoming_events_count,');
     expect(sql).toContain('show_up_rate_change_pts_last_completed_year');
     expect(sql).toContain('past_events_count_3rd_last_completed_year');
     expect(sql).not.toContain('change_pct_prev_completed_year');
@@ -573,9 +622,10 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
   });
 
   it('maps a compared period, keeping a null change not available and a zero change measured', async () => {
-    const { periods, upcomingEvents, hasEvents } = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
+    const { periods, upcomingEvents, upcomingEventsAnyYear, hasEvents } = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
 
-    expect(upcomingEvents).toBe(3);
+    // This year's upcoming events, and every one that hasn't ended in any year.
+    expect([upcomingEvents, upcomingEventsAnyYear]).toEqual([3, 9]);
     expect(hasEvents).toBe(true);
     expect(periods.find((period) => period.range === 'YTD')).toEqual({
       range: 'YTD',
@@ -605,12 +655,18 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     const glance = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
 
     expect(glance.hasEvents).toBe(false);
-    expect(glance.upcomingEvents).toBe(0);
+    expect([glance.upcomingEvents, glance.upcomingEventsAnyYear]).toEqual([0, 0]);
     expect(glance.periods.map((period) => period.events)).toEqual([0, 0, 0, 0]);
   });
 
   it('reads only measured zeros everywhere as no events, never an unmeasured count', async () => {
-    const none = { UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0, EVENTS_COUNT_YTD: 0, EVENTS_COUNT_LAST_COMPLETED_YEAR: 0, EVENTS_COUNT_PREV_COMPLETED_YEAR: 0 };
+    const none = {
+      UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+      UPCOMING_EVENTS_COUNT: 0,
+      EVENTS_COUNT_YTD: 0,
+      EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
+    };
     execute
       .mockResolvedValueOnce({ rows: [glanceRow(none)] })
       .mockResolvedValueOnce({ rows: [] })
@@ -633,6 +689,7 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
         rows: [
           glanceRow({
             UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+            UPCOMING_EVENTS_COUNT: 0,
             EVENTS_COUNT_YTD: 0,
             EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
             EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
@@ -652,6 +709,23 @@ describe('HealthMetricsEventsService.getAtAGlance', () => {
     expect(binds).toEqual(['acme']);
     // Past events carry no period filter, so an event older than the four periods still counts.
     expect(sql).toMatch(/FROM ANALYTICS\.PLATINUM_LFX_ONE\.MARKETING_EVENT_PAST_EVENTS\s+WHERE foundation_slug = \?\s+AND is_all_projects = TRUE\s+LIMIT 1/);
+  });
+
+  it("keeps the tab, reading nothing more, when the only events are next year's", async () => {
+    const nextYearOnly = {
+      UPCOMING_EVENTS_COUNT_CURRENT_YEAR: 0,
+      UPCOMING_EVENTS_COUNT: 2,
+      EVENTS_COUNT_YTD: 0,
+      EVENTS_COUNT_LAST_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_PREV_COMPLETED_YEAR: 0,
+      EVENTS_COUNT_3RD_LAST_COMPLETED_YEAR: 0,
+    };
+    execute.mockResolvedValueOnce({ rows: [glanceRow(nextYearOnly)] });
+
+    const glance = await new HealthMetricsEventsService().getAtAGlance(req, { foundationSlug: 'acme' });
+
+    expect([glance.hasEvents, glance.upcomingEventsAnyYear]).toEqual([true, 2]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the tab when the only event has not ended, reading the forecast after past events', async () => {

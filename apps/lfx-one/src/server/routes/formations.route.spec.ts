@@ -34,6 +34,7 @@ const updateSources = vi.fn();
 const isImpersonating = vi.fn(() => false);
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
@@ -183,5 +184,37 @@ describe('formations router — settings write while impersonating (#7827)', () 
 
     expect((await put()).status).toBe(200);
     expect(updateSources).toHaveBeenCalledOnce();
+  });
+});
+
+describe('formations router — checklist item writes while impersonating (#7869)', () => {
+  const WRITES = [
+    ['POST', '/status', updateFormationItemStatus],
+    ['POST', '/assignment', updateFormationItemAssignment],
+    ['PATCH', '', updateFormationItem],
+  ] as const;
+  const send = (method: string, suffix: string) =>
+    fetch(`${baseUrl}/api/formations/project:test-1/items/legal_entity${suffix}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'If-Match': '1' },
+      body: '{"status":"done","assignee":"sam.chen","note":"x"}',
+    });
+
+  beforeEach(() => assertFormationMutable.mockResolvedValue(undefined));
+
+  it.each(WRITES)('%s %s refuses with 403 before the service is called', async (method, suffix, serviceFn) => {
+    isImpersonating.mockReturnValueOnce(true);
+
+    const res = await send(method, suffix);
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');
+    expect(serviceFn).not.toHaveBeenCalled();
+  });
+
+  it.each(WRITES)('%s %s reaches the service otherwise', async (method, suffix, serviceFn) => {
+    await send(method, suffix);
+
+    expect(serviceFn).toHaveBeenCalledOnce();
   });
 });

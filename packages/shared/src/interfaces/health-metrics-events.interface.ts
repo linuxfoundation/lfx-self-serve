@@ -35,6 +35,12 @@ export interface HealthMetricsEventsSubNavItem extends HealthMetricsL2SubNavItem
  */
 export type HealthMetricsEventStatus = 'onTrack' | 'atRisk' | 'action';
 
+/**
+ * Where an event the data has not closed stands today: not started, started, or on its last day. Upcoming events read
+ * their forecast; the other two their registrations against the goal. See `resolveHealthMetricsEventPhase`.
+ */
+export type HealthMetricsEventPhase = 'upcoming' | 'in-progress' | 'last-day';
+
 /** One status legend entry: its dot's fill and its words. */
 export interface HealthMetricsEventLegendItem {
   key: string;
@@ -65,6 +71,8 @@ export interface HealthMetricsEventsForecastEvent {
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string | null;
+  /** `YYYY-MM-DD`, the event's last day, from the registrations view the Overview list reads; `null` when not set. */
+  eventEndDate: string | null;
   forecastAvg: number | null;
   forecastLow: number | null;
   forecastHigh: number | null;
@@ -107,6 +115,8 @@ export interface HealthMetricsEventsForecastCurveSeries {
 export interface HealthMetricsEventsForecastCurve {
   eventId: string;
   formats: HealthMetricsEventsForecastCurveSeries[];
+  /** True only when every format is a first edition, as the headline's flag reads it; its last-year figures are then not shown. */
+  isNewEvent: boolean;
 }
 
 /** The forecast verdict: its case, its note's tone, and the figures its copy quotes. */
@@ -172,11 +182,13 @@ export interface HealthMetricsEventsPastEvent {
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string | null;
+  /** `YYYY-MM-DD`, from the registrations view; the event dialog's header reads it. */
+  eventEndDate: string | null;
   registrations: number | null;
   /** `null` when no goal is set. */
   goal: number | null;
-  /** `0` is a measured result; only `null` is not available. */
-  revenueUsd: number | null;
+  /** Registration revenue (not sponsorship), from the revenue view. `0` is a measured result; only `null` is not available. */
+  registrationRevenueUsd: number | null;
   /** The periods this event closed in. */
   ranges: HealthMetricsL2Range[];
   /** `null` when unknown, or when the city only says the event is online. */
@@ -212,6 +224,8 @@ export interface HealthMetricsEventsPastRowView {
   status: HealthMetricsEventsPastStatus;
   statusLabel: string;
   statusTone: UiBadgeTone;
+  /** The event dialog's tab the row opens on (`HealthMetricsOverviewEventDialogTab`): Snapshot with no registration data, else the trend. */
+  openTab: 'trend' | 'snapshot';
   /** Each sortable column's value, matching what its cell shows, so the whole list sorts before a page is cut. */
   sortValues: Record<HealthMetricsEventsPastSortKey, HealthMetricsSortValue>;
 }
@@ -261,6 +275,8 @@ export interface HealthMetricsEventsAtAGlance {
   periods: HealthMetricsEventsAtAGlancePeriod[];
   /** Events from today to the end of the current year; the view does not split it by period. */
   upcomingEvents: number | null;
+  /** Every event that hasn't ended, in any year, as the Overview's upcoming list shows them. */
+  upcomingEventsAnyYear: number | null;
   /** `false` only when the foundation has never held an event, has none still to come and has no event revenue recorded. */
   hasEvents: boolean;
 }

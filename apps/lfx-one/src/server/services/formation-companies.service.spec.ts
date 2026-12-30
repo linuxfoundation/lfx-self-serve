@@ -7,6 +7,7 @@ import {
   CDP_LOOKUP_TIMEOUT_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_DOMAIN_LOOKUP_CONCURRENCY,
+  FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS,
   FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS,
   FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS,
   FORMATION_LF_ACCOUNT_ID,
@@ -19,7 +20,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const checkSingleAccess = vi.fn();
 const getCommittees = vi.fn();
 const getCommitteeMembers = vi.fn();
-const fetchAllQueryResources = vi.fn();
 const getListMembers = vi.fn();
 const getMeetings = vi.fn();
 const getPastMeetingParticipants = vi.fn();
@@ -83,7 +83,6 @@ vi.mock('./microservice-proxy.service', () => ({
     public proxyRequest = (...args: unknown[]) => proxyRequest(...args);
   },
 }));
-vi.mock('../helpers/query-service.helper', () => ({ fetchAllQueryResources: (...args: unknown[]) => fetchAllQueryResources(...args) }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -104,6 +103,32 @@ function meeting(id: string, start: string) {
   };
 }
 
+/** The query-service index by resource type; a type with no entry returns nothing. */
+const index = new Map<string, (query: Record<string, unknown>) => Promise<{ resources: { id?: string; data: unknown }[]; page_token?: string }>>();
+
+function setIndex(type: string, data: unknown[]): void {
+  index.set(type, async () => ({ resources: data.map((entry) => ({ data: entry })) }));
+}
+
+function failIndex(type: string, error: unknown = new Error('query-service down')): void {
+  index.set(type, async () => {
+    throw error;
+  });
+}
+
+/** Account documents as query-service returns them: the account id is on the wrapper id. Only ids asked for come back. */
+function setOrgs(orgs: Record<string, boolean>): void {
+  index.set('b2b_org', async (query) => ({
+    resources: (query['tags'] as string[])
+      .map((tag) => tag.replace('b2b_org_uid:', ''))
+      .filter((id) => id in orgs)
+      .map((id) => ({ id: `b2b_org:${id}`, data: { is_member: orgs[id] } })),
+  }));
+}
+
+const queriesFor = (type: string): Record<string, unknown>[] =>
+  proxyRequest.mock.calls.map((call) => call[4] as Record<string, unknown>).filter((query) => query['type'] === type);
+
 function setUpstream(opts: {
   committeeMembers?: { organization?: { name: string; id?: string }; email?: string; username?: string }[];
   /** Work history per LFID username; any other username has none. */
@@ -116,15 +141,26 @@ function setUpstream(opts: {
   domains?: Record<string, { id: string; name: string; domain?: string }>;
   /** Account id (and name) behind a CDP company id; any other id has no account. */
   cdpAccounts?: Record<string, string | { accountId: string; accountName: string }>;
+  /** `is_member` per account document; defaults to the flags on `accounts`. */
+  orgs?: Record<string, boolean>;
+  memberships?: { b2b_org_uid?: string; project_uid?: string; status?: string; purchase_date?: string }[];
+  project?: { funding?: string; funding_model?: string[] };
 }): void {
+  index.clear();
+  setIndex('groupsio_mailing_list', opts.listMembers ? [{ uid: 'l1' }] : []);
+  setOrgs(opts.orgs ?? Object.fromEntries((opts.accounts ?? []).map((account) => [account.accountId, account.isMember])));
+  setIndex('project_membership', opts.memberships ?? []);
+  setIndex('project', [{ uid: 'p1', funding: 'Funded', funding_model: ['Membership'], ...opts.project }]);
   getCommittees.mockResolvedValue(opts.committeeMembers ? [{ uid: 'c1' }] : []);
   getCommitteeMembers.mockResolvedValue(opts.committeeMembers ?? []);
-  fetchAllQueryResources.mockResolvedValue(opts.listMembers ? [{ uid: 'l1' }] : []);
   getListMembers.mockResolvedValue(opts.listMembers ?? []);
   getMeetings.mockResolvedValue({ data: opts.meetings ?? [], page_token: undefined });
   getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => opts.participants?.[id] ?? []);
   getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
-  proxyRequest.mockResolvedValue({ resources: [] });
+  proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, _path: unknown, _method: unknown, query: Record<string, unknown>) => {
+    const read = index.get(query['type'] as string);
+    return read ? read(query) : { resources: [] };
+  });
   getWorkExperiencesForKnownUser.mockImplementation(async (_req: unknown, username: string) =>
     (opts.profiles?.[username] ?? []).map((entry) => ({ startDate: 'Jan 2024', ...entry }))
   );
@@ -153,7 +189,7 @@ describe('FormationCompaniesService', () => {
     await expect(service.getCompanies(req, 'p1')).rejects.toMatchObject({ code: FORMATION_TEAM_REQUIRED_CODE });
 
     expect(getCommittees).not.toHaveBeenCalled();
-    expect(fetchAllQueryResources).not.toHaveBeenCalled();
+    expect(proxyRequest).not.toHaveBeenCalled();
     expect(getMeetings).not.toHaveBeenCalled();
     expect(getOrgLensAccountContext).not.toHaveBeenCalled();
     expect(getWorkExperiencesForKnownUser).not.toHaveBeenCalled();
@@ -210,7 +246,7 @@ describe('FormationCompaniesService', () => {
       found_in: ['committee', 'meetings', 'mailing_list'],
       mailing_list_subscribers: 1,
       meetings_attended: 1,
-      lf_membership: 'member',
+      lf_membership: expect.objectContaining({ status: 'member' }),
     });
   });
 
@@ -232,6 +268,31 @@ describe('FormationCompaniesService', () => {
     expect(rows).toEqual([]);
     expect(counts.companies).toBe(0);
     expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+  });
+
+  it('does not list committee members recorded as having no company (#7730)', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Individual - No Account' } }] });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name)).toEqual(['Acme']);
+  });
+
+  it('does not list meeting attendees or mailing list subscribers recorded as having no company (#7730)', async () => {
+    setUpstream({
+      listMembers: [{ organization: 'Individual - No Account' }, { organization: 'Acme' }],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: {
+        m1: [
+          { org_name: 'Individual - No Account', is_attended: true },
+          { org_name: 'Acme', is_attended: true },
+        ],
+      },
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name)).toEqual(['Acme']);
   });
 
   it('keeps name-only evidence apart when two accounts share a name, in either order', async () => {
@@ -331,8 +392,7 @@ describe('FormationCompaniesService', () => {
       name: 'Umbrella',
       mailing_list_subscribers: 2,
       meetings_attended: 1,
-      lf_membership: 'member',
-      membership_level: 'Premier',
+      lf_membership: { status: 'member', level: 'Premier' },
     });
   });
 
@@ -355,30 +415,27 @@ describe('FormationCompaniesService', () => {
     const { rows } = await service.getCompanies(req, 'p1');
 
     expect(getOrgLensAccountContext).toHaveBeenCalledWith(['001000000000000AAA']);
-    expect(rows[0]).toMatchObject({ lf_membership: 'member', membership_level: 'General' });
+    expect(rows[0]).toMatchObject({ lf_membership: { status: 'member', level: 'General' } });
   });
 
-  it('keeps Member when a participant flag is false or absent, and when only the flag says Member', async () => {
+  it('takes membership from the account document alone, never from a participant flag or the warehouse (D1)', async () => {
     setUpstream({
       committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }],
-      meetings: [meeting('m1', '2026-11-01T00:00:00Z'), meeting('m2', '2026-11-02T00:00:00Z')],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
       participants: {
         m1: [
-          { org_name: 'Acme', is_attended: true, org_is_member: false },
+          { org_name: 'Acme', is_attended: true, org_is_member: true },
           { org_name: 'Globex', is_attended: true, org_is_member: true },
-        ],
-        m2: [
-          { org_name: 'Acme', is_attended: true },
-          { org_name: 'Globex', is_attended: true, org_is_member: false },
         ],
       },
       accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
+      orgs: { [ACCT_1]: false },
     });
 
     const { rows } = await service.getCompanies(req, 'p1');
 
-    expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
-    expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: 'member' });
+    expect(rows.find((row) => row.name === 'Acme')?.lf_membership).toEqual({ status: 'not_member', level: null });
+    expect(rows.find((row) => row.name === 'Globex')?.lf_membership).toEqual({ status: 'unknown', level: null });
   });
 
   it('treats a name used by two accounts as ambiguous even when one account uses it as an alias', async () => {
@@ -416,13 +473,15 @@ describe('FormationCompaniesService', () => {
       companies: rows.length,
       on_mailing_list: rows.filter((row) => row.mailing_list_subscribers > 0).length,
       attending_meetings: rows.filter((row) => row.meetings_attended > 0).length,
-      lf_members: rows.filter((row) => row.lf_membership === 'member').length,
+      lf_members: rows.filter((row) => row.lf_membership.status === 'member').length,
+      fully_signed: 0,
+      not_member: 0,
     });
-    expect(counts).toEqual({ companies: 3, on_mailing_list: 1, attending_meetings: 1, lf_members: 1 });
+    expect(counts).toEqual({ companies: 3, on_mailing_list: 1, attending_meetings: 1, lf_members: 1, fully_signed: 0, not_member: 0 });
     expect(rows.find((row) => row.name === 'Hooli')).toBeUndefined();
   });
 
-  it('maps membership to member with a level, and everything else to unknown', async () => {
+  it('maps the account flag to member or not a member, with the level for members only', async () => {
     setUpstream({
       committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Globex', id: ACCT_2 } }],
       accounts: [
@@ -433,18 +492,18 @@ describe('FormationCompaniesService', () => {
 
     const { rows } = await service.getCompanies(req, 'p1');
 
-    expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
-    expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: 'unknown', membership_level: null });
+    expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: { status: 'member', level: 'Premier' } });
+    expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: { status: 'not_member', level: null } });
   });
 
-  it('leaves membership unknown when the warehouse read fails, without failing the list', async () => {
-    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }] });
+  it('keeps Member and drops only the tier when the warehouse read fails', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }], orgs: { [ACCT_1]: true } });
     getOrgLensAccountContext.mockRejectedValue(new Error('warehouse down'));
 
     const { rows } = await service.getCompanies(req, 'p1');
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].lf_membership).toBe('unknown');
+    expect(rows[0].lf_membership).toEqual({ status: 'member', level: null });
     expect(logger.warning).toHaveBeenCalled();
   });
 
@@ -485,12 +544,12 @@ describe('FormationCompaniesService', () => {
     const { rows } = await service.getCompanies(req, 'p1');
     expect(Object.keys(rows[0]).sort()).toEqual([
       'domain_only',
+      'enrollment',
       'found_in',
       'key',
       'lf_membership',
       'mailing_list_subscribers',
       'meetings_attended',
-      'membership_level',
       'name',
     ]);
   });
@@ -555,7 +614,7 @@ describe('FormationCompaniesService', () => {
       const { rows, counts } = await service.getCompanies(req, 'p1');
 
       expect(rows.map((row) => row.name)).toEqual(['Initech']);
-      expect(counts).toEqual({ companies: 1, on_mailing_list: 0, attending_meetings: 0, lf_members: 0 });
+      expect(counts).toMatchObject({ companies: 1, on_mailing_list: 0, attending_meetings: 0, lf_members: 0 });
     });
 
     it('leaves off a name-only record that uses the Linux Foundation account name', async () => {
@@ -578,9 +637,11 @@ describe('FormationCompaniesService', () => {
         return [{ accountId: ACCT_1, accountName: 'Acme', isMember: true, membershipTierDisplayName: 'Premier' }];
       });
 
+      setOrgs({ [ACCT_1]: true });
+
       const { rows } = await service.getCompanies(req, 'p1');
 
-      expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
+      expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: { status: 'member', level: 'Premier' } });
       expect(rows).toHaveLength(2);
     });
 
@@ -663,7 +724,11 @@ describe('FormationCompaniesService', () => {
       const { rows } = await service.getCompanies(req, 'p1');
 
       expect(rows).toEqual([
-        expect.objectContaining({ name: 'Acme Motors', found_in: expect.arrayContaining(['committee', 'meetings', 'email_domain']), lf_membership: 'unknown' }),
+        expect.objectContaining({
+          name: 'Acme Motors',
+          found_in: expect.arrayContaining(['committee', 'meetings', 'email_domain']),
+          lf_membership: { status: 'unknown', level: null },
+        }),
       ]);
     });
 
@@ -676,13 +741,13 @@ describe('FormationCompaniesService', () => {
 
   describe('formation markers in project settings', () => {
     const setMarkers = (data: Record<string, unknown> | null): void => {
-      proxyRequest.mockResolvedValue({ resources: data ? [{ type: 'project_settings', id: 'p1', data }] : [] });
+      setIndex('project_settings', data ? [data] : []);
     };
 
     it('reads only the marked committee and mailing list when the settings name them', async () => {
       getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
       getCommitteeMembers.mockImplementation(async (_req: unknown, uid: string) => [{ organization: { name: uid === 'c2' ? 'Formation Co' : 'Other Co' } }]);
-      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      setIndex('groupsio_mailing_list', [{ uid: 'l1' }, { uid: 'l2' }]);
       getListMembers.mockImplementation(async (_req: unknown, uid: string) => [{ organization: uid === 'l2' ? 'Formation Co' : 'Other Co' }]);
       setMarkers({ formation_committee_uid: 'c2', formation_mailing_list_uid: 'l2' });
 
@@ -705,7 +770,7 @@ describe('FormationCompaniesService', () => {
     it('uses every committee and list when the settings carry no markers', async () => {
       getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
       getCommitteeMembers.mockResolvedValue([]);
-      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      setIndex('groupsio_mailing_list', [{ uid: 'l1' }, { uid: 'l2' }]);
       getListMembers.mockResolvedValue([]);
       setMarkers({ formation_committee_uid: '', formation_mailing_list_uid: null });
 
@@ -718,7 +783,7 @@ describe('FormationCompaniesService', () => {
     it('narrows each source independently', async () => {
       getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
       getCommitteeMembers.mockResolvedValue([]);
-      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      setIndex('groupsio_mailing_list', [{ uid: 'l1' }, { uid: 'l2' }]);
       getListMembers.mockResolvedValue([]);
       setMarkers({ formation_committee_uid: 'c1' });
 
@@ -744,7 +809,7 @@ describe('FormationCompaniesService', () => {
     it('falls back to everything and still returns the list when the settings read fails', async () => {
       getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
       getCommitteeMembers.mockResolvedValue([{ organization: { name: 'Acme Corp' } }]);
-      proxyRequest.mockRejectedValue(new Error('query-service down'));
+      failIndex('project_settings');
 
       const result = await service.getCompanies(req, 'p1');
 
@@ -989,7 +1054,7 @@ describe('FormationCompaniesService', () => {
       const { rows } = await service.getCompanies(req, 'p1');
 
       expect(rows).toEqual([
-        expect.objectContaining({ key: `account:${ACCT_1}`, found_in: ['committee', 'mailing_list'], lf_membership: 'member', membership_level: 'Premier' }),
+        expect.objectContaining({ key: `account:${ACCT_1}`, found_in: ['committee', 'mailing_list'], lf_membership: { status: 'member', level: 'Premier' } }),
       ]);
     });
 
@@ -1502,6 +1567,7 @@ describe('FormationCompaniesService', () => {
         profile_account_ms: expect.any(Number),
         domain_ms: expect.any(Number),
         membership_ms: expect.any(Number),
+        enrollment_ms: expect.any(Number),
         total_ms: expect.any(Number),
         company_count: 0,
         unmatched_members: 0,
@@ -1510,6 +1576,197 @@ describe('FormationCompaniesService', () => {
 
     it('keeps a domain answer longer than a person answer', () => {
       expect(VALKEY_CACHE.CDP_ORG_DOMAIN_TTL_SECONDS).toBeGreaterThan(VALKEY_CACHE.CDP_PROFILE_EMPLOYER_TTL_SECONDS);
+    });
+  });
+
+  describe('enrollment and LF membership (#7867)', () => {
+    const acme = { organization: { name: 'Acme', id: ACCT_1 } };
+    const signedMembership = { b2b_org_uid: ACCT_1, project_uid: 'p1', status: 'Active', purchase_date: '2026-03-04' };
+    const acmeRow = async () => {
+      const result = await service.getCompanies(req, 'p1');
+      return { result, row: result.rows.find((entry) => entry.name === 'Acme') };
+    };
+
+    it.each(['Active', 'Purchased', 'At Risk', 'active'])('shows Fully signed with its date for a %s membership of the project', async (status) => {
+      setUpstream({ committeeMembers: [acme], memberships: [{ ...signedMembership, status }] });
+
+      const { row, result } = await acmeRow();
+
+      expect(row?.enrollment).toEqual({ status: 'signed', date: '2026-03-04' });
+      expect(result.counts.fully_signed).toBe(1);
+    });
+
+    it.each(['Expired', 'Cancelled', ''])('does not count a %j membership as signed', async (status) => {
+      setUpstream({ committeeMembers: [acme], memberships: [{ ...signedMembership, status }] });
+
+      expect((await acmeRow()).row?.enrollment).toEqual({ status: 'unknown', date: null });
+    });
+
+    it("ignores another project's or another account's membership, and keeps the latest purchase date", async () => {
+      setUpstream({
+        committeeMembers: [acme, { organization: { name: 'Globex', id: ACCT_2 } }],
+        memberships: [
+          { ...signedMembership, purchase_date: '2025-01-01T00:00:00Z' },
+          signedMembership,
+          { ...signedMembership, b2b_org_uid: ACCT_2, project_uid: 'p2' },
+        ],
+      });
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.enrollment).toEqual({ status: 'signed', date: '2026-03-04' });
+      expect(result.rows.find((entry) => entry.name === 'Globex')?.enrollment.status).toBe('unknown');
+    });
+
+    it('signs without a date when the record has none', async () => {
+      setUpstream({ committeeMembers: [acme], memberships: [{ ...signedMembership, purchase_date: undefined }] });
+
+      expect((await acmeRow()).row?.enrollment).toEqual({ status: 'signed', date: null });
+    });
+
+    it('reads every page of memberships by project tag, with the caller token and a deadline', async () => {
+      setUpstream({ committeeMembers: [acme] });
+      index.set('project_membership', async (query) =>
+        query['page_token'] ? { resources: [{ data: signedMembership }] } : { resources: [], page_token: 'next' }
+      );
+
+      expect((await acmeRow()).row?.enrollment.status).toBe('signed');
+      expect(queriesFor('project_membership')).toEqual([
+        { type: 'project_membership', tags: 'project_uid:p1', page_size: 1000 },
+        { type: 'project_membership', tags: 'project_uid:p1', page_size: 1000, page_token: 'next' },
+      ]);
+      for (const call of proxyRequest.mock.calls) {
+        expect((call[7] as { bearerToken?: string } | undefined)?.bearerToken).toBeUndefined();
+      }
+    });
+
+    it('reads the account documents in batches', async () => {
+      const members = Array.from({ length: 150 }, (_, index) => ({
+        organization: { name: `Company ${index}`, id: `0014100001${String(index).padStart(8, '0')}` },
+      }));
+      setUpstream({ committeeMembers: members });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(queriesFor('b2b_org').map((query) => (query['tags'] as string[]).length)).toEqual([100, 50]);
+      expect(queriesFor('b2b_org')[0]).toMatchObject({ page_size: 101 });
+    });
+
+    it('leaves enrollment unknown and hides Fully signed when the membership read fails, even for an unfunded project', async () => {
+      setUpstream({ committeeMembers: [acme], orgs: { [ACCT_1]: false }, project: { funding: 'Unfunded' } });
+      failIndex('project_membership');
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.enrollment).toEqual({ status: 'unknown', date: null });
+      expect(row?.lf_membership.status).toBe('not_member');
+      expect(result.counts).toMatchObject({ fully_signed: null, not_member: 1 });
+      expect(result.partial).toBe(false);
+    });
+
+    it('treats a membership read that fails on a later page as partial', async () => {
+      setUpstream({ committeeMembers: [acme] });
+      index.set('project_membership', async (query) => {
+        if (query['page_token']) throw new Error('page two failed');
+        return { resources: [{ data: signedMembership }], page_token: 'next' };
+      });
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.enrollment.status).toBe('unknown');
+      expect(result.counts.fully_signed).toBeNull();
+    });
+
+    it('never says Not a member when the account read fails', async () => {
+      setUpstream({ committeeMembers: [acme], memberships: [signedMembership] });
+      failIndex('b2b_org');
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.lf_membership).toEqual({ status: 'unknown', level: null });
+      expect(row?.enrollment.status).toBe('signed');
+      expect(result.counts).toMatchObject({ fully_signed: 1, not_member: null, lf_members: null });
+    });
+
+    it('never says Not a member for an account with no document, and keeps the count when others answered', async () => {
+      setUpstream({ committeeMembers: [acme, { organization: { name: 'Globex', id: ACCT_2 } }], orgs: { [ACCT_2]: false } });
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.lf_membership.status).toBe('unknown');
+      expect(result.counts.not_member).toBe(1);
+    });
+
+    it('hides Not a member when no account document comes back at all', async () => {
+      setUpstream({ committeeMembers: [acme], orgs: {} });
+
+      expect((await acmeRow()).result.counts).toMatchObject({ not_member: null, lf_members: null });
+    });
+
+    it('leaves both values unknown for a row with no account id', async () => {
+      setUpstream({ committeeMembers: [{ organization: { name: 'Acme' } }], project: { funding: 'Unfunded' } });
+
+      const { result, row } = await acmeRow();
+
+      expect(row?.lf_membership.status).toBe('unknown');
+      expect(row?.enrollment.status).toBe('unknown');
+      expect(queriesFor('b2b_org')).toHaveLength(0);
+      expect(result.counts).toMatchObject({ fully_signed: 0, not_member: 0 });
+    });
+
+    it.each([
+      [{ funding: 'Unfunded' }, 'not_applicable'],
+      [{ funding: 'Supported by Parent Project' }, 'not_applicable'],
+      [{ funding: 'Funded', funding_model: ['Crowdfunding'] }, 'not_applicable'],
+      [{ funding: 'Funded', funding_model: ['Membership'] }, 'unknown'],
+      [{ funding: 'Funded', funding_model: [] }, 'unknown'],
+      [{ funding: undefined, funding_model: ['Crowdfunding'] }, 'unknown'],
+    ])('applies the funding rule to %j', async (project, expected) => {
+      setUpstream({ committeeMembers: [acme], project });
+
+      expect((await acmeRow()).row?.enrollment.status).toBe(expected);
+    });
+
+    it('lets a recorded membership win over the funding rule', async () => {
+      setUpstream({ committeeMembers: [acme], memberships: [signedMembership], project: { funding: 'Unfunded' } });
+
+      expect((await acmeRow()).row?.enrollment.status).toBe('signed');
+    });
+
+    it('leaves enrollment unknown when the project read fails', async () => {
+      setUpstream({ committeeMembers: [acme] });
+      failIndex('project');
+
+      expect((await acmeRow()).row?.enrollment.status).toBe('unknown');
+    });
+
+    it.each(['project_membership', 'b2b_org', 'project'])('marks the response partial when the %s read times out', async (type) => {
+      setUpstream({ committeeMembers: [acme] });
+      failIndex(type, Object.assign(new Error('Request timeout'), { code: 'TIMEOUT', statusCode: 408 }));
+
+      const { result } = await acmeRow();
+
+      expect(result.partial).toBe(true);
+      expect(result.unmatched_members).toBe(0);
+    });
+
+    it('starts no further account batch once the budget is spent', async () => {
+      const members = Array.from({ length: 500 }, (_, index) => ({
+        organization: { name: `Company ${index}`, id: `0014100001${String(index).padStart(8, '0')}` },
+      }));
+      setUpstream({ committeeMembers: members });
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      index.set('b2b_org', async () => {
+        now.mockReturnValue(FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS);
+        return { resources: [] };
+      });
+
+      const result = await service.getCompanies(req, 'p1');
+      now.mockRestore();
+
+      expect(queriesFor('b2b_org').length).toBeLessThan(5);
+      expect(result.partial).toBe(true);
+      expect(result.counts.not_member).toBeNull();
     });
   });
 });

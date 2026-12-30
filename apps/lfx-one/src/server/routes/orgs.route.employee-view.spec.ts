@@ -179,6 +179,14 @@ describe('orgs router, all employee view: blocked panels on shown pages', () => 
   });
 });
 
+describe('orgs router, all employee view: audit log', () => {
+  it('answers 403 EMPLOYEE_VIEW_FORBIDDEN on the audit log read', async () => {
+    const entry = routeTable().find((r) => r.method === 'GET' && r.path === '/:orgUid/lens/audit-log');
+    expect(entry).toBeDefined();
+    expect(await call('GET', entry?.url ?? '')).toEqual({ status: 403, code: 'EMPLOYEE_VIEW_FORBIDDEN' });
+  });
+});
+
 describe('orgs router, all employee view: read-only', () => {
   it('answers 403 EMPLOYEE_VIEW_FORBIDDEN to every non-GET route under /:orgUid/lens', async () => {
     const writes = routeTable().filter((r) => /^\/:(orgUid|accountId)\/lens\//.test(r.path) && r.method !== 'GET' && r.method !== 'HEAD');

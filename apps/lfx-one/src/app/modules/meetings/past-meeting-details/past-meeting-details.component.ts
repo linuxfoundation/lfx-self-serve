@@ -43,6 +43,7 @@ import {
 import { RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
 import { MeetingTimePipe } from '@pipes/meeting-time.pipe';
+import { PersonCompanyPipe } from '@pipes/person-company.pipe';
 import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
@@ -71,6 +72,7 @@ import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, filte
     MeetingTimePipe,
     RecurrenceSummaryPipe,
     LinkifyPipe,
+    PersonCompanyPipe,
     DynamicDialogModule,
     TableComponent,
     AvatarComponent,

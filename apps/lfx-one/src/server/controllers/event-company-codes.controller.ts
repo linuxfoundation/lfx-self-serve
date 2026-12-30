@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES,
+  EVENT_COMPANY_CODE_REASON_MESSAGES,
   EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
+  EVENT_COMPANY_CODE_EXISTS_ERROR,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
   EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
@@ -30,7 +31,7 @@ import { logger } from '../services/logger.service';
  */
 export class EventCompanyCodesController {
   public constructor(
-    private readonly service: Pick<EventCompanyCodesService, 'list' | 'create' | 'addUses'> = new EventCompanyCodesService(),
+    private readonly service: Pick<EventCompanyCodesService, 'list' | 'create' | 'addUses' | 'extendExpiry'> = new EventCompanyCodesService(),
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()
   ) {}
 
@@ -80,15 +81,7 @@ export class EventCompanyCodesController {
     const operation = 'add_event_company_code_uses';
     const startTime = logger.startOperation(req, operation);
     try {
-      const query = this.query(req, operation);
-      const codeUid = String(req.params['codeUid'] ?? '');
-      if (!UUID_REGEX.test(codeUid)) {
-        throw ServiceValidationError.forField('codeUid', 'Invalid codeUid format', { operation });
-      }
-      const key = req.header('Idempotency-Key') ?? '';
-      if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
-        throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation });
-      }
+      const { query, codeUid, key } = this.change(req, operation);
       const { capacity } = (req.body ?? {}) as { capacity?: unknown };
       if (!isCompanyCodeCapacity(capacity)) {
         throw ServiceValidationError.forField('capacity', 'A valid number of uses is required', { operation });
@@ -98,6 +91,36 @@ export class EventCompanyCodesController {
     } catch (error) {
       this.fail(req, res, next, error, operation);
     }
+  }
+
+  public async extendExpiry(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'extend_event_company_code_expiry';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const { query, codeUid, key } = this.change(req, operation);
+      const { expiresOn } = (req.body ?? {}) as { expiresOn?: unknown };
+      if (!isLocalDateOnlyString(expiresOn)) {
+        throw ServiceValidationError.forField('expiresOn', 'A valid expiry date is required', { operation });
+      }
+      res.json(await this.service.extendExpiry(req, query, codeUid, key, expiresOn));
+      logger.success(req, operation, startTime, { event_id: query.eventId, code_uid: codeUid, expires_on: expiresOn });
+    } catch (error) {
+      this.fail(req, res, next, error, operation);
+    }
+  }
+
+  /** What every change to an issued code names: the event, the code and the request's key. */
+  private change(req: Request, operation: string): { query: EventWorkspaceQuery; codeUid: string; key: string } {
+    const query = this.query(req, operation);
+    const codeUid = String(req.params['codeUid'] ?? '');
+    if (!UUID_REGEX.test(codeUid)) {
+      throw ServiceValidationError.forField('codeUid', 'Invalid codeUid format', { operation });
+    }
+    const key = req.header('Idempotency-Key') ?? '';
+    if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
+      throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation });
+    }
+    return { query, codeUid, key };
   }
 
   private query(req: Request, operation: string): EventWorkspaceQuery {
@@ -151,15 +174,19 @@ export class EventCompanyCodesController {
     }
     const code = typeof error.errorBody?.code === 'string' ? error.errorBody.code : undefined;
     logger.warning(req, operation, 'A company code request to the event service failed', { status: error.statusCode, code, error_code: error.code });
+    // The first code's UID, so the dialog can switch to it (#7866).
+    const existingUid = code === EVENT_COMPANY_CODE_EXISTS_ERROR ? error.errorBody?.uid : undefined;
+    const codeUid = typeof existingUid === 'string' && UUID_REGEX.test(existingUid) ? existingUid : undefined;
     if (error.statusCode === 429 && error.retryAfter) {
       res.setHeader('Retry-After', error.retryAfter);
     }
     res.status(error.statusCode).json({
       error:
-        (code ? EVENT_COMPANY_CODE_CAPACITY_ERROR_MESSAGES[code] : undefined) ??
+        (code ? EVENT_COMPANY_CODE_REASON_MESSAGES[code] : undefined) ??
         EVENT_COMPANY_CODE_ERROR_MESSAGES[error.statusCode] ??
         EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE,
       ...(code ? { code } : {}),
+      ...(codeUid ? { codeUid } : {}),
     });
   }
 }

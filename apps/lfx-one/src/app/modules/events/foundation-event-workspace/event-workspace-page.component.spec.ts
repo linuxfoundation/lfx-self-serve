@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
+import { EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defer, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventWorkspacePageComponent } from './event-workspace-page.component';
 
@@ -37,6 +39,7 @@ function upcoming(): EventWorkspace {
           eventId: 'evt-2027',
           eventName: 'Acme Con 2027',
           eventStartDate: '2027-04-28',
+          eventEndDate: '2027-04-30',
           forecastAvg: 4356,
           forecastLow: 3920,
           forecastHigh: 4792,
@@ -306,5 +309,132 @@ describe('EventWorkspacePageComponent', () => {
 
     expect(getEventWorkspace).not.toHaveBeenCalled();
     expect(has('event-workspace-loading')).toBe(true);
+  });
+});
+
+/** The page's state with no template, for tests that read no DOM (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-event-workspace-page-state', template: '' })
+class EventWorkspacePageStateComponent extends EventWorkspacePageComponent {}
+
+describe('EventWorkspacePageComponent failed reads (#7825)', () => {
+  const originalLocation = Object.getOwnPropertyDescriptor(window, 'location')!;
+  const assign = vi.fn();
+  let reads: number;
+
+  /** The address the router never saw, as an in-place foundation switch leaves it. */
+  const ADDRESS = '/foundation/events/evt-27?project=acme';
+
+  /** Each subscription takes the next answer, so a retry is a second read. */
+  async function open(...answers: (EventWorkspace | HttpErrorResponse)[]) {
+    reads = 0;
+    const read = defer(() => {
+      const answer = answers[Math.min(reads++, answers.length - 1)];
+      return answer instanceof HttpErrorResponse ? throwError(() => answer) : of(answer);
+    });
+    await TestBed.configureTestingModule({
+      imports: [EventWorkspacePageStateComponent],
+      providers: [
+        provideRouter([]),
+        { provide: EventsService, useValue: { getEventWorkspace: () => read } },
+        { provide: ProjectContextService, useValue: { selectedFoundation: signal({ slug: 'acme' }) } },
+        { provide: ActivatedRoute, useValue: { queryParams: of({}), paramMap: of(new Map([['eventId', 'evt-27']])) } },
+      ],
+    }).compileComponents();
+    TestBed.inject(Location).replaceState(ADDRESS);
+    const fixture = TestBed.createComponent(EventWorkspacePageStateComponent);
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS * 3);
+    return fixture.componentInstance as unknown as { view: () => string };
+  }
+
+  const failure = (status: number) => new HttpErrorResponse({ status });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    assign.mockReset();
+    sessionStorage.clear();
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign } });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', originalLocation);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([0, 500, 503])('retries once on %i and shows the workspace when that answers', async (status) => {
+    const page = await open(failure(status), upcoming());
+
+    expect(reads).toBe(2);
+    expect(page.view()).toBe('ready');
+  });
+
+  it('gives up after one retry and logs the status', async () => {
+    const page = await open(failure(502));
+
+    expect(reads).toBe(2);
+    expect(page.view()).toBe('unavailable');
+    expect(console.error).toHaveBeenCalledWith('Event workspace could not be read', 502);
+  });
+
+  it.each([403, 404, 408, 429])('does not retry or leave on %i', async (status) => {
+    const page = await open(failure(status));
+
+    expect(reads).toBe(1);
+    expect(page.view()).toBe('unavailable');
+    expect(assign).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith('Event workspace could not be read', status);
+  });
+
+  it('sends an expired session to sign in, back to this page, instead of saying unavailable', async () => {
+    const page = await open(failure(401));
+
+    expect(reads).toBe(1);
+    expect(assign).toHaveBeenCalledWith(`/login?returnTo=${encodeURIComponent(ADDRESS)}`);
+    expect(page.view()).toBe('loading');
+    expect(console.error).toHaveBeenCalledWith('Event workspace could not be read', 401);
+  });
+
+  it('does not loop when sign-in comes back to a second 401', async () => {
+    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, ADDRESS);
+    const page = await open(failure(401));
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(page.view()).toBe('unavailable');
+  });
+
+  it.each([
+    [
+      'refuses storage',
+      () =>
+        vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+          throw new DOMException('blocked', 'SecurityError');
+        }),
+    ],
+    [
+      'cannot write to storage',
+      () =>
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        }),
+    ],
+  ])('says unavailable, rather than load forever or loop, when the browser %s', async (_case, breakStorage) => {
+    breakStorage();
+    const page = await open(failure(401));
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(page.view()).toBe('unavailable');
+  });
+
+  it.each([
+    ['succeeds', () => upcoming()],
+    ['answers 403', () => failure(403)],
+    ['answers 404', () => failure(404)],
+  ])('may send to sign in again once a read %s', async (_when, answer) => {
+    sessionStorage.setItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY, ADDRESS);
+    await open(answer());
+
+    expect(sessionStorage.getItem(EVENT_WORKSPACE_SIGN_IN_ATTEMPT_KEY)).toBeNull();
   });
 });

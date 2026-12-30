@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -28,6 +29,7 @@ describe('DocumentsDashboardComponent', () => {
   let fixture: ComponentFixture<DocumentsDashboardComponent>;
   let activeContext: WritableSignal<ProjectContext | null>;
   let canWrite: WritableSignal<boolean>;
+  let impersonating: WritableSignal<boolean>;
   let routeLens: WritableSignal<string | null>;
   let projectDocuments: ProjectDocument[];
   let legacyDocuments: MyDocumentItem[];
@@ -51,6 +53,7 @@ describe('DocumentsDashboardComponent', () => {
   beforeEach(() => {
     activeContext = signal<ProjectContext | null>(buildContext('project-1'));
     canWrite = signal(true);
+    impersonating = signal(false);
     activeProject = signal<Project | null>({ uid: 'project-1', writer: true } as Project);
     routeLens = signal<string | null>('project');
     projectDocuments = [];
@@ -72,6 +75,7 @@ describe('DocumentsDashboardComponent', () => {
         { provide: ProjectService, useValue: { getProjectDocuments, deleteProjectDocument } },
         { provide: MailingListService, useValue: { deleteArtifact } },
         { provide: MessageService, useValue: messageService },
+        { provide: UserService, useValue: { impersonating } },
         {
           provide: ProjectContextService,
           useValue: { activeContext, canWrite, activeProject, activeRouteLensKind: routeLens },
@@ -112,6 +116,44 @@ describe('DocumentsDashboardComponent', () => {
     activeContext.set(buildContext('project-2'));
     await render();
     expect(toolbar()).toBeFalsy();
+  });
+
+  it('says editing is unavailable and blocks delete while viewing as someone else (#7869)', async () => {
+    impersonating.set(true);
+    await render();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')?.textContent).toContain(
+      'Editing is not available while viewing as someone else'
+    );
+    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(true);
+  });
+
+  it('explains the disabled Delete to a mailing list writer without project write access (#7869)', async () => {
+    impersonating.set(true);
+    canWrite.set(false);
+    activeProject.set({ uid: 'project-1', writer: false } as Project);
+    projectDocuments = [document('art', '2026-01-01', { document_source: 'mailing_list', mailing_list_uid: 'ml-1', mailing_list_writable: true })];
+    await render();
+
+    expect(toolbar()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeTruthy();
+  });
+
+  it('shows no note to a viewer who has nothing to edit (#7869)', async () => {
+    impersonating.set(true);
+    canWrite.set(false);
+    activeProject.set({ uid: 'project-1', writer: false } as Project);
+    projectDocuments = [document('read-only', '2026-01-01')];
+    await render();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
+  });
+
+  it('shows no impersonation note otherwise', async () => {
+    await render();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
+    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(false);
   });
 
   function document(uid: string, date: string, overrides: Partial<ProjectDocument> = {}): ProjectDocument {

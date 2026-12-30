@@ -40,6 +40,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { catchError, map, of, startWith, switchMap, take, tap } from 'rxjs';
 
+import { ProgramTabUrlService } from '../../services/program-tab-url.service';
 import { ActivityTabComponent } from './components/activity-tab/activity-tab.component';
 import { CurrentMenteesTabComponent } from './components/current-mentees-tab/current-mentees-tab.component';
 import { MentorsTabComponent } from './components/mentors-tab/mentors-tab.component';
@@ -81,6 +82,7 @@ export class ProgramDetailComponent {
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly programTabUrlService = inject(ProgramTabUrlService);
 
   protected readonly isLoading = signal(true);
   protected readonly page = signal<MentorshipAdminProgramPage | null>(null);
@@ -121,15 +123,25 @@ export class ProgramDetailComponent {
       tabs: getMentorshipProgramDetailTabs(page?.program.status ?? 'in-progress', this.showActivity()).map((tab) => tab.value),
     };
   });
+  /** The tab the URL's `?tab=` names, until the admin picks one; another program reads its own URL again. */
+  private readonly requestedTab = linkedSignal<string, string | null>({
+    source: this.programId,
+    computation: () => this.route.snapshot.queryParamMap.get('tab'),
+  });
   /**
-   * Opens on the program's first tab: Current Mentees, or Terms for a pending program. A read of the same program keeps
-   * the open tab while the program still shows it, so a status change on refresh only moves the admin off a tab that is
-   * gone. Another program, reached by a route change that reuses this page, opens on its own first tab.
+   * Opens on the requested tab when the program shows it, else on the program's first tab: Current Mentees, or Terms for
+   * a pending program. A read of the same program keeps the open tab while the program still shows it, so a status change
+   * on refresh only moves the admin off a tab that is gone. Activity alone may still open later: it is listed only once
+   * its access read answers. Another program, reached by a route change that reuses this page, opens on its own tab.
    */
-  protected readonly activeTab = linkedSignal<MentorshipProgramDetailTabSource, MentorshipProgramDetailTab>({
-    source: this.tabSource,
-    computation: ({ programId, tabs }, previous): MentorshipProgramDetailTab =>
-      previous && previous.source.programId === programId && tabs.includes(previous.value) ? previous.value : tabs[0],
+  protected readonly activeTab = linkedSignal<MentorshipProgramDetailTabSource & { requested: string | null }, MentorshipProgramDetailTab>({
+    source: () => ({ ...this.tabSource(), requested: this.requestedTab() }),
+    computation: ({ programId, tabs, requested }, previous): MentorshipProgramDetailTab => {
+      const requestedTab = tabs.find((tab) => tab === requested);
+      const settled = previous && previous.source.programId === programId && previous.source.requested === requested ? previous.value : null;
+      if (requestedTab && (settled === null || requestedTab === 'activity')) return requestedTab;
+      return settled !== null && tabs.includes(settled) ? settled : tabs[0];
+    },
   });
   /** Handed to Current Mentees, which may call it after it has been destroyed; once this page is gone it reads nothing. */
   protected readonly countsRefresh: () => void = this.refreshCounts.bind(this);
@@ -138,8 +150,12 @@ export class ProgramDetailComponent {
     this.initPageReads();
   }
 
+  /** The tab goes into the URL too, so Back from a mentee's details, or a refresh, lands on it again. */
   protected onTabChange(tab: MentorshipProgramDetailTab): void {
+    this.requestedTab.set(tab);
+    // Set too: picking the tab the URL named but the program did not show changes no request.
     this.activeTab.set(tab);
+    this.programTabUrlService.write(tab);
   }
 
   /** Opens the enroll wizard in edit mode for this program. */

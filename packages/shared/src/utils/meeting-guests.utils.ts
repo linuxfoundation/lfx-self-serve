@@ -32,6 +32,7 @@ import {
 } from '../constants/meeting-guests.constants';
 import { COMMITTEE_CATEGORY_CONFIGS } from '../constants/committees.constants';
 import { avatarInitials, registrantDisplayName } from './avatar.utils';
+import { getPersonCompanyName } from './invitation.utils';
 import { isHttpUrl } from './project-application.utils';
 import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole, resolveMeetingOrganizer } from './meeting.utils';
 import { getRegistrantAttendanceStatus } from './rsvp-calculator.util';
@@ -241,7 +242,7 @@ function toRow(
 ): MeetingGuestRow {
   const { status, invited, groups, votingStatus } = extra;
   const name = registrantDisplayName(person);
-  const meta = [person.job_title, person.org_name]
+  const meta = [person.job_title, getPersonCompanyName(person.org_name)]
     .map((part) => (part ?? '').trim())
     .filter(Boolean)
     .join(' · ');
@@ -274,7 +275,7 @@ export function composerGuestSubline(
   guest: Pick<MeetingRegistrantWithState, 'email' | 'occurrence_id' | 'committee_name' | 'username' | 'org_name'>,
   occurrenceEdit: boolean
 ): string {
-  const company = guest.org_name?.trim() || null;
+  const company = getPersonCompanyName(guest.org_name)?.trim() || null;
   let meta: (string | null)[];
   if (occurrenceEdit && !guest.occurrence_id) {
     meta = ['Series guest'];

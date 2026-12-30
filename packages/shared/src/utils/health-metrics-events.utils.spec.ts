@@ -26,6 +26,7 @@ import {
   resolveHealthMetricsEventsForecastVerdict,
   resolveHealthMetricsEventsPastStatus,
   sortHealthMetricsEventsForecastRows,
+  toHealthMetricsOverviewPastEvent,
 } from './health-metrics-events.utils';
 
 import type {
@@ -48,11 +49,15 @@ import type {
   HealthMetricsEventsSponsorshipPeriod,
 } from '../interfaces/health-metrics-events.interface';
 
+/** A reader's date before every fixture event starts, so each reads as upcoming. */
+const BEFORE_EVENTS = '2026-01-01';
+
 function event(overrides: Partial<HealthMetricsEventsForecastEvent> = {}): HealthMetricsEventsForecastEvent {
   return {
     eventId: 'evt-1',
     eventName: 'Summit',
     eventStartDate: '2026-11-04',
+    eventEndDate: '2026-11-06',
     forecastAvg: 500,
     forecastLow: 400,
     forecastHigh: 600,
@@ -72,9 +77,10 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventId: 'past-1',
     eventName: 'Summit',
     eventStartDate: '2026-03-10',
+    eventEndDate: '2026-03-12',
     registrations: 900,
     goal: 1000,
-    revenueUsd: 125000,
+    registrationRevenueUsd: 1074000,
     ranges: ['YTD'],
     city: 'Springfield',
     isVirtual: false,
@@ -178,8 +184,8 @@ describe('buildHealthMetricsEventsForecastView', () => {
     const { metrics } = buildHealthMetricsEventsForecastView(event({ isNewEvent: true, goal: 0, forecastAvg: null, daysLeft: null }));
 
     expect(metrics.map((item) => item.value)).toEqual(['250', '—', '—', '—']);
-    expect(metrics[0].description).toBe('Same point last year: —');
-    expect(metrics[2].description).toBeUndefined();
+    expect(metrics[0].description).toBe('Same point last year: — · First edition');
+    expect(metrics[2].description).toBe('No forecast yet');
   });
 
   it('writes a shortfall as a note, with the gap in bold and the days left', () => {
@@ -223,6 +229,76 @@ describe('buildHealthMetricsEventsForecastView', () => {
   });
 });
 
+describe('a started event on the Events forecast', () => {
+  // Nov 4–6: in progress on the 5th, on its last day on the 6th.
+  const started = (overrides: Partial<HealthMetricsEventsForecastEvent> = {}) =>
+    event({ registrationsNow: 1124, goal: 1000, forecastAvg: 1100, forecastHigh: 1300, ...overrides });
+
+  it.each([
+    ['in-progress', 'Happening now'],
+    ['last-day', 'Last day today'],
+  ] as const)('shows Current registrations, Goal and Goal progress for a %s event, with no Predicted or Days left', (phase, caption) => {
+    const { metrics } = buildHealthMetricsEventsForecastView(started(), phase);
+
+    expect(metrics.map(({ key, label, value, description }) => [key, label, value, description])).toEqual([
+      ['current', 'Current registrations', '1,124', caption],
+      ['goal', 'Goal', '1,000', undefined],
+      ['goal-progress', 'Goal progress', '112%', 'of goal'],
+    ]);
+  });
+
+  it('reads "—" for the goal progress with no goal or no count', () => {
+    const noGoal = buildHealthMetricsEventsForecastView(started({ goal: null }), 'in-progress').metrics;
+    const noCount = buildHealthMetricsEventsForecastView(started({ registrationsNow: null }), 'in-progress').metrics;
+
+    expect([noGoal[1].value, noGoal[2].value, noGoal[2].description]).toEqual(['—', '—', undefined]);
+    expect([noCount[0].value, noCount[2].value]).toEqual(['—', '—']);
+  });
+
+  it.each([
+    [{ registrationsNow: 1000 }, 'healthy', 'At or past the 1,000 goal with the event under way.'],
+    [{ registrationsNow: 845 }, 'action', 'At 84% of the 1,000 goal with the event under way.'],
+    [{ registrationsNow: 850 }, 'attention', 'At 85% of the 1,000 goal with the event under way.'],
+    [{ registrationsNow: 400 }, 'action', 'At 40% of the 1,000 goal with the event under way.'],
+    [{ goal: null }, 'summary', 'No registration goal is set, so there is nothing to pace against.'],
+    [{ registrationsNow: null }, 'summary', 'There is no registration count for this event yet.'],
+  ])('writes the verdict for %o on its registrations against the goal, not the forecast', (overrides, tone, copy) => {
+    const { note } = buildHealthMetricsEventsForecastView(started(overrides), 'in-progress');
+
+    expect(note.tone).toBe(tone);
+    expect(note.parts.map((part) => part.text).join('')).toBe(copy);
+  });
+
+  it('reads its status from its registrations, not its forecast', () => {
+    expect(resolveHealthMetricsEventsForecastStatus(started(), 'in-progress')).toBe('on-track');
+    expect(resolveHealthMetricsEventsForecastStatus(started({ registrationsNow: 850 }), 'last-day')).toBe('at-risk');
+    expect(resolveHealthMetricsEventsForecastStatus(started({ registrationsNow: null }), 'in-progress')).toBe('no-data');
+    expect(resolveHealthMetricsEventsForecastStatus(started({ goal: 0 }), 'in-progress')).toBe('no-goal');
+  });
+
+  it("colors a started event's row, counts its miss and fills the legend by its registrations on the reader's date", () => {
+    const behind = started({ registrationsNow: 400 });
+
+    expect(buildHealthMetricsEventsForecastRowViews([behind], '2026-11-05')[0]).toMatchObject({ paceLabel: 'Action required', fillClass: 'bg-red-400' });
+    expect(buildHealthMetricsEventsForecastRowViews([behind], '2026-11-03')[0]).toMatchObject({ paceLabel: 'On track', fillClass: 'bg-emerald-500' });
+    expect(buildHealthMetricsEventsForecastNote([behind], '2026-11-06')).toBe('1 will miss goal');
+    expect(buildHealthMetricsEventsForecastNote([behind], '2026-11-03')).toBe('');
+    expect(buildHealthMetricsEventsForecastLegend([started({ forecastAvg: null, forecastHigh: null })], '2026-11-05').map((item) => item.label)).not.toContain(
+      'No forecast'
+    );
+  });
+
+  it('gives a started event with no count a gray bar and no status, rather than "No forecast"', () => {
+    const uncounted = started({ registrationsNow: null });
+
+    expect(buildHealthMetricsEventsForecastRowViews([uncounted], '2026-11-05')[0]).toMatchObject({ paceLabel: '', fillClass: 'bg-gray-400', pct: 0 });
+    expect(buildHealthMetricsEventsForecastLegend([uncounted], '2026-11-05')).toEqual([]);
+    expect(buildHealthMetricsEventsForecastLegend([uncounted, started({ eventId: 'evt-2' })], '2026-11-05').map((item) => item.label)).not.toContain(
+      'No forecast'
+    );
+  });
+});
+
 describe('formatHealthMetricsEventsPlaceLabel', () => {
   it('puts the city before the date, says Virtual for a virtual event with no city, and else shows the date alone', () => {
     expect(formatHealthMetricsEventsPlaceLabel({ city: 'Toronto', isVirtual: false, eventStartDate: '2026-10-05' })).toBe('Toronto · Oct 5, 2026');
@@ -236,8 +312,8 @@ describe('buildHealthMetricsEventsForecastNote', () => {
   it('counts events projected under goal, leaving out withheld ones', () => {
     const events = [event({ goal: 700 }), event({ goal: 550 }), event({ goal: 450 }), event({ goal: 5000 }), event({ goal: null })];
 
-    expect(buildHealthMetricsEventsForecastNote(events)).toBe('2 will miss goal');
-    expect(buildHealthMetricsEventsForecastNote([event()])).toBe('');
+    expect(buildHealthMetricsEventsForecastNote(events, BEFORE_EVENTS)).toBe('2 will miss goal');
+    expect(buildHealthMetricsEventsForecastNote([event()], BEFORE_EVENTS)).toBe('');
   });
 });
 
@@ -266,11 +342,14 @@ describe('forecast table helpers', () => {
     const sorted = sortHealthMetricsEventsForecastRows([unmeasured, event({ eventId: 'behind', registrationsNow: 50 })]);
 
     expect(sorted.map((e) => e.eventId)).toEqual(['behind', 'unmeasured']);
-    expect(buildHealthMetricsEventsForecastRowViews([unmeasured])[0]).toMatchObject({ registrationsLabel: '—' });
+    expect(buildHealthMetricsEventsForecastRowViews([unmeasured], BEFORE_EVENTS)[0]).toMatchObject({ registrationsLabel: '—' });
   });
 
   it('resolves the labels and fills the goal bar to registrations over goal, capped at 100%', () => {
-    const [row] = buildHealthMetricsEventsForecastRowViews([event({ registrationsNow: 1200.4, forecastAvg: 1300, forecastHigh: 1400, goal: 1000 })]);
+    const [row] = buildHealthMetricsEventsForecastRowViews(
+      [event({ registrationsNow: 1200.4, forecastAvg: 1300, forecastHigh: 1400, goal: 1000 })],
+      BEFORE_EVENTS
+    );
 
     expect(row).toEqual({
       eventId: 'evt-1',
@@ -284,12 +363,12 @@ describe('forecast table helpers', () => {
       // The sort keeps the share uncapped, so an event past its goal still outranks one at it.
       sortValues: { event: 'Summit', registrations: expect.closeTo(120.04, 6) },
     });
-    expect(buildHealthMetricsEventsForecastRowViews([event({ registrationsNow: 250, goal: 1000 })])[0].pct).toBe(25);
+    expect(buildHealthMetricsEventsForecastRowViews([event({ registrationsNow: 250, goal: 1000 })], BEFORE_EVENTS)[0].pct).toBe(25);
   });
 
   it('colours the bar red when even the high forecast misses, amber when the average does, and gray with no forecast', () => {
     const pace = (overrides: Partial<HealthMetricsEventsForecastEvent>) => {
-      const [row] = buildHealthMetricsEventsForecastRowViews([event(overrides)]);
+      const [row] = buildHealthMetricsEventsForecastRowViews([event(overrides)], BEFORE_EVENTS);
       return [row.fillClass, row.paceLabel];
     };
 
@@ -300,10 +379,10 @@ describe('forecast table helpers', () => {
   });
 
   it('keeps the raw colour for a goal ten times off the forecast, which still sorts last', () => {
-    const rows = buildHealthMetricsEventsForecastRowViews([
-      event({ eventId: 'suspect', eventName: 'A suspect', goal: 5000 }),
-      event({ eventId: 'behind', registrationsNow: 50, goal: 450 }),
-    ]);
+    const rows = buildHealthMetricsEventsForecastRowViews(
+      [event({ eventId: 'suspect', eventName: 'A suspect', goal: 5000 }), event({ eventId: 'behind', registrationsNow: 50, goal: 450 })],
+      BEFORE_EVENTS
+    );
 
     expect(rows.map((row) => [row.eventId, row.fillClass])).toEqual([
       ['behind', 'bg-emerald-500'],
@@ -312,7 +391,7 @@ describe('forecast table helpers', () => {
   });
 
   it.each([null, 0, -5])('reads a goal of %s as no goal: no goal label and an empty bar', (goal) => {
-    expect(buildHealthMetricsEventsForecastRowViews([event({ goal })])[0]).toMatchObject({ goalLabel: '', pct: 0, paceLabel: '' });
+    expect(buildHealthMetricsEventsForecastRowViews([event({ goal })], BEFORE_EVENTS)[0]).toMatchObject({ goalLabel: '', pct: 0, paceLabel: '' });
   });
 
   it('opens the chart on the format with more registrations', () => {
@@ -329,10 +408,10 @@ describe('forecast table helpers', () => {
 });
 
 describe('buildHealthMetricsEventsForecastLegend', () => {
-  const labels = (events: HealthMetricsEventsForecastEvent[]) => buildHealthMetricsEventsForecastLegend(events).map((item) => item.label);
+  const labels = (events: HealthMetricsEventsForecastEvent[]) => buildHealthMetricsEventsForecastLegend(events, BEFORE_EVENTS).map((item) => item.label);
 
   it('lists the three statuses in the Overview order, with their bar fills', () => {
-    expect(buildHealthMetricsEventsForecastLegend([event()])).toEqual([
+    expect(buildHealthMetricsEventsForecastLegend([event()], BEFORE_EVENTS)).toEqual([
       { key: 'onTrack', label: 'On track', dotClass: 'bg-emerald-500' },
       { key: 'atRisk', label: 'At risk', dotClass: 'bg-amber-400' },
       { key: 'action', label: 'Action required', dotClass: 'bg-red-400' },
@@ -429,11 +508,12 @@ describe('buildHealthMetricsEventsPastView', () => {
       placeLabel: 'Springfield · Mar 10, 2026',
       registrationsLabel: '900',
       goalSuffix: ' / 1,000 (goal)',
-      revenueLabel: '$125K',
+      revenueLabel: '$1.07M',
       status: 'near-miss',
       statusLabel: 'Just missed',
       statusTone: 'warning',
-      sortValues: { event: '2026-03-10', registrations: 900, revenue: 125000, status: 'Just missed' },
+      openTab: 'trend',
+      sortValues: { event: '2026-03-10', registrations: 900, revenue: 1074000, status: 'Just missed' },
     });
   });
 
@@ -449,13 +529,61 @@ describe('buildHealthMetricsEventsPastView', () => {
   });
 
   it.each([null, 0, -5])('reads a goal of %s as "/ no goal set", and an unmeasured count or revenue as "—"', (goal) => {
-    const [row] = buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ goal, registrations: null, revenueUsd: null })] }, 'YTD').rows;
+    const [row] = buildHealthMetricsEventsPastView(
+      { periods: past.periods, events: [pastEvent({ goal, registrations: null, registrationRevenueUsd: null })] },
+      'YTD'
+    ).rows;
 
     expect(row).toMatchObject({ registrationsLabel: '—', goalSuffix: ' / no goal set', revenueLabel: '—' });
   });
 
-  it('keeps $0 revenue as a measured result', () => {
-    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ revenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe('$0');
+  it('opens a row with no registration data on Snapshot, and one with a count on its history', () => {
+    const tabs = buildHealthMetricsEventsPastView(
+      {
+        periods: past.periods,
+        events: [pastEvent({ eventId: 'none', registrations: 0 }), pastEvent({ eventId: 'unmeasured', registrations: null }), pastEvent()],
+      },
+      'YTD'
+    ).rows.map((row) => [row.eventId, row.openTab]);
+
+    expect(tabs).toEqual([
+      ['none', 'snapshot'],
+      ['unmeasured', 'snapshot'],
+      ['past-1', 'trend'],
+    ]);
+  });
+
+  it('keeps $0 registration revenue as a measured result', () => {
+    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ registrationRevenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe(
+      '$0'
+    );
+  });
+});
+
+describe('toHealthMetricsOverviewPastEvent', () => {
+  it("hands the event dialog a past event as the Overview's past list does, with no talks or forecast", () => {
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ registrationRevenueUsd: 59812 }))).toEqual({
+      eventId: 'past-1',
+      eventName: 'Summit',
+      startDate: '2026-03-10',
+      endDate: '2026-03-12',
+      city: 'Springfield',
+      registrations: 900,
+      registrationsGoal: 1000,
+      forecastAvg: null,
+      forecastHigh: null,
+      proposalsCompScore: null,
+      acceptedTalks: null,
+      totalProposals: null,
+      cfpStatus: null,
+      registrationRevenueUsd: 59812,
+      ranges: ['YTD'],
+    });
+  });
+
+  it('names a virtual event "Virtual", as its place label does, and keeps an unknown place unknown', () => {
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ city: null, isVirtual: true })).city).toBe('Virtual');
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ city: null, isVirtual: false })).city).toBeNull();
   });
 });
 
@@ -484,6 +612,7 @@ describe('buildHealthMetricsEventsAtAGlanceView', () => {
         glancePeriod({ range: 'COMPLETED_YEAR_2', changes: null }),
       ],
       upcomingEvents: 3,
+      upcomingEventsAnyYear: 3,
       hasEvents: true,
       ...overrides,
     };

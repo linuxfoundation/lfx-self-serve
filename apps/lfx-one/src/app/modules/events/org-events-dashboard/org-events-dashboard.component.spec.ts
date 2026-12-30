@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -37,7 +37,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
+import { OrgEventsCodesService } from './org-events-codes.service';
 import { OrgEventsDashboardComponent } from './org-events-dashboard.component';
+
+/** The dashboard's state with no template, for tests that read no DOM (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-org-events-dashboard-state', template: '', providers: [OrgEventsCodesService, DialogService] })
+class OrgEventsDashboardStateComponent extends OrgEventsDashboardComponent {}
 
 const ROLL_UP_KEY = 'family-0010000000ROOTAAA';
 const ROLL_UP_ORGANIZATIONS = [
@@ -88,6 +93,7 @@ async function render(
     upcoming = [] as OrgEvent[],
     past = [] as OrgEvent[],
     sharingAvailable = true,
+    host = OrgEventsDashboardComponent as Type<OrgEventsDashboardComponent>,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
@@ -126,7 +132,7 @@ async function render(
   };
 
   await TestBed.configureTestingModule({
-    imports: [OrgEventsDashboardComponent],
+    imports: [host],
     providers: [
       provideNoopAnimations(),
       provideRouter([]),
@@ -156,7 +162,7 @@ async function render(
     ],
   }).compileComponents();
 
-  const fixture = TestBed.createComponent(OrgEventsDashboardComponent);
+  const fixture = TestBed.createComponent(host);
   fixture.detectChanges();
   await fixture.whenStable();
   // The events pipeline starts one macrotask later (debounceTime(0) batches the filter signals into a single read).
@@ -180,6 +186,7 @@ async function render(
     fixture,
     summary,
     lists,
+    selectedAccount,
     find,
     settle,
     open,
@@ -713,5 +720,34 @@ describe('OrgEventsDashboardComponent company codes (#7832)', () => {
     expect(find('org-event-code-header')).not.toBeNull();
     expect(find('org-event-share-event-one')).toBeNull();
     expect(find('org-event-share-event-two')).toBeNull();
+  });
+});
+
+describe('OrgEventsDashboardComponent company switch (#7837)', () => {
+  const PAGE_TWO = { offset: DEFAULT_EVENTS_PAGE_SIZE, pageSize: DEFAULT_EVENTS_PAGE_SIZE };
+
+  // A list answers total 0 for a page past its end, as the server does.
+  const paged = (total: number, params?: GetOrgEventsParams): OrgEventsResponse => {
+    const offset = params?.offset ?? 0;
+    const count = Math.max(0, Math.min(DEFAULT_EVENTS_PAGE_SIZE, total - offset));
+    const data = Array.from({ length: count }, (_, index) => ({ ...ROW, eventId: `event-${offset + index}` }));
+    return { data, total: count ? total : 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE, offset };
+  };
+
+  it.each(['upcoming', 'past'] as const)('goes back to page 1 of both tabs, read on the %s tab', async (tab) => {
+    const { component, eventsService, selectedAccount, settle } = await render(null, { query: { tab }, host: OrgEventsDashboardStateComponent });
+    eventsService.getOrgEvents.mockImplementation((accountId: string, params?: GetOrgEventsParams) => of(paged(accountId === 'acc-1' ? 25 : 3, params)));
+    component.onUpcomingPageChange(PAGE_TWO);
+    component.onPastPageChange(PAGE_TWO);
+    await settle();
+    eventsService.getOrgEvents.mockClear();
+
+    selectedAccount.set({ accountId: 'acc-2', accountName: 'Acme Robotics', membershipTier: '', uid: 'org-uid-2', slug: 'acme-robotics' });
+    await settle();
+
+    expect(component.upcomingEventsPage().offset).toBe(0);
+    expect(component.pastEventsPage().offset).toBe(0);
+    expect(eventsService.getOrgEvents.mock.calls.map(([accountId, params]) => [accountId, params?.offset])).toEqual([['acc-2', 0]]);
+    expect((tab === 'past' ? component.pastEvents() : component.upcomingEvents()).total).toBe(3);
   });
 });

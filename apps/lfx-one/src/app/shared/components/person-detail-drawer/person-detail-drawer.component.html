@@ -260,6 +260,7 @@
       } @else if (drawer.detail(); as detail) {
         @switch (drawer.activeTab()) {
           @case ('events') {
+            <p class="mb-3 text-xs text-gray-500" data-testid="person-detail-drawer-events-note">{{ eventsNote }}</p>
             @if (detail.events.length === 0) {
               <p class="py-6 text-center text-sm text-gray-500" data-testid="person-detail-drawer-events-empty">No event participation recorded.</p>
             } @else {

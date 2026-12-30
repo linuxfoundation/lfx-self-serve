@@ -18,7 +18,7 @@ import { MeetingPageDataService } from './meeting-page-data.service';
 @Component({ selector: 'lfx-test-meeting-page-host', template: '', providers: [MeetingPageDataService] })
 class TestHostComponent {
   public readonly data = inject(MeetingPageDataService);
-  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject }) | undefined> = this.data.load();
+  public readonly meeting: Signal<(Meeting & { project: PublicMeetingProject | null }) | undefined> = this.data.load();
 }
 
 const project = { uid: 'p1', name: 'Project', slug: 'project' } as PublicMeetingProject;
@@ -96,7 +96,7 @@ describe('MeetingPageDataService', () => {
     queryParamMap$.next(convertToParamMap({ password: 'secret' }));
     const host = await create();
 
-    expect(getPublicMeeting).toHaveBeenCalledWith('123', 'secret', 'join_page');
+    expect(getPublicMeeting).toHaveBeenCalledWith('123', 'secret', 'join_page', null);
     expect(host.meeting()?.title).toBe('Live');
     expect(host.data.urlPassword()).toBe('secret');
     expect(host.data.liveMeetingFullAccess()).toBe(true);
@@ -349,6 +349,92 @@ describe('MeetingPageDataService', () => {
     expect(host.data.resolveOccurrence(meeting)?.occurrence_id).toBe('b');
   });
 
+  describe('invited total of the shown date (#7450)', () => {
+    const FIRST = { occurrence_id: '1893492000', start_time: '2030-01-01T10:00:00Z', duration: 60 };
+    // Moved an hour later, so its start is no longer its occurrence id.
+    const MOVED = { occurrence_id: '1894096800', start_time: '2030-01-08T11:00:00Z', duration: 60 };
+    const series = { id: '123', title: 'Live', recurrence: { type: 2 }, occurrences: [FIRST, MOVED], registrant_count: 9 };
+    const respond = (meeting: object, fullAccess = true) => of({ meeting, project, full_access: fullAccess, can_join: false });
+    const startOf = (occurrence: { start_time: string }): string => String(Date.parse(occurrence.start_time));
+    const open = (occurrence?: string): Promise<TestHostComponent> => {
+      queryParamMap$.next(convertToParamMap({ password: 'secret', ...(occurrence ? { occurrence } : {}) }));
+      return create();
+    };
+
+    it("asks for a dated link's date in one read", async () => {
+      getPublicMeeting.mockReturnValue(respond({ ...series, registrant_count: 5 }));
+      const host = await open(startOf(FIRST));
+
+      expect(getPublicMeeting).toHaveBeenCalledTimes(1);
+      expect(getPublicMeeting).toHaveBeenCalledWith('123', 'secret', 'join_page', startOf(FIRST));
+      expect(host.meeting()?.registrant_count).toBe(5);
+    });
+
+    it.each([
+      { name: 'the link has no date', occurrence: undefined, sent: null, shown: FIRST },
+      { name: 'the date was moved', occurrence: startOf(MOVED), sent: startOf(MOVED), shown: MOVED },
+      { name: 'the date is malformed', occurrence: 'soon', sent: null, shown: FIRST },
+    ])('reads the total again for the shown date when $name, never showing the first one', async ({ occurrence, sent, shown }) => {
+      const second$ = new Subject<unknown>();
+      getPublicMeeting.mockReturnValueOnce(respond(series)).mockReturnValueOnce(second$);
+      const host = await open(occurrence);
+
+      expect(getPublicMeeting.mock.calls).toEqual([
+        ['123', 'secret', 'join_page', sent],
+        ['123', 'secret', 'guest_facts', shown.occurrence_id],
+      ]);
+      expect(host.meeting()).toBeUndefined();
+
+      second$.next({ meeting: { registrant_count: 4, title: 'Narrow copy' }, project: null, full_access: true, can_join: false });
+      expect(host.meeting()).toEqual(expect.objectContaining({ registrant_count: 4, title: 'Live', project }));
+    });
+
+    it('reads a dated total again without a date once no active date is left', async () => {
+      getPublicMeeting.mockReturnValue(respond({ ...series, occurrences: [] }));
+      await open(startOf(FIRST));
+
+      expect(getPublicMeeting).toHaveBeenLastCalledWith('123', 'secret', 'guest_facts', null);
+    });
+
+    it.each([
+      { name: 'a one-time meeting', meeting: { ...series, recurrence: null, occurrences: [] }, fullAccess: true },
+      { name: 'a response without a total', meeting: { ...series, registrant_count: undefined }, fullAccess: true },
+      { name: 'the anonymous copy', meeting: series, fullAccess: false },
+    ])('makes one read for $name', async ({ meeting, fullAccess }) => {
+      getPublicMeeting.mockReturnValue(respond(meeting, fullAccess));
+      await open();
+
+      expect(getPublicMeeting).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { name: 'fails', second$: throwError(() => new HttpErrorResponse({ status: 404 })) },
+      { name: 'is restricted', second$: respond({ registrant_count: 4 }, false) },
+    ])('keeps the page with no total when the second read $name', async ({ second$ }) => {
+      getPublicMeeting.mockReturnValueOnce(respond(series)).mockReturnValueOnce(second$);
+      const host = await open();
+
+      expect(host.meeting()?.title).toBe('Live');
+      expect(host.meeting()?.registrant_count).toBeUndefined();
+      expect(getPublicPastMeeting).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(host.data.meetingLoadFailed()).toBe(false);
+    });
+
+    it('reads the new date when the link changes', async () => {
+      getPublicMeeting.mockReturnValueOnce(respond({ ...series, registrant_count: 5 }));
+      const host = await open(startOf(FIRST));
+      const next = { ...FIRST, occurrence_id: '1894701600', start_time: '2030-01-15T10:00:00Z' };
+      getPublicMeeting.mockReturnValueOnce(respond({ ...series, occurrences: [FIRST, next], registrant_count: 3 }));
+
+      queryParamMap$.next(convertToParamMap({ password: 'secret', occurrence: startOf(next) }));
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(getPublicMeeting).toHaveBeenLastCalledWith('123', 'secret', 'join_page', startOf(next));
+      expect(host.meeting()?.registrant_count).toBe(3);
+    });
+  });
+
   it('sends one pageview with the foundation and project once analytics is ready', async () => {
     getPublicMeeting.mockReturnValue(
       of({
@@ -380,6 +466,17 @@ describe('MeetingPageDataService', () => {
     TestBed.tick();
 
     expect(trackPage).toHaveBeenCalledWith({ foundation: 'project', foundation_name: 'Project' });
+  });
+
+  it('counts a meeting whose project is withheld, without foundation or project', async () => {
+    getPublicMeeting.mockReturnValue(of({ meeting: { id: '123' }, project: null, full_access: true, can_join: false }));
+    analyticsReady.set(true);
+    const host = await create();
+    host.data.trackPageview();
+    TestBed.tick();
+
+    expect(trackPage).toHaveBeenCalledTimes(1);
+    expect(trackPage).toHaveBeenCalledWith({});
   });
 
   it('drops a pageview still waiting for analytics when a newer one replaces it', async () => {

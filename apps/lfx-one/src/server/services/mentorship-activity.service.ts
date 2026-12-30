@@ -37,8 +37,8 @@ import { NatsService } from './nats.service';
  * with the user's token. Query-service hides every entry the caller may not audit, so a mentor (who reaches the admin
  * page through `manager`) would see an empty list; the tab is therefore gated here on `mentorship_program#auditor`.
  *
- * The `mentorship-activity-log` flag gates the tab in the browser only, as `mentorship-enabled` gates the Mentorship
- * sidebar entries: these routes stay open, and the `auditor` check is the authorization boundary.
+ * The `mentorship-activity-log` flag gates the tab in the browser only: these routes stay open, and the `auditor` check
+ * is the authorization boundary.
  */
 export class MentorshipActivityService {
   /**

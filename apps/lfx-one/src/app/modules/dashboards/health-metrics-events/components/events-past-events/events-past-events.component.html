@@ -42,7 +42,7 @@
           </th>
           <th scope="col" [attr.aria-sort]="sorting.headers().revenue.ariaSort">
             <lfx-health-metrics-th
-              label="Revenue"
+              label="Registration revenue"
               [sort]="sorting.headers().revenue.state"
               (sorted)="sorting.toggle('revenue')"
               data-testid="events-past-events-sort-revenue" />
@@ -58,8 +58,18 @@
       </ng-template>
 
       <ng-template #body let-row>
-        <tr [attr.data-testid]="'events-past-events-row-' + row.eventId">
-          <td><lfx-health-metrics-cell [text]="row.eventName" [description]="row.placeLabel" /></td>
+        <!-- The whole row opens the event dialog: the event's name is a button whose hit area and focus ring cover the row; `cursor-pointer` takes the table's clickable-row hover. -->
+        <tr class="relative cursor-pointer" [attr.data-testid]="'events-past-events-row-' + row.eventId">
+          <td>
+            <button
+              type="button"
+              class="m-0 block w-full cursor-pointer border-0 bg-transparent p-0 text-left outline-none after:absolute after:inset-0 after:z-[1] after:rounded-[4px] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-blue-500"
+              aria-haspopup="dialog"
+              [attr.data-testid]="'events-past-events-row-' + row.eventId + '-open'"
+              (click)="openEvent(row)">
+              <lfx-health-metrics-cell [text]="row.eventName" [description]="row.placeLabel" />
+            </button>
+          </td>
           <td class="w-[220px]">
             <!-- The design's inline goal suffix: 13px neutral-400, 5px into the cell's 8px gap. -->
             <lfx-health-metrics-cell [text]="row.registrationsLabel" [attr.data-testid]="'events-past-events-goal-' + row.eventId">

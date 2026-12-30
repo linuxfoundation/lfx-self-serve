@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { FormationCompanySource } from '../interfaces/formation-companies.interface';
+import { ProjectFunding } from '../enums/project-funding.enum';
+import type { FormationCompanyEnrollmentStatus, FormationCompanyMembership, FormationCompanySource } from '../interfaces/formation-companies.interface';
 
 /** Past meetings a company's attendance is measured against (#5477). */
 export const FORMATION_COMPANIES_MEETING_WINDOW = 6;
@@ -29,10 +30,15 @@ export const FORMATION_COMPANIES_FILTER_ALL = 'all';
 export const FORMATION_V1_PLACEHOLDER_ACCOUNT_ID = '0014100001NrJWnAAN';
 
 /** Accounts that stand for a person with no company: the v1 placeholder and the other "no account" records. None is a company (#7810). */
-export const FORMATION_NO_COMPANY_ACCOUNT_IDS: readonly string[] = [FORMATION_V1_PLACEHOLDER_ACCOUNT_ID, '001Kc000002Scc2IAC', '001Kc000002THcsIAG'];
+export const FORMATION_NO_COMPANY_ACCOUNT_IDS: readonly string[] = [
+  FORMATION_V1_PLACEHOLDER_ACCOUNT_ID,
+  '001Kc000002Scc2IAC',
+  '001Kc000002THcsIAG',
+  '001QP00000d1O8QYAU',
+];
 
 /** The same placeholders by name, as `normalizeCompanyName` folds them, for records that carry a name and no account id (#7810). */
-export const FORMATION_NO_COMPANY_NAMES: ReadonlySet<string> = new Set(['individual no account', 'individual with no account']);
+export const FORMATION_NO_COMPANY_NAMES: ReadonlySet<string> = new Set(['individual no account', 'individual no account 20', 'individual with no account']);
 
 /** The Linux Foundation's own account. LF staff are on formation groups, so LF is left off the companies list and its counts (#7810). */
 export const FORMATION_LF_ACCOUNT_ID = '0014100000Te2ovAAB';
@@ -57,3 +63,28 @@ export const FORMATION_COMPANIES_PROFILE_LOOKUP_BUDGET_MS = 5000;
 
 /** Relay domains whose registrable domain belongs to the relay's operator, not to the person's employer; never looked up (#7794). */
 export const FORMATION_COMPANIES_RELAY_EMAIL_DOMAINS: ReadonlySet<string> = new Set(['privaterelay.appleid.com', 'users.noreply.github.com']);
+
+/** `project_membership.status` values, lowercased, that mean the company's agreement for the project is signed (#7867). */
+export const FORMATION_COMPANIES_SIGNED_STATUSES: ReadonlySet<string> = new Set(['active', 'purchased', 'at risk']);
+
+/** `project.funding` values for a project companies do not enroll in (#7867). */
+export const FORMATION_COMPANIES_UNFUNDED_VALUES: ReadonlySet<string> = new Set([ProjectFunding.Unfunded, ProjectFunding.SupportedByParent]);
+
+/** The `project.funding_model` entry that means companies enroll as members. */
+export const FORMATION_COMPANIES_MEMBERSHIP_FUNDING_MODEL = 'Membership';
+
+/** Time one request spends on each of its enrollment reads: project, memberships and accounts (#7867). */
+export const FORMATION_COMPANIES_ENROLLMENT_READ_BUDGET_MS = 5000;
+
+/** `unknown` has no label: the table shows a dash and the CSV leaves the cell empty. */
+export const FORMATION_COMPANY_ENROLLMENT_LABELS: Record<FormationCompanyEnrollmentStatus, string> = {
+  signed: 'Fully signed',
+  not_applicable: 'Not applicable',
+  unknown: '',
+};
+
+export const FORMATION_COMPANY_MEMBERSHIP_LABELS: Record<FormationCompanyMembership, string> = {
+  member: 'Member',
+  not_member: 'Not a member',
+  unknown: '',
+};

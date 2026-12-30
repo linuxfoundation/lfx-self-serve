@@ -3,14 +3,18 @@
 
 <!-- Pixel sizes follow the design; the 14px root makes the rem scale undershoot them. The dialog renders on <body>, so it
      carries its own truncation tips. On a phone the trend tab takes the dialog's full height. -->
+<!-- A capture takes the whole dialog at its full height (`data-exporting`), and the Snapshot's at 718px: its tables' 674px
+     minimum and the 22px sides. A phone's trend keeps the dialog's height, which its plot fills, and grows past it only as
+     far as a short screen's content. -->
 <div
-  class="relative flex min-h-0 flex-auto flex-col gap-[16px] pt-[22px] max-[640px]:pt-[16px]"
+  #dialogRoot
+  class="group/dialog relative flex min-h-0 flex-auto flex-col gap-[16px] pt-[22px] data-[exporting=snapshot]:h-max data-[exporting=snapshot]:min-w-[718px] data-[exporting=snapshot]:flex-none min-[641px]:data-[exporting=trend]:h-max min-[641px]:data-[exporting=trend]:flex-none max-[640px]:data-[exporting=trend]:min-h-max max-[640px]:pt-[16px]"
   [class]="tab() === 'trend' ? 'max-[640px]:basis-[100dvh]' : ''"
   lfxHealthMetricsTruncationTip
   data-testid="overview-event-dialog">
   <button
     type="button"
-    class="absolute right-[18px] top-[18px] z-[2] inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border-0 bg-transparent text-gray-500 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 max-[640px]:right-[10px] max-[640px]:top-[10px]"
+    class="ignore-download absolute right-[18px] top-[18px] z-[2] inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border-0 bg-transparent text-gray-500 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 max-[640px]:right-[10px] max-[640px]:top-[10px]"
     aria-label="Close"
     data-testid="overview-event-dialog-close"
     (click)="close()">
@@ -39,7 +43,13 @@
       </div>
     </div>
 
-    <div class="relative -mb-[4px]">
+    @if (pastKpis(); as kpis) {
+      <lfx-health-metrics-event-kpis [kpis]="kpis" data-testid="overview-event-dialog-kpis" />
+    }
+
+    <!-- The tab strip, with Download PNG, stays out of the image, and holds still while one is taken, so the tab captured
+         is the tab named. -->
+    <div class="ignore-download relative -mb-[4px]" [attr.inert]="exporting() ? '' : null" data-testid="overview-event-dialog-tab-strip">
       <!-- On a phone the tabs keep 40px clear of the icon-only Download PNG. -->
       <lfx-ui-tabs
         class="block max-[640px]:pr-[40px]"
@@ -81,7 +91,7 @@
        with more to scroll. -->
   <div
     #body
-    class="flex min-h-0 flex-auto flex-col overflow-y-auto px-[22px] pb-[22px] max-[640px]:px-[16px] max-[640px]:pb-[16px]"
+    class="flex min-h-0 flex-auto flex-col overflow-y-auto px-[22px] pb-[22px] group-data-[exporting]/dialog:overflow-visible max-[640px]:px-[16px] max-[640px]:pb-[16px]"
     [style.mask-image]="bodyMask()"
     [style.-webkit-mask-image]="bodyMask()"
     (scroll)="measureFade()"
@@ -99,7 +109,7 @@
         aria-labelledby="overview-event-dialog-tab-trend"
         [hidden]="tab() !== 'trend'"
         data-testid="overview-event-dialog-panel-trend">
-        <lfx-health-metrics-event-trend [event]="event" [isPast]="isPast" [reads]="reads()" [status]="status()" />
+        <lfx-health-metrics-event-trend [event]="event" [isPast]="isPast" [phase]="phase" [reads]="reads()" [status]="status()" [showKpis]="!isPast" />
       </div>
       @if (snapshotShown()) {
         <!-- 674px is the Snapshot tables' own desktop minimum, which a capture widens the panel to. -->

@@ -37,6 +37,8 @@ export interface EventCompanyCodeStaffRow extends EventCompanyCodeRow {
   companyUid?: string;
   /** The event service can add uses to this code (lfx-v2-event-service#170). Absent before its release. */
   addsUses?: boolean;
+  /** The event service can move this code's expiry later (lfx-v2-event-service#173). Absent before its release. */
+  extendsExpiry?: boolean;
 }
 
 export interface EventCompanyCodeList {
@@ -72,6 +74,8 @@ export interface EventServiceCompanyCode {
   company_uid?: string;
   /** Staff routes only (lfx-v2-event-service#170). */
   adds_uses?: boolean;
+  /** Staff routes only (lfx-v2-event-service#173). */
+  extends_expiry?: boolean;
   /** Staff routes only (lfx-v2-event-service#168). */
   issued_by?: { username?: string; name?: string };
 }
@@ -108,10 +112,14 @@ export interface EventCompanyCodeEvent {
 export interface CompanyCodeDialogData {
   foundationSlug: string;
   eventId: string;
-  /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead. */
+  /** `YYYY-MM-DD`, the event's last day, when known: the default expiry while it is ahead, and the latest a code can be extended to. */
   eventEndDate?: string;
-  /** The event's codes: a company that has one gets more uses on it, never a second code (#7832). */
+  /** The event's time zone, in which its days are read. */
+  eventTimezone?: string;
+  /** The event's codes: a company that has one gets more uses or a later expiry on it, never a second code (#7832, #7866). */
   codes?: EventCompanyCodeStaffRow[];
+  /** Told of each change to a code the service accepted, while the dialog is still open (#7922). */
+  onChanged?: (row: EventCompanyCodeStaffRow) => void;
 }
 
 /** The `company_event_code` index document (lfx-v2-event-service `internal/companycodes/publish.go`). It never holds the code. */

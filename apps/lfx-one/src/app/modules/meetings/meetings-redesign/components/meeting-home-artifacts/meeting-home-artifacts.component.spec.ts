@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -39,6 +40,7 @@ describe('MeetingHomeArtifactsComponent', () => {
   let openRecording: ReturnType<typeof vi.fn>;
   let copyRecordingLink: ReturnType<typeof vi.fn>;
   let openSummary: ReturnType<typeof vi.fn>;
+  let openTranscript: ReturnType<typeof vi.fn>;
   let toastShow: ReturnType<typeof vi.fn>;
   let deleteArtifact: ReturnType<typeof vi.fn>;
   let applyArtifactDeleted: ReturnType<typeof vi.fn>;
@@ -66,6 +68,7 @@ describe('MeetingHomeArtifactsComponent', () => {
     openRecording = vi.fn();
     copyRecordingLink = vi.fn();
     openSummary = vi.fn();
+    openTranscript = vi.fn();
     toastShow = vi.fn();
     deleteArtifact = vi.fn((_id: string, _kind: PastMeetingArtifactKind, _uid: string | null, onDeleted: () => void) => onDeleted());
     applyArtifactDeleted = vi.fn();
@@ -83,7 +86,7 @@ describe('MeetingHomeArtifactsComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: MeetingService, useValue: { getPastMeetingSummary } },
-        { provide: MeetingsHomeDialogsService, useValue: { openRecording, copyRecordingLink, openSummary } },
+        { provide: MeetingsHomeDialogsService, useValue: { openRecording, copyRecordingLink, openSummary, openTranscript } },
         { provide: UiToastService, useValue: { show: toastShow } },
         { provide: MeetingArtifactDeleteService, useValue: { delete: deleteArtifact } },
         {
@@ -113,6 +116,46 @@ describe('MeetingHomeArtifactsComponent', () => {
     await render(row({ has_recording: false, has_ai_summary: undefined }));
 
     expect(query('meetings-home-row-artifacts')).toBeNull();
+  });
+
+  it('offers no transcript once any surface deleted it this session', async () => {
+    await render(row({ has_transcript: true }));
+    TestBed.inject(PastMeetingTranscriptStateService).record('synthetic-past-key', 'deleted');
+    fixture.detectChanges();
+
+    expect(query('meetings-home-row-transcript')).toBeNull();
+  });
+
+  it('offers a transcript restored this session over a stale flag and deletion marker', async () => {
+    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['transcript'])]]));
+    await render(row({ has_transcript: false }));
+    TestBed.inject(PastMeetingTranscriptStateService).record('synthetic-past-key', 'restored');
+    fixture.detectChanges();
+
+    expect(query('meetings-home-row-transcript')).not.toBeNull();
+  });
+
+  it.each([false, undefined])('offers no transcript when has_transcript is %s', async (hasTranscript) => {
+    await render(row({ has_recording: true, recording_share_url: SHARE_URL, has_transcript: hasTranscript }));
+
+    expect(query('meetings-home-row-transcript')).toBeNull();
+  });
+
+  it('opens the transcript dialog from a row that has one, and records a delete made there', async () => {
+    const value = row({ has_transcript: true });
+    await render(value);
+    await click('meetings-home-row-transcript');
+
+    expect(openTranscript).toHaveBeenCalledWith(value.key, value, expect.objectContaining({ onDeleted: expect.any(Function) }));
+    openTranscript.mock.calls[0][2].onDeleted();
+    expect(applyArtifactDeleted).toHaveBeenCalledWith(value.key, 'transcript');
+  });
+
+  it('drops the transcript button once the transcript is deleted this session', async () => {
+    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['transcript'])]]));
+    await render(row({ has_transcript: true }));
+
+    expect(query('meetings-home-row-transcript')).toBeNull();
   });
 
   it('shows only the available artifact', async () => {

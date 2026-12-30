@@ -9,7 +9,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 import { OverviewEventDialogComponent } from '../overview-event-dialog/overview-event-dialog.component';
@@ -38,6 +38,7 @@ const GLANCE: HealthMetricsEventsAtAGlance = {
     changes: { registrations: null, attendees: null, organizations: null, speakers: null, countries: null, events: -0.24, showUpRatePts: null },
   })),
   upcomingEvents: 4,
+  upcomingEventsAnyYear: 4,
   hasEvents: true,
 };
 const SPONSORSHIP: HealthMetricsEventsSponsorship = {
@@ -68,6 +69,7 @@ function event(eventId: string, overrides: Partial<HealthMetricsOverviewEvent> =
     acceptedTalks: 0,
     totalProposals: 185,
     cfpStatus: 'Review Complete',
+    registrationRevenueUsd: null,
     ranges: [],
     ...overrides,
   };
@@ -79,15 +81,24 @@ const EVENTS: HealthMetricsOverviewEvents = {
     event('p1', { registrationsGoal: 300, registrations: 320, totalProposals: 96, acceptedTalks: 38, ranges: ['COMPLETED_YEAR'] }),
     // 87% of its goal: just missed, past the 85% line.
     event('p2', { registrationsGoal: 300, registrations: 260, ranges: ['COMPLETED_YEAR'] }),
+    // No registration data: its row opens on Snapshot.
+    event('p3', { registrationsGoal: null, registrations: 0, ranges: ['COMPLETED_YEAR'] }),
   ],
   truncated: false,
 };
 
 describe('OverviewEventsCardComponent', () => {
+  // Every fixture event starts after this date, so each reads as upcoming unless a test moves the clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+
   let fixture: ComponentFixture<OverviewEventsCardComponent>;
   let open: ReturnType<typeof vi.fn>;
 
-  async function render(failSponsorship = false, events: HealthMetricsOverviewEvents = EVENTS): Promise<void> {
+  async function render(failSponsorship = false, events: HealthMetricsOverviewEvents = EVENTS, glance: HealthMetricsEventsAtAGlance = GLANCE): Promise<void> {
     open = vi.fn().mockReturnValue({});
     await TestBed.configureTestingModule({
       imports: [OverviewEventsCardComponent],
@@ -97,7 +108,7 @@ describe('OverviewEventsCardComponent', () => {
         {
           provide: AnalyticsService,
           useValue: {
-            getEventsAtAGlance: vi.fn().mockReturnValue(of(GLANCE)),
+            getEventsAtAGlance: vi.fn().mockReturnValue(of(glance)),
             getEventsSponsorship: vi.fn().mockReturnValue(failSponsorship ? throwError(() => new Error('down')) : of(SPONSORSHIP)),
             getOverviewEvents: vi.fn().mockReturnValue(of(events)),
           },
@@ -138,6 +149,24 @@ describe('OverviewEventsCardComponent', () => {
     expect(query('overview-events-split')?.children).toHaveLength(2);
     expect(text('overview-events-sponsorship-goal')).toBe('Goal $3.5M');
     expect(text('overview-events-sponsorship-progress')).toBe('86% reached · $500K to goal');
+  });
+
+  it("counts next year's upcoming events beside this year's, and badges them after the name, leaving Total events to this year", async () => {
+    // The clock is pinned to Oct 1, 2026, so 2027 is next year.
+    const upcoming = [
+      event('this'),
+      event('next', { startDate: '2027-03-10', endDate: '2027-03-12' }),
+      event('after', { startDate: '2028-05-01', endDate: '2028-05-02' }),
+    ];
+    await render(false, { ...EVENTS, upcoming }, { ...GLANCE, upcomingEventsAnyYear: 6 });
+
+    // As in the design, the split's "next year" counts every event after this year; the badges tell the years apart.
+    expect(text('overview-events-upcoming-count')).toBe('Upcoming 6 (includes 2 next year)');
+    expect(text('overview-events-total-value')).toBe('15');
+    expect(query('overview-events-row-this-year')).toBeNull();
+    expect(text('overview-events-row-next-year')).toBe('Next year');
+    expect(text('overview-events-row-after-year')).toBe('2028');
+    expect(query('overview-events-row-next-year')?.className).toContain('flex-none');
   });
 
   it('heads its table with the grey header band, its rows padded to match', async () => {
@@ -236,6 +265,15 @@ describe('OverviewEventsCardComponent', () => {
     expect(query('overview-events-footer')?.contains(query('overview-events-legend'))).toBe(true);
     expect(text('overview-events-legend')).toBe('On trackAt riskAction required');
     expect(text('overview-events-list-title')).toBe('Upcoming events');
+  });
+
+  it("reads a started event's registrations against its goal on the reader's date, not its forecast", async () => {
+    vi.setSystemTime(new Date(2026, 11, 9));
+    await render();
+
+    // 328 of 1,000 registered: the forecast of 900 reads At risk, the registrations Action required.
+    expect(query('overview-events-row-u0-registrations-bar')?.className).toContain('bg-red-400');
+    expect(squashed('overview-events-row-u0-registrations')).toContain('Status:Actionrequired');
   });
 
   it("colours an upcoming event's proposals by their rating and names it for screen readers", async () => {
@@ -354,7 +392,7 @@ describe('OverviewEventsCardComponent', () => {
     expect(open.mock.calls[0][1].data).toMatchObject({ event: expect.objectContaining({ eventId: 'u2' }), tab: 'trend' });
   });
 
-  it("lists a past year's events back on the first page, each opening its history", async () => {
+  it("lists a past year's events back on the first page, each opening its history, or Snapshot with no registration data", async () => {
     await render();
     query('overview-events-view-all')?.click();
     fixture.detectChanges();
@@ -363,7 +401,7 @@ describe('OverviewEventsCardComponent', () => {
     fixture.detectChanges();
 
     expect(text('overview-events-list-title')).toBe('Past events');
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
     expect(query('overview-events-row-p1-registrations-bar')?.className).toContain('bg-emerald-500');
     expect(query('overview-events-row-p2-registrations-bar')?.className).toContain('bg-amber-400');
     expect(text('overview-events-legend')).toBe('Goal reachedJust missedGoal missed');
@@ -372,6 +410,15 @@ describe('OverviewEventsCardComponent', () => {
 
     actionPairs('p2')[1].querySelector<HTMLButtonElement>('[data-testid="ui-split-button-main"] button')?.click();
     expect(open.mock.calls[0][1].data).toMatchObject({ event: expect.objectContaining({ eventId: 'p2' }), isPast: true });
+
+    // A narrow table's row opens the event: on Snapshot with no registration data, else on its history.
+    setTableWidth(800);
+    (query('overview-events-row-p3-open') as HTMLButtonElement).click();
+    (query('overview-events-row-p1-open') as HTMLButtonElement).click();
+    expect(open.mock.calls.slice(1).map(([, config]) => [config.data.event.eventId, config.data.tab])).toEqual([
+      ['p3', 'snapshot'],
+      ['p1', 'trend'],
+    ]);
   });
 
   it('fails as a whole when any of its reads fails', async () => {

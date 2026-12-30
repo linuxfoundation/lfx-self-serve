@@ -18,8 +18,10 @@ import {
   MENTORSHIP_ENROLL_LOGO_MIME_TYPES,
   MENTORSHIP_ENROLL_LOGO_TOO_LARGE,
   MENTORSHIP_ENROLL_LOGO_TYPE_ERROR,
+  MENTORSHIP_ENROLL_NAME_HAS_URL,
   MENTORSHIP_ENROLL_NAME_MAX,
   MENTORSHIP_ENROLL_NAME_MIN,
+  MENTORSHIP_ENROLL_NAME_URL_PATTERN,
   MENTORSHIP_ENROLL_PROJECT_REQUIRED,
   MENTORSHIP_INVALID_URL,
   MENTORSHIP_MAX_OPEN_TERMS,
@@ -816,6 +818,8 @@ export function getMentorshipEnrollStepErrors(
       errors.name = 'Program name is required.';
     } else if (form.name.trim().length < MENTORSHIP_ENROLL_NAME_MIN || form.name.trim().length > MENTORSHIP_ENROLL_NAME_MAX) {
       errors.name = `Program name should be between ${MENTORSHIP_ENROLL_NAME_MIN} and ${MENTORSHIP_ENROLL_NAME_MAX} characters.`;
+    } else if (MENTORSHIP_ENROLL_NAME_URL_PATTERN.test(form.name)) {
+      errors.name = MENTORSHIP_ENROLL_NAME_HAS_URL;
     }
     const projectId = form.projectId.trim();
     if (!projectId) {

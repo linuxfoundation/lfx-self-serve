@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentor, tasks, assign, due-date, file]
 last_generated: 2026-10-26
-last_updated: 2026-10-26
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -13,7 +13,7 @@ Tasks are how a program gives a mentee work and tracks it. Program Admins and th
 
 ## Before you begin
 
-- You must be a Program Admin or an approved mentor on the program.
+- You must be a Program Admin or an approved mentor on the program, or have **Manage** access on its project or foundation.
 - The mentee must be accepted on the term before they can be given non-prerequisite tasks. Until a mentee is accepted, **Create Group Task** is disabled.
 
 ## The task form

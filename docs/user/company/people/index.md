@@ -21,7 +21,7 @@ tags:
     team-members,
     company-family,
   ]
-last_updated: 2026-12-18
+last_updated: 2026-12-28
 intercom_collection: Company
 ---
 
@@ -83,7 +83,7 @@ Five cards at the top count **Employees Active in Open Source**, **In Governance
 | **Board & Committee**   | How many board and committee seats they hold, such as **2 seats**                                                                                |
 | **Key Contact**         | The key contact roles they hold on the company's memberships, such as **Billing Contact** or **2 roles**                                         |
 | **Code contributions**  | Their code count under the chosen code count. The heading changes to **Commits** when you count commits. Hover it for what it counts             |
-| **Events**              | How many events they attended                                                                                                                    |
+| **Events**              | How many events they registered for or attended with a company email. Events they joined with a personal address are not counted                 |
 | **Training**            | How many courses they took                                                                                                                       |
 | **Company Lens Access** | **Admin** or **Viewer** when they can open the company in the Company lens, or **Invited** when they have been invited and have not accepted yet |
 
@@ -170,7 +170,7 @@ A saved change shows **Board roles reassigned**, **Committee roles reassigned** 
 
 ## What do the Event Attendees and Trainees tabs show?
 
-The **Event Attendees** tab shows the people who registered for, attended or spoke at events in the time range. Its cards count **Speakers**, **Attendees**, **Events** and **Foundations**, and its columns are **Name**, **Role** (**Speaker** or **Attendee**), **Events**, **Last Attended** and **Most Recent Event**. By default **Count** is **All**, which counts everyone who registered or attended: choose **Attended** to count only people marked as attended. People are counted by **Employee match** only. Everyone counted as an attendee is listed by name; for speakers, see [Who is listed](../company-events/#who-is-listed). The filters and what each option counts are in [Events and Event Attendees](../company-events/).
+The **Event Attendees** tab shows the people who registered for, attended or spoke at events in the time range. Its cards count **Speakers**, **Attendees**, **Events** and **Foundations**, and its columns are **Name**, **Role** (**Speaker** or **Attendee**), **Events**, **Last Attended** and **Most Recent Event**. By default **Count** is **All**, which counts everyone who registered or attended: choose **Attended** to count only people marked as attended. Only registrations and speaker records made with a company email are counted: a person who registered or spoke with a personal address is not listed, even if they have a company address too. Everyone counted as an attendee is listed by name; for speakers, see [Who is listed](../company-events/#who-is-listed). The filters and what each option counts are in [Events and Event Attendees](../company-events/).
 
 The **Trainees** tab shows the employees who enrolled in a course or earned a certificate in the time range.
 

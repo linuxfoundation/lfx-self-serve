@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { NO_COMPANY_ORGANIZATION_NAME } from '../constants/committees.constants';
 import { SURVEY_EMAIL_DRAFTS } from '../constants/survey.constants';
 import type { Survey, SurveyCommittee, SurveyResponseItem } from '../interfaces/survey.interface';
 import {
@@ -71,6 +72,15 @@ describe('renderSurveyEmailForRecipient', () => {
       '<p>Hi &lt;b&gt;Ana&lt;/b&gt;, <a href="https://www.surveymonkey.com/r/x?a=1&amp;b=&quot;2&quot;">take it</a> — Jane Doe {{Unknown}}</p>'
     );
   });
+
+  it('keeps the stored no-company name, because that is what the recipient was sent', () => {
+    const email = renderSurveyEmailForRecipient(
+      { ...survey, email_body: '<p>{{OrganizationName}}</p>' },
+      row({ organization: { id: '', name: NO_COMPANY_ORGANIZATION_NAME } })
+    );
+
+    expect(email.html).toBe(`<p>${NO_COMPANY_ORGANIZATION_NAME}</p>`);
+  });
 });
 
 describe('renderSurveyEmailForRecipient — Self Serve wizard placeholders', () => {
@@ -133,6 +143,12 @@ describe('buildSurveyResponsesCsvRows', () => {
       'Great',
     ]);
     expect(rows.flat()).not.toContain('https://www.surveymonkey.com/r/x');
+  });
+
+  it('leaves the company blank for a recipient recorded with no company', () => {
+    const rows = buildSurveyResponsesCsvRows(survey, [row({ organization: { id: '', name: NO_COMPANY_ORGANIZATION_NAME } })]);
+
+    expect(rows[1][2]).toBe('');
   });
 });
 

@@ -303,14 +303,14 @@ export interface MentorshipAdminDecisionRefusal {
   fallback: string;
 }
 
-/** A reviewer note an admin saved, announced so whichever Current Mentees tab is on screen writes it into its row. */
-export interface MentorshipAdminSavedNote {
+/** A reviewer note an admin or a mentor saved, announced so the view on screen writes it into its rows. */
+export interface MentorshipSavedNote {
   applicationId: string;
   note: string;
 }
 
 /** A saved reviewer note with the version of its save, so a page read that started before the save knows to keep it. */
-export interface MentorshipAdminVersionedNote {
+export interface MentorshipVersionedNote {
   note: string;
   version: number;
 }

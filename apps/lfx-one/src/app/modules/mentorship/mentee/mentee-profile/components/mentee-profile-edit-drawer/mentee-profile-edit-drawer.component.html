@@ -13,13 +13,17 @@
   styleClass="lg:w-[620px] md:w-[70%] sm:w-[90%] w-full"
   data-testid="mentee-profile-edit-drawer">
   <ng-template #header>
-    <div class="flex flex-col gap-1 pr-8">
-      <h2 class="text-lg font-semibold text-gray-900" data-testid="mentee-profile-edit-drawer-header">{{ title }}</h2>
-      <p class="text-sm text-gray-500" data-testid="mentee-profile-edit-drawer-subtitle">{{ subtitle }}</p>
-    </div>
+    <h2 class="pr-8 text-lg font-semibold text-gray-900" data-testid="mentee-profile-edit-drawer-header">{{ title }}</h2>
   </ng-template>
 
   <div class="flex flex-col gap-6 h-full" data-testid="mentee-profile-edit-drawer-body">
+    <div
+      class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700"
+      data-testid="mentee-profile-edit-profile-notice">
+      <i class="fa-solid fa-circle-info shrink-0 mt-0.5" aria-hidden="true"></i>
+      <p>{{ profileNotice }}</p>
+    </div>
+
     <!-- `inert` for the length of the save, and only over the fields: onSave() snapshots the form before the request
          goes out and closes on that response, so an edit typed mid-save would be silently dropped. The actions stay
          outside it, as in the meeting composer. -->

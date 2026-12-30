@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, enroll, program, logo, terms, prerequisites, review]
 last_generated: 2026-10-26
-last_updated: 2026-12-24
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -13,7 +13,7 @@ Enrollment is a three-step form that submits a program for Linux Foundation revi
 
 ## Before you begin
 
-- You must be signed in at [app.lfx.dev](https://app.lfx.dev) and be a Program Admin for the Linux Foundation project.
+- You must be signed in at [app.lfx.dev](https://app.lfx.dev) and either be a Program Admin for the Linux Foundation project or have **Manage** access on it.
 - Have a program logo ready: **JPG or PNG, 420 × 420 px, 2 MB maximum**. SVG is not accepted.
 - Scope the work for a single term and confirm funding first.
 - Mentors are **not** invited here. You invite them from the Mentors tab once the program is approved.
@@ -26,7 +26,7 @@ Describe the program and the project it belongs to. This is what candidates read
 
 | Field                                    | Required | Notes                                                                                    |
 | ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
-| **Program Name**                         | Yes      | 3–100 characters. Must not already be taken                                              |
+| **Program Name**                         | Yes      | 3–255 characters. Must not already be taken, or contain `https://` or `www.`             |
 | **Linux Foundation Open Source Project** | Yes      | Picked from the project list                                                             |
 | **Technologies**                         | Yes      | Add at least one with **Add Technology**. Up to 100 entries of up to 300 characters each |
 | **Program Description**                  | Yes      | Rich text, up to 3,000 characters of plain text                                          |
@@ -69,7 +69,7 @@ Finally, review and accept the terms and conditions: the LFX Platform Use Agreem
 
 ## Steps
 
-1. Open [app.lfx.dev/mentorship/admin](https://app.lfx.dev/mentorship/admin) and select **Enroll a Program**.
+1. Open [app.lfx.dev/mentorship/admin](https://app.lfx.dev/mentorship/admin) and select **Enroll a Program**. You can also start from **Mentorship Programs** in the **Projects** or **Foundation** lens, which limits the projects you can pick. See [Mentorship Programs for a Project or Foundation](../project-programs/#enroll-a-program).
 2. Complete **Program Details**, **Program Setup** and **Prerequisites**. The buttons at the bottom name the step they go to, for example **Next: Program Setup** and **Back: Program Details**.
 3. Accept the terms and conditions.
 4. Select **Submit**.
@@ -85,6 +85,7 @@ You see **Program submitted for review.** The program sits at **Pending Review**
 | "Something on the form is not complete or invalid."              | Correct the highlighted fields before continuing.                                         |
 | "Choose whether this program pays a stipend."                    | Answer **Yes** or **No** under **This program pays a stipend** on Program Setup.          |
 | "This program name is taken."                                    | Another program uses that name. Choose a different one.                                   |
+| "Program name cannot contain a web address"                      | Remove the part with `https://` or `www.` from the name.                                  |
 | "Invalid CII Project ID"                                         | Check the number, or clear the field. The CII Project ID is optional.                     |
 | "Couldn't load that program. You can still enroll from scratch." | The import failed; the form is left as it was.                                            |
 | "Program logo is not the right file type."                       | Use JPG or PNG. SVG is not accepted.                                                      |
@@ -96,6 +97,7 @@ You see **Program submitted for review.** The program sits at **Pending Review**
 
 ## Related
 
+- [Mentorship Programs for a Project or Foundation](../project-programs/)
 - [Approve or Reject a Program](../approve-a-program/) — the review step that follows
 - [Manage Terms](../manage-terms/)
 - [Manage a Program's Mentors](../manage-mentors/)

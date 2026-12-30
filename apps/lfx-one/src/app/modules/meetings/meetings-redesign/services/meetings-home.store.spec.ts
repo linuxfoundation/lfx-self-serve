@@ -1252,6 +1252,17 @@ describe('MeetingsHomeStore', () => {
       expect(store.lastMeeting()?.key).toBe('m-past-b');
     });
 
+    it("takes the transcript flag from the full past feed's record of the same meeting", () => {
+      const store = create();
+      const latest = buildPastMeeting('b', inDays(-1));
+      latestPast$.next([latest]);
+      expect(store.lastMeeting()?.meeting).not.toHaveProperty('has_transcript');
+
+      past$.next([{ ...latest, has_transcript: true }]);
+
+      expect((store.lastMeeting()?.meeting as PastMeeting).has_transcript).toBe(true);
+    });
+
     it('is null when the viewer has no past meetings', () => {
       const store = create();
       latestPast$.next([]);

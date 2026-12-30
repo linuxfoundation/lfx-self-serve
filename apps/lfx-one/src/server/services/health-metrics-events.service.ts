@@ -124,15 +124,16 @@ const FORECAST_EVENT_NOT_ENDED = `EXISTS (
         )`;
 
 /**
- * Each event's city and location, which the registrations view repeats on every project row; joined as `p` on `event_id`.
- * It reads only the foundation's events in `view`, so it binds the slug once, ahead of the outer query's own binds.
+ * Each event's city, location and last day, which the registrations view repeats on every project row; joined as `p` on
+ * `event_id`. It reads only the foundation's events in `view`, so it binds the slug once, ahead of the outer query's own binds.
  */
-function eventPlaces(view: string): string {
+function eventDetails(view: string): string {
   return `(
         SELECT
           event_id,
           MAX(NULLIF(TRIM(event_city), '')) AS event_city,
-          MAX(NULLIF(TRIM(event_location), '')) AS event_location
+          MAX(NULLIF(TRIM(event_location), '')) AS event_location,
+          MAX(event_end_date) AS event_end_date
         FROM ${EVENT_REGISTRATIONS_VIEW}
         WHERE event_id IN (SELECT event_id FROM ${view} WHERE foundation_slug = ?)
         GROUP BY event_id
@@ -174,6 +175,7 @@ interface ForecastEventRow {
   EVENT_ID: string | null;
   EVENT_NAME: string | null;
   EVENT_START_DATE: Date | string | null;
+  EVENT_END_DATE: Date | string | null;
   FORECAST_AVG: number | null;
   FORECAST_LOW: number | null;
   FORECAST_HIGH: number | null;
@@ -191,6 +193,7 @@ interface RegistrationHistoryRow {
   EVENT_REGISTRATION_TYPE: string | null;
   REGISTRATIONS: number | null;
   PRIOR_YEAR: number | null;
+  IS_NEW_EVENT: boolean | null;
 }
 
 interface SnapshotWeekRow {
@@ -227,6 +230,7 @@ interface ForecastCurveRow {
   FORECAST_LOW: number | null;
   FORECAST_HIGH: number | null;
   PRIOR_YEAR: number | null;
+  IS_NEW_EVENT: boolean | null;
 }
 
 /** Per-period columns (`IS_IN_PERIOD_<SUFFIX>`, `SCOPE_*_<SUFFIX>`) are read by name off the suffix map. */
@@ -237,15 +241,17 @@ interface PastEventRow {
   REGISTRATIONS: number | null;
   GOAL: number | null;
   HAS_GOAL: boolean | null;
-  REVENUE_USD: number | null;
+  REGISTRATION_REVENUE_USD: number | null;
   EVENT_CITY: string | null;
   EVENT_LOCATION: string | null;
+  EVENT_END_DATE: Date | string | null;
   [periodColumn: string]: unknown;
 }
 
-/** One foundation's rollup row; every column is period-suffixed except the upcoming count. */
+/** One foundation's rollup row; every column is period-suffixed except the two upcoming counts (this year's, and any year's). */
 interface AtAGlanceRow {
   UPCOMING_EVENTS_COUNT_CURRENT_YEAR: number | null;
+  UPCOMING_EVENTS_COUNT: number | null;
   [periodColumn: string]: unknown;
 }
 
@@ -374,12 +380,13 @@ export class HealthMetricsEventsService {
    * one modeled row per event is read; the model is a snapshot of now, so no period applies.
    */
   public async getRegistrationForecast(req: Request, query: HealthMetricsEventsForecastQuery): Promise<HealthMetricsEventsForecast> {
-    // First edition is flagged per format, so an event is new only when all of its formats are.
+    // First edition is flagged per format, so an event is new only when all of its formats are; an unknown flag is not new.
     const sql = `
       SELECT
         f.event_id,
         f.event_name,
         f.event_start_date,
+        p.event_end_date,
         f.event_forecast_registrations_avg AS forecast_avg,
         f.event_forecast_registrations_low AS forecast_low,
         f.event_forecast_registrations_high AS forecast_high,
@@ -387,11 +394,11 @@ export class HealthMetricsEventsService {
         f.event_registrations_prior_year_same_point AS prior_year_same_point,
         f.event_registrations_goal AS goal,
         f.days_left,
-        BOOLAND_AGG(f.is_new_event) OVER (PARTITION BY f.event_id) AS is_new_event,
+        BOOLAND_AGG(COALESCE(f.is_new_event, FALSE)) OVER (PARTITION BY f.event_id) AS is_new_event,
         p.event_city,
         p.event_location
       FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
-      LEFT JOIN ${eventPlaces(HEALTH_METRICS_REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
+      LEFT JOIN ${eventDetails(HEALTH_METRICS_REGISTRATION_FORECAST_VIEW)} ON p.event_id = f.event_id
       WHERE f.foundation_slug = ?
         AND f.is_all_projects = TRUE
         AND ${FORECAST_EVENT_NOT_ENDED}
@@ -437,7 +444,8 @@ export class HealthMetricsEventsService {
         cumulative_avg_predicted_registrations AS forecast_avg,
         cumulative_low_predicted_registrations AS forecast_low,
         cumulative_high_predicted_registrations AS forecast_high,
-        prior_event_cumulative_registrations AS prior_year
+        prior_event_cumulative_registrations AS prior_year,
+        is_new_event
       FROM ${HEALTH_METRICS_REGISTRATION_FORECAST_VIEW} f
       WHERE foundation_slug = ?
         AND is_all_projects = TRUE
@@ -454,7 +462,7 @@ export class HealthMetricsEventsService {
 
     if (result.rows.length === 0) return HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED;
 
-    return { eventId: query.eventId, formats: groupCurveRows(result.rows) };
+    return { eventId: query.eventId, formats: groupCurveRows(result.rows), isNewEvent: everyRowNew(result.rows) };
   }
 
   /**
@@ -468,7 +476,8 @@ export class HealthMetricsEventsService {
         h.days_to_event,
         NULLIF(TRIM(h.event_registration_type), '') AS event_registration_type,
         MAX(h.cumulative_avg_predicted_registrations) AS registrations,
-        MAX(h.prior_event_cumulative_registrations) AS prior_year
+        MAX(h.prior_event_cumulative_registrations) AS prior_year,
+        BOOLAND_AGG(COALESCE(h.is_new_event, FALSE)) AS is_new_event
       FROM ${REGISTRATION_HISTORY_VIEW} h
       WHERE h.event_id = ?
         AND h.days_to_event BETWEEN ? AND 0
@@ -497,7 +506,7 @@ export class HealthMetricsEventsService {
 
     if (result.rows.length === 0) return HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED;
 
-    return { eventId: query.eventId, formats: groupHistoryRows(result.rows) };
+    return { eventId: query.eventId, formats: groupHistoryRows(result.rows), isNewEvent: everyRowNew(result.rows) };
   }
 
   /**
@@ -611,33 +620,39 @@ export class HealthMetricsEventsService {
   /**
    * Every closed event in the four periods, with each period's header totals. The headers repeat on
    * every row, so they come off the first; the client picks the period, so one read serves all four.
+   * Registration revenue comes from the revenue view (one row per event and foundation), as the dialog's
+   * metric reads it; the past-events view only carries total revenue.
    */
   public async getPastEvents(req: Request, query: HealthMetricsEventsPastQuery): Promise<HealthMetricsEventsPast> {
     // Suffixes come from a constant map, never from the request, so interpolating them is safe.
     const suffixes = HEALTH_METRICS_L2_RANGES.map((range) => HEALTH_METRICS_L2_RANGE_COLUMN_SUFFIX[range]);
     const periodColumns = suffixes
-      .map((suffix) => `is_in_period_${suffix}, scope_past_events_count_${suffix}, scope_registrations_count_${suffix}`)
+      .map((suffix) => `e.is_in_period_${suffix}, e.scope_past_events_count_${suffix}, e.scope_registrations_count_${suffix}`)
       .join(',\n        ');
-    const inAnyPeriod = suffixes.map((suffix) => `is_in_period_${suffix}`).join(' OR ');
+    const inAnyPeriod = suffixes.map((suffix) => `e.is_in_period_${suffix}`).join(' OR ');
 
     const sql = `
       SELECT
         e.event_id,
-        event_name,
-        event_start_date,
-        registrations_count AS registrations,
-        event_registrations_goal AS goal,
-        has_registrations_goal AS has_goal,
-        total_event_revenue_usd AS revenue_usd,
+        e.event_name,
+        e.event_start_date,
+        e.registrations_count AS registrations,
+        e.event_registrations_goal AS goal,
+        e.has_registrations_goal AS has_goal,
+        v.registration_revenue_usd,
         p.event_city,
         p.event_location,
+        p.event_end_date,
         ${periodColumns}
       FROM ${PAST_EVENTS_VIEW} e
-      LEFT JOIN ${eventPlaces(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
-      WHERE foundation_slug = ?
-        AND is_all_projects = TRUE
+      LEFT JOIN ${eventDetails(PAST_EVENTS_VIEW)} ON p.event_id = e.event_id
+      LEFT JOIN ${REVENUE_VIEW} v
+        ON v.event_id = e.event_id
+        AND v.foundation_slug = e.foundation_slug
+      WHERE e.foundation_slug = ?
+        AND e.is_all_projects = TRUE
         AND (${inAnyPeriod})
-      ORDER BY event_start_date DESC NULLS LAST, event_name ASC NULLS LAST, e.event_id ASC
+      ORDER BY e.event_start_date DESC NULLS LAST, e.event_name ASC NULLS LAST, e.event_id ASC
       LIMIT ${HEALTH_METRICS_EVENTS_PAST_EVENT_CAP + 1}
     `;
 
@@ -683,6 +698,7 @@ export class HealthMetricsEventsService {
     const sql = `
       SELECT
         upcoming_events_count_current_year,
+        upcoming_events_count,
         ${periodColumns}
       FROM ${AT_A_GLANCE_VIEW}
       WHERE foundation_slug = ?
@@ -701,17 +717,19 @@ export class HealthMetricsEventsService {
     if (!row) {
       logger.debug(req, 'get_events_at_a_glance', 'No at-a-glance row for the foundation', { foundation_slug: query.foundationSlug });
       const hasEvents = await this.hasAnyEvent(req, query);
-      return { periods: HEALTH_METRICS_L2_RANGES.map(buildZeroAtAGlancePeriod), upcomingEvents: 0, hasEvents };
+      return { periods: HEALTH_METRICS_L2_RANGES.map(buildZeroAtAGlancePeriod), upcomingEvents: 0, upcomingEventsAnyYear: 0, hasEvents };
     }
 
     const periods = HEALTH_METRICS_L2_RANGES.map((range) => mapAtAGlancePeriod(row, range));
     const upcomingEvents = toNullableNumber(row.UPCOMING_EVENTS_COUNT_CURRENT_YEAR);
-    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held.
-    const eventCounts = [upcomingEvents, ...periods.map((period) => period.events)];
+    const upcomingEventsAnyYear = toNullableNumber(row.UPCOMING_EVENTS_COUNT);
+    // An unmeasured count could hide an event, so only measured zeros everywhere read as none held. The any-year count
+    // keeps a foundation whose only events are next year's, which the forecast fallback can miss.
+    const eventCounts = [upcomingEvents, upcomingEventsAnyYear, ...periods.map((period) => period.events)];
 
     const hasEvents = eventCounts.some((value) => value !== 0) || (await this.hasAnyEvent(req, query));
 
-    return { periods, upcomingEvents, hasEvents };
+    return { periods, upcomingEvents, upcomingEventsAnyYear, hasEvents };
   }
 
   /**
@@ -753,7 +771,7 @@ export class HealthMetricsEventsService {
         p.event_location,
         ${periodColumns}
       FROM ${REVENUE_VIEW} e
-      LEFT JOIN ${eventPlaces(REVENUE_VIEW)} ON p.event_id = e.event_id
+      LEFT JOIN ${eventDetails(REVENUE_VIEW)} ON p.event_id = e.event_id
       WHERE foundation_slug = ?
       -- Past events in a period fill the cap before upcoming ones, so history never gives way to upcoming events.
       ORDER BY IFF(${listed}, 0, 1), IFF(is_past_event = FALSE, 1, 0), event_start_date DESC NULLS LAST, event_name ASC NULLS LAST, e.event_id ASC
@@ -1457,9 +1475,10 @@ function mapPastEvent(row: PastEventRow): HealthMetricsEventsPastEvent | null {
     eventId: row.EVENT_ID,
     eventName: row.EVENT_NAME ?? row.EVENT_ID,
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
+    eventEndDate: toIsoDate(row.EVENT_END_DATE),
     registrations: toNullableNumber(row.REGISTRATIONS),
     goal: hasGoal ? toNullableNumber(row.GOAL) : null,
-    revenueUsd: toNullableNumber(row.REVENUE_USD),
+    registrationRevenueUsd: toNullableNumber(row.REGISTRATION_REVENUE_USD),
     ranges: HEALTH_METRICS_L2_RANGES.filter((range) => row[periodColumn('IS_IN_PERIOD', range)] === true),
     ...mapEventPlace(row.EVENT_CITY, row.EVENT_LOCATION),
   };
@@ -1733,6 +1752,7 @@ function mapForecastEvent(row: ForecastEventRow): HealthMetricsEventsForecastEve
     eventId: row.EVENT_ID,
     eventName: row.EVENT_NAME ?? row.EVENT_ID,
     eventStartDate: toIsoDate(row.EVENT_START_DATE),
+    eventEndDate: toIsoDate(row.EVENT_END_DATE),
     forecastAvg: toNullableNumber(row.FORECAST_AVG),
     forecastLow: toNullableNumber(row.FORECAST_LOW),
     forecastHigh: toNullableNumber(row.FORECAST_HIGH),
@@ -1779,6 +1799,11 @@ function groupCurveRows(rows: ForecastCurveRow[]): HealthMetricsEventsForecastCu
   const series = [...byFormat.values()];
   series.forEach(joinForecastToToday);
   return series;
+}
+
+/** An event is a first edition only when every format is, as the headline's `BOOLAND_AGG` reads it. */
+function everyRowNew(rows: { IS_NEW_EVENT: boolean | null }[]): boolean {
+  return rows.length > 0 && rows.every((row) => row.IS_NEW_EVENT === true);
 }
 
 /** A closed event has no forecast, so every day is measured. */

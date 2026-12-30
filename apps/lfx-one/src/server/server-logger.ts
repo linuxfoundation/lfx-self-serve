@@ -12,6 +12,7 @@ import pinoPretty from 'pino-pretty';
 
 import { customErrorSerializer, readLogField, scrubLogRecord } from './helpers/error-serializer';
 import { SERVICE_NAME } from './server-tracer';
+import { redactPersonPath } from './utils/redact-person-path.util';
 
 /**
  * The UTM tags a landing URL carries, as plain fields. Read from the URL after credential
@@ -53,7 +54,8 @@ function readUtmTags(redactedUrl: string): Record<string, string> | undefined {
 export function reqSerializer(req: IncomingMessage & { id?: string; originalUrl?: string; ip?: string }) {
   // Invite pages carry a signed credential in `?token=` and meeting join links a passcode in
   // `?password=`; only the base matters for parsing a relative URL.
-  const redactedUrl = redactLoggedUrl(req.originalUrl || req.url || '', 'http://localhost');
+  // Some routes also name a person in the path, by username or email.
+  const redactedUrl = redactPersonPath(redactLoggedUrl(req.originalUrl || req.url || '', 'http://localhost'));
   const utm = readUtmTags(redactedUrl);
 
   return {

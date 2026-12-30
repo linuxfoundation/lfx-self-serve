@@ -117,6 +117,7 @@ import {
 } from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
+import { PastMeetingTranscriptStateService } from './past-meeting-transcript-state.service';
 import { UploadQueueService } from './upload-queue.service';
 
 /** A restored recording's lookup that still has no link, because the search index serves the old deleted record. */
@@ -174,6 +175,7 @@ export class MeetingService {
   public readonly attachmentChanges: Signal<MeetingAttachmentChangesByMeeting> = this.attachmentChangesState.asReadonly();
 
   private readonly http = inject(HttpClient);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly uploadQueue = inject(UploadQueueService);
   /** Recordings restored in this session whose link the search index may not return yet; their lookup waits for it. */
   private readonly restoredRecordingUids = new Set<string>();
@@ -254,12 +256,13 @@ export class MeetingService {
    * `type`. The dot-notation `order` param used elsewhere in this service (e.g. `getMeetingsByProject`) is
    * not a param query-service recognizes at all and is silently ignored upstream (linuxfoundation/lfx-self-serve#6770).
    */
-  public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort): Observable<PastMeeting[]> {
+  public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort, options: { includeArtifacts?: boolean } = {}): Observable<PastMeeting[]> {
     let params = new HttpParams().set('tags', `committee_uid:${committeeId}`);
 
     if (sort) {
       params = params.set('sort', sort);
     }
+    if (options.includeArtifacts) params = params.set('include', USER_PAST_MEETINGS_INCLUDE_ARTIFACTS);
 
     return this.getPastMeetings(params).pipe(map((response) => response.data));
   }
@@ -336,8 +339,9 @@ export class MeetingService {
     );
   }
 
-  public getPastMeetingsByProject(uid: string): Observable<PastMeeting[]> {
-    const params = new HttpParams().set('tags', `project_uid:${uid}`).set('sort', PAST_MEETING_SORT.NAME_DESC);
+  public getPastMeetingsByProject(uid: string, options: { includeArtifacts?: boolean } = {}): Observable<PastMeeting[]> {
+    let params = new HttpParams().set('tags', `project_uid:${uid}`).set('sort', PAST_MEETING_SORT.NAME_DESC);
+    if (options.includeArtifacts) params = params.set('include', USER_PAST_MEETINGS_INCLUDE_ARTIFACTS);
 
     // Log and rethrow so MyMeetingsComponent can show its error + Retry state (#4964).
     return this.http.get<PaginatedResponse<PastMeeting>>('/api/past-meetings', { params }).pipe(
@@ -525,10 +529,17 @@ export class MeetingService {
    * The password gates private/restricted meetings server-side; it travels in a request header so
    * it never appears in the request URL (which Datadog RUM records with trackResources).
    * An `include` opts into the join page's or the drawer's extra fields (#6978).
+   * An `occurrenceId` makes the invited total that date's; without one it covers the whole series (#7450).
    */
-  public getPublicMeeting(id: string, password: string | null, include: PublicMeetingInclude | null = null): Observable<PublicMeetingResponse> {
+  public getPublicMeeting(
+    id: string,
+    password: string | null,
+    include: PublicMeetingInclude | null = null,
+    occurrenceId: string | null = null
+  ): Observable<PublicMeetingResponse> {
     const headers = password ? new HttpHeaders({ [MEETING_PASSWORD_HEADER]: password }) : undefined;
-    const params = include ? { include } : undefined;
+    const query = { ...(include && { include }), ...(occurrenceId && { occurrence_id: occurrenceId }) };
+    const params = Object.keys(query).length ? query : undefined;
 
     return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers, params }).pipe(
       catchError((error) => {
@@ -1070,7 +1081,10 @@ export class MeetingService {
 
   /** Deletes a past meeting's transcript; organizer only. */
   public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
-    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(
+      take(1),
+      tap(() => this.transcriptState.record(pastMeetingUid, 'deleted'))
+    );
   }
 
   /** Deletes a past meeting's AI summary; organizer only. */
@@ -1097,7 +1111,10 @@ export class MeetingService {
 
   /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
   public restorePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
-    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(take(1));
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(
+      take(1),
+      tap(() => this.transcriptState.record(pastMeetingUid, 'restored'))
+    );
   }
 
   /** Restores a past meeting's deleted recording or transcript; organizer only. An AI summary has no restore. */

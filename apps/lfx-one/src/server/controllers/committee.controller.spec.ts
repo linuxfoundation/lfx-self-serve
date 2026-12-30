@@ -7,7 +7,8 @@ const COMMITTEE_ID = 'a0000000-0000-0000-0000-000000000001';
 const INVITE_ID = 'b0000000-0000-0000-0000-000000000002';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc, lookupNamesMock, markFormationTeamManagersMock } = vi.hoisted(() => ({
+const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc, lookupNamesMock, markFormationTeamManagersMock, markViewerMock } = vi.hoisted(() => ({
+  markViewerMock: vi.fn((_req: unknown, _access: unknown, _projects: unknown, groups: unknown[]) => Promise.resolve(groups)),
   markFormationTeamManagersMock: vi.fn((_req: unknown, _nats: unknown, _uid: string, members: unknown[]) => Promise.resolve(members)),
   lookupNamesMock: vi.fn(),
   getEffectiveEmailMock: vi.fn(() => 'user@example.com'),
@@ -66,6 +67,9 @@ vi.mock('@lfx-one/shared/utils', () => ({
   isEmailShape: (value: string) => /^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(value.trim()),
 }));
 
+vi.mock('../helpers/formation-team-groups.helper', () => ({ markViewerFormationManagers: markViewerMock }));
+vi.mock('../services/access-check.service', () => ({ AccessCheckService: vi.fn() }));
+vi.mock('../services/project.service', () => ({ ProjectService: vi.fn() }));
 vi.mock('../helpers/formation-team-roster.helper', () => ({ markFormationTeamManagers: markFormationTeamManagersMock }));
 vi.mock('../services/nats.service', () => ({ NatsService: vi.fn() }));
 vi.mock('../helpers/committee-write-access.helper', () => ({ assertCommitteeWrite: assertCommitteeWriteMock }));
@@ -394,6 +398,46 @@ describe('CommitteeController.getCommitteeById — vanity slug resolution (GH-20
 
     expect(committeeSvc.getCommitteeById).toHaveBeenCalledWith(req, COMMITTEE_ID, expect.objectContaining({ strictWriter: expected }));
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('CommitteeController — formation team role on the Groups lists (#7894)', () => {
+  let controller: CommitteeController;
+  const rows = [{ uid: 'group-one' }];
+  const flagged = [{ uid: 'group-one', viewer_is_formation_manager: true }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CommitteeController();
+    committeeSvc.getCommittees.mockResolvedValue(rows);
+    committeeSvc.getMyCommittees.mockResolvedValue(rows);
+    markViewerMock.mockResolvedValue(flagged);
+  });
+
+  it('marks a project-scoped listing', async () => {
+    const res = { json: vi.fn() };
+
+    await controller.getCommittees(buildQueryReq({ tags: 'project_uid:project-one' }), res as any, vi.fn());
+
+    expect(markViewerMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), rows);
+    expect(res.json).toHaveBeenCalledWith(flagged);
+  });
+
+  it('leaves an unscoped listing alone', async () => {
+    const res = { json: vi.fn() };
+
+    await controller.getCommittees(buildQueryReq({}), res as any, vi.fn());
+
+    expect(markViewerMock).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(rows);
+  });
+
+  it("marks the caller's own groups", async () => {
+    const res = { json: vi.fn() };
+
+    await controller.getMyCommittees(buildQueryReq({}), res as any, vi.fn());
+
+    expect(res.json).toHaveBeenCalledWith(flagged);
   });
 });
 
