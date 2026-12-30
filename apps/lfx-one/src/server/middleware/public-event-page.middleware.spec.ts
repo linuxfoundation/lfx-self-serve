@@ -16,6 +16,7 @@ describe('publicEventReferrerPolicy', () => {
     ['/events/summit;x=1?code=SECRET', true],
     ['/events?code=SECRET', false],
     ['/meetings/abc?code=SECRET', false],
+    ['//[', false],
   ])('for %s sets the policy: %s', (originalUrl, sets) => {
     const setHeader = vi.fn();
     const next = vi.fn();

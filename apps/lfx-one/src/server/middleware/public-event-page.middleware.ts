@@ -10,9 +10,18 @@ import { NextFunction, Request, Response } from 'express';
  * The path is read as the Angular router reads it (percent-decoded, matrix parameters dropped), so no spelling of a page misses it.
  */
 export function publicEventReferrerPolicy(req: Request, res: Response, next: NextFunction): void {
-  const { pathname, searchParams } = new URL(req.originalUrl, 'http://localhost');
-  if (discountCodePageSlug(pathname) !== null && [...searchParams.keys()].some((key) => key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM)) {
+  if (carriesDiscountCode(req.originalUrl)) {
     res.setHeader('Referrer-Policy', 'strict-origin');
   }
   next();
+}
+
+// This runs for every request, so a target that does not parse (`//[`) is simply not an event page.
+function carriesDiscountCode(originalUrl: string): boolean {
+  try {
+    const { pathname, searchParams } = new URL(originalUrl, 'http://localhost');
+    return discountCodePageSlug(pathname) !== null && [...searchParams.keys()].some((key) => key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM);
+  } catch {
+    return false;
+  }
 }
