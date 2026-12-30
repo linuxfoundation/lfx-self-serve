@@ -2289,6 +2289,16 @@ export const CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN = /invalid campai
 export const CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN = /invalid campaign config: redditConfig\.subCountryGeoTargets: entry \d+ .+/;
 
 /**
+ * campaign-service's synchronous refusal of an A/B test whose source email HubSpot sends "based on recipients'
+ * time zones" (`domain.ErrABTestUnsupportedSendType`, mapped in `internal/service/brief.go`), e.g.
+ * `A/B testing is not available for emails sent based on recipients' time zones; choose a source email that is not
+ * set to send by time zone, or turn the A/B test off`. The text is the service's own and echoes no caller input, so
+ * the BFF may show it: it names the one thing the operator can change. Shown as the generic refusal, a newsletter
+ * cloned from such an issue read "rejected, please try again", and the retry was refused identically.
+ */
+export const CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN = /A\/B testing is not available for emails sent based on recipients' time zones.*/;
+
+/**
  * campaign-service's two refusals of a create whose brief is no longer the approved version this page
  * read (#4983). Both mean the stored brief moved since this tab loaded it, most often because it was
  * edited and saved in another tab: a replace resets it to `draft` and bumps its version.
@@ -7169,7 +7179,7 @@ export const AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS = 300;
  * variant requested" rather than an error, so this list is for the UI's own selector rather than
  * wire validation.
  */
-export const CAMPAIGN_EMAIL_VARIANTS = ['urgency-fomo'] as const;
+export const CAMPAIGN_EMAIL_VARIANTS = ['urgency-fomo', 'alternate-angle'] as const;
 
 /**
  * Recognised `segment` values for `generate-email-copy`: narrows which content blocks appear for a

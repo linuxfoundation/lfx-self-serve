@@ -2469,6 +2469,23 @@ describe('CampaignServiceClient.createCampaigns', () => {
     expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
   });
 
+  /**
+   * An A/B test on a source email HubSpot sends by recipients' time zones (a newsletter cloned from such an
+   * issue) names the one thing the operator can change, instead of a "try again" that is refused identically.
+   */
+  it("names the A/B test campaign-service refused for the source email's send type", async () => {
+    const message =
+      "A/B testing is not available for emails sent based on recipients' time zones; choose a source email that is not set to send by time zone, or turn the A/B test off";
+    bothFlagsOn();
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(message, 400, 'campaign_service'));
+
+    const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['hubspot'], {
+      hubspotConfig: { sourceEmailId: 'email-123', abTestEnabled: true },
+    });
+
+    expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
+  });
+
   it.each([
     // The sub-country cap names no entry, and the create route refuses it before campaign-service sees it.
     ['the sub-country cap', 400, 'invalid campaign config: redditConfig.subCountryGeoTargets: at most 50 geolocation ids, got 51'],

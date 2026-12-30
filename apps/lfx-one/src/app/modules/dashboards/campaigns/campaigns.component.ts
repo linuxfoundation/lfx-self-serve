@@ -5552,7 +5552,17 @@ export class CampaignsComponent {
       }
 
       const result = await firstValueFrom(
-        this.campaignService.generateEmailCopy(projectSlug, briefId, this.selectedEmailStage(), undefined, this.selectedEmailSegment())
+        this.campaignService.generateEmailCopy(
+          projectSlug,
+          briefId,
+          this.selectedEmailStage(),
+          // A newsletter's B differs by subject and preheader only, and a second plain draft from
+          // the same notes lands on the same subject A did (the brand and the issue's date). So B
+          // asks for the alternate angle: lead with a different item from the notes. An event email
+          // keeps ordinary stage copy here, against A's urgency-fomo draft.
+          this.isNewsletter() ? 'alternate-angle' : undefined,
+          this.selectedEmailSegment()
+        )
       );
       if (!isCurrent()) {
         return;

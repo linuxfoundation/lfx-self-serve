@@ -84,6 +84,8 @@ describe('CampaignsComponent — newsletter issue', () => {
     emailBriefId: WritableSignal<string>;
     newsletterHeaderPreviewCaption: Signal<string>;
     abTestIsStageable: Signal<boolean>;
+    abTestSubjectB: Signal<string>;
+    onGenerateAbTestCopy(): Promise<void>;
     abTestForm: {
       controls: {
         enabled: { setValue(v: boolean): void };
@@ -247,6 +249,32 @@ describe('CampaignsComponent — newsletter issue', () => {
       internals().emailCopy.set(copy({ cta: 'Read More', ctaUrl: 'https://acme.example/elsewhere' }));
       fixture.detectChanges();
       expect(internals().emailCtaDestination()).toBe('');
+    });
+  });
+
+  describe('A/B test', () => {
+    // A second plain draft from the same notes landed on the same subject A did (the brand and
+    // the issue's date), so the test compared A against A. B asks for the alternate angle; and a
+    // newsletter's B is subject and preheader only, so the body the generator wrote is dropped.
+    it("asks for the alternate angle when writing a newsletter's variant B", STATE_ONLY, async () => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().emailBriefId.set('brief-nl');
+      internals().abTestForm.controls.enabled.setValue(true);
+      fixture.detectChanges();
+
+      const service = TestBed.inject(CampaignService);
+      vi.spyOn(service, 'persistBrief').mockReturnValue(of({ status: 'saved', approved: true, briefId: 'brief-nl', etag: null }) as never);
+      const gen = vi
+        .spyOn(service, 'generateEmailCopy')
+        .mockReturnValue(of({ enabled: true, copy: copy({ subject: 'PyTorch 2.11 is here', preheader: 'And the CFP opens next month' }) }) as never);
+
+      await internals().onGenerateAbTestCopy();
+      fixture.detectChanges();
+
+      expect(gen).toHaveBeenCalledWith(expect.any(String), 'brief-nl', expect.anything(), 'alternate-angle', undefined);
+      expect(internals().abTestSubjectB()).toBe('PyTorch 2.11 is here');
+      expect(internals().abTestForm.controls.bodyHtmlB.value, 'a newsletter B carries no body of its own').toBe('');
     });
   });
 
