@@ -344,6 +344,19 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     expect(text('formation-brief-shared')).toMatch(/^Emailed to the group on /);
   });
 
+  it('keeps the brief and says why when emailing fails', async () => {
+    read.mockReturnValue(of(writer()));
+    share.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    await render();
+    button('formation-brief-email').click();
+    (fixture.componentInstance as unknown as { sendShare(): void }).sendShare();
+    await settle();
+
+    expect(text('formation-brief-notice-error')).not.toBe('');
+    expect(q('brief-summary-text')).not.toBeNull();
+    expect(button('formation-brief-email').disabled).toBe(false);
+  });
+
   it('disables Email without a project writer or a mailing list, saying why', async () => {
     for (const [overrides, reason] of [
       [{ can_share: false }, 'Only project writers'],
