@@ -5,15 +5,15 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, stipend, expensify, payment, get paid]
 last_generated: 2026-12-24
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 intercom_collection: Mentorship
 ---
 
-The **Stipend** tab of **My Mentorship** explains how to claim the stipend of your program. It shows when you have an **Active** or **Graduated** application on a program that pays a stipend. It stays after you graduate, because the second installment is claimed after graduation.
+The **Stipend** tab of **My Mentorship** explains how to claim the stipend of your program. It shows when you have an **Active** or **Graduated** application on a program that pays a stipend. It stays until 6 months after your term ends, because the second installment is claimed after the final evaluation.
 
 ## Before you begin
 
-Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee → Stipend**. If you do not see the tab, your program does not pay a stipend, or you are not yet accepted. Ask your Program Admin if you think that is wrong.
+Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee → Stipend**. If you do not see the tab, your program does not pay a stipend, you are not yet accepted, or your term ended more than 6 months ago. Ask your Program Admin if you think that is wrong.
 
 Expensify emails you an invitation to set up your account after your offer letter.
 
