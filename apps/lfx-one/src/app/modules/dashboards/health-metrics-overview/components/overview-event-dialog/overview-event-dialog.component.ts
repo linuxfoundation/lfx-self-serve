@@ -6,6 +6,7 @@ import { afterNextRender, ApplicationRef, Component, computed, DestroyRef, Eleme
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL,
+  HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE,
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY,
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE,
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS,
@@ -48,9 +49,10 @@ import type {
 } from '@lfx-one/shared/interfaces';
 
 /**
- * The event dialog the Overview Events card opens, through `DialogService`: the event's name, goal and days left (or
- * that it is happening now) over two tabs, Registration trend and Snapshot, and a Download PNG of the tab on show. Closing it discards the tab,
- * the chart's state and the Snapshot period with it.
+ * The event dialog the Overview's events card and the Events tab's past events open, through `DialogService`: the
+ * event's name, goal and days left (or that it is happening now, or held) over two tabs, Registration trend (Registration
+ * history for a past event, whose metrics row heads both tabs) and Snapshot, and a Download PNG of the header and the
+ * tab on show. Closing it discards the tab, the chart's state and the Snapshot period with it.
  */
 @Component({
   selector: 'lfx-overview-event-dialog',
@@ -115,10 +117,11 @@ export class OverviewEventDialogComponent {
   protected readonly reads = this.initReads();
   /**
    * A past event's metrics, above the tabs so they head both and their PNG, as the design places them; the trend draws
-   * an upcoming or started event's itself. They wait for the history, which the edition before's count comes from.
+   * an upcoming or started event's itself. Registrations and revenue come with the event, so the row shows at once and
+   * never moves the tabs; the change against the edition before reads "—" until the history lands, and if it fails.
    */
   protected readonly pastKpis = computed(() =>
-    this.isPast && this.status() === 'ready' ? buildHealthMetricsOverviewPastTrendView(this.event, this.reads()?.curve ?? null, null).kpis : null
+    this.isPast ? buildHealthMetricsOverviewPastTrendView(this.event, this.reads()?.curve ?? null, null).kpis : null
   );
   protected readonly badges = computed<HealthMetricsOverviewEventDialogBadgesView>(() => {
     const headline = this.reads()?.forecast?.events.find((candidate) => candidate.eventId === this.event.eventId) ?? null;
@@ -187,9 +190,11 @@ export class OverviewEventDialogComponent {
     capture.removeAttribute('data-exporting');
     this.exporting.set(false);
 
+    // The note says what the image holds: a past event's metrics head both tabs, an upcoming one's sit in its trend.
+    const note = this.isPast || this.tab() === 'trend' ? HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE : HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE;
     this.toast.show(
       exported
-        ? { variant: 'dark', message: `${tab.label} downloaded as PNG`, description: HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE }
+        ? { variant: 'dark', message: `${tab.label} downloaded as PNG`, description: note }
         : { variant: 'error', message: `${tab.label} could not be downloaded. Try again.` }
     );
   }

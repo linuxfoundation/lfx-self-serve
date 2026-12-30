@@ -4,10 +4,10 @@
 <!-- Pixel sizes follow the design; the 14px root makes the rem scale undershoot them. The dialog renders on <body>, so it
      carries its own truncation tips. On a phone the trend tab takes the dialog's full height. -->
 <!-- A capture takes the whole dialog at its full height (`data-exporting`), and the Snapshot's at 718px: its tables' 674px
-     minimum and the 22px sides. -->
+     minimum and the 22px sides. A phone's trend already fills the dialog, and its plot needs that height, so it keeps it. -->
 <div
   #dialogRoot
-  class="group/dialog relative flex min-h-0 flex-auto flex-col gap-[16px] pt-[22px] data-[exporting]:h-max data-[exporting]:flex-none data-[exporting=snapshot]:min-w-[718px] max-[640px]:pt-[16px]"
+  class="group/dialog relative flex min-h-0 flex-auto flex-col gap-[16px] pt-[22px] data-[exporting=snapshot]:h-max data-[exporting=snapshot]:min-w-[718px] data-[exporting=snapshot]:flex-none min-[641px]:data-[exporting=trend]:h-max min-[641px]:data-[exporting=trend]:flex-none max-[640px]:pt-[16px]"
   [class]="tab() === 'trend' ? 'max-[640px]:basis-[100dvh]' : ''"
   lfxHealthMetricsTruncationTip
   data-testid="overview-event-dialog">

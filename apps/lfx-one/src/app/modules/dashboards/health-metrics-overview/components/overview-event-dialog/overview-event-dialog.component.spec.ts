@@ -202,7 +202,8 @@ describe('OverviewEventDialogComponent', () => {
     expect(query('overview-event-dialog-close')?.className).toContain('ignore-download');
     expect(query('overview-event-dialog-tabs')?.parentElement?.className).toContain('ignore-download');
     // The dialog and the trend grow to their full height for the capture, so a short screen's scrolled-off part is in the image.
-    expect(query('overview-event-dialog')?.className).toContain('data-[exporting]:h-max');
+    expect(query('overview-event-dialog')?.className).toContain('min-[641px]:data-[exporting=trend]:h-max');
+    expect(query('overview-event-dialog')?.className).not.toContain('max-[640px]:data-[exporting');
     expect(query('overview-event-dialog-panel-trend')?.className).toContain('data-[exporting]:min-h-max');
     expect(query('overview-event-dialog')?.hasAttribute('data-exporting')).toBe(false);
     expect(query('overview-event-dialog-panel-trend')?.hasAttribute('data-exporting')).toBe(false);
@@ -211,6 +212,23 @@ describe('OverviewEventDialogComponent', () => {
       message: 'Registration trend downloaded as PNG',
       description: 'Includes the event header and the metrics row.',
     });
+  });
+
+  it("keeps a past event's metrics row while its history fails, with the change unread", async () => {
+    await render({ isPast: true, trendFails: true });
+
+    expect(query('overview-event-dialog-kpis')).not.toBeNull();
+    expect(query('overview-trend-kpi-vs-last-year-value')?.textContent?.trim()).toBe('—');
+  });
+
+  it("says an upcoming event's Snapshot PNG holds the header alone, as its metrics sit in the trend", async () => {
+    downloadCardAsImage.mockResolvedValue(true);
+    await render({ tab: 'snapshot' });
+
+    query('overview-event-dialog-png')?.querySelector('button')?.click();
+    await fixture.whenStable();
+
+    expect(toast.show).toHaveBeenCalledWith({ variant: 'dark', message: 'Snapshot downloaded as PNG', description: 'Includes the event header.' });
   });
 
   it("names a past event's history PNG for its tab", async () => {
@@ -232,8 +250,9 @@ describe('OverviewEventDialogComponent', () => {
     await fixture.whenStable();
 
     expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog'), 'acme-summit-snapshot', expect.anything());
-    // The Snapshot's capture is as wide as its tables.
+    // The Snapshot's capture is as wide as its tables, and as tall, at every width.
     expect(query('overview-event-dialog')?.className).toContain('data-[exporting=snapshot]:min-w-[718px]');
+    expect(query('overview-event-dialog')?.className).toContain('data-[exporting=snapshot]:h-max');
     expect(toast.show).toHaveBeenCalledWith({ variant: 'error', message: 'Snapshot could not be downloaded. Try again.' });
   });
 
