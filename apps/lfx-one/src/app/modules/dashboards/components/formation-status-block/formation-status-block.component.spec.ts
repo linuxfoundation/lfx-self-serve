@@ -11,6 +11,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { defer, NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FormationBriefCardComponent } from '../formation-brief-card/formation-brief-card.component';
 import { FormationCardComponent } from '../formation-card/formation-card.component';
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
 import { FormationStatusBlockComponent } from './formation-status-block.component';
@@ -20,11 +21,21 @@ class StubCompaniesComponent {
   public readonly projectUid = input<string>('');
 }
 
+@Component({ selector: 'lfx-formation-brief-card', standalone: true, template: '' })
+class StubBriefCardComponent {
+  public readonly projectUid = input<string>('');
+  public readonly projectSlug = input<string>('');
+  public readonly canEditRecord = input<boolean>(false);
+  public readonly reloadKey = input<number>(0);
+  public readonly editDetailsRequested = output<void>();
+}
+
 @Component({ selector: 'lfx-formation-card', standalone: true, template: '' })
 class StubFormationCardComponent {
   public readonly actionsOnly = input<boolean>(false);
   public readonly canEditRecord = input<boolean>(false);
   public readonly formationLeadSaved = output<FormationLeadSaved>();
+  public readonly sourcesSaved = output<void>();
   public readonly onEdit = vi.fn();
 }
 
@@ -69,8 +80,8 @@ describe('FormationStatusBlockComponent (#7083)', () => {
       ],
     })
       .overrideComponent(FormationStatusBlockComponent, {
-        remove: { imports: [FormationCompaniesSectionComponent, FormationCardComponent] },
-        add: { imports: [StubCompaniesComponent, StubFormationCardComponent] },
+        remove: { imports: [FormationCompaniesSectionComponent, FormationCardComponent, FormationBriefCardComponent] },
+        add: { imports: [StubCompaniesComponent, StubFormationCardComponent, StubBriefCardComponent] },
       })
       .compileComponents();
     fixture = TestBed.createComponent(FormationStatusBlockComponent);
@@ -159,6 +170,24 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
     await render({ team: false, summaryReadable: true });
     expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
+  });
+
+  it('mounts the status brief card for the formation team only, and reloads it after the settings are saved (#7896)', async () => {
+    const brief = (): StubBriefCardComponent => fixture.debugElement.query(By.directive(StubBriefCardComponent)).componentInstance;
+
+    await render({ team: false });
+    expect(fixture.nativeElement.querySelector('lfx-formation-brief-card')).toBeNull();
+
+    await render({ team: true, canEdit: true });
+    expect(brief().projectUid()).toBe('p1');
+    expect(brief().projectSlug()).toBe('p');
+    expect(brief().canEditRecord()).toBe(true);
+    const card: StubFormationCardComponent = fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance;
+    brief().editDetailsRequested.emit();
+    expect(card.onEdit).toHaveBeenCalledTimes(1);
+    card.sourcesSaved.emit();
+    fixture.detectChanges();
+    expect(brief().reloadKey()).toBe(1);
   });
 
   it('embeds the card as actions only for everyone, and offers the heading edit button to the formation team alone', async () => {
