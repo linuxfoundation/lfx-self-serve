@@ -86,7 +86,7 @@ Declining doesn't remove a meeting from the list. To hide series you declined, t
 
 ## Pending RSVPs
 
-When meetings are waiting for your answer, a **Pending RSVPs** button appears at the top of the page, with a count. Select it to open a panel that lists them, with **Yes**, **Maybe**, and **No** on each. For a recurring meeting, the panel lists only its next unanswered date. Answered meetings leave the panel. See [Respond to an invitation](../join-meeting/#respond-to-an-invitation-rsvp).
+When meetings are waiting for your answer, a **Pending RSVPs** button appears at the top of the page, with a count. Select it to open a panel that lists them, with **Yes**, **Maybe**, and **No** on each. For a recurring meeting, the panel lists only its next unanswered date. Answered meetings leave the panel. A meeting whose time changed after you answered returns to the panel with **Needs reconfirmation · previously …** under its buttons. See [Respond to an invitation](../join-meeting/#respond-to-an-invitation-rsvp).
 
 ## Meeting rows
 
@@ -96,7 +96,7 @@ Each meeting appears as a row with a date tile and its details:
 - **Project.** In the Me lens, and in a foundation or project with sub-projects, the row names the meeting's project above the title. Select it to open the project.
 - **Title and time.** The date, time, and, for a recurring meeting, how often it repeats.
 - **Type, groups, and organizers.** Tags for the meeting type and its groups, and **Organized by:** with the organizers' pictures.
-- **Your RSVP.** When a meeting collects RSVPs, the row shows **Yes**, **Maybe**, and **No**. After you answer, it shows **Going**, **Maybe**, or **Not going**; select it to change your answer. See [Join a Meeting](../join-meeting/#respond-to-an-invitation-rsvp).
+- **Your RSVP.** When a meeting collects RSVPs, the row shows **Yes**, **Maybe**, and **No**. After you answer, it shows **Going**, **Maybe**, or **Not going**; select it to change your answer. If the host changed the time, length, or repeat pattern, the buttons return with **Needs reconfirmation · previously …** under them. See [Join a Meeting](../join-meeting/#respond-to-an-invitation-rsvp).
 - **Join.** Inside the join window, the row shows **Join**, and **Host key** for organizers and Meeting Hosts. See [Host Controls and the Host Key](../host-controls/).
 - **Register.** In a project's list, a public meeting you aren't invited to shows **Register** instead of the RSVP buttons.
 - **Attendance.** When you can see the guest list, the row shows how many people are attending, such as "6 of 10 attending · 60%". On a past meeting it shows how many attended, and an **Attended** tag when you were there.

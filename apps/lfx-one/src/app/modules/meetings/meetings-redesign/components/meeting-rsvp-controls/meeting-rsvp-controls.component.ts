@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { _IdGenerator } from '@angular/cdk/a11y';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DOCUMENT } from '@angular/common';
@@ -30,7 +31,7 @@ import {
   RsvpScope,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { getMeetingRsvpToastMessage, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import { getMeetingPreviousRsvpHint, getMeetingRsvpToastMessage, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -104,6 +105,16 @@ export class MeetingRsvpControlsComponent {
   protected readonly visible: Signal<boolean> = this.initVisible();
   protected readonly current: Signal<MeetingRsvpChoice | null> = computed(
     () => this.choices.find((choice) => choice.response === this.row().myRsvp?.response_type) ?? null
+  );
+  /** "previously Accepted" for a date a schedule change reset; empty while the viewer has a current answer. */
+  protected readonly previousHint: Signal<string> = computed(() => {
+    if (this.current()) return '';
+    const row = this.row();
+    return getMeetingPreviousRsvpHint(row.meeting, row.occurrenceId);
+  });
+  protected readonly captionId = inject(_IdGenerator).getId('meeting-rsvp-previous-');
+  protected readonly wrapperClass: Signal<string> = computed(() =>
+    this.fullWidth() ? 'flex w-full flex-col gap-[4px]' : 'inline-flex flex-none flex-col items-end gap-[2px]'
   );
   protected readonly layoutClass: Signal<string> = computed(() => {
     if (!this.fullWidth()) return 'inline-flex flex-none items-center gap-[6px]';
