@@ -141,7 +141,7 @@ export class OrgAuditLogComponent {
           if (!orgUid) return of(initial);
           const switched = this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid;
           this.loadedOrgUid = orgUid;
-          if (switched && query.page > 1) {
+          if (switched && this.queryParamMap().has(ORG_AUDIT_LOG_QUERY_PARAMS.page)) {
             this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null });
             return of<OrgAuditLogLoad>({ orgUid, status: 'loading', response: null });
           }

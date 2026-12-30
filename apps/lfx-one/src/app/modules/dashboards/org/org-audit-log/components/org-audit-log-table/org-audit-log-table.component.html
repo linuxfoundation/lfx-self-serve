@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @let pageRange = range();
+@let pager = navigation();
 <div class="flex min-w-0 flex-col" data-testid="org-audit-log-table">
   <lfx-ui-table
     class="transition-opacity duration-ui-fast ease-ui [&_table]:min-w-[960px]"
@@ -131,7 +132,7 @@
         iconOnly
         icon="fa-light fa-chevron-left"
         ariaLabel="Previous page"
-        [disabled]="!pageRange.hasPrevious"
+        [disabled]="!pager.hasPrevious"
         (click)="step(-1)"
         data-testid="org-audit-log-table-previous" />
       <lfx-ui-button
@@ -140,7 +141,7 @@
         iconOnly
         icon="fa-light fa-chevron-right"
         ariaLabel="Next page"
-        [disabled]="!pageRange.hasNext"
+        [disabled]="!pager.hasNext"
         (click)="step(1)"
         data-testid="org-audit-log-table-next" />
     </div>

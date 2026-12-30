@@ -207,6 +207,17 @@ describe('OrgAuditLogComponent', () => {
     expect(byTestId('org-audit-log-loading')).not.toBeNull();
   });
 
+  it('opens a newly selected company at its first page even when another URL value is invalid', () => {
+    render({ page: '3', sort: 'nonsense' });
+    answer(page(200));
+
+    selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
+    fixture.detectChanges();
+
+    expect(getAuditLog).toHaveBeenCalledTimes(1);
+    expect(lastNavigation()).toEqual({ page: null });
+  });
+
   it('never says "organization" in any state', () => {
     render();
     expect(element().textContent).not.toMatch(/organi[sz]ation/i);
@@ -276,6 +287,7 @@ describe('OrgAuditLogComponent', () => {
 
     queryParamMap.next(convertToParamMap({ sort: 'change', direction: 'asc' }));
     fixture.detectChanges();
+    expect(byTestId('org-audit-log-table-range')?.textContent?.trim()).toBe('Showing 101–150 of 200');
     byTestId('org-audit-log-table-next')?.querySelector('button')?.click();
 
     expect(lastNavigation()).toEqual({ page: 2 });

@@ -48,6 +48,8 @@ export class OrgAuditLogTableComponent {
   public readonly total = input.required<number>();
   public readonly page = input<number>(1);
   public readonly pageSize = input<OrgAuditLogPageSize>(50);
+  public readonly shownPage = input<number | null>(null);
+  public readonly shownPageSize = input<OrgAuditLogPageSize | null>(null);
   public readonly sort = input<OrgAuditLogSortField>('date');
   public readonly direction = input<OrgAuditLogSortDirection>('desc');
   public readonly refreshing = input<boolean>(false);
@@ -73,7 +75,10 @@ export class OrgAuditLogTableComponent {
 
   protected readonly rows: Signal<OrgAuditLogTableRow[]> = this.initRows();
   protected readonly tableSort: Signal<UiTableSort> = computed(() => ({ key: this.sort(), direction: this.direction() }));
-  protected readonly range: Signal<OrgAuditLogPageRange> = computed(() => orgAuditLogPageRange(this.page(), this.pageSize(), this.total()));
+  protected readonly range: Signal<OrgAuditLogPageRange> = computed(() =>
+    orgAuditLogPageRange(this.shownPage() ?? this.page(), this.shownPageSize() ?? this.pageSize(), this.total())
+  );
+  protected readonly navigation: Signal<OrgAuditLogPageRange> = computed(() => orgAuditLogPageRange(this.page(), this.pageSize(), this.total()));
   protected readonly pageSizeValue: Signal<string> = computed(() => String(this.pageSize()));
 
   protected onSort(sort: UiTableSort | null): void {
@@ -88,8 +93,8 @@ export class OrgAuditLogTableComponent {
   }
 
   protected step(delta: number): void {
-    const range = this.range();
-    if ((delta < 0 && !range.hasPrevious) || (delta > 0 && !range.hasNext)) return;
+    const navigation = this.navigation();
+    if ((delta < 0 && !navigation.hasPrevious) || (delta > 0 && !navigation.hasNext)) return;
     this.pageChange.emit(this.page() + delta);
   }
 

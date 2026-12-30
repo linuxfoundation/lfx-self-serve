@@ -259,7 +259,7 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
 function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(parsed.pathname))?.params ?? [];
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(routedPath(parsed.pathname)))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
       if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
