@@ -1,0 +1,91 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-6 rounded-2xl border border-gray-200 bg-white p-4 md:p-6" data-testid="project-cla-wizard-projects-step">
+  <p class="text-sm text-gray-700" data-testid="project-cla-wizard-projects-intro">
+    @if (single()) {
+      {{ copy.projectsSingleIntro }} {{ context().projectName }}.
+    } @else {
+      {{ copy.projectsIntro }}
+    }
+  </p>
+
+  @if (error(); as message) {
+    <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert" data-testid="project-cla-wizard-create-error">{{ message }}</p>
+  }
+
+  <lfx-table [value]="rows()" [rowTrackBy]="trackRow" [ariaLabel]="copy.projectsTableLabel" data-testid="project-cla-wizard-projects-table">
+    <ng-template #header>
+      <tr>
+        <th scope="col">{{ copy.nameColumn }}</th>
+        <th scope="col">{{ copy.totalProjectsColumn }}</th>
+        <th scope="col">{{ copy.selectColumn }}</th>
+      </tr>
+    </ng-template>
+    <ng-template #body let-row>
+      <tr [attr.data-testid]="'project-cla-wizard-row-' + row.projectUid">
+        <td>
+          <span
+            class="text-sm text-gray-900"
+            [id]="'project-cla-wizard-row-name-' + row.projectUid"
+            [class.font-semibold]="row.level === 0"
+            [class.pl-6]="row.level === 1"
+            >{{ row.name }}</span
+          >
+          @if (row.group) {
+            <span
+              class="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
+              [attr.data-testid]="'project-cla-wizard-row-group-' + row.projectUid"
+              >{{ copy.projectGroupTag }}</span
+            >
+          }
+        </td>
+        <td class="text-sm text-gray-700">{{ row.activeChildren ?? '—' }}</td>
+        <td>
+          <div class="flex flex-wrap items-center gap-2">
+            <lfx-checkbox
+              [form]="projects()"
+              [control]="row.projectUid"
+              [inputId]="'project-cla-wizard-select-' + row.projectUid"
+              [ariaLabelledBy]="'project-cla-wizard-row-name-' + row.projectUid"
+              [ariaDescribedBy]="row.note ? 'project-cla-wizard-row-lock-' + row.projectUid : undefined"
+              [attr.data-testid]="'project-cla-wizard-select-' + row.projectUid" />
+            @if (row.group && !row.lock) {
+              <i
+                class="fa-light fa-circle-info cursor-help text-gray-500"
+                role="img"
+                tabindex="0"
+                [pTooltip]="copy.projectGroupTip"
+                tooltipPosition="top"
+                [attr.aria-label]="copy.projectGroupTip"
+                data-testid="project-cla-wizard-group-tip"></i>
+            }
+            @if (row.note) {
+              <span
+                class="text-xs text-gray-700"
+                [id]="'project-cla-wizard-row-lock-' + row.projectUid"
+                [attr.data-testid]="'project-cla-wizard-row-lock-' + row.projectUid"
+                >{{ row.note }}</span
+              >
+            }
+          </div>
+        </td>
+      </tr>
+    </ng-template>
+  </lfx-table>
+
+  @if (groupUnavailable()) {
+    <p class="text-sm text-gray-700" data-testid="project-cla-wizard-group-unavailable">{{ copy.rowLocks['children-covered'] }}</p>
+  }
+
+  <div class="flex items-center justify-between gap-3">
+    <lfx-button
+      [label]="copy.goBack"
+      severity="secondary"
+      [outlined]="true"
+      [disabled]="submitting()"
+      (onClick)="back.emit()"
+      data-testid="project-cla-wizard-back" />
+    <lfx-button [label]="copy.finish" [loading]="submitting()" [disabled]="!canFinish()" (onClick)="finish.emit()" data-testid="project-cla-wizard-finish" />
+  </div>
+</section>

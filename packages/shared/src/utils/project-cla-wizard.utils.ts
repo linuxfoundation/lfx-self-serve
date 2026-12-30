@@ -17,6 +17,7 @@ import type {
   ProjectClaWizardEntity,
   ProjectClaWizardFilingParent,
   ProjectClaWizardProjectRow,
+  ProjectClaWizardRowLock,
   ProjectClaWizardSelectionError,
 } from '../interfaces/cla.interface';
 import type { Project } from '../interfaces/project.interface';
@@ -80,6 +81,28 @@ export function claWizardSelectionError(
   const children = ticked.filter((row) => row?.level === 1).length;
   if (children > 1) return 'siblings';
   return children === 1 && ticked.length > 1 && !context.topLevel ? 'both-levels' : null;
+}
+
+/**
+ * Why a row cannot be ticked now, or `null`. A ticked row is never locked by the selection, so it can always be unticked.
+ * The project and a project under it go together only at the top, as `claWizardSelectionError` has it.
+ */
+export function claWizardRowLock(
+  row: ProjectClaWizardProjectRow,
+  context: Pick<ProjectClaWizardContext, 'rows' | 'topLevel'>,
+  projectUids: readonly string[]
+): ProjectClaWizardRowLock | null {
+  if (row.state !== 'free') return row.state;
+  if (projectUids.includes(row.projectUid)) return null;
+  const ticked = context.rows.filter((other) => projectUids.includes(other.projectUid));
+  if (row.level === 1 && ticked.some((other) => other.level === 1)) return 'sibling-ticked';
+  return !context.topLevel && ticked.some((other) => other.level !== row.level) ? 'other-level-ticked' : null;
+}
+
+/** The new CLA Group will be at Project Group level: the project itself is ticked, it has Active projects under it, and it is at the top. */
+export function claWizardIsGroupLevel(context: Pick<ProjectClaWizardContext, 'rows' | 'topLevel'>, projectUids: readonly string[]): boolean {
+  const own = context.rows.find((row) => row.level === 0);
+  return context.topLevel && !!own && projectUids.includes(own.projectUid) && (own.activeChildren ?? 0) > 0;
 }
 
 /**

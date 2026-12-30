@@ -57,11 +57,24 @@
           <lfx-project-cla-wizard-stepper [current]="step()" />
           @switch (step()) {
             @case ('details') {
-              <lfx-project-cla-wizard-details-step [form]="form" [projectUid]="wizard.projectUid" (back)="leave()" (next)="goToStep('template')" />
+              <lfx-project-cla-wizard-details-step
+                [form]="form"
+                [projectUid]="wizard.projectUid"
+                [refusedName]="refusedName()"
+                (back)="leave()"
+                (next)="goToStep('template')" />
             }
             @case ('template') {
-              <!-- Next stays off until the project step exists; it comes with the next pull request. -->
-              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" [nextDisabled]="true" (back)="goToStep('details')" />
+              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" (back)="goToStep('details')" (next)="goToStep('projects')" />
+            }
+            @case ('projects') {
+              <lfx-project-cla-wizard-projects-step
+                [form]="form"
+                [context]="wizard"
+                [submitting]="submitPhase() === 'submitting'"
+                [error]="createError()"
+                (back)="goToStep('template')"
+                (finish)="onFinish()" />
             }
           }
         </div>
@@ -69,3 +82,5 @@
     }
   }
 </div>
+
+<p-confirmDialog />

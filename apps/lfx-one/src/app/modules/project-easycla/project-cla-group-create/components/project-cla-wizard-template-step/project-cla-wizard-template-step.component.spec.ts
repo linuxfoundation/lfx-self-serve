@@ -264,20 +264,21 @@ describe('ProjectClaWizardTemplateStepComponent', () => {
     expect(downloads).toEqual(['ccla.pdf blob:synthetic-1', 'icla.pdf blob:synthetic-2']);
   });
 
-  it('keeps Next off while the page says the next step is not there, and reports Go Back', async () => {
+  it('reports Go Back and Next to the page', async () => {
     await setUp();
-    fixture.componentRef.setInput('nextDisabled', true);
     const back = vi.fn();
+    const next = vi.fn();
     fixture.componentInstance.back.subscribe(back);
+    fixture.componentInstance.next.subscribe(next);
     enter('templateId', TEMPLATE_ID);
     enter('contactEmail', EMAIL);
     waitForPreviews();
 
     button('project-cla-wizard-back').click();
+    button('project-cla-wizard-next').click();
 
-    expect(button('project-cla-wizard-next').disabled).toBe(true);
-    expect(button('project-cla-wizard-download').disabled).toBe(false);
     expect(back).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('releases the blob addresses when the step goes away', async () => {
