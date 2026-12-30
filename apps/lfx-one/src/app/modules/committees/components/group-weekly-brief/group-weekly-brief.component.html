@@ -215,7 +215,7 @@
     <lfx-ui-menu-item
       icon="fa-light fa-arrows-rotate"
       [disabled]="!canRegenerate()"
-      [disabledReason]="canRegenerate() ? '' : 'Weekly regeneration limit reached'"
+      [disabledReason]="regenerateDisabledReason()"
       (triggered)="onGenerate()"
       data-testid="group-weekly-brief-menu-regenerate"
       >Regenerate</lfx-ui-menu-item
@@ -268,14 +268,13 @@
 <ng-template #shareDialog let-ref="dialogRef">
   @if (pendingShare(); as share) {
     <lfx-ui-modal
-      [heading]="share.channel === 'email' ? 'Email Group Members' : 'Share to Slack'"
+      [heading]="share.channel === 'email' ? emailConfirmHeading : 'Share to Slack'"
       size="sm"
       closable
       data-testid="group-weekly-brief-share-dialog">
       <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-ui-neutral-700">
         @if (share.channel === 'email') {
-          Send the current brief by email to {{ shareAudienceLabel() }}? This goes to the group's members, not the mailing list's subscribers, and won't appear
-          in the mailing list's history.
+          {{ emailConfirmMessage() }}
         } @else {
           Send the current brief to this committee’s Slack channel?
         }

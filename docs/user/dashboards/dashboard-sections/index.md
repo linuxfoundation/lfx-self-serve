@@ -93,7 +93,7 @@ The block shows:
 
 Some parts depend on who you are:
 
-- The formation team sees a [Formation status](../formation-pipeline/#formation-status) card with the formation committee's weekly brief (where the Weekly Brief is available), a company list under the block, and, when they can also edit the project, a pencil icon (**Edit formation details**) next to the block's heading. It changes the stage, Formation Lead and legal entity, and sets which committee and mailing list the company list reads. Saving is not available while you are impersonating another user.
+- The formation team sees a [Formation status](../formation-pipeline/#formation-status) card with the formation committee's weekly brief and its action items (where the Weekly Brief is available; those who can edit the group can generate and email the brief there), a company list under the block, and, when they can also edit the project, a pencil icon (**Edit formation details**) next to the block's heading. It changes the stage, Formation Lead and legal entity, and sets which committee and mailing list the company list reads. Saving is not available while you are impersonating another user.
 - People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress

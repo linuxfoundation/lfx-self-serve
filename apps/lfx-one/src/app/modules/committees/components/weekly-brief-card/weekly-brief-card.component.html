@@ -134,7 +134,7 @@
           label="Try again"
           severity="info"
           [disabled]="!canRegenerate()"
-          [tooltip]="canRegenerate() ? '' : 'Weekly regeneration limit reached'"
+          [tooltip]="regenerateDisabledReason()"
           (onClick)="onGenerate()"
           data-testid="weekly-brief-card-error-retry-button" />
       }
@@ -348,8 +348,8 @@
                  disabled native <button> never receives focus/hover, so a
                  tooltip-only explanation would be unreachable by keyboard and
                  screen-reader users. -->
-          @if (!canRegenerate()) {
-            <span class="text-xs text-gray-500" data-testid="weekly-brief-card-regenerate-disabled-hint">Weekly regeneration limit reached</span>
+          @if (regenerateDisabledReason()) {
+            <span class="text-xs text-gray-500" data-testid="weekly-brief-card-regenerate-disabled-hint">{{ regenerateDisabledReason() }}</span>
           }
           @if (!committee().has_mailing_list) {
             <span class="text-xs text-gray-500" data-testid="weekly-brief-card-share-disabled-hint">No mailing list configured for this committee</span>
@@ -409,6 +409,9 @@
           [disabled]="!canGenerate()"
           (onClick)="onGenerate()"
           data-testid="weekly-brief-card-generate-button" />
+        @if (impersonating()) {
+          <span class="text-xs text-gray-500" role="status" data-testid="weekly-brief-card-generate-impersonating-hint">{{ generateDisabledReason() }}</span>
+        }
         @if (throttle(); as t) {
           <span class="text-xs text-gray-500"> {{ t.generates_used }}/{{ t.generates_limit }} generates used this week </span>
         }

@@ -22,6 +22,7 @@ import {
   WEEKLY_BRIEF_SHAREABLE_STATES,
   WEEKLY_BRIEF_SOURCE_SECTIONS,
   WEEKLY_BRIEF_SOURCES_COLLAPSE_THRESHOLD,
+  WEEKLY_BRIEF_IMPERSONATION_NOTE,
   WEEKLY_BRIEF_TERMINAL_STATES,
   WEEKLY_BRIEF_TEXT_MAX_LENGTH,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
@@ -46,6 +47,7 @@ import { formatUtcDateRangeLabel, isGoverningBoard, mapWeeklyBriefSourceRefsToCh
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
+import { weeklyBriefAudienceLabel, weeklyBriefGenerateErrorDetail, weeklyBriefShareError } from '@shared/utils/weekly-brief-messages.util';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -360,14 +362,26 @@ export class WeeklyBriefCardComponent {
     return `${s.event_count}${suffix} new ${noun} since this brief was last updated`;
   });
 
+  // Generate is refused server-side while impersonating (#7927).
   public readonly canGenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !t || t.generates_used < t.generates_limit;
+    return !this.impersonating() && (!t || t.generates_used < t.generates_limit);
   });
 
   public readonly canRegenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !t || t.regenerations_used < t.regenerations_limit;
+    return !this.impersonating() && (!t || t.regenerations_used < t.regenerations_limit);
+  });
+
+  /** Why Generate and Regenerate are disabled, `''` while they are not. */
+  public readonly generateDisabledReason: Signal<string> = computed(() => {
+    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
+    return this.canGenerate() ? '' : 'Weekly generate limit reached';
+  });
+
+  public readonly regenerateDisabledReason: Signal<string> = computed(() => {
+    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
+    return this.canRegenerate() ? '' : 'Weekly regeneration limit reached';
   });
 
   public readonly weekLabel: Signal<string> = computed(() => {
@@ -381,12 +395,11 @@ export class WeeklyBriefCardComponent {
   // send pipeline), not the Groups.io mailing list — the label must describe
   // the real audience, not the list address, or the confirm dialog would
   // promise a destination the send never uses.
-  public readonly shareAudienceLabel: Signal<string> = computed(() => `all members of ${this.committee()?.name ?? 'this committee'}`);
+  public readonly shareAudienceLabel: Signal<string> = computed(() => weeklyBriefAudienceLabel(this.committee()?.name));
 
-  // The server authorizes the email share against the REAL caller (LFXV2-3093), while the access input
-  // reflects the effective user, so the client gate is skipped while impersonating and the server decides.
+  // Email is refused server-side while impersonating (#7927), whatever the access input says.
   public readonly shareBlockedByAccess: Signal<boolean> = computed(
-    () => !this.impersonating() && (this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail())
+    () => this.impersonating() || this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail()
   );
   // Denial copy only once the lookup settles, so authorized writers never see a flash of it.
   public readonly shareAccessDenied: Signal<boolean> = computed(
@@ -404,7 +417,7 @@ export class WeeklyBriefCardComponent {
   }
 
   public onGenerate(): void {
-    if (this.generating()) return;
+    if (this.generating() || this.impersonating()) return;
     const committeeUid = this.committee()?.uid;
     if (!committeeUid) return;
     this.generating.set(true);
@@ -490,25 +503,10 @@ export class WeeklyBriefCardComponent {
             return;
           }
           this.generating.set(false);
-          let detail: string;
-          switch (err?.status) {
-            case 429:
-              detail = currentBrief ? 'Weekly regeneration limit reached. Try again next week.' : 'Weekly generation limit reached. Try again next week.';
-              // Without this, a stale client-side throttle count can leave canGenerate/
-              // canRegenerate enabled after a quota-exhausted response, letting the user
-              // re-trigger the same 429 on every click — matches the 409 branch below.
-              this.refresh$.next();
-              break;
-            case 409:
-              // Upstream's edited-brief guard: someone else edited the brief
-              // for this window. Prompt reload — the user can decide whether
-              // to force-regenerate from the refreshed copy.
-              detail = 'Someone else edited this brief. Reload to see the latest version before regenerating.';
-              this.refresh$.next();
-              break;
-            default:
-              detail = 'Failed to generate brief. Please try again.';
-          }
+          // Without a reload, a stale client-side throttle count can leave the button enabled after a 429, and a 409
+          // means someone else edited the brief for this window.
+          if (err?.status === 429 || err?.status === 409) this.refresh$.next();
+          const detail = weeklyBriefGenerateErrorDetail(err?.status, !!currentBrief);
           this.notify({ severity: 'error', summary: 'Generate failed', detail });
         },
       });
@@ -1102,40 +1100,8 @@ export class WeeklyBriefCardComponent {
           });
         },
         error: (err: HttpErrorResponse) => {
-          const code = (err?.error as { code?: string } | undefined)?.code;
-          const status = err?.status;
-          let detail: string;
-          if (status === 404) {
-            detail = 'No brief available to share.';
-          } else if (status === 403) {
-            detail = 'Only project writers can email the brief to group members. Contact a project administrator.';
-          } else if (status === 409) {
-            if (code === 'NO_MAILING_LIST') {
-              detail = 'No mailing list configured for this committee.';
-            } else if (code === 'BACKEND_NOT_LIVE') {
-              detail = 'Sharing is not available in this environment yet.';
-            } else if (code === 'REVISION_MISMATCH') {
-              detail = 'This brief was updated since you last viewed it. Reload to review the latest version before sharing.';
-              this.refresh$.next();
-            } else {
-              detail = 'This brief is already being sent, or was already sent.';
-            }
-          } else if (status === 400) {
-            // ServiceValidationError's top-level `error` field is a generic
-            // "Validation failed for X" — the actionable text lives in the
-            // per-field `errors[]` array.
-            const fieldErrors = (err?.error as { errors?: ValidationError[] } | undefined)?.errors;
-            detail = fieldErrors?.[0]?.message ?? 'Failed to share brief. Please try again.';
-          } else if (status === 0 || status === 408 || status >= 500) {
-            // The send is async — a dropped connection, timeout, or 5xx here
-            // may mean the newsletter was already accepted upstream before
-            // the failure reached the client. Don't invite a retry that
-            // could send the brief twice. (status === 0 covers network
-            // failures/aborts, which never surface an HTTP status.)
-            detail = 'The send may not have completed — check the project’s Newsletters list before trying again.';
-          } else {
-            detail = 'Failed to share brief. Please try again.';
-          }
+          const { detail, reload } = weeklyBriefShareError(err);
+          if (reload) this.refresh$.next();
           this.notify({ severity: 'error', summary: 'Share failed', detail });
         },
       });

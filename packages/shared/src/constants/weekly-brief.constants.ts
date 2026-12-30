@@ -251,3 +251,30 @@ export const WEEKLY_BRIEF_STALENESS_EVENT_TYPES: readonly ActivityEventType[] = 
   'survey_published',
   'survey_closed',
 ];
+
+/** Max character length of the status line's headline (#7927), enforced on the model's answer too. */
+export const WEEKLY_BRIEF_HEADLINE_MAX_LENGTH = 160;
+
+/** The status line's verdicts and how each is shown (#7927). */
+export const WEEKLY_BRIEF_STATUS_DISPLAY = {
+  on_track: { label: 'On track', severity: 'success' },
+  at_risk: { label: 'At risk', severity: 'warn' },
+  off_track: { label: 'Off track', severity: 'danger' },
+} as const;
+
+/** How a source ref kind reads in the brief's "Sources:" line (#7927). A kind not listed here is left out. */
+export const WEEKLY_BRIEF_SOURCE_KIND_LABELS: Readonly<Record<string, string>> = {
+  meeting: 'Meetings',
+  'meeting-summary': 'Meeting summaries',
+  'mailing-list': 'Mailing list',
+  vote: 'Votes',
+  survey: 'Surveys',
+  members: 'Member changes',
+  'project-membership': 'Memberships',
+};
+
+/** Heading of the confirmation shown before a brief is emailed, on the group page and the Dashboard. */
+export const WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING = 'Email Group Members';
+
+/** Shown wherever Generate and Email are disabled because the caller is viewing as someone else (#7927). */
+export const WEEKLY_BRIEF_IMPERSONATION_NOTE = 'Generating and emailing are not available while viewing as someone else';

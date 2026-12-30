@@ -289,6 +289,32 @@ export class WeeklyBriefController {
   }
 
   /**
+   * GET /api/committees/:committeeId/weekly-briefs/status-line (#7927)
+   *
+   * Brief-derived content, so the same read gate as the action items.
+   */
+  public async getStatusLine(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { committeeId } = req.params;
+    const operation = 'get_weekly_brief_status_line';
+    const startTime = logger.startOperation(req, operation, { committee_id: committeeId });
+
+    try {
+      if (!validateUidParameter(committeeId, req, next, { operation, service: 'weekly_brief_controller' })) {
+        return;
+      }
+
+      await assertCommitteeRead(req, committeeId, operation);
+
+      const result = await this.weeklyBriefService.getStatusLine(req, committeeId);
+
+      logger.success(req, operation, startTime, { committee_id: committeeId, has_status: !!result.status_line });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/committees/:committeeId/weekly-briefs/generate
    *
    * Gated by `assertCommitteeWrite` (committee#writer) — same missing-authorization gap as

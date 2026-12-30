@@ -2,24 +2,41 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
-import type { FormationStatusBriefResponse, GetWeeklyBriefActionItemsResponse } from '@lfx-one/shared/interfaces';
+import type {
+  FormationStatusBriefResponse,
+  GenerateWeeklyBriefRequest,
+  GenerateWeeklyBriefResponse,
+  GetWeeklyBriefActionItemsResponse,
+  WeeklyBriefCurrentResponse,
+  GetWeeklyBriefStatusLineResponse,
+  ShareWeeklyBriefResult,
+} from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { FormationService } from '@services/formation.service';
+import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationBriefCardComponent } from './formation-brief-card.component';
 
-describe('FormationBriefCardComponent (#7896)', () => {
+describe('FormationBriefCardComponent (#7896, #7927)', () => {
   let fixture: ComponentFixture<FormationBriefCardComponent>;
   const read = vi.fn<(uid: string) => Observable<FormationStatusBriefResponse>>();
 
   const readItems = vi.fn<(uid: string) => Observable<GetWeeklyBriefActionItemsResponse>>();
+
+  const readStatusLine = vi.fn<(uid: string) => Observable<GetWeeklyBriefStatusLineResponse>>();
+  const generate = vi.fn<(uid: string, body: GenerateWeeklyBriefRequest) => Observable<GenerateWeeklyBriefResponse>>();
+  const poll = vi.fn<(uid: string) => Observable<WeeklyBriefCurrentResponse>>();
+  const share = vi.fn<(uid: string, revision: number) => Observable<ShareWeeklyBriefResult>>();
+  const openDialog = vi.fn(() => ({ close: vi.fn() }));
+  const impersonating = signal(false);
 
   const response = (overrides: Partial<FormationStatusBriefResponse> = {}): FormationStatusBriefResponse => ({
     committee_state: 'marked',
@@ -32,8 +49,13 @@ describe('FormationBriefCardComponent (#7896)', () => {
       window_end: '2026-12-26T23:59:59Z',
       updated_at: '2026-12-27T10:00:00Z',
       private_source_present: false,
+      revision: 3,
+      source_kinds: ['meeting', 'members'],
     },
     emailed_at: null,
+    throttle: null,
+    can_share: false,
+    has_mailing_list: null,
     ...overrides,
   });
 
@@ -44,7 +66,19 @@ describe('FormationBriefCardComponent (#7896)', () => {
       providers: [
         provideRouter([]),
         { provide: FormationService, useValue: { getFormationStatusBrief: read } },
-        { provide: WeeklyBriefService, useValue: { getActionItems: readItems } },
+        {
+          provide: WeeklyBriefService,
+          useValue: {
+            getActionItems: readItems,
+            getStatusLine: readStatusLine,
+            generateWeeklyBrief: generate,
+            getWeeklyBrief: poll,
+            shareWeeklyBrief: share,
+          },
+        },
+        { provide: UserService, useValue: { impersonating } },
+        { provide: UiModalService, useValue: { open: openDialog } },
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(opts.flag ?? true) } },
       ],
     }).compileComponents();
@@ -68,6 +102,12 @@ describe('FormationBriefCardComponent (#7896)', () => {
   beforeEach(() => {
     read.mockReset();
     readItems.mockReset().mockReturnValue(of({ items: [] }));
+    readStatusLine.mockReset().mockReturnValue(of({ status_line: null }));
+    generate.mockReset();
+    poll.mockReset();
+    share.mockReset();
+    openDialog.mockClear();
+    impersonating.set(false);
   });
 
   it('shows the brief as plain text, its week, status and group link', async () => {
@@ -75,8 +115,8 @@ describe('FormationBriefCardComponent (#7896)', () => {
     await render();
 
     expect(read).toHaveBeenCalledWith('p1');
-    expect(text('formation-brief-text')).toBe('Three companies <b>signed</b>.');
-    expect(q('formation-brief-text')?.querySelector('b')).toBeNull();
+    expect(text('brief-summary-text')).toBe('Three companies <b>signed</b>.');
+    expect(q('brief-summary-text')?.querySelector('b')).toBeNull();
     expect(text('formation-brief-meta')).toContain('Dec 20 – Dec 26, 2026');
     expect(text('formation-brief-meta')).toContain('Edited');
     expect(text('formation-brief-shared')).toContain('No email share on record');
@@ -103,11 +143,20 @@ describe('FormationBriefCardComponent (#7896)', () => {
     expect(q('formation-brief-shared')).toBeNull();
   });
 
-  it('offers writers of the group its generate, edit and share entry point', async () => {
+  it('links writers of the group to edit there', async () => {
     read.mockReturnValue(of(response({ can_edit_group: true })));
     await render();
 
-    expect(text('formation-brief-group-link')).toBe('Generate, edit or share in group');
+    expect(text('formation-brief-group-link')).toBe('Edit in group');
+  });
+
+  it('shows readers neither Generate nor Email', async () => {
+    read.mockReturnValue(of(response()));
+    await render();
+
+    expect(q('formation-brief-generate')).toBeNull();
+    expect(q('formation-brief-email')).toBeNull();
+    expect(q('formation-brief-generate-empty')).toBeNull();
   });
 
   it('labels the only group on the project', async () => {
@@ -152,21 +201,159 @@ describe('FormationBriefCardComponent (#7896)', () => {
       read.mockReturnValue(of(response({ brief })));
       await render();
       expect(text('formation-brief-empty')).toContain(expected);
-      expect(q('formation-brief-text')).toBeNull();
+      expect(q('brief-summary-text')).toBeNull();
     }
   });
 
-  it('reads again from Refresh while the brief is generating', async () => {
-    const base = response().brief!;
-    read.mockReturnValue(of(response({ brief: { ...base, state: 'generating', brief_text: '' } })));
+  const button = (id: string): HTMLButtonElement => q(id)!.querySelector('button')!;
+  const writer = (overrides: Partial<FormationStatusBriefResponse> = {}): FormationStatusBriefResponse =>
+    response({
+      can_edit_group: true,
+      can_share: true,
+      has_mailing_list: true,
+      throttle: { generates_used: 1, generates_limit: 5, regenerations_used: 0, regenerations_limit: 3, window_resets_at: '2027-01-03T00:00:00Z' },
+      ...overrides,
+    });
+  const polled = (state: 'generating' | 'generated', revision: number): WeeklyBriefCurrentResponse =>
+    ({ brief: { ...response().brief!, state, revision }, throttle: writer().throttle! }) as unknown as WeeklyBriefCurrentResponse;
+  /** Renders on real timers, then fakes them so the poll can be stepped through. */
+  const generateWithFakeTimers = async (): Promise<void> => {
     await render();
-    read.mockReturnValue(of(response()));
-    q('formation-brief-refresh')!.click();
+    vi.useFakeTimers();
+    button('formation-brief-generate').click();
+    fixture.detectChanges();
+  };
+  const tick = async (ms: number): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(ms);
+    fixture.detectChanges();
+  };
+
+  it('generates, polls until the new revision lands, then reads the card and its AI parts again', async () => {
+    read.mockReturnValue(of(writer()));
+    generate.mockReturnValue(of({}));
+    poll.mockReturnValueOnce(of(polled('generating', 3))).mockReturnValue(of(polled('generated', 4)));
+    try {
+      await generateWithFakeTimers();
+      expect(generate).toHaveBeenCalledWith('c1', { force: true });
+      expect(q('formation-brief-generating')).not.toBeNull();
+      expect(button('formation-brief-generate').disabled).toBe(true);
+
+      read.mockReturnValue(of(writer({ brief: { ...response().brief!, revision: 4, brief_text: 'New text.' } })));
+      await tick(4000);
+      expect(read).toHaveBeenCalledTimes(1);
+      await tick(4000);
+
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(text('brief-summary-text')).toBe('New text.');
+      expect(q('formation-brief-generating')).toBeNull();
+      expect(readItems).toHaveBeenCalledTimes(2);
+      expect(readStatusLine).toHaveBeenCalledTimes(2);
+      await tick(60_000);
+      expect(poll).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops polling after the group page’s bound and offers Refresh', async () => {
+    read.mockReturnValue(of(writer()));
+    generate.mockReturnValue(of({}));
+    poll.mockReturnValue(of(polled('generating', 3)));
+    try {
+      await generateWithFakeTimers();
+      await tick(4000 * 25);
+
+      expect(poll).toHaveBeenCalledTimes(20);
+      expect(q('formation-brief-timed-out')).not.toBeNull();
+      expect(q('formation-brief-refresh')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the brief and says why when generating is refused', async () => {
+    read.mockReturnValue(of(writer()));
+    generate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    await render();
+    button('formation-brief-generate').click();
     await settle();
 
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(q('formation-brief-text')).not.toBeNull();
-    expect(q('formation-brief-refresh')).toBeNull();
+    expect(text('formation-brief-notice-error')).not.toBe('');
+    expect(q('brief-summary-text')).not.toBeNull();
+    expect(poll).not.toHaveBeenCalled();
+  });
+
+  it('disables Generate at the weekly limit, saying why', async () => {
+    const throttle = { ...writer().throttle!, regenerations_used: 3 };
+    read.mockReturnValue(of(writer({ throttle })));
+    await render();
+
+    expect(button('formation-brief-generate').disabled).toBe(true);
+    expect(text('formation-brief-generate-reason')).toContain('regeneration limit');
+  });
+
+  it('offers a labelled Generate when there is no brief, without force', async () => {
+    read.mockReturnValue(of(writer({ brief: null })));
+    generate.mockReturnValue(NEVER);
+    await render();
+    button('formation-brief-generate-empty').click();
+
+    expect(generate).toHaveBeenCalledWith('c1', {});
+  });
+
+  it('emails only after the confirmation, then dates the send', async () => {
+    read.mockReturnValue(of(writer()));
+    share.mockReturnValue(of({ total_recipients: 4 } as ShareWeeklyBriefResult));
+    await render();
+    button('formation-brief-email').click();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(share).not.toHaveBeenCalled();
+
+    (fixture.componentInstance as unknown as { sendShare(): void }).sendShare();
+    await settle();
+
+    expect(share).toHaveBeenCalledWith('c1', 3);
+    expect(text('formation-brief-notice-success')).toContain('4 recipients');
+    expect(text('formation-brief-shared')).toMatch(/^Emailed to the group on /);
+  });
+
+  it('disables Email without a project writer or a mailing list, saying why', async () => {
+    for (const [overrides, reason] of [
+      [{ can_share: false }, 'Only project writers'],
+      [{ has_mailing_list: false }, 'No mailing list'],
+    ] as const) {
+      read.mockReturnValue(of(writer(overrides)));
+      await render();
+      expect(button('formation-brief-email').disabled).toBe(true);
+      expect(text('formation-brief-email-reason')).toContain(reason);
+    }
+  });
+
+  it('disables Generate and Email while impersonating, with the note', async () => {
+    impersonating.set(true);
+    read.mockReturnValue(of(writer()));
+    await render();
+
+    expect(button('formation-brief-generate').disabled).toBe(true);
+    expect(button('formation-brief-email').disabled).toBe(true);
+    expect(text('formation-brief-impersonating')).toContain('viewing as someone else');
+  });
+
+  it('shows the status line when there is one', async () => {
+    readStatusLine.mockReturnValue(of({ status_line: { status: 'at_risk', risk_count: 2, headline: 'Charter review is late' } }));
+    read.mockReturnValue(of(response()));
+    await render();
+
+    expect(readStatusLine).toHaveBeenCalledWith('c1');
+    expect(text('brief-summary-status')).toContain('At risk');
+    expect(text('brief-summary-status')).toContain('2 risks');
+    expect(text('brief-summary-status')).toContain('Charter review is late');
+  });
+
+  it('footers only what the brief carries', async () => {
+    read.mockReturnValue(of(response()));
+    await render();
+    expect(text('brief-summary-footer')).toBe('Sources: Meetings, Member changes · Updated Dec 27, 2026');
   });
 
   it('keeps the brief out of Session Replay and click names', async () => {
@@ -178,12 +365,12 @@ describe('FormationBriefCardComponent (#7896)', () => {
     expect(section.getAttribute('data-dd-action-name')).toBe('Formation status card');
   });
 
-  it('lists action items with the suggested owner role', async () => {
+  it('splits action items by owner group, with the suggested owner role', async () => {
     const item = { source_brief_uid: 'b1', committee_uid: 'c1' };
     readItems.mockReturnValue(
       of({
         items: [
-          { ...item, uid: 'i1', text: 'Send the paperwork', suggested_owner_role: 'chair' },
+          { ...item, uid: 'i1', text: 'Send the paperwork', suggested_owner_role: 'chair', owner_group: 'linux_foundation' },
           { ...item, uid: 'i2', text: 'Ask for a quote' },
         ],
       })
@@ -192,10 +379,9 @@ describe('FormationBriefCardComponent (#7896)', () => {
     await render();
 
     expect(readItems).toHaveBeenCalledWith('c1');
-    const rows = fixture.nativeElement.querySelectorAll('[data-testid="formation-brief-action-item"]');
-    expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain('Suggested owner: chair');
-    expect(rows[1].textContent).not.toContain('Suggested owner');
+    expect(text('brief-actions-linux-foundation')).toContain('Send the paperwork');
+    expect(text('brief-actions-linux-foundation')).toContain('chair');
+    expect(text('brief-actions-community')).toContain('Ask for a quote');
   });
 
   it('shows the brief without waiting for its action items', async () => {
@@ -203,8 +389,8 @@ describe('FormationBriefCardComponent (#7896)', () => {
     read.mockReturnValue(of(response()));
     await render();
 
-    expect(q('formation-brief-text')).not.toBeNull();
-    expect(q('formation-brief-action-item')).toBeNull();
+    expect(q('brief-summary-text')).not.toBeNull();
+    expect(q('brief-action-item')).toBeNull();
   });
 
   it('asks for no action items when there is no brief text', async () => {

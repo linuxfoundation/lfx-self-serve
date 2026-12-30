@@ -12,6 +12,8 @@ const assertCommitteeRead = vi.fn();
 const getCommittees = vi.fn();
 const proxyRequest = vi.fn();
 const getBriefOnly = vi.fn();
+const throttle = { generates_used: 1, generates_limit: 5, regenerations_used: 0, regenerations_limit: 3, window_resets_at: '2027-01-03T00:00:00Z' };
+const hasMailingListStrict = vi.fn();
 const generateBrief = vi.fn();
 const saveBrief = vi.fn();
 const shareBrief = vi.fn();
@@ -27,6 +29,7 @@ vi.mock('../helpers/committee-read-access.helper', () => ({ assertCommitteeRead:
 vi.mock('./committee.service', () => ({
   CommitteeService: class {
     public getCommittees = (...args: unknown[]) => getCommittees(...args);
+    public hasMailingListStrict = (...args: unknown[]) => hasMailingListStrict(...args);
   },
 }));
 vi.mock('./microservice-proxy.service', () => ({
@@ -41,7 +44,7 @@ vi.mock('./weekly-brief.service', () => ({
     public saveBrief = saveBrief;
     public shareBrief = shareBrief;
     public shareToSlack = shareToSlack;
-    public getBriefOnly = (...args: unknown[]) => getBriefOnly(...args);
+    public getBriefAndThrottle = async (...args: unknown[]) => ({ brief: await getBriefOnly(...args), throttle });
   },
 }));
 vi.mock('./newsletter.service', () => ({
@@ -70,7 +73,7 @@ const brief = {
   revision: 3,
 };
 
-const committee = (uid: string, name = uid) => ({ uid, name, display_name: `${name} display` });
+const committee = (uid: string, name = uid) => ({ uid, name, display_name: `${name} display`, project_uid: 'p1' });
 
 describe('FormationStatusBriefService (#7896)', () => {
   let service: InstanceType<typeof FormationStatusBriefService>;
@@ -86,6 +89,7 @@ describe('FormationStatusBriefService (#7896)', () => {
     proxyRequest.mockImplementation(() => Promise.resolve({ formation_committee_uid: markedUid }));
     getBriefOnly.mockResolvedValue(brief);
     findCommitteeNewsletter.mockResolvedValue(null);
+    hasMailingListStrict.mockResolvedValue(false);
     service = new FormationStatusBriefService();
   });
 
@@ -165,7 +169,11 @@ describe('FormationStatusBriefService (#7896)', () => {
       window_end: brief.window_end,
       updated_at: brief.updated_at,
       private_source_present: true,
+      revision: 3,
+      source_kinds: [],
     });
+    expect(result).toMatchObject({ throttle: null, can_share: false, has_mailing_list: null });
+    expect(hasMailingListStrict).not.toHaveBeenCalled();
     expect(result.emailed_at).toBeNull();
     expect(result.can_edit_group).toBe(false);
   });
@@ -177,6 +185,25 @@ describe('FormationStatusBriefService (#7896)', () => {
 
     expect(result.can_edit_group).toBe(true);
     expect(checkSingleAccess).toHaveBeenCalledWith(req, { resource: 'committee', id: 'c1', access: 'writer' });
+  });
+
+  it('tells a committee writer the throttle, and whether they can email the brief', async () => {
+    checkSingleAccess.mockResolvedValue(true);
+    hasMailingListStrict.mockResolvedValue(true);
+    getBriefOnly.mockResolvedValue({ ...brief, source_refs: [{ kind: 'meeting' }, { kind: 'meeting' }, { kind: 'members' }] });
+
+    const result = await service.getStatusBrief(req, 'p1');
+
+    expect(result).toMatchObject({ throttle, can_share: true, has_mailing_list: true });
+    expect(result.brief?.source_kinds).toEqual(['meeting', 'members']);
+    expect(checkSingleAccess).toHaveBeenCalledWith(req, { resource: 'project', id: 'p1', access: 'writer_guard' });
+  });
+
+  it('leaves the mailing list unknown when it cannot be checked', async () => {
+    checkSingleAccess.mockResolvedValue(true);
+    hasMailingListStrict.mockRejectedValue(new Error('down'));
+
+    await expect(service.getStatusBrief(req, 'p1')).resolves.toMatchObject({ has_mailing_list: null });
   });
 
   it('returns no brief and no email lookup when nothing was generated', async () => {
