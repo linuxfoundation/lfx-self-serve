@@ -34,7 +34,8 @@ import { ProgramLinkComponent } from '../../components/program-link/program-link
 
 /**
  * The Stipend tab (linuxfoundation/lfx-mentorship#521): how an accepted or graduated mentee of a paid program claims the
- * stipend. The text is the same for every paid program, with no amounts, dates or payment status.
+ * stipend, until 6 months after the term ends (linuxfoundation/lfx-mentorship#551). The text is the same for every paid program,
+ * with no amounts, dates or payment status.
  *
  * `menteeStipendGuard` lets only such a mentee in. The tab reads the same cached applications, and sends the mentee to Overview
  * when they no longer have such an application, or the read fails there, where its error shows. Only the browser redirects: the

@@ -466,6 +466,8 @@ export interface MentorshipMenteeTermRef {
   id: string;
   /** Display name for the term (e.g. "Fall 2026"). */
   name: string;
+  /** When the term ends, as upstream sends it (ISO 8601); absent when the term has no end date. The Stipend tab hides 6 months after it. */
+  endDate?: string;
 }
 
 /**
@@ -476,7 +478,7 @@ export interface MentorshipMenteeTermRef {
  * - `programName` / `programLogoUrl` ← the embedded `program`
  * - `projectName` ← the embedded `program.project_name`; absent when the program has no LF project
  * - `programIsPaid` ← the embedded `program.is_paid`
- * - `term` ← the embedded `term`
+ * - `term` ← the embedded `term`; `term.endDate` ← its `end_date`
  * - `tasks` ← `GET /mentorship/v1/applications/{id}/tasks`, read only with `withTasks=true` and
  *   only for pending, accepted and graduated applications; absent otherwise, never an empty stand-in
  */
@@ -486,7 +488,7 @@ export interface MentorshipMenteeApplication {
   programName: string;
   programLogoUrl?: string;
   projectName?: string;
-  /** Whether the program pays a stipend; absent reads as unpaid. Accepted and graduated mentees of a paid program get the Stipend tab. */
+  /** Whether the program pays a stipend; absent reads as unpaid. Accepted and graduated mentees of a paid program get the Stipend tab until 6 months after the term ends. */
   programIsPaid?: boolean;
   term: MentorshipMenteeTermRef;
   upstreamStatus: MentorshipUpstreamApplicationStatus;

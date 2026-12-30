@@ -225,6 +225,9 @@ export const MENTORSHIP_MENTEE_TABS = [
  */
 export const MENTORSHIP_MENTEE_STIPEND_TAB = { value: 'stipend' as const, label: 'Stipend' } as const;
 
+/** How many months after the term's end month the Stipend tab stays (linuxfoundation/lfx-mentorship#551). */
+export const MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS = 6;
+
 // ---------------------------------------------------------------------------
 // Stipend tab — the same text for every paid program: no amounts, dates or payment status
 // ---------------------------------------------------------------------------

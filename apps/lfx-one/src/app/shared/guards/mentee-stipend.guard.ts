@@ -13,7 +13,7 @@ import { catchError, map, of } from 'rxjs';
  *
  * - **SSR** → allow, and let the browser run decide: the server render reads the applications without the session cookie, so
  *   it would always send a mentee of a paid program to Overview.
- * - **Accepted or graduated application on a paid program** → allow.
+ * - **Accepted or graduated application on a paid program, until 6 months after its term ends** → allow.
  * - **Otherwise** (or the applications read failed) → `/mentorship/mentee/overview`, where the tab is hidden.
  *
  * It reads the same cached applications as the shell, so opening the tab costs no extra request.
