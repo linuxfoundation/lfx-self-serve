@@ -121,9 +121,9 @@ export class FormationBriefCardComponent {
   protected readonly sharing = signal(false);
   protected readonly notice = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
   /** The share waiting for the dialog's Send, fixed when it opens so Send targets the brief the dialog was opened for. */
-  protected readonly pendingShare = signal<{ committeeUid: string; revision: number; message: string } | null>(null);
+  protected readonly pendingShare = signal<{ committeeUid: string; briefKey: string; revision: number; message: string } | null>(null);
   /** A send made from this card: the newsletter history the server reads lags behind it. */
-  private readonly sent = signal<{ revision: number; at: string } | null>(null);
+  private readonly sent = signal<{ briefKey: string; at: string } | null>(null);
 
   private readonly state: Signal<FormationStatusCardState> = this.initState();
   protected readonly hidden = computed(() => !this.enabled() || this.state().status === 'hidden');
@@ -138,6 +138,8 @@ export class FormationBriefCardComponent {
   protected readonly projectParams = computed(() => ({ project: this.projectSlug() }));
   protected readonly busy = computed(() => this.generating() || this.view()?.data.brief?.state === 'generating');
   protected readonly sharedLabel: Signal<string | null> = computed(() => this.initSharedLabel());
+  /** The last generation or read was never confirmed, so nothing is changed or sent until a read succeeds. */
+  protected readonly unsettled = computed(() => this.pollTimedOut() || this.refreshFailed());
   protected readonly hasBrief = computed(() => {
     const brief = this.view()?.data.brief;
     return !!brief && brief.state !== 'empty';
@@ -171,6 +173,7 @@ export class FormationBriefCardComponent {
     return (
       this.impersonating() ||
       this.busy() ||
+      this.unsettled() ||
       this.sharing() ||
       !data?.can_share ||
       data.has_mailing_list !== true ||
@@ -183,21 +186,26 @@ export class FormationBriefCardComponent {
   private readonly briefKey = computed(() => {
     const view = this.view();
     const committee = view?.data.committee;
-    return view?.text && committee ? `${committee.uid}|${view.data.brief?.revision}` : '';
+    const brief = view?.data.brief;
+    // Revisions count within one week's brief, so the week is part of the key.
+    return view?.text && committee && brief ? `${committee.uid}|${weekKey(brief)}` : '';
   });
   protected readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
   protected readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
 
+  public constructor() {
+    // The dialog is opened on the modal service, so it would outlive a card removed while it is open.
+    this.destroyRef.onDestroy(() => this.closeDialog());
+  }
+
   protected refresh(): void {
-    this.pollTimedOut.set(false);
-    this.refreshFailed.set(false);
     this.refresh$.next();
   }
 
   protected generate(): void {
     const data = this.view()?.data;
     const committeeUid = data?.committee?.uid;
-    if (!committeeUid || !data.can_edit_group || this.busy() || this.quietWeek() || this.generateReason()) return;
+    if (!committeeUid || !data.can_edit_group || this.busy() || this.unsettled() || this.quietWeek() || this.generateReason()) return;
     const regenerating = this.hasBrief();
     const priorRevision = regenerating ? data.brief?.revision : undefined;
     this.generating.set(true);
@@ -227,6 +235,7 @@ export class FormationBriefCardComponent {
     if (this.emailDisabled() || !data?.committee || revision === undefined) return;
     this.pendingShare.set({
       committeeUid: data.committee.uid,
+      briefKey: weekKey(data.brief!),
       revision,
       message: weeklyBriefEmailConfirmMessage(weeklyBriefAudienceLabel(data.committee.name)),
     });
@@ -253,7 +262,7 @@ export class FormationBriefCardComponent {
             this.notice.set({ kind: 'error', text: 'No recipients were found for this committee — nothing was sent.' });
             return;
           }
-          this.sent.set({ revision: pending.revision, at: new Date().toISOString() });
+          this.sent.set({ briefKey: pending.briefKey, at: new Date().toISOString() });
           this.notice.set({ kind: 'success', text: `Brief queued for delivery to ${recipients} recipient${recipients === 1 ? '' : 's'}.` });
         },
         error: (err: HttpErrorResponse) => {
@@ -351,9 +360,10 @@ export class FormationBriefCardComponent {
   private readState(uid: string, isRefresh: boolean) {
     const read$ = this.formationService.getFormationStatusBrief(uid).pipe(
       tap((data) => {
+        this.pollTimedOut.set(false);
         this.refreshFailed.set(false);
         // Someone else's generation, or one from before this page load.
-        if (data.brief?.state === 'generating' && data.committee && !this.pollTimedOut()) this.poll(data.committee.uid, undefined);
+        if (data.brief?.state === 'generating' && data.committee) this.poll(data.committee.uid, undefined);
       }),
       map((data): FormationStatusCardState => ({ status: 'ready', data })),
       catchError((error: HttpErrorResponse) => {
@@ -402,7 +412,7 @@ export class FormationBriefCardComponent {
   private initSharedLabel(): string | null {
     const view = this.view();
     const sent = this.sent();
-    if (view?.text && sent && sent.revision === view.data.brief?.revision) return `Emailed to the group on ${dayLabel(sent.at)}`;
+    if (view?.text && view.data.brief && sent && sent.briefKey === weekKey(view.data.brief)) return `Emailed to the group on ${dayLabel(sent.at)}`;
     return view?.sharedLabel ?? null;
   }
 
@@ -426,6 +436,10 @@ export class FormationBriefCardComponent {
 /** Only the team refusal hides the card; a refused committee read is a failed read like any other. */
 function isNotTeam(error: HttpErrorResponse): boolean {
   return error.status === 403 && (error.error as { code?: string } | null)?.code === FORMATION_TEAM_REQUIRED_CODE;
+}
+
+function weekKey({ window_start: week, revision }: { window_start: string; revision: number }): string {
+  return `${week}|${revision}`;
 }
 
 function committeeLabel({ committee, committee_state: state }: FormationStatusBriefResponse): string {

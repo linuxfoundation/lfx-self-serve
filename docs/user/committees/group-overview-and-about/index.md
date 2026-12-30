@@ -36,7 +36,7 @@ Members see open votes and surveys they still need to respond to, with **View Al
 
 Members with access to engagement data may also see an AI-written weekly brief card. It isn't available to everyone yet.
 
-Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
+Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. While you are viewing as someone else, **Email Group Members**, **Generate** and **Regenerate** are disabled. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
 
 ### Recent Activity
 

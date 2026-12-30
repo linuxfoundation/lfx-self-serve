@@ -31,7 +31,7 @@
               size="small"
               [ariaLabel]="generateLabel()"
               [loading]="busy()"
-              [disabled]="busy() || !!generateReason()"
+              [disabled]="busy() || unsettled() || !!generateReason()"
               (onClick)="generate()"
               data-dd-action-name="Generate formation brief"
               data-testid="formation-brief-generate" />
@@ -145,7 +145,7 @@
                     icon="fa-light fa-sparkles"
                     severity="info"
                     size="small"
-                    [disabled]="!!generateReason()"
+                    [disabled]="unsettled() || !!generateReason()"
                     (onClick)="generate()"
                     data-dd-action-name="Generate formation brief"
                     data-testid="formation-brief-generate-empty" />
