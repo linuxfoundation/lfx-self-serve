@@ -4,7 +4,7 @@
 // The recurrence helpers reach an Angular package, which needs the compiler outside an Angular build.
 import '@angular/compiler';
 import type { Request } from 'express';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   getCommitteeBaseMock,
@@ -542,7 +542,77 @@ describe('MailingListMaterialsService', () => {
       }
     });
 
-    it('leaves out minutes naming another date when a past meeting series cannot be read', async () => {
+    describe('dates of a board series read from its rule', () => {
+      const weekly = { type: 2, repeat_interval: 1, weekly_days: '1' };
+      const seconds = (iso: string): string => String(Date.parse(iso) / 1000);
+      const series = (extra: Record<string, unknown>) => ({
+        meeting_id: 'meeting-series',
+        title: 'Acme Governing Board Sync',
+        start_time: '2099-01-04T17:00:00Z',
+        duration: 60,
+        timezone: 'UTC',
+        recurrence: weekly,
+        ...extra,
+      });
+      const shownFor = async (extra: Record<string, unknown>, sent: string, viewed = '2099-01-30T17:00:00Z'): Promise<string[]> => {
+        getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: viewed, occurrences: [] });
+        boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series(extra)] : []));
+        fetchArtifactsMock.mockResolvedValue([artifact('file', sent)]);
+        return ids();
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2099-01-02T00:00:00Z'));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('does not bring back the rule time of a last occurrence moved earlier', async () => {
+        const moved = { occurrence_id: seconds('2099-01-25T17:00:00Z'), start_time: '2099-01-24T17:00:00Z' };
+
+        expect(await shownFor({ occurrences: [moved] }, '2099-01-24T20:00:00Z', '2099-01-27T17:00:00Z')).toEqual(['file']);
+      });
+
+      it('follows a cadence changed on a listed occurrence', async () => {
+        const anchor = {
+          occurrence_id: seconds('2099-01-04T17:00:00Z'),
+          start_time: '2099-01-04T17:00:00Z',
+          recurrence: { ...weekly, repeat_interval: 4 },
+        };
+
+        expect(await shownFor({ occurrences: [anchor] }, '2099-01-23T17:00:00Z')).toEqual(['file']);
+      });
+
+      it('does not count a cancelled day whose time differs from the rule time', async () => {
+        const cancelled = [seconds('2099-01-25T15:00:00Z')];
+
+        expect(await shownFor({ cancelled_occurrences: cancelled }, '2099-01-23T17:00:00Z')).toEqual(['file']);
+      });
+
+      it('counts the next occurrence when it is off the rule', async () => {
+        expect(await shownFor({ next_occurrence_start_time: '2099-01-28T17:00:00Z' }, '2099-01-23T17:00:00Z')).toEqual([]);
+      });
+    });
+
+    it('places minutes naming a past date by email time when a past meeting series cannot be read', async () => {
+      getPastMeetingByIdMock.mockResolvedValue({ meeting_id: 'meeting-1', committees: [{ uid: BOARD }], scheduled_start_time: '2099-01-30T17:00:00Z' });
+      getMeetingByIdMock.mockRejectedValue(new Error('not readable'));
+      fetchArtifactsMock.mockResolvedValue([minutes('2099-01-02', '2099-01-20T09:00:00Z')]);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2099-02-15T00:00:00Z'));
+
+      try {
+        const { materials } = await service.getForPastMeeting(req, 'meeting-1-occurrence');
+        expect(materials.map((m) => m.artifact_id)).toEqual(['minutes']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves out minutes naming a date still to come when a past meeting series cannot be read', async () => {
       getPastMeetingByIdMock.mockResolvedValue({ meeting_id: 'meeting-1', committees: [{ uid: BOARD }], scheduled_start_time: '2099-01-30T17:00:00Z' });
       getMeetingByIdMock.mockRejectedValue(new Error('not readable'));
       fetchArtifactsMock.mockResolvedValue([minutes('2099-03-14', '2099-01-20T09:00:00Z')]);

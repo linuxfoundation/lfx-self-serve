@@ -40,7 +40,7 @@ import {
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
 import { expandRecurrenceDates, RECURRENCE_EXPANSION_HORIZON_MS, resolveRecurrenceExpansionStart } from '@lfx-one/shared/utils/meeting-calendar.utils';
 import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
-import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
+import { isSameOccurrenceId, occurrenceIdToMs } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
 
 import { getArtifactDisplayName } from '../helpers/groupsio-artifact.helper';
@@ -238,6 +238,7 @@ export class MailingListMaterialsService {
       })
     );
 
+    const today = toMeetingDate(new Date().toISOString(), timezone) ?? meetingDate;
     const matched = new Map<string, MailingListArtifactMatch & { type?: string; artifact: GroupsIOArtifactQueryResult }>();
     for (const artifact of artifacts) {
       const timeline = timelines.get(artifact.group_id);
@@ -245,8 +246,8 @@ export class MailingListMaterialsService {
         continue;
       }
       const named = minutesDates.get(artifact.artifact_id);
-      // With the series unread, a date other than this one's may be a later date of its own.
-      if (named && named !== meetingDate && (source.seriesUnread || timeline.meetingDates.has(named))) {
+      // With the series unread, a date still to come may be a later one of its own; its held ones are past records.
+      if (named && named !== meetingDate && ((source.seriesUnread && named >= today) || timeline.meetingDates.has(named))) {
         continue;
       }
       const match = named === meetingDate ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, timeline.window);
@@ -353,10 +354,16 @@ export class MailingListMaterialsService {
       return [start];
     }
 
-    const lastListed = Math.max(0, ...listed.map((o) => Date.parse(o.start_time)));
+    // An occurrence's id is its time under the rule, so one moved earlier does not bring that time back as another date.
+    const lastListed = Math.max(0, ...listed.map((o) => occurrenceIdToMs(o.occurrence_id) ?? Date.parse(o.start_time)));
+    // A cadence changed from one occurrence on is recorded on that occurrence and replaces the series' own.
+    const recurrence = [...listed].reverse().find((o) => o.recurrence)?.recurrence ?? meeting.recurrence;
     const cancelledDays = this.cancelledDays(meeting);
     const next = firstValidTimestamp(meeting.next_occurrence_start_time);
-    const extra = [...this.ruleStarts(meeting, until).filter((iso) => Date.parse(iso) > lastListed), ...(Date.parse(next) > Date.now() ? [next] : [])];
+    const extra = [
+      ...this.ruleStarts({ ...meeting, recurrence }, until).filter((iso) => Date.parse(iso) > lastListed),
+      ...(Date.parse(next) > Date.now() ? [next] : []),
+    ];
     return [...starts, ...extra.filter((iso) => !cancelledDays.has(toMeetingDate(iso, meeting.timezone)))];
   }
 
