@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, programs, status, admin, logo, public-page]
 last_generated: 2026-10-26
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 intercom_collection: Mentorship
 ---
 
@@ -38,6 +38,8 @@ You see **Logo added.** and the list reloads.
 ## Program page header
 
 Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Program Admins, people with **Manage** access on the program's project or foundation, and the Linux Foundation team that reviews programs can see these details; mentees and mentors can't.
+
+The header also shows **Pays a stipend: Yes** or **Pays a stipend: No**, the answer to **This program pays a stipend** on the program's form. If it is wrong, select **Edit Program** and change the answer under **Program Setup**.
 
 ## Program page actions
 
