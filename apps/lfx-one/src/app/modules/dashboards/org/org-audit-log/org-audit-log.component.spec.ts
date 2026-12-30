@@ -213,6 +213,22 @@ describe('OrgAuditLogComponent', () => {
     expect(getAuditLog).toHaveBeenCalledTimes(2);
   });
 
+  it('pages and retries the new company from page 1 before the URL drops the old page', () => {
+    render({ page: '3' });
+    answer(page(200, 50, { page: 3 }));
+
+    selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
+    fixture.detectChanges();
+    answer(page(200));
+
+    byTestId('org-audit-log-table-next')?.querySelector('button')?.click();
+    expect(lastNavigation()).toEqual({ page: 2 });
+
+    fixture.componentInstance['retry']();
+    fixture.detectChanges();
+    expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
+  });
+
   it('loads a newly selected company when the URL carries page=1', () => {
     render({ page: '1' });
     answer(page(10));

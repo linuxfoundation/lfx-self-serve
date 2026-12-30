@@ -48,11 +48,12 @@ export class OrgAuditLogComponent {
   private loadedOrgUid: string | null = null;
 
   protected readonly reloads = signal(0);
+  private readonly staleUrlPage = signal<string | null>(null);
 
   protected readonly title: Signal<string> = this.initTitle();
   private readonly queryParamMap: Signal<ParamMap> = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly parsedQuery: Signal<OrgAuditLogQueryParseResult> = this.initParsedQuery();
-  protected readonly query: Signal<OrgAuditLogQuery> = computed(() => this.parsedQuery().query ?? this.defaultQuery);
+  protected readonly query: Signal<OrgAuditLogQuery> = this.initQuery();
   protected readonly filtersActive: Signal<boolean> = this.initFiltersActive();
   protected readonly load: Signal<OrgAuditLogLoad> = this.initLoad();
   protected readonly response: Signal<OrgAuditLogResponse | null> = computed(() => this.load().response);
@@ -108,6 +109,14 @@ export class OrgAuditLogComponent {
     });
   }
 
+  private initQuery(): Signal<OrgAuditLogQuery> {
+    return computed(() => {
+      const query = this.parsedQuery().query ?? this.defaultQuery;
+      const stale = this.staleUrlPage();
+      return stale !== null && this.queryParamMap().get(ORG_AUDIT_LOG_QUERY_PARAMS.page) === stale ? { ...query, page: 1 } : query;
+    });
+  }
+
   private initFiltersActive(): Signal<boolean> {
     return computed(() => {
       const query = this.query();
@@ -128,11 +137,8 @@ export class OrgAuditLogComponent {
       map((account) => account.uid),
       distinctUntilChanged()
     );
-    const query$ = toObservable(this.parsedQuery).pipe(
-      tap((parsed) => {
-        if (parsed.error) this.writeQueryParams({ [parsed.error.field]: null });
-      }),
-      map((parsed) => parsed.query ?? this.defaultQuery),
+    const query$ = toObservable(this.query).pipe(
+      tap(() => this.tidyUrl()),
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
     );
     const initial: OrgAuditLogLoad = { orgUid: '', status: 'loading', response: null };
@@ -159,12 +165,21 @@ export class OrgAuditLogComponent {
   private request(orgUid: string, query: OrgAuditLogQuery, reload: number): OrgAuditLogRequest {
     if (!orgUid) return { orgUid, query, key: '' };
     let requested = query;
-    if (this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid && this.queryParamMap().has(ORG_AUDIT_LOG_QUERY_PARAMS.page)) {
+    const urlPage = this.queryParamMap().get(ORG_AUDIT_LOG_QUERY_PARAMS.page);
+    if (this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid && urlPage !== null) {
+      this.staleUrlPage.set(urlPage);
       this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null });
       requested = { ...query, page: 1 };
     }
     this.loadedOrgUid = orgUid;
     return { orgUid, query: requested, key: `${orgUid}|${reload}|${JSON.stringify(requested)}` };
+  }
+
+  private tidyUrl(): void {
+    const error = this.parsedQuery().error;
+    if (error) this.writeQueryParams({ [error.field]: null });
+    const stale = this.staleUrlPage();
+    if (stale !== null && this.queryParamMap().get(ORG_AUDIT_LOG_QUERY_PARAMS.page) !== stale) this.staleUrlPage.set(null);
   }
 
   private fetch(orgUid: string, query: OrgAuditLogQuery): Observable<OrgAuditLogLoad> {
