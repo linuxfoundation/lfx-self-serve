@@ -11,9 +11,9 @@ import {
 } from '../constants/org-audit-log.constants';
 import type {
   OrgAuditLogChangedField,
+  OrgAuditLogDisplayRow,
   OrgAuditLogDisplayTime,
   OrgAuditLogEntry,
-  OrgAuditLogRow,
   OrgAuditLogRowActor,
   OrgAuditLogRowTarget,
   OrgAuditLogRowType,
@@ -21,7 +21,7 @@ import type {
   OrgAuditLogValueChange,
 } from '../interfaces/org-audit-log.interface';
 
-export function buildOrgAuditLogRow(entry: OrgAuditLogEntry): OrgAuditLogRow {
+export function buildOrgAuditLogRow(entry: OrgAuditLogEntry): OrgAuditLogDisplayRow {
   return {
     id: entry.id,
     occurredAt: entry.occurredAt,

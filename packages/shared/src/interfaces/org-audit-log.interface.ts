@@ -126,7 +126,7 @@ export interface OrgAuditLogRowActor {
   tone: UiTone;
 }
 
-export interface OrgAuditLogRow {
+export interface OrgAuditLogDisplayRow {
   id: string;
   occurredAt: string;
   change: string;
