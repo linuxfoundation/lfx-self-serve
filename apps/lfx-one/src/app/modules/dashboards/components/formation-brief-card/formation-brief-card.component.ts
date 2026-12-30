@@ -142,9 +142,15 @@ export class FormationBriefCardComponent {
     const brief = this.view()?.data.brief;
     return !!brief && brief.state !== 'empty';
   });
+  /** A quiet week has nothing to generate from: the group page only reads it again, so no Generate here either. */
+  protected readonly quietWeek = computed(() => {
+    const brief = this.view()?.data.brief;
+    return brief?.state === 'error' && brief.error_reason === WEEKLY_BRIEF_ERROR_REASON.NO_SOURCES;
+  });
   protected readonly generateLabel = computed(() => (this.hasBrief() ? 'Regenerate brief' : 'Generate brief'));
   protected readonly generateReason: Signal<string> = computed(() => {
     if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
+    if (this.quietWeek()) return '';
     const throttle = this.view()?.data.throttle;
     if (!throttle) return '';
     if (this.hasBrief()) return throttle.regenerations_used < throttle.regenerations_limit ? '' : 'Weekly regeneration limit reached';
@@ -191,7 +197,7 @@ export class FormationBriefCardComponent {
   protected generate(): void {
     const data = this.view()?.data;
     const committeeUid = data?.committee?.uid;
-    if (!committeeUid || !data.can_edit_group || this.busy() || this.generateReason()) return;
+    if (!committeeUid || !data.can_edit_group || this.busy() || this.quietWeek() || this.generateReason()) return;
     const regenerating = this.hasBrief();
     const priorRevision = regenerating ? data.brief?.revision : undefined;
     this.generating.set(true);

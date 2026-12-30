@@ -23,17 +23,19 @@
       <!-- One root element per block, so each lands in its slot. -->
       @if (view()?.data?.committee && view()?.data?.can_edit_group) {
         <div briefActions class="flex flex-wrap items-center gap-2">
-          <lfx-button
-            icon="fa-light fa-arrows-rotate"
-            severity="secondary"
-            [outlined]="true"
-            size="small"
-            [ariaLabel]="generateLabel()"
-            [loading]="busy()"
-            [disabled]="busy() || !!generateReason()"
-            (onClick)="generate()"
-            data-dd-action-name="Generate formation brief"
-            data-testid="formation-brief-generate" />
+          @if (!quietWeek()) {
+            <lfx-button
+              icon="fa-light fa-arrows-rotate"
+              severity="secondary"
+              [outlined]="true"
+              size="small"
+              [ariaLabel]="generateLabel()"
+              [loading]="busy()"
+              [disabled]="busy() || !!generateReason()"
+              (onClick)="generate()"
+              data-dd-action-name="Generate formation brief"
+              data-testid="formation-brief-generate" />
+          }
           <lfx-button
             label="Email to group"
             icon="fa-light fa-paper-plane"
@@ -105,6 +107,16 @@
             @if (v.data.committee; as committee) {
               @if (!v.text) {
                 <p class="m-0 text-gray-500" data-testid="formation-brief-empty">{{ v.emptyMessage }}</p>
+              }
+              @if (quietWeek()) {
+                <button
+                  type="button"
+                  class="self-start font-medium text-blue-600 hover:underline rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  (click)="refresh()"
+                  data-dd-action-name="Refresh formation brief"
+                  data-testid="formation-brief-check-again">
+                  Check again
+                </button>
               }
               @if (busy() && !pollTimedOut() && !refreshFailed()) {
                 <p class="m-0 text-gray-500" role="status" data-testid="formation-brief-generating">
