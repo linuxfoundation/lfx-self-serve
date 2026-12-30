@@ -286,7 +286,7 @@ Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are 
 
 ### Weekly brief (#7927)
 
-`POST /api/committees/:committeeId/weekly-briefs/generate`, `share`, `share-slack` and the rating routes use `blockDuringImpersonation`. The group page and the Dashboard's Formation status card disable **Generate** and **Email** while `userService.impersonating()` is true.
+`POST /api/committees/:committeeId/weekly-briefs/generate`, `share`, `share-slack` and the rating routes use `blockDuringImpersonation`. The group page and the Dashboard's Formation status card disable **Generate** and **Email** while `userService.impersonating()` is true. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
 
 ### Mailing list page (#7900)
 

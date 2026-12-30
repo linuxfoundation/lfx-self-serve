@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 intercom_collection: Dashboards
 ---
 

@@ -386,14 +386,9 @@ export class WeeklyBriefService {
   }
 
   /**
-   * The current brief alone, with none of the card's rating, staleness or activity enrichments. Performs no access check: the caller
-   * must run `assertCommitteeRead` first.
+   * The current brief with its quota, for the Formation status card (#7927): no rating, staleness or activity fan-out. Performs no
+   * access check: the caller must run `assertCommitteeRead` first.
    */
-  public async getBriefOnly(req: Request, committeeId: string): Promise<WeeklyBrief | null> {
-    return (await this.fetchCurrentBrief(req, committeeId)).response.brief;
-  }
-
-  /** The current brief with its quota, for the Formation status card (#7927): no rating, staleness or activity fan-out. */
   public async getBriefAndThrottle(req: Request, committeeId: string): Promise<Pick<WeeklyBriefCurrentResponse, 'brief' | 'throttle'>> {
     const { brief, throttle } = (await this.fetchCurrentBrief(req, committeeId)).response;
     return { brief, throttle };
@@ -686,7 +681,13 @@ export class WeeklyBriefService {
 
     try {
       const statusLine = await this.aiService.extractBriefStatus(req, { brief_text: brief.brief_text });
-      await valkeyService.setJson(cacheKey, statusLine, VALKEY_CACHE.WEEKLY_BRIEF_ACTION_ITEMS_TTL_SECONDS);
+      const written = await valkeyService.setJson(cacheKey, statusLine, VALKEY_CACHE.WEEKLY_BRIEF_ACTION_ITEMS_TTL_SECONDS);
+      if (!written) {
+        logger.warning(req, 'get_weekly_brief_status_line', 'Status line was not cached and will be extracted again on the next read', {
+          committee_id: committeeId,
+          brief_uid: brief.uid,
+        });
+      }
       return { status_line: statusLine };
     } catch (error) {
       logger.warning(req, 'get_weekly_brief_status_line', 'Status extraction failed, hiding the status line', {

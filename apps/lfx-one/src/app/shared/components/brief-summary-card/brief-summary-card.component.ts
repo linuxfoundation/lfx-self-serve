@@ -34,7 +34,8 @@ export class BriefSummaryCardComponent {
   protected readonly status: Signal<{ label: string; severity: 'success' | 'warn' | 'danger'; risks: string; headline: string } | null> = computed(() => {
     const line = this.statusLine();
     if (!line) return null;
-    const risks = line.risk_count === 0 ? '' : `${line.risk_count} ${line.risk_count === 1 ? 'risk' : 'risks'}`;
+    const noun = line.risk_count === 1 ? 'risk' : 'risks';
+    const risks = line.risk_count ? `${line.risk_count} ${noun}` : '';
     return { ...WEEKLY_BRIEF_STATUS_DISPLAY[line.status], risks, headline: line.headline };
   });
 }

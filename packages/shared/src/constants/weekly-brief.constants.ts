@@ -264,13 +264,12 @@ export const WEEKLY_BRIEF_STATUS_DISPLAY = {
 
 /** How a source ref kind reads in the brief's "Sources:" line (#7927). A kind not listed here is left out. */
 export const WEEKLY_BRIEF_SOURCE_KIND_LABELS: Readonly<Record<string, string>> = {
-  meeting: 'Meetings',
+  ...Object.fromEntries(WEEKLY_BRIEF_SOURCE_SECTIONS.map(({ kind, label }) => [kind, label])),
   'meeting-summary': 'Meeting summaries',
-  'mailing-list': 'Mailing list',
-  vote: 'Votes',
   survey: 'Surveys',
-  members: 'Member changes',
   'project-membership': 'Memberships',
+  // The line names what fed the brief, which for members is the week's changes rather than the roster.
+  members: 'Member changes',
 };
 
 /** Heading of the confirmation shown before a brief is emailed, on the group page and the Dashboard. */

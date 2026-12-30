@@ -271,6 +271,33 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     }
   });
 
+  it('offers Refresh again when the read after a generation fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    read.mockReturnValue(of(writer()));
+    generate.mockReturnValue(of({}));
+    poll.mockReturnValue(of(polled('generated', 4)));
+    try {
+      await generateWithFakeTimers();
+      read.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      await tick(4000);
+
+      expect(text('formation-brief-timed-out')).toContain('Could not read the latest brief');
+      expect(q('formation-brief-refresh')).not.toBeNull();
+      expect(q('formation-brief-generating')).toBeNull();
+      expect(q('brief-summary-text')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so in a column with no action item', async () => {
+    readItems.mockReturnValue(of({ items: [{ uid: 'i1', text: 'Ask for a quote', source_brief_uid: 'b1', committee_uid: 'c1' }] }));
+    read.mockReturnValue(of(response()));
+    await render();
+
+    expect(text('brief-actions-linux-foundation')).toContain('None identified');
+  });
+
   it('keeps the brief and says why when generating is refused', async () => {
     read.mockReturnValue(of(writer()));
     generate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));

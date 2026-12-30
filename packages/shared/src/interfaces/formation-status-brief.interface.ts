@@ -47,6 +47,8 @@ export interface FormationStatusCardView {
   data: FormationStatusBriefResponse;
   /** The brief's text, `null` when there is none to show. */
   text: string | null;
+  /** The committee the brief is from, `''` when there is none. */
+  committeeLabel: string;
   /** Shown in place of the brief when there is no text. */
   emptyMessage: string;
   /** Sunday to Saturday the brief covers, with its review status. */

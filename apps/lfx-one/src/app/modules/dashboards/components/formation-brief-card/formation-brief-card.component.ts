@@ -116,6 +116,8 @@ export class FormationBriefCardComponent {
 
   protected readonly generating = signal(false);
   protected readonly pollTimedOut = signal(false);
+  /** A re-read failed, so what is on screen may be behind: offers Refresh. */
+  protected readonly refreshFailed = signal(false);
   protected readonly sharing = signal(false);
   protected readonly notice = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
   /** The share waiting for the dialog's Send, fixed when it opens so Send targets the brief the dialog was opened for. */
@@ -131,6 +133,8 @@ export class FormationBriefCardComponent {
     const state = this.state();
     return state.status === 'ready' ? this.toView(state.data) : null;
   });
+  /** The view while it has a committee to describe. */
+  protected readonly committeeView = computed(() => (this.view()?.data.committee ? this.view() : null));
   protected readonly projectParams = computed(() => ({ project: this.projectSlug() }));
   protected readonly busy = computed(() => this.generating() || this.view()?.data.brief?.state === 'generating');
   protected readonly sharedLabel: Signal<string | null> = computed(() => this.initSharedLabel());
@@ -180,6 +184,7 @@ export class FormationBriefCardComponent {
 
   protected refresh(): void {
     this.pollTimedOut.set(false);
+    this.refreshFailed.set(false);
     this.refresh$.next();
   }
 
@@ -279,7 +284,10 @@ export class FormationBriefCardComponent {
         exhaustMap(() =>
           this.weeklyBriefService.getWeeklyBrief(committeeUid, { includeCurrentActivity: false }).pipe(
             timeout(WEEKLY_BRIEF_POLL_INTERVAL_MS),
-            catchError(() => of(null))
+            catchError((error: unknown) => {
+              console.error('[formation-brief-card] poll tick failed, will retry', error);
+              return of(null);
+            })
           )
         ),
         filter((response) => response !== null),
@@ -309,6 +317,7 @@ export class FormationBriefCardComponent {
     this.closeDialog();
     this.generating.set(false);
     this.pollTimedOut.set(false);
+    this.refreshFailed.set(false);
     this.sharing.set(false);
     this.notice.set(null);
     this.sent.set(null);
@@ -336,13 +345,18 @@ export class FormationBriefCardComponent {
   private readState(uid: string, isRefresh: boolean) {
     const read$ = this.formationService.getFormationStatusBrief(uid).pipe(
       tap((data) => {
+        this.refreshFailed.set(false);
         // Someone else's generation, or one from before this page load.
         if (data.brief?.state === 'generating' && data.committee && !this.pollTimedOut()) this.poll(data.committee.uid, undefined);
       }),
       map((data): FormationStatusCardState => ({ status: 'ready', data })),
       catchError((error: HttpErrorResponse) => {
         if (isNotTeam(error)) return of<FormationStatusCardState>({ status: 'hidden' });
-        return isRefresh ? EMPTY : of<FormationStatusCardState>({ status: 'error' });
+        console.error('[formation-brief-card] failed to read the brief', error);
+        if (!isRefresh) return of<FormationStatusCardState>({ status: 'error' });
+        this.generating.set(false);
+        this.refreshFailed.set(true);
+        return EMPTY;
       })
     );
     return isRefresh ? read$ : read$.pipe(startWith<FormationStatusCardState>({ status: 'loading' }));
@@ -392,6 +406,7 @@ export class FormationBriefCardComponent {
     return {
       data,
       text,
+      committeeLabel: committeeLabel(data),
       emptyMessage: emptyMessage(data),
       weekLabel: brief && text ? formatUtcDateRangeLabel(brief.window_start, brief.window_end) : '',
       statusLabel: brief && text ? statusLabel(brief.state) : '',
@@ -405,6 +420,11 @@ export class FormationBriefCardComponent {
 /** Only the team refusal hides the card; a refused committee read is a failed read like any other. */
 function isNotTeam(error: HttpErrorResponse): boolean {
   return error.status === 403 && (error.error as { code?: string } | null)?.code === FORMATION_TEAM_REQUIRED_CODE;
+}
+
+function committeeLabel({ committee, committee_state: state }: FormationStatusBriefResponse): string {
+  if (!committee) return '';
+  return state === 'only' ? `Using ${committee.name} (the only group on this project)` : committee.name;
 }
 
 function emptyMessage(data: FormationStatusBriefResponse): string {
