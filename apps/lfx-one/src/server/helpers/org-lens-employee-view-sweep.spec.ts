@@ -32,6 +32,7 @@ type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'self-only';
 
 const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-access.controller.ts': 'blocked', // People page, Access tab
+  'org-lens-audit-log.controller.ts': 'blocked',
   'org-lens-board-committee.controller.ts': 'blocked', // Memberships page
   'org-lens-contributions.controller.ts': 'redacts',
   'org-lens-documents.controller.ts': 'blocked', // Memberships page
