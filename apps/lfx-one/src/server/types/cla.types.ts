@@ -768,9 +768,35 @@ export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }
 
+export interface EasyClaTemplateMetaField {
+  name?: string;
+  description?: string;
+  templateVariable?: string;
+  value?: string;
+}
+
 export interface EasyClaTemplate {
   ID?: string;
   Name?: string;
+  description?: string;
+  metaFields?: EasyClaTemplateMetaField[];
+}
+
+/** Body of `POST /v4/cla-group`. PCC sends the same shape. */
+export interface EasyClaGroupCreateInput {
+  cla_group_name: string;
+  cla_group_description?: string;
+  icla_enabled: boolean;
+  ccla_enabled: boolean;
+  ccla_requires_icla: boolean;
+  foundation_sfid: string;
+  project_sfid_list: string[];
+  template_fields: { TemplateID: string; MetaFields: EasyClaTemplateMetaField[] };
+}
+
+export interface EasyClaGroupValidation {
+  valid?: boolean;
+  validation_errors?: string[];
 }
 
 export interface EasyClaProjectGithubRepository {

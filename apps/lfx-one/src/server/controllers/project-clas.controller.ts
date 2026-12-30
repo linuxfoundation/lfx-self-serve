@@ -16,8 +16,11 @@ import type {
   ProjectClaActivityPage,
   ProjectClaActivityQuery,
   ProjectClaDownloadLink,
+  ProjectClaGroupCreate,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
+  ProjectClaPreviewRequest,
+  ProjectClaTemplateType,
   ProjectGerritInstanceList,
   ProjectGithubOrganizationConfig,
   ProjectGithubOrganizationCreate,
@@ -29,7 +32,16 @@ import type {
   ProjectIclaSignaturePage,
   ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { gitlabGroupPathFromUrl, isCclaNextKey, isEasyClaEventsNextKey, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import {
+  claGroupDescriptionError,
+  claGroupNameError,
+  gitlabGroupPathFromUrl,
+  isCclaNextKey,
+  isEasyClaEventsNextKey,
+  isUuid,
+  isValidEmail,
+  isValidGithubOrgName,
+} from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -38,6 +50,7 @@ import { ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { logger } from '../services/logger.service';
 import { ProjectClaAccessService } from '../services/project-cla-access.service';
+import { ProjectClaGroupCreateService } from '../services/project-cla-group-create.service';
 import { ProjectClaService } from '../services/project-cla.service';
 
 function githubOrganizationNameFrom(raw: unknown, operation: string): string {
@@ -182,9 +195,50 @@ function cclaCsvFileName(claGroupName: string | undefined, suffix: string): stri
   return name ? `${name} ${suffix}.csv` : `${suffix}.csv`;
 }
 
+function claGroupNameFrom(raw: unknown, operation: string): string {
+  const name = typeof raw === 'string' ? raw.trim() : '';
+  if (claGroupNameError(name) !== null) {
+    throw ServiceValidationError.forField('name', 'Invalid CLA Group name', { operation });
+  }
+  return name;
+}
+
+function claPreviewRequestFrom(raw: unknown, operation: string): ProjectClaPreviewRequest {
+  const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof ProjectClaPreviewRequest, unknown>>;
+  const contactEmail = typeof body.contactEmail === 'string' ? body.contactEmail.trim() : '';
+  if (!isValidEmail(contactEmail)) {
+    throw ServiceValidationError.forField('contactEmail', 'Invalid contact email', { operation });
+  }
+  const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : '';
+  if (!isUuid(templateId)) {
+    throw ServiceValidationError.forField('templateId', 'Invalid template id', { operation });
+  }
+  return { templateId, contactEmail };
+}
+
+function claGroupCreateFrom(raw: unknown, operation: string): ProjectClaGroupCreate {
+  const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof ProjectClaGroupCreate, unknown>>;
+  const name = claGroupNameFrom(body.name, operation);
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
+  if (claGroupDescriptionError(description) !== null) {
+    throw ServiceValidationError.forField('description', 'Invalid CLA Group description', { operation });
+  }
+  const { iclaEnabled, cclaEnabled } = body;
+  if (typeof iclaEnabled !== 'boolean' || typeof cclaEnabled !== 'boolean' || (!iclaEnabled && !cclaEnabled)) {
+    throw ServiceValidationError.forField('iclaEnabled', 'iclaEnabled and cclaEnabled must be booleans, at least one of them true', { operation });
+  }
+  const { templateId, contactEmail } = claPreviewRequestFrom(body, operation);
+  const projectUids: unknown[] = Array.isArray(body.projectUids) ? [...new Set<unknown>(body.projectUids)] : [];
+  if (projectUids.length < 1 || projectUids.length > 2 || !projectUids.every((uid): uid is string => typeof uid === 'string' && isUuid(uid))) {
+    throw ServiceValidationError.forField('projectUids', 'projectUids must hold one or two project ids', { operation });
+  }
+  return { name, description, iclaEnabled, cclaEnabled, templateId, contactEmail, projectUids };
+}
+
 export class ProjectClasController {
   private readonly projectClaService = new ProjectClaService();
   private readonly projectClaAccessService = new ProjectClaAccessService();
+  private readonly projectClaGroupCreateService = new ProjectClaGroupCreateService();
 
   public async getAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_project_cla_access');
@@ -221,6 +275,101 @@ export class ProjectClasController {
       res.setHeader('Cache-Control', 'no-store');
       res.json(body);
     } catch (error) {
+      next(error);
+    }
+  }
+
+  public async getClaGroupWizard(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_project_cla_group_wizard');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+
+      const context = await this.projectClaGroupCreateService.getWizardContext(req, projectUid, projectSfid);
+
+      logger.success(req, 'get_project_cla_group_wizard', startTime, {
+        project_uid: projectUid,
+        template_count: context.templates.length,
+        row_count: context.rows.length,
+        entity: context.entity.status,
+        blocked: context.blocked,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(context);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async checkClaGroupName(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'check_project_cla_group_name');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const name = claGroupNameFrom(req.query['name'], 'check_project_cla_group_name');
+
+      const check = await this.projectClaGroupCreateService.checkName(req, projectSfid, name);
+
+      logger.success(req, 'check_project_cla_group_name', startTime, { project_uid: projectUid, status: check.status });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(check);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getClaGroupTemplatePreview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_cla_group_template_preview';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claType = req.params['claType'];
+      if (claType !== 'icla' && claType !== 'ccla') {
+        throw ServiceValidationError.forField('claType', 'claType must be icla or ccla', { operation });
+      }
+      const request = claPreviewRequestFrom(req.body, operation);
+
+      const pdf = await this.projectClaGroupCreateService.getTemplatePreview(req, projectUid, projectSfid, claType satisfies ProjectClaTemplateType, request);
+
+      // The contact email is never logged.
+      logger.success(req, operation, startTime, { project_uid: projectUid, cla_type: claType, bytes: pdf.length });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', contentDispositionAttachment(`${claType}.pdf`));
+      res.setHeader('Content-Length', pdf.length);
+      res.send(pdf);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async createClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'create_project_cla_group';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const input = claGroupCreateFrom(req.body, operation);
+
+      const created = await this.projectClaGroupCreateService.createClaGroup(req, projectUid, projectSfid, input);
+
+      // The name, the description and the contact email are never logged.
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: created.claGroupId,
+        icla_enabled: input.iclaEnabled,
+        ccla_enabled: input.cclaEnabled,
+        project_count: input.projectUids.length,
+        missing_documents: created.missingDocuments.length,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json(created);
+    } catch (error: unknown) {
       next(error);
     }
   }

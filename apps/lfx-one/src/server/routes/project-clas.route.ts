@@ -10,6 +10,7 @@ import {
   requireProjectClaActivityLfStaff,
   requireProjectClaFlag,
   requireProjectClaGroup,
+  requireProjectClaGroupCreateLfStaff,
   requireProjectClaLfStaff,
   requireProjectClaScope,
 } from '../middleware/require-project-cla-scope.middleware';
@@ -24,6 +25,12 @@ router.use(requireProjectClaScope);
 router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
 router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
 router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
+router.post('/cla-groups', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.createClaGroup(req, res, next));
+router.get('/cla-group-wizard', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.getClaGroupWizard(req, res, next));
+router.get('/cla-group-wizard/name-check', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.checkClaGroupName(req, res, next));
+router.post('/cla-group-wizard/previews/:claType', requireProjectClaGroupCreateLfStaff, (req, res, next) =>
+  projectClasController.getClaGroupTemplatePreview(req, res, next)
+);
 router.get('/activity', (req, res, next) => projectClasController.listProjectActivity(req, res, next));
 router.get('/activity/csv', requireProjectClaActivityLfStaff, (req, res, next) => projectClasController.getProjectActivityCsv(req, res, next));
 router.get('/cla-groups/:claGroupId/activity', requireProjectClaGroup, (req, res, next) => projectClasController.listClaGroupActivity(req, res, next));

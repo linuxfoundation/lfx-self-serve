@@ -2024,3 +2024,73 @@ export interface ProjectClaActivityFirstPage {
   entries: ProjectClaActivityEntry[];
   nextKey: string | null;
 }
+
+/** The legal entity printed on a new CLA Group's documents, or why it cannot be named. */
+export type ProjectClaWizardEntity = { status: 'ok'; name: string } | { status: 'missing-name'; legalProjectName: string } | { status: 'not-found' };
+
+export interface ProjectClaWizardTemplate {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** `children-covered` is for a top-level project the wizard was opened on: a project under it already has a CLA Group. */
+export type ProjectClaWizardRowState = 'free' | 'taken' | 'unavailable' | 'children-covered';
+
+export interface ProjectClaWizardProjectRow {
+  projectUid: string;
+  name: string;
+  /** 0 is the project the wizard was opened on, 1 a project directly under it. */
+  level: 0 | 1;
+  /** Active projects directly under the row. Counted for level 0 only. */
+  activeChildren: number | null;
+  state: ProjectClaWizardRowState;
+  /** The CLA Group a `taken` row belongs to. */
+  claGroupName: string | null;
+}
+
+export type ProjectClaWizardBlockReason = 'project-in-cla-group' | 'no-active-projects';
+
+export interface ProjectClaWizardContext {
+  projectUid: string;
+  projectName: string;
+  /** The project has no parent, or its parent is The Linux Foundation: a CLA Group that holds it is at Project Group level. */
+  topLevel: boolean;
+  entity: ProjectClaWizardEntity;
+  templates: ProjectClaWizardTemplate[];
+  rows: ProjectClaWizardProjectRow[];
+  blocked: ProjectClaWizardBlockReason | null;
+}
+
+export type ProjectClaGroupTextError = 'required' | 'first-character' | 'length' | 'characters';
+
+export type ProjectClaWizardSelectionError = 'empty' | 'unknown-project' | 'not-free' | 'siblings' | 'both-levels';
+
+/** The project a new CLA Group is filed under: the project the wizard was opened on, or its parent. */
+export type ProjectClaWizardFilingParent = 'project' | 'parent';
+
+export interface ProjectClaNameCheck {
+  status: 'available' | 'taken';
+  message: string | null;
+}
+
+export interface ProjectClaPreviewRequest {
+  templateId: string;
+  contactEmail: string;
+}
+
+export interface ProjectClaGroupCreate {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+  projectUids: string[];
+}
+
+export interface ProjectClaGroupCreated {
+  claGroupId: string;
+  /** Chosen CLA types EasyCLA returned no document for. Empty in the normal case. */
+  missingDocuments: ProjectClaTemplateType[];
+}
