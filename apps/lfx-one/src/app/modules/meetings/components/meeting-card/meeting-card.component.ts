@@ -12,6 +12,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   OnInit,
   output,
   runInInjectionContext,
@@ -90,10 +91,13 @@ import {
   getMeetingSelfRemovalMessage,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  isMeetingMessageGuestOfOccurrence,
   canReviewPastMeetingSummary,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryReadOnly,
   isSameOccurrenceId,
+  occurrenceIdToSeconds,
+  resolveRsvpOccurrenceId,
   retainConfirmedRsvp,
 } from '@lfx-one/shared/utils';
 import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
@@ -228,8 +232,18 @@ export class MeetingCardComponent implements OnInit {
   public readonly confirmedSelfRegistrants = signal<MeetingRegistrant[]>([]);
   public readonly confirmedRemovedRegistrantIds = signal<string[]>([]);
   public readonly selfIdentityPending = signal(false);
-  /** Reuse the drawer's reconciled roster after it has loaded, rather than counting its writes twice. */
-  public readonly drawerRegistrants = signal<MeetingRegistrant[] | null>(null);
+  /** The date whose guests a recurring card shows. Its own computed, so a refreshed copy of the same meeting does not count as a change. */
+  private readonly drawerRosterKey: Signal<string> = computed(() =>
+    !this.pastMeeting() && this.meeting().recurrence ? JSON.stringify([this.meeting().id, occurrenceIdToSeconds(this.occurrence()?.occurrence_id)]) : ''
+  );
+  /**
+   * Reuse the drawer's reconciled roster after it has loaded, rather than counting its writes twice.
+   * An upcoming recurring meeting has a list per date, so moving the card to another date drops it (#7903).
+   */
+  public readonly drawerRegistrants: WritableSignal<MeetingRegistrant[] | null> = linkedSignal<string, MeetingRegistrant[] | null>({
+    source: this.drawerRosterKey,
+    computation: () => null,
+  });
   public readonly confirmedRsvps = signal<MeetingRsvp[]>([]);
   /**
    * What the registrants drawer counted, or `null` while it has not counted yet.
@@ -1393,7 +1407,14 @@ export class MeetingCardComponent implements OnInit {
       const confirmed = [...this.confirmedRsvps(), ...this.userService.confirmedMeetingRsvps(meeting.id)].filter((rsvp) =>
         this.userService.isMeetingRsvpCurrent(rsvp, meeting)
       );
-      return supplied ? [...confirmed, supplied] : confirmed;
+      const responses = supplied ? [...confirmed, supplied] : confirmed;
+      const listed = !this.pastMeeting() && meeting.recurrence ? this.drawerRegistrants() : null;
+      if (!listed) return responses;
+      // An all-dates answer from someone invited to another date must not add them to this date's list (#7903).
+      const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.occurrence() });
+      const saved = this.confirmedSelfRegistrants().filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId));
+      const guestIds = new Set([...listed, ...saved].map((row) => row.uid));
+      return responses.filter((rsvp) => guestIds.has(rsvp.registrant_id));
     });
   }
 

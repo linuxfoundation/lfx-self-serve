@@ -155,7 +155,7 @@ export class MeetingRegistrantsDisplayComponent {
   public readonly occurrence: InputSignal<MeetingOccurrence | null> = input<MeetingOccurrence | null>(null);
 
   public readonly registrantsCountChange: OutputEmitterRef<number> = output<number>();
-  /** The complete reconciled roster, so the card overview can reuse the same saved rows and deletions. */
+  /** The complete reconciled roster, so the card overview can reuse the same saved rows and deletions. For a recurring meeting, the shown date's. */
   public readonly registrantsChange = output<MeetingRegistrant[]>();
   public readonly refreshRequested: OutputEmitterRef<number> = output<number>();
   /** A successful self-invite, so parents can expose RSVP and self-registration controls immediately. */
@@ -418,8 +418,16 @@ export class MeetingRegistrantsDisplayComponent {
         this.additionalRegistrantsCount.set(additional);
         this.registrantsCountChange.emit(additional);
         this.totalCountChange.emit(total);
-        this.registrantsChange.emit(registrants);
+        if (!this.meeting().recurrence) this.registrantsChange.emit(registrants);
       });
+
+    // A recurring meeting has a list per date, so it is shared only while it belongs to the shown one (#7903).
+    toObservable(computed(() => (this.meeting().recurrence && this.listedGuestCount() !== null ? this.registrants() : null)))
+      .pipe(
+        filter((registrants) => registrants !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((registrants) => this.registrantsChange.emit(registrants));
 
     toObservable(this.inviteResponsesEnabled)
       .pipe(takeUntilDestroyed(this.destroyRef))

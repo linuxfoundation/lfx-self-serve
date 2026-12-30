@@ -778,6 +778,8 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       });
       const counts: (number | null)[] = [];
       fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
+      const shared: string[][] = [];
+      fixture.componentInstance.registrantsChange.subscribe((rows) => shared.push(rows.map((row) => row.email).sort()));
       const settle = async (): Promise<void> => {
         fixture.detectChanges();
         await fixture.whenStable();
@@ -793,7 +795,7 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         await settle();
       };
       await setInput('visible', true);
-      return { fixture, requests, counts, settle, setInput, answer };
+      return { fixture, requests, counts, shared, settle, setInput, answer };
     }
 
     it('is unknown until the list loads, then counts its rows rather than the series', async () => {
@@ -893,6 +895,58 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
 
       await answer(GUESTS);
       expect(counts).toEqual([2, null, 2]);
+    });
+
+    describe('list shared with the card (#7903)', () => {
+      const [A, B] = GUESTS.map((guest) => guest.email);
+      const last = (shared: string[][]): string[] | undefined => shared[shared.length - 1];
+
+      it('is shared once loaded, then after an add and a removal while each reload is still pending', async () => {
+        const { fixture, shared, settle, answer } = await open();
+        expect(shared).toEqual([]);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+        fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+        confirm.mock.calls[0][0].accept?.();
+        await settle();
+        expect(last(shared)).toEqual([B, SELF_GUEST.email]);
+      });
+
+      it('never shares the old date’s guests after a date change, even with a guest of that date still pending', async () => {
+        const { fixture, shared, setInput, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.inviteScopeForm.setValue({ scope: 'occurrence' });
+        fixture.componentInstance.onAddSelf();
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const before = shared.length;
+        await setInput('occurrence', NEXT_DATE);
+        expect(shared).toHaveLength(before);
+
+        await answer([GUESTS[0]]);
+        expect(shared.length).toBeGreaterThan(before);
+        expect(shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+      });
+
+      it('leaves the last shared list in place when the reload after an add fails', async () => {
+        const { fixture, requests, shared, settle, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        const before = shared.length;
+
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+        expect(shared).toHaveLength(before);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+      });
     });
   });
 

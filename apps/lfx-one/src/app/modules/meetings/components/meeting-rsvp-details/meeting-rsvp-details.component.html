@@ -49,6 +49,11 @@
         </div>
       }
     </div>
+  } @else if (guestCountUnavailable()) {
+    <!-- The shown date's guest list failed to load; the series total would be the wrong number (#7903). -->
+    <div class="flex items-center justify-center py-2" data-testid="rsvp-details-count-unavailable">
+      <span class="text-[12.25px] leading-tight tracking-tight text-gray-500">Guest count unavailable</span>
+    </div>
   } @else if (pastMeeting() || inviteResponsesEnabled()) {
     <div class="flex flex-col gap-2">
       <!-- Attendance Summary -->
@@ -122,7 +127,7 @@
     </div>
   }
 
-  @if (showAttendeePreview() && !pastMeeting() && !disabled() && !loading() && !deferred()) {
+  @if (showAttendeePreview() && !pastMeeting() && !disabled() && !loading() && !deferred() && !guestCountUnavailable()) {
     <lfx-meeting-attendee-preview [people]="previewPeople()" [total]="meetingRegistrantCount()" (viewAll)="viewAllClicked.emit()" />
   }
 </div>

@@ -5,7 +5,7 @@ import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Meeting, MeetingRegistrant, MeetingRsvp, PastMeeting } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { attachRsvpsToRegistrants } from '../../../../../server/helpers/meeting-rsvp.helper';
@@ -478,7 +478,7 @@ describe('MeetingRsvpDetailsComponent', () => {
     expect(viewAll).toBe(1);
   });
 
-  it.each(['roster', 'rsvps'] as const)('reconciles confirmed responses by date without losing other guests or newer %s data', async (source) => {
+  it('reconciles confirmed responses by date without losing other guests or newer roster data', async () => {
     const firstDate = { occurrence_id: '4071031200', start_time: '2099-01-02T10:00:00Z', duration: 30 };
     const secondDate = { occurrence_id: '4071636000', start_time: '2099-01-09T10:00:00Z', duration: 30 };
     const accepted: MeetingRsvp = {
@@ -506,12 +506,10 @@ describe('MeetingRsvpDetailsComponent', () => {
         buildRegistrant({ uid: other.registrant_id, email: other.email, rsvp: other }),
       ])
     );
-    getMeetingRsvps.mockReturnValue(of([accepted, other]));
     const meeting = buildMeeting({
       is_invite_responses_enabled: true,
       recurrence: { type: 2, repeat_interval: 1 },
       occurrences: [firstDate, secondDate],
-      ...(source === 'rsvps' ? { individual_registrants_count: 2 } : {}),
     });
     const fixture = createComponent();
     fixture.componentRef.setInput('meeting', meeting);
@@ -532,7 +530,6 @@ describe('MeetingRsvpDetailsComponent', () => {
         buildRegistrant({ uid: other.registrant_id, email: other.email, rsvp: other }),
       ])
     );
-    getMeetingRsvps.mockReturnValue(of([newer, other]));
     fixture.componentRef.setInput('meeting', { ...meeting });
     await fixture.whenStable();
     expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 0, declined: 1, maybe: 1, total: 2 });
@@ -570,7 +567,125 @@ describe('MeetingRsvpDetailsComponent', () => {
     expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 1, declined: 0, maybe: 0, total: 1 });
   });
 
-  describe.each(['roster', 'supplied', 'rsvps'] as const)('unresolved recurring dates with %s data', (source) => {
+  describe('recurring meeting total (#7903)', () => {
+    const FIRST = { occurrence_id: '4071031200', start_time: '2099-01-02T10:00:00Z', duration: 30 };
+    const SECOND = { occurrence_id: '4071636000', start_time: '2099-01-09T10:00:00Z', duration: 30 };
+    const recurring = (overrides: Partial<Meeting> = {}): Meeting =>
+      buildMeeting({
+        is_invite_responses_enabled: true,
+        registrant_count: 10,
+        recurrence: { type: 2, repeat_interval: 1 },
+        occurrences: [FIRST, SECOND],
+        ...overrides,
+      });
+    const guests = (count: number): MeetingRegistrant[] => Array.from({ length: count }, () => buildRegistrant());
+    const mount = async (meeting: Meeting, inputs: Record<string, unknown> = {}) => {
+      const fixture = createComponent();
+      fixture.componentRef.setInput('meeting', meeting);
+      fixture.componentRef.setInput('currentOccurrence', FIRST);
+      for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+      await fixture.whenStable();
+      return fixture;
+    };
+    const query = (fixture: ReturnType<typeof createComponent>, testId: string): Element | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
+
+    it.each([
+      ['with RSVPs', {}],
+      ['without RSVPs', { is_invite_responses_enabled: false }],
+      ['with split counts', { individual_registrants_count: 6, committee_members_count: 4 }],
+    ])('counts the date’s guests, not the series, %s', async (_label, overrides) => {
+      getMeetingRegistrants.mockReturnValue(of(guests(2)));
+      const fixture = await mount(recurring(overrides), { additionalRegistrantsCount: 3, confirmedCountAdjustment: 2 });
+
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
+      expect(getMeetingRegistrants.mock.calls.map((call) => call[2])).toEqual([FIRST.occurrence_id]);
+      expect(getMeetingRsvps).not.toHaveBeenCalled();
+    });
+
+    it('loads until the new date’s list arrives and ignores a late answer for the old one', async () => {
+      const lists: Record<string, Subject<MeetingRegistrant[]>> = { [FIRST.occurrence_id]: new Subject(), [SECOND.occurrence_id]: new Subject() };
+      getMeetingRegistrants.mockImplementation((_id: string, _includeRsvp: boolean, occurrenceId: string) => lists[occurrenceId]);
+      const fixture = await mount(recurring());
+      expect(fixture.componentInstance.loading()).toBe(true);
+
+      fixture.componentRef.setInput('currentOccurrence', SECOND);
+      expect(fixture.componentInstance.loading()).toBe(true);
+      await fixture.whenStable();
+      lists[FIRST.occurrence_id].next(guests(2));
+      await fixture.whenStable();
+      expect(fixture.componentInstance.loading()).toBe(true);
+
+      lists[SECOND.occurrence_id].next(guests(3));
+      await fixture.whenStable();
+      expect(fixture.componentInstance.loading()).toBe(false);
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(3);
+
+      // Moving back shows loading at once, before the new request has even started.
+      fixture.componentRef.setInput('currentOccurrence', FIRST);
+      expect(fixture.componentInstance.loading()).toBe(true);
+    });
+
+    it('fetches the date’s list again when the parent releases its own', async () => {
+      getMeetingRegistrants.mockReturnValue(of(guests(2)));
+      const fixture = await mount(recurring(), { initialRegistrants: guests(4) });
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(4);
+      expect(getMeetingRegistrants).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('initialRegistrants', null);
+      expect(fixture.componentInstance.loading()).toBe(true);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
+    });
+
+    it('counts a saved guest who is not listed yet only on the date they were invited to', async () => {
+      getMeetingRegistrants.mockImplementation(() => of(guests(2)));
+      const saved = buildRegistrant({ uid: 'saved', email: 'saved@example.com', occurrence_id: FIRST.occurrence_id });
+      const fixture = await mount(recurring(), { confirmedRegistrants: [saved] });
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(3);
+
+      fixture.componentRef.setInput('currentOccurrence', SECOND);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
+    });
+
+    it.each([0, 2])('does not count an all-dates answer from someone missing from a list of %i', async (count) => {
+      getMeetingRegistrants.mockReturnValue(of(guests(count)));
+      const answer = { id: 'answer', meeting_id: MEETING_ID, registrant_id: 'other-date', response_type: 'accepted', scope: 'all' } as MeetingRsvp;
+      const fixture = await mount(recurring(), { confirmedRsvps: [answer] });
+
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(count);
+      expect(fixture.componentInstance.acceptedCount()).toBe(0);
+      expect(fixture.componentInstance.previewPeople()).toHaveLength(count);
+    });
+
+    it('says the count is unavailable when the list fails to load, then recovers on another date', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      getMeetingRegistrants.mockReturnValueOnce(throwError(() => new Error('upstream down')));
+      const fixture = await mount(recurring(), { showAttendeePreview: true, showAddButton: true });
+
+      expect(query(fixture, 'rsvp-details-count-unavailable')?.textContent?.trim()).toBe('Guest count unavailable');
+      expect((fixture.nativeElement as HTMLElement).textContent).not.toMatch(/\d/);
+      expect(query(fixture, 'rsvp-details-breakdown')).toBeNull();
+      expect(query(fixture, 'attendee-preview')).toBeNull();
+      expect(query(fixture, 'add-participant-button')).not.toBeNull();
+
+      getMeetingRegistrants.mockReturnValue(of(guests(2)));
+      fixture.componentRef.setInput('currentOccurrence', SECOND);
+      await fixture.whenStable();
+      expect(query(fixture, 'rsvp-details-count-unavailable')).toBeNull();
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('0 of 2 attending');
+    });
+
+    it('still reads a one-time meeting’s own count, without a fetch when it does not collect RSVPs', async () => {
+      const fixture = await mount(recurring({ recurrence: null, is_invite_responses_enabled: false }), { confirmedCountAdjustment: 1 });
+
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(11);
+      expect(getMeetingRegistrants).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each(['roster', 'supplied'] as const)('unresolved recurring dates with %s data', (source) => {
     it.each([
       ['confirmed', 'single'],
       ['confirmed', 'this_and_following'],
@@ -617,7 +732,6 @@ describe('MeetingRsvpDetailsComponent', () => {
         buildRegistrant({ uid: scopedOnly.registrant_id, email: scopedOnly.email, rsvp: origin === 'indexed' ? scopedOnly : null }),
       ];
       getMeetingRegistrants.mockReturnValue(of(registrants));
-      getMeetingRsvps.mockReturnValue(of(indexed));
       const fixture = createComponent();
       fixture.componentRef.setInput(
         'meeting',
@@ -625,17 +739,18 @@ describe('MeetingRsvpDetailsComponent', () => {
           is_invite_responses_enabled: true,
           recurrence: { type: 2, repeat_interval: 1 },
           occurrences: [],
-          ...(source === 'rsvps' ? { individual_registrants_count: 3 } : {}),
         })
       );
       if (source === 'supplied') fixture.componentRef.setInput('initialRegistrants', registrants);
       fixture.componentRef.setInput('confirmedRsvps', origin === 'confirmed' ? [scoped, scopedOnly] : [accepted]);
       await fixture.whenStable();
 
-      expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 1, declined: 0, maybe: 1, total: source === 'rsvps' ? 2 : 3 });
-      expect(fixture.componentInstance.previewPeople().map((person) => person.key)).toEqual(
-        source === 'rsvps' ? [accepted.registrant_id, other.registrant_id] : [accepted.registrant_id, other.registrant_id, scopedOnly.registrant_id]
-      );
+      expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 1, declined: 0, maybe: 1, total: 3 });
+      expect(fixture.componentInstance.previewPeople().map((person) => person.key)).toEqual([
+        accepted.registrant_id,
+        other.registrant_id,
+        scopedOnly.registrant_id,
+      ]);
 
       fixture.componentRef.setInput('currentOccurrence', occurrence);
       await fixture.whenStable();

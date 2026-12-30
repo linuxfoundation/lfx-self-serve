@@ -27,6 +27,8 @@ import {
   getCurrentOrNextOccurrence,
   hasPastMeetingCounts,
   isMeetingInviteResponsesEnabled,
+  isMeetingMessageGuestOfOccurrence,
+  occurrenceIdToSeconds,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
   selectMeetingRsvp,
@@ -77,17 +79,30 @@ export class MeetingRsvpDetailsComponent {
   public readonly deferredRegistrantCount: InputSignal<number | null> = input<number | null>(null);
 
   private readonly externallyManaged: Signal<boolean> = computed(() => this.initialRegistrants() !== null);
+  /** Counts stored on a recurring meeting cover every date, so its summary reads the shown date's guest list instead (#7903). */
+  private readonly usesDateRoster: Signal<boolean> = computed(() => !this.pastMeeting() && !!this.meeting().recurrence);
   private readonly internalLoading: WritableSignal<boolean> = signal(true);
+  // The meeting and date the fetched roster belongs to (a `rosterKey`), or null when none is loaded.
+  private readonly loadedRosterKey = signal<string | null>(null);
+  private readonly rosterLoadFailed = signal(false);
   private readonly acknowledgedConfirmedRegistrants = signal<MeetingRegistrant[]>([]);
   public readonly deferred: Signal<boolean> = computed(() => this.breakdownDeferred() && !this.pastMeeting());
   public readonly deferredInviteeLabel: Signal<string> = this.initializeDeferredInviteeLabel();
   public readonly loading: Signal<boolean> = computed(() => {
     if (this.deferred()) return false;
-    return this.externallyManaged() && !this.pastMeeting() ? this.initialRegistrantsLoading() : this.internalLoading();
+    if (this.externallyManaged() && !this.pastMeeting()) return this.initialRegistrantsLoading();
+    // Another date's roster must not show while this date's is on its way.
+    if (this.usesDateRoster() && !this.rosterLoadFailed() && this.loadedRosterKey() !== this.rosterKey()) return true;
+    return this.internalLoading();
   });
+  /** The shown date's guest list failed to load, so there is no total to show. */
+  public readonly guestCountUnavailable: Signal<boolean> = computed(
+    () => this.usesDateRoster() && !this.externallyManaged() && !this.deferred() && !this.loading() && this.rosterLoadFailed()
+  );
   private readonly resolvedOccurrenceId: Signal<string | undefined> = computed(() =>
     resolveRsvpOccurrenceId(this.meeting(), { occurrence: this.currentOccurrence() })
   );
+  private readonly rosterKey: Signal<string> = computed(() => JSON.stringify([this.meeting().id, occurrenceIdToSeconds(this.resolvedOccurrenceId())]));
   // Private source: one observable, two derived signals. Consolidates registrants + RSVPs
   // into a single HTTP call for the Me lens (where the backend doesn't populate counts),
   // and falls back to a direct RSVP fetch for the non-Me lens where counts are already populated.
@@ -97,7 +112,7 @@ export class MeetingRsvpDetailsComponent {
   // always self-fetches participants) so a stale in-flight internal fetch can't win.
   public readonly registrants: Signal<MeetingRegistrant[]> = this.initializeRegistrants();
   public readonly rsvps: Signal<MeetingRsvp[]> = computed(() => {
-    if (this.externallyManaged() && !this.pastMeeting()) {
+    if ((this.externallyManaged() && !this.pastMeeting()) || this.usesDateRoster()) {
       return this.registrants()
         .map((r) => r.rsvp)
         .filter((r): r is MeetingRsvp => r != null);
@@ -156,7 +171,9 @@ export class MeetingRsvpDetailsComponent {
       const removed = new Set(this.confirmedRemovedRegistrantIds());
       const indexed = source.filter((row) => !removed.has(row.uid));
       const pending = filterUnindexedMeetingRegistrants(
-        this.unacknowledgedConfirmedRegistrants().filter((row) => !removed.has(row.uid)),
+        this.unacknowledgedConfirmedRegistrants().filter(
+          (row) => !removed.has(row.uid) && (!this.usesDateRoster() || isMeetingMessageGuestOfOccurrence(row, this.resolvedOccurrenceId()))
+        ),
         indexed
       );
       const registrants = [...pending, ...indexed];
@@ -171,6 +188,8 @@ export class MeetingRsvpDetailsComponent {
       });
       // Without a roster (Foundation/Project cards) the RSVP-only path already counts confirmed answers.
       if (!parentRoster && registrants.length === 0) return rows;
+      // The date's own roster is the full list: an all-dates answer can come from someone invited to another date only.
+      if (!parentRoster && this.usesDateRoster()) return rows;
       // A confirmed answer can precede its registration's first roster row; count and preview that guest too.
       const known = new Set(registrants.map((registrant) => registrant.uid));
       const unindexed = new Map<string, MeetingRsvp[]>();
@@ -225,13 +244,22 @@ export class MeetingRsvpDetailsComponent {
 
   private initializeUpcomingData(): Signal<{ rsvps: MeetingRsvp[]; registrants: MeetingRegistrant[] }> {
     // The roster carries one answer per guest for the requested date, so a date change must refetch it.
-    const source = computed(() => ({ meeting: this.meeting(), occurrenceId: this.resolvedOccurrenceId(), deferred: this.deferred() }));
+    // For a recurring meeting, so must the parent releasing its list.
+    const source = computed(() => ({
+      meeting: this.meeting(),
+      occurrenceId: this.resolvedOccurrenceId(),
+      deferred: this.deferred(),
+      rosterKey: this.rosterKey(),
+      parentRoster: this.usesDateRoster() && this.externallyManaged(),
+    }));
     return toSignal(
       toObservable(source).pipe(
         tap(() => {
           if (!this.pastMeeting()) this.internalLoading.set(true);
+          this.loadedRosterKey.set(null);
+          this.rosterLoadFailed.set(false);
         }),
-        switchMap(({ meeting, occurrenceId, deferred }) => {
+        switchMap(({ meeting, occurrenceId, deferred, rosterKey }) => {
           if (this.pastMeeting() || this.externallyManaged() || deferred) {
             return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
           }
@@ -240,7 +268,7 @@ export class MeetingRsvpDetailsComponent {
           if (!this.hasBackendRegistrantCounts(meeting)) {
             // Pre-feature Me-lens cards already carry aggregate `registrant_count`; the
             // invitee-count-only UI reads that field, so skip the roster fetch (GH-1951).
-            if (!inviteResponsesEnabled && meeting.registrant_count !== undefined) {
+            if (!inviteResponsesEnabled && meeting.registrant_count !== undefined && !this.usesDateRoster()) {
               return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
             }
             // Resolve RSVPs against the target occurrence so a `single` decline for a
@@ -248,12 +276,14 @@ export class MeetingRsvpDetailsComponent {
             // chip (LFXV2-2864). Skip attaching RSVPs when tracking is disabled (GH-1951).
             const allDatesOnly = inviteResponsesEnabled && !!meeting.recurrence && !occurrenceId;
             return this.meetingService.getMeetingRegistrants(meeting.id, inviteResponsesEnabled, occurrenceId, false, undefined, false, allDatesOnly).pipe(
+              tap(() => this.loadedRosterKey.set(rosterKey)),
               map((registrants) => ({
                 registrants,
                 rsvps: inviteResponsesEnabled ? registrants.map((r) => r.rsvp).filter((r): r is MeetingRsvp => r != null) : [],
               })),
               catchError((error) => {
                 console.error('Failed to fetch meeting registrants:', error);
+                this.rosterLoadFailed.set(true);
                 return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
               })
             );
@@ -305,6 +335,7 @@ export class MeetingRsvpDetailsComponent {
   }
 
   private hasBackendRegistrantCounts(meeting: Meeting | PastMeeting): boolean {
+    if (this.usesDateRoster()) return false;
     return meeting.individual_registrants_count !== undefined || meeting.committee_members_count !== undefined;
   }
 
@@ -350,6 +381,9 @@ export class MeetingRsvpDetailsComponent {
       if (this.externallyManaged()) {
         return this.registrants().length + additionalCount;
       }
+
+      // The merged roster already holds the guests the two adjustments below stand for.
+      if (this.usesDateRoster()) return this.registrants().length;
 
       const baseCount = resolveMeetingBaseCount(meeting);
       if (baseCount !== undefined) return Math.max(0, baseCount + additionalCount + this.confirmedCountAdjustment());
