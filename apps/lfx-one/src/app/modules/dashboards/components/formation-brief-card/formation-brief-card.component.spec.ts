@@ -310,6 +310,20 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     expect(poll).not.toHaveBeenCalled();
   });
 
+  it('offers Check again instead of Generate on a quiet week, as the group page does', async () => {
+    const brief = { ...response().brief!, state: 'error' as const, error_reason: 'no_sources', brief_text: '' };
+    read.mockReturnValue(of(writer({ brief })));
+    await render();
+
+    expect(q('formation-brief-generate')).toBeNull();
+    expect(q('formation-brief-generate-empty')).toBeNull();
+    q('formation-brief-check-again')!.click();
+    await settle();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('disables Generate at the weekly limit, saying why', async () => {
     const throttle = { ...writer().throttle!, regenerations_used: 3 };
     read.mockReturnValue(of(writer({ throttle })));
