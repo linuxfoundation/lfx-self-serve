@@ -5,11 +5,11 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, register, profile, skills]
 last_generated: 2026-10-26
-last_updated: 2026-12-24
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
-Registering creates your mentee profile. Program mentors read it when they review your application, so it has to exist before you can apply.
+Registering creates your mentee profile. Program Admins and mentors read it when they review your application, so it has to exist before you can apply.
 
 ## Before you begin
 
@@ -25,7 +25,7 @@ Registering creates your mentee profile. Program mentors read it when they revie
    - **Introduction** — answer "Tell us a little bit about yourself." Mentors read this first.
    - **Skills** — add **What skills do you currently have?** and **What skills would you like to improve?** from the skills list. You can add up to 100 skills of up to 300 characters each.
    - **Anything else you want mentors to know?** — optional notes, up to 1,000 characters.
-   - **Country** — your **Country of residence** is required; the form will not submit without it.
+   - **Country** — your **Country of residence** is required; the form will not submit without it. The Linux Foundation HR team uses it to set your stipend amount on programs that pay one. Program Admins and mentors of the programs you apply to can see it.
 4. Complete the **Demographics** section if you wish. It is optional. Tick the consent box under a question to answer it, or pick "I don't want to provide".
 5. Tick each statement under **Eligibility Requirements**:
    - You are at least 18, or will be by the time the program starts.
@@ -40,6 +40,11 @@ Registering creates your mentee profile. Program mentors read it when they revie
 You land on **My Mentorship**, your mentee area, which has three tabs: **Overview**, **My Tasks** and **Mentee Profile**. A fourth, **Stipend**, appears once you are accepted on a program that pays a stipend (see [Claim Your Stipend](../mentee-stipend/)). If you started from a program's **Apply** link, you go straight to that program's application instead.
 
 If you already have a mentee profile, returning to the Mentee area does not show the form again — it takes you straight to your overview, or to the apply page when you arrived from a program link.
+
+## Who can see your profile
+
+- **Program Admins and mentors of the programs you apply to**, and people with **Manage** access on the program's project or foundation, can see your mentee profile, your email, your country of residence and the other programs you applied to.
+- **Everyone**: once you are accepted, the public Mentees directory lists you, and your public page shows your name, picture, **Introduction**, skills, profile links and the programs you were accepted to.
 
 ## Troubleshooting
 
