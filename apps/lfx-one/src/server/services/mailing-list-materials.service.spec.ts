@@ -509,8 +509,27 @@ describe('MailingListMaterialsService', () => {
         expect(await shownFor({})).toEqual([]);
       });
 
+      it('still counts once it has begun, before its past meeting record exists', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2099-01-25T17:30:00Z'));
+
+        try {
+          expect(await shownFor({})).toEqual([]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('does not count when the series lists it as cancelled', async () => {
         expect(await shownFor({ cancelled_occurrences: [String(Date.parse(next) / 1000)] })).toEqual(['file']);
+      });
+
+      it('is the only date a series with none listed gives, not its original start', async () => {
+        expect(await shownFor({ start_time: next, next_occurrence_start_time: '' })).toEqual(['file']);
+      });
+
+      it('leaves a past meeting record its own date, though it carries the series recurrence', async () => {
+        expect(await shownFor({ start_time: next, next_occurrence_start_time: '', meeting_and_occurrence_id: 'meeting-series-1' })).toEqual([]);
       });
     });
 

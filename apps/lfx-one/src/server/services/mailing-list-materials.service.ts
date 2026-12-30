@@ -338,17 +338,22 @@ export class MailingListMaterialsService {
 
   /**
    * The starts a meeting record stands for; an empty string where it has none readable. A past meeting record is one held
-   * date. A scheduled meeting gives the dates it lists, or its own start, and its next one, which the list can lack. Dates
-   * further ahead are not worked out from the recurrence: files have only been emailed up to now.
+   * date. A scheduled meeting gives the dates it lists and its next one, which the list can lack and which still counts
+   * once begun, before its past record exists. Only a one-time meeting falls back to its own start, as a series' original
+   * one may be a date cancelled or never held. Dates further ahead are not worked out from the recurrence: files have only
+   * been emailed up to now.
    */
   private meetingStarts(meeting: Meeting & Partial<PastMeeting>): string[] {
     const listed = meeting.occurrences ?? [];
+    // A past meeting record can carry its series' recurrence; it is still one held date.
+    const isSeries = !!meeting.recurrence && !meeting.meeting_and_occurrence_id;
+    const ownStart = isSeries ? [] : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
     const starts = listed.length
       ? listed.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences)).map((o) => firstValidTimestamp(o.start_time))
-      : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
+      : ownStart;
     const next = firstValidTimestamp(meeting.next_occurrence_start_time);
-    const isUpcoming = Date.parse(next) > Date.now() && !this.isCancelled({ occurrence_id: String(Date.parse(next)) }, meeting.cancelled_occurrences);
-    return isUpcoming ? [...starts, next] : starts;
+    const isHeld = !!next && !this.isCancelled({ occurrence_id: String(Date.parse(next)) }, meeting.cancelled_occurrences);
+    return isHeld ? [...starts, next] : starts;
   }
 
   /** The boards among a record's committees; all of them when it names none, which narrows rather than widens a window. */
