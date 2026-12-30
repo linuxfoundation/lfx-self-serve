@@ -131,6 +131,14 @@ describe('GroupCardComponent', () => {
     expect(one(fixture, 'groups-home-card-role')).toBeNull();
   });
 
+  it('badges a formation team member as Manager, a member or not (#7894)', async () => {
+    for (const role of [CommitteeMemberRole.CHAIR, undefined]) {
+      const fixture = await render(group({ my_role: role, viewer_is_formation_manager: true }), true);
+
+      expect(text(one(fixture, 'groups-home-card-role'))).toBe('Manager');
+    }
+  });
+
   it("shows the viewer's role badge without the scope link on a project page", async () => {
     const fixture = await render(group({ my_role: CommitteeMemberRole.VICE_CHAIR }), true);
 

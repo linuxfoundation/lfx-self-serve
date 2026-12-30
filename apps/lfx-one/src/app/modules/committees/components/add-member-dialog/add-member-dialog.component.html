@@ -255,19 +255,31 @@
 
     @if (showOrganizationField()) {
       <div class="flex w-full flex-col gap-2">
-        <label class="block text-sm font-medium text-gray-700">
-          Company
+        <div class="flex items-center justify-between gap-3">
+          <label class="block text-sm font-medium text-gray-700">
+            Company
+            @if (organizationRequiredForDirectAdd()) {
+              @if (!noCompany()) {
+                <span class="text-red-600" aria-hidden="true" data-testid="add-member-company-required">*</span>
+              }
+            } @else {
+              <span class="text-gray-400 font-normal">(optional)</span>
+            }
+          </label>
           @if (organizationRequiredForDirectAdd()) {
-            <span class="text-red-600" aria-hidden="true">*</span>
-          } @else {
-            <span class="text-gray-400 font-normal">(optional)</span>
+            <lfx-checkbox
+              [form]="form"
+              control="no_company"
+              inputId="add-member-no-company"
+              [label]="noCompanyLabel"
+              data-testid="add-member-no-company"></lfx-checkbox>
           }
-        </label>
+        </div>
         @if (isDirectAdd()) {
           <p class="text-xs text-gray-500">
             @if (organizationRequiredForDirectAdd()) {
               This group requires a company for each member. Add one person at a time — search for their company below, or enter the name and website. Selecting
-              someone above may auto-populate this field from their profile.
+              someone above may auto-populate this field from their profile. If the person doesn't have a company, select {{ noCompanyLabel }}.
             } @else {
               Optionally set a default company for the new member(s). If you select an existing user above, this auto-populates from their profile.
             }
@@ -279,6 +291,7 @@
           </p>
         }
         <lfx-organization-search
+          [disabled]="noCompany()"
           [form]="form"
           nameControl="organization"
           domainControl="organization_url"

@@ -182,11 +182,13 @@ export interface HealthMetricsEventsPastEvent {
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string | null;
+  /** `YYYY-MM-DD`, from the registrations view; the event dialog's header reads it. */
+  eventEndDate: string | null;
   registrations: number | null;
   /** `null` when no goal is set. */
   goal: number | null;
-  /** `0` is a measured result; only `null` is not available. */
-  revenueUsd: number | null;
+  /** Registration revenue (not sponsorship), from the revenue view. `0` is a measured result; only `null` is not available. */
+  registrationRevenueUsd: number | null;
   /** The periods this event closed in. */
   ranges: HealthMetricsL2Range[];
   /** `null` when unknown, or when the city only says the event is online. */
@@ -222,6 +224,8 @@ export interface HealthMetricsEventsPastRowView {
   status: HealthMetricsEventsPastStatus;
   statusLabel: string;
   statusTone: UiBadgeTone;
+  /** The event dialog's tab the row opens on (`HealthMetricsOverviewEventDialogTab`): Snapshot with no registration data, else the trend. */
+  openTab: 'trend' | 'snapshot';
   /** Each sortable column's value, matching what its cell shows, so the whole list sorts before a page is cut. */
   sortValues: Record<HealthMetricsEventsPastSortKey, HealthMetricsSortValue>;
 }

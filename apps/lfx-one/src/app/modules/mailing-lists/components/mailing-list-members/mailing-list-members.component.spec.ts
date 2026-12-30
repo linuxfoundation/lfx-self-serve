@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import type { GroupsIOMailingList, MailingListMember } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -25,6 +27,7 @@ describe('MailingListMembersComponent load recovery', () => {
         { provide: MailingListService, useValue: { getMembers } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         ConfirmationService,
         provideNoopAnimations(),
       ],
@@ -103,6 +106,22 @@ describe('MailingListMembersComponent load recovery', () => {
 
     expect(fixture.componentInstance.filteredMembers().map((m) => m.uid)).toEqual(['member-1']);
   });
+
+  it('shows no company for a subscriber stored with the no-company marker', async () => {
+    const member = { uid: 'member-1', email: 'jane@example.com', first_name: 'Jane', last_name: 'Doe' } as MailingListMember;
+    getMembers.mockReturnValue(
+      of([
+        { ...member, organization: 'Individual - No Account' },
+        { ...member, uid: 'member-2', organization: 'Example Company' },
+      ])
+    );
+    const fixture = await mount();
+    const company = (uid: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="member-row-${uid}"] td:nth-child(3)`)?.textContent?.trim();
+
+    expect(company('member-1')).toBe('-');
+    expect(company('member-2')).toBe('Example Company');
+  });
 });
 
 describe('MailingListMembersComponent deleteMember (#5644)', () => {
@@ -142,6 +161,7 @@ describe('MailingListMembersComponent deleteMember (#5644)', () => {
         { provide: MailingListService, useValue: { getMembers, deleteMember } },
         { provide: MessageService, useValue: messageService },
         { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         // Real class, not a useValue fake — ConfirmDialog touches ConfirmationService's internal
         // Subjects in its constructor (same pattern as committee-settings-tab.component.spec.ts).
         ConfirmationService,
@@ -272,6 +292,7 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
         { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([ROW])), getMemberForEdit, updateMember } },
         { provide: MessageService, useValue: { add: messageAdd } },
         { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         ConfirmationService,
         provideNoopAnimations(),
       ],
@@ -358,5 +379,80 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
 
     expect(messageAdd).toHaveBeenNthCalledWith(1, expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
     expect(messageAdd).toHaveBeenNthCalledWith(2, expect.objectContaining({ severity: 'error', detail: 'Failed to update delivery mode' }));
+  });
+});
+
+describe('MailingListMembersComponent impersonation (#7900)', () => {
+  const MEMBER = {
+    uid: 'member-1',
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    email: 'ada@example.com',
+    delivery_mode: MailingListMemberDeliveryMode.NORMAL,
+    mod_status: MailingListMemberModStatus.NONE,
+    member_type: MailingListMemberType.DIRECT,
+  } as MailingListMember;
+
+  const getMemberForEdit = vi.fn();
+  const deleteMember = vi.fn();
+  const open = vi.fn();
+
+  const mount = async (impersonating: boolean) => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([MEMBER])), getMemberForEdit, deleteMember } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open } },
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
+        ConfirmationService,
+        provideNoopAnimations(),
+      ],
+    });
+    const fixture = TestBed.createComponent(MailingListMembersComponent);
+    fixture.componentRef.setInput('mailingList', { uid: 'list-1' } as GroupsIOMailingList);
+    await fixture.whenStable();
+    return fixture;
+  };
+
+  const BUTTONS = ['mailing-list-add-member-button', 'member-edit-member-1', 'member-delete-member-1'];
+  const CHIPS = ['member-delivery-mode-member-1-trigger', 'member-role-member-1-trigger'];
+
+  const disabledStates = (element: HTMLElement): boolean[] => [
+    ...BUTTONS.map((id) => element.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.disabled),
+    ...CHIPS.map((id) => element.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.disabled),
+  ];
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    vi.clearAllMocks();
+  });
+
+  it('disables every write control while viewing as someone else', async () => {
+    const fixture = await mount(true);
+
+    expect(disabledStates(fixture.nativeElement)).toEqual([true, true, true, true, true]);
+  });
+
+  it('opens no dialog and sends no write when a handler is reached anyway', async () => {
+    const fixture = await mount(true);
+    const component = fixture.componentInstance;
+    const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+
+    component.openAddMemberModal();
+    component.openEditMemberModal(MEMBER);
+    component.deleteMember(MEMBER);
+    component.onRoleChange(MEMBER, MailingListMemberModStatus.MODERATOR);
+    component.onDeliveryModeChange(MEMBER, MailingListMemberDeliveryMode.NONE);
+
+    expect(open).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(getMemberForEdit).not.toHaveBeenCalled();
+    expect(deleteMember).not.toHaveBeenCalled();
+  });
+
+  it('leaves the controls enabled otherwise', async () => {
+    const fixture = await mount(false);
+
+    expect(disabledStates(fixture.nativeElement)).toEqual([false, false, false, false, false]);
   });
 });

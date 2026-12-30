@@ -107,7 +107,7 @@
                   </div>
                 </td>
                 <td data-label="My Role">
-                  <span class="text-sm text-gray-700" [attr.data-testid]="'role-chip-' + committee.uid">{{ committee.my_role || '—' }}</span>
+                  <span class="text-sm text-gray-700" [attr.data-testid]="'role-chip-' + committee.uid">{{ committee.roleLabel || '—' }}</span>
                 </td>
                 <td data-label="Type">
                   <span
@@ -374,9 +374,9 @@
                 </td>
                 @if (hasRoleColumn()) {
                   <td>
-                    @if (committee.roleChip) {
+                    @if (committee.roleLabel) {
                       <span class="text-sm text-gray-700" [attr.data-testid]="'role-chip-' + committee.uid">
-                        {{ committee.my_role }}
+                        {{ committee.roleLabel }}
                       </span>
                     } @else {
                       <span class="text-gray-400 text-xs">—</span>

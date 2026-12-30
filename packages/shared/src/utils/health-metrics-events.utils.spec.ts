@@ -26,6 +26,7 @@ import {
   resolveHealthMetricsEventsForecastVerdict,
   resolveHealthMetricsEventsPastStatus,
   sortHealthMetricsEventsForecastRows,
+  toHealthMetricsOverviewPastEvent,
 } from './health-metrics-events.utils';
 
 import type {
@@ -76,9 +77,10 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventId: 'past-1',
     eventName: 'Summit',
     eventStartDate: '2026-03-10',
+    eventEndDate: '2026-03-12',
     registrations: 900,
     goal: 1000,
-    revenueUsd: 125000,
+    registrationRevenueUsd: 1074000,
     ranges: ['YTD'],
     city: 'Springfield',
     isVirtual: false,
@@ -506,11 +508,12 @@ describe('buildHealthMetricsEventsPastView', () => {
       placeLabel: 'Springfield · Mar 10, 2026',
       registrationsLabel: '900',
       goalSuffix: ' / 1,000 (goal)',
-      revenueLabel: '$125K',
+      revenueLabel: '$1.07M',
       status: 'near-miss',
       statusLabel: 'Just missed',
       statusTone: 'warning',
-      sortValues: { event: '2026-03-10', registrations: 900, revenue: 125000, status: 'Just missed' },
+      openTab: 'trend',
+      sortValues: { event: '2026-03-10', registrations: 900, revenue: 1074000, status: 'Just missed' },
     });
   });
 
@@ -526,13 +529,61 @@ describe('buildHealthMetricsEventsPastView', () => {
   });
 
   it.each([null, 0, -5])('reads a goal of %s as "/ no goal set", and an unmeasured count or revenue as "—"', (goal) => {
-    const [row] = buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ goal, registrations: null, revenueUsd: null })] }, 'YTD').rows;
+    const [row] = buildHealthMetricsEventsPastView(
+      { periods: past.periods, events: [pastEvent({ goal, registrations: null, registrationRevenueUsd: null })] },
+      'YTD'
+    ).rows;
 
     expect(row).toMatchObject({ registrationsLabel: '—', goalSuffix: ' / no goal set', revenueLabel: '—' });
   });
 
-  it('keeps $0 revenue as a measured result', () => {
-    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ revenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe('$0');
+  it('opens a row with no registration data on Snapshot, and one with a count on its history', () => {
+    const tabs = buildHealthMetricsEventsPastView(
+      {
+        periods: past.periods,
+        events: [pastEvent({ eventId: 'none', registrations: 0 }), pastEvent({ eventId: 'unmeasured', registrations: null }), pastEvent()],
+      },
+      'YTD'
+    ).rows.map((row) => [row.eventId, row.openTab]);
+
+    expect(tabs).toEqual([
+      ['none', 'snapshot'],
+      ['unmeasured', 'snapshot'],
+      ['past-1', 'trend'],
+    ]);
+  });
+
+  it('keeps $0 registration revenue as a measured result', () => {
+    expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ registrationRevenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe(
+      '$0'
+    );
+  });
+});
+
+describe('toHealthMetricsOverviewPastEvent', () => {
+  it("hands the event dialog a past event as the Overview's past list does, with no talks or forecast", () => {
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ registrationRevenueUsd: 59812 }))).toEqual({
+      eventId: 'past-1',
+      eventName: 'Summit',
+      startDate: '2026-03-10',
+      endDate: '2026-03-12',
+      city: 'Springfield',
+      registrations: 900,
+      registrationsGoal: 1000,
+      forecastAvg: null,
+      forecastHigh: null,
+      proposalsCompScore: null,
+      acceptedTalks: null,
+      totalProposals: null,
+      cfpStatus: null,
+      registrationRevenueUsd: 59812,
+      ranges: ['YTD'],
+    });
+  });
+
+  it('names a virtual event "Virtual", as its place label does, and keeps an unknown place unknown', () => {
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ city: null, isVirtual: true })).city).toBe('Virtual');
+    expect(toHealthMetricsOverviewPastEvent(pastEvent({ city: null, isVirtual: false })).city).toBeNull();
   });
 });
 

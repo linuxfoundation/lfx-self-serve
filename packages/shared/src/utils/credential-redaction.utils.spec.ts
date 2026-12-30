@@ -328,6 +328,7 @@ describe('campaign search URL redaction', () => {
     ['/api/campaigns/meta/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/meta/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/reddit/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/reddit/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/hubspot/emails?project=tlf&match=name&q=KubeCon', '/api/campaigns/hubspot/emails?project=tlf&match=name&q=redacted'],
+    ['/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=Ada%20Lovelace&page=1', '/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=redacted&page=1'],
   ])('redacts the search text of %s, keeping other params', (url, expected) => {
     expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
   });

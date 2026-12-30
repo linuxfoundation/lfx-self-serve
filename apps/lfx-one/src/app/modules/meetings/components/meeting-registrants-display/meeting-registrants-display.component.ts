@@ -53,6 +53,7 @@ import {
   compareMeetingPeopleByHostThenName,
   filterPastMeetingParticipants,
   filterUnindexedMeetingRegistrants,
+  getPersonCompanyName,
   getRegistrantAttendanceStatus,
   getPreviousRsvpHint,
   getRegistrantStatusLabel,
@@ -91,6 +92,7 @@ type RegistrantWithAttendance = MeetingRegistrant & {
   statusClass: string;
   previousHint: string;
   displayName: string;
+  companyName: string | null;
   canResend: boolean;
   canToggleHost: boolean;
   canRemove: boolean;
@@ -160,6 +162,8 @@ export class MeetingRegistrantsDisplayComponent {
   public readonly selfAdded: OutputEmitterRef<MeetingRegistrant> = output<MeetingRegistrant>();
   public readonly selfRemoved: OutputEmitterRef<MeetingSelfRegistrationRemovalEvent> = output<MeetingSelfRegistrationRemovalEvent>();
   public readonly totalCountChange: OutputEmitterRef<number> = output<number>();
+  /** How many guests are listed for the shown date; `null` while that date's own list is not loaded (#7844). */
+  public readonly listedGuestCountChange: OutputEmitterRef<number | null> = output<number | null>();
   // Emits the host-flagged people (the organizer set) whenever the list resolves, so a parent
   // can feed the same set to the shared "Organized by" chip — keeping chip and modal in agreement.
   public readonly resolvedHostsChange: OutputEmitterRef<MeetingHostCandidate[]> = output<MeetingHostCandidate[]>();
@@ -167,6 +171,8 @@ export class MeetingRegistrantsDisplayComponent {
   private readonly internalLoading: WritableSignal<boolean> = signal(true);
   // The last registrants fetch this component made failed, so the empty list shown may be incomplete.
   private readonly internalLoadFailed: WritableSignal<boolean> = signal(false);
+  // The meeting and date the fetched list belongs to (a `selfFocusContextKey`), or null when none is loaded.
+  private readonly loadedListKey = signal<string | null>(null);
   private readonly refresh$: BehaviorSubject<boolean> = new BehaviorSubject<boolean>(false);
   private readonly optimisticRegistrants: WritableSignal<MeetingRegistrant[]> = signal<MeetingRegistrant[]>([]);
   private readonly acknowledgedConfirmedRegistrants = signal<MeetingRegistrant[]>([]);
@@ -190,6 +196,7 @@ export class MeetingRegistrantsDisplayComponent {
   /** The loaded list and the saved adds it does not show yet, whichever dates those are for. */
   private readonly roster: Signal<{ list: MeetingRegistrant[]; pending: MeetingRegistrant[] }> = this.initRoster();
   public readonly registrants: Signal<MeetingRegistrant[]> = this.initRegistrants();
+  private readonly listedGuestCount: Signal<number | null> = this.initListedGuestCount();
   // Each guest's host-toggle accessible name, by uid, so the template reads a lookup instead of building a string per render.
   protected readonly hostToggleLabels: Signal<Map<string, string>> = this.initHostToggleLabels();
   protected readonly statusLabelClasses: Record<RegistrantAttendanceStatus, string> = {
@@ -386,6 +393,10 @@ export class MeetingRegistrantsDisplayComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((hosts) => this.resolvedHostsChange.emit(hosts));
 
+    toObservable(this.listedGuestCount)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((count) => this.listedGuestCountChange.emit(count));
+
     toObservable(
       computed(() => {
         if (this.pastMeeting() || this.externallyManaged() || this.registrantsLoading() || this.internalLoadFailed()) return null;
@@ -462,7 +473,11 @@ export class MeetingRegistrantsDisplayComponent {
       });
 
     effect(() => {
-      if (!this.visible()) return;
+      if (!this.visible()) {
+        // Reopening loads the list again, so the last count must not show in the meantime.
+        this.loadedListKey.set(null);
+        return;
+      }
       // Past-meeting participants always self-fetch.
       if (this.pastMeeting()) {
         this.internalLoading.set(true);
@@ -472,6 +487,7 @@ export class MeetingRegistrantsDisplayComponent {
       // Externally-managed: parent owns the registrants list, no internal fetch needed.
       if (this.externallyManaged()) return;
       // Another date has its own guests, so a date change while the list is open loads it again (#7450).
+      // `loadedListKey` stays: another date no longer matches it, and a refreshed copy of the same meeting must keep its count.
       this.occurrence();
       this.internalLoading.set(true);
       this.refresh$.next(true);
@@ -956,6 +972,7 @@ export class MeetingRegistrantsDisplayComponent {
               // unrelated occurrences. Falls back to the current or next occurrence when the host shows none,
               // and to the newest RSVP for non-recurring meetings. See LFXV2-2864.
               const meeting = this.meeting() as Meeting;
+              const listKey = this.selfFocusContextKey();
               const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.occurrence() });
               // Use access-controlled endpoint for meeting join page, regular endpoint for organizer views.
               // The organizer branch asks for committee enrichment because the group filter compares
@@ -969,8 +986,10 @@ export class MeetingRegistrantsDisplayComponent {
                 : this.meetingService.getMeetingRegistrants(meeting.id, includeRsvp, occurrenceId, this.showAddRegistrant(), undefined, true, allDatesOnly);
 
               return registrantsObservable.pipe(
+                tap(() => this.loadedListKey.set(this.visible() ? listKey : null)),
                 catchError(() => {
                   this.internalLoadFailed.set(true);
+                  this.loadedListKey.set(null);
                   return of([]);
                 }),
                 map((registrants) => registrants.sort((a, b) => compareMeetingPeopleByHostThenName(a, b)) as MeetingRegistrant[]),
@@ -1104,6 +1123,14 @@ export class MeetingRegistrantsDisplayComponent {
     });
   }
 
+  /** Counts the merged roster, so saved adds and removals show at once. Null for a closed, past or parent-supplied list. */
+  private initListedGuestCount(): Signal<number | null> {
+    return computed(() => {
+      if (!this.visible() || this.pastMeeting() || this.externallyManaged()) return null;
+      return this.loadedListKey() === this.selfFocusContextKey() ? this.registrants().length : null;
+    });
+  }
+
   private initGroupFilterOptions() {
     return computed(() => {
       const meeting = this.meeting();
@@ -1150,6 +1177,7 @@ export class MeetingRegistrantsDisplayComponent {
             statusClass: needsReconfirmation ? 'text-amber-600' : this.statusLabelClass(attendanceStatus),
             previousHint: needsReconfirmation ? getPreviousRsvpHint(registrant.previous_rsvp) : '',
             displayName: registrantDisplayName(registrant),
+            companyName: getPersonCompanyName(registrant.org_name),
             canResend: this.canResendInvite(registrant),
             canToggleHost: this.canToggleHost(registrant),
             canRemove: this.canRemoveGuest(registrant),
@@ -1163,7 +1191,7 @@ export class MeetingRegistrantsDisplayComponent {
             registrant.first_name?.toLowerCase().includes(query) ||
             registrant.last_name?.toLowerCase().includes(query) ||
             registrant.email?.toLowerCase().includes(query) ||
-            registrant.org_name?.toLowerCase().includes(query);
+            registrant.companyName?.toLowerCase().includes(query);
 
           // RSVP filter — must match chip rendering via attendanceStatus.
           // Skip when tracking is off: the selector is hidden, but a reused join-page

@@ -12,11 +12,12 @@ import {
   HEALTH_METRICS_EVENTS_PAST_UNMEASURED,
   HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
-import { buildHealthMetricsEventsPastView, healthMetricsRowSortValue, sortHealthMetricsRows } from '@lfx-one/shared/utils';
+import { buildHealthMetricsEventsPastView, healthMetricsRowSortValue, sortHealthMetricsRows, toHealthMetricsOverviewPastEvent } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
+import { DialogService } from 'primeng/dynamicdialog';
 import { Skeleton } from 'primeng/skeleton';
 import { catchError, distinctUntilChanged, of, skip, switchMap, tap } from 'rxjs';
 
@@ -25,12 +26,19 @@ import { HealthMetricsThComponent } from '../../../components/health-metrics-th/
 import { HealthMetricsCellComponent } from '../../../components/health-metrics-cell/health-metrics-cell.component';
 import { HealthMetricsMetricsRowComponent } from '../../../components/health-metrics-metrics-row/health-metrics-metrics-row.component';
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
+import { openOverviewEventDialog } from '../../../health-metrics-overview/components/overview-event-dialog/open-overview-event-dialog';
 
-import type { HealthMetricsEventsPast, HealthMetricsEventsPastQuery, HealthMetricsEventsPastView } from '@lfx-one/shared/interfaces';
+import type {
+  HealthMetricsEventsPast,
+  HealthMetricsEventsPastQuery,
+  HealthMetricsEventsPastRowView,
+  HealthMetricsEventsPastView,
+} from '@lfx-one/shared/interfaces';
 
 /**
  * `#past` — how each closed event finished against its goal. One read carries all four periods,
- * so a period change re-projects the loaded response rather than re-reading.
+ * so a period change re-projects the loaded response rather than re-reading. A row opens the event dialog the Overview
+ * uses: on its history, or on Snapshot with no registration data.
  */
 @Component({
   selector: 'lfx-events-past-events',
@@ -45,12 +53,14 @@ import type { HealthMetricsEventsPast, HealthMetricsEventsPastQuery, HealthMetri
     UiPaginationComponent,
   ],
   templateUrl: './events-past-events.component.html',
+  providers: [DialogService],
 })
 export class EventsPastEventsComponent {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly chrome = inject(HealthMetricsChromeService);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly dialogService = inject(DialogService);
 
   /** Fires once the section settles, `true` when the period has nothing to show; its height changes, moving every anchor below. */
   public readonly settled = output<boolean>();
@@ -82,6 +92,14 @@ export class EventsPastEventsComponent {
         .pipe(skip(1), takeUntilDestroyed())
         .subscribe(() => this.onRangeChange());
     }
+  }
+
+  /** The event dialog on the row's tab, as the Overview's past list opens it. */
+  protected openEvent(row: HealthMetricsEventsPastRowView): void {
+    const event = this.response().events.find((candidate) => candidate.eventId === row.eventId);
+    if (!event) return;
+
+    openOverviewEventDialog(this.dialogService, { event: toHealthMetricsOverviewPastEvent(event), isPast: true, tab: row.openTab });
   }
 
   private initResponse(): Signal<HealthMetricsEventsPast> {

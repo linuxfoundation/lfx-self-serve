@@ -24,6 +24,8 @@ import {
   MEMBER_FORM_VOTING_STATUSES,
   MEMBER_IMPORT_NAME_SOURCE_LABELS,
   MEMBER_ROLES,
+  NO_COMPANY_LABEL,
+  NO_COMPANY_ORGANIZATION,
   PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
@@ -235,6 +237,7 @@ export class AddMemberDialogComponent {
     organization: new FormControl(''),
     organization_url: new FormControl(''),
     organization_id: new FormControl<string | null>(null),
+    no_company: new FormControl<boolean>(false, { nonNullable: true }),
     send_notification: new FormControl<boolean>(true, { nonNullable: true }),
   });
   public readonly searchForm = new FormGroup({ query: new FormControl('') });
@@ -260,6 +263,10 @@ export class AddMemberDialogComponent {
   public readonly selectedMeetingId = toSignal(this.importForm.get('meeting')!.valueChanges.pipe(startWith(this.importForm.get('meeting')!.value)), {
     initialValue: null as string | null,
   });
+  protected readonly noCompanyLabel = NO_COMPANY_LABEL;
+  private readonly noCompanyChecked = toSignal(this.form.controls.no_company.valueChanges, { initialValue: false });
+  /** The person being added explicitly has no company. Offered only where a company is otherwise required. */
+  public readonly noCompany = computed(() => this.organizationRequiredForDirectAdd() && this.noCompanyChecked());
   private readonly orgFormValues = this.initOrgFormValues();
   private readonly orgUrlStatus = toSignal(this.form.get('organization_url')!.statusChanges.pipe(startWith(this.form.get('organization_url')!.status)), {
     initialValue: this.form.get('organization_url')!.status,
@@ -500,7 +507,7 @@ export class AddMemberDialogComponent {
       return;
     }
 
-    if (this.showOrganizationField()) {
+    if (this.showOrganizationField() && !this.noCompany()) {
       this.orgSubmitAttempted.set(true);
       this.form.get('organization')?.markAsTouched();
       if (this.organizationSearch()?.manualMode()) {
@@ -545,6 +552,11 @@ export class AddMemberDialogComponent {
       }
       this.fanOutInvites(committeeId!, emails, role, organization);
     };
+
+    if (this.noCompany()) {
+      complete({ ...NO_COMPANY_ORGANIZATION });
+      return;
+    }
 
     if (this.showOrganizationField()) {
       const orgSearch = this.organizationSearch();
@@ -882,7 +894,7 @@ export class AddMemberDialogComponent {
 
   private initOrgInvalid(): Signal<boolean> {
     return computed(() => {
-      if (!this.showOrganizationField()) {
+      if (!this.showOrganizationField() || this.noCompany()) {
         return false;
       }
 

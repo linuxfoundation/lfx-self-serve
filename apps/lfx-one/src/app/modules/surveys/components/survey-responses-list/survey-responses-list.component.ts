@@ -15,12 +15,14 @@ import {
   buildSurveyResponsesCsvRows,
   downloadCsv,
   getNpsBand,
+  getPersonCompanyName,
   getResponseComment,
   getResponseDeliveryTimestamp,
   hasSurveyResponse,
   isSurveyOpenForFollowUp,
   localDateStamp,
 } from '@lfx-one/shared/utils';
+import { PersonCompanyPipe } from '@pipes/person-company.pipe';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MenuItem } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -36,7 +38,7 @@ import { SurveySentEmailDialogComponent } from '../survey-sent-email-dialog/surv
  */
 @Component({
   selector: 'lfx-survey-responses-list',
-  imports: [DatePipe, ReactiveFormsModule, ButtonComponent, InputTextComponent, MenuComponent, SelectComponent, TooltipModule],
+  imports: [DatePipe, ReactiveFormsModule, ButtonComponent, InputTextComponent, MenuComponent, SelectComponent, TooltipModule, PersonCompanyPipe],
   providers: [DialogService],
   templateUrl: './survey-responses-list.component.html',
   styleUrl: './survey-responses-list.component.scss',
@@ -281,7 +283,7 @@ export class SurveyResponsesListComponent {
           (r) =>
             this.recipientName(r).toLowerCase().includes(term) ||
             (r.email ?? '').toLowerCase().includes(term) ||
-            (r.organization?.name ?? '').toLowerCase().includes(term)
+            (getPersonCompanyName(r.organization?.name) ?? '').toLowerCase().includes(term)
         );
       }
 
@@ -376,7 +378,7 @@ export class SurveyResponsesListComponent {
       case 'recipient':
         return this.recipientName(item).toLowerCase();
       case 'organization':
-        return (item.organization?.name ?? '').toLowerCase();
+        return (getPersonCompanyName(item.organization?.name) ?? '').toLowerCase();
       case 'delivery':
         return (item.response_status ?? '').toLowerCase();
       case 'responseDate': {

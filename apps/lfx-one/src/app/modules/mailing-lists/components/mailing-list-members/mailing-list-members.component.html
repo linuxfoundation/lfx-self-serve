@@ -52,6 +52,7 @@
       size="small"
       severity="secondary"
       [outlined]="true"
+      [disabled]="impersonating()"
       (onClick)="openAddMemberModal()"
       data-testid="mailing-list-add-member-button">
     </lfx-button>
@@ -103,7 +104,7 @@
         <tr [attr.data-testid]="'member-row-' + member.uid">
           <td>{{ member | fullName }}</td>
           <td>{{ member.job_title || '-' }}</td>
-          <td>{{ member.organization || '-' }}</td>
+          <td>{{ (member.organization | personCompany) || '-' }}</td>
           <td>
             <a [href]="'mailto:' + member.email" class="text-blue-600 hover:text-blue-800 hover:underline">
               {{ member.email }}
@@ -117,7 +118,7 @@
               [options]="deliveryModeOptions"
               color="gray"
               [testIdPrefix]="'member-delivery-mode-' + member.uid"
-              [disabled]="savingMemberUids().has(member.uid)"
+              [disabled]="impersonating() || savingMemberUids().has(member.uid)"
               (onChange)="onDeliveryModeChange(member, $event)">
             </lfx-select-chip>
           </td>
@@ -129,7 +130,7 @@
               [options]="roleOptions"
               [color]="member.mod_status === 'moderator' ? 'purple' : 'blue'"
               [testIdPrefix]="'member-role-' + member.uid"
-              [disabled]="savingMemberUids().has(member.uid)"
+              [disabled]="impersonating() || savingMemberUids().has(member.uid)"
               (onChange)="onRoleChange(member, $event)">
             </lfx-select-chip>
           </td>
@@ -143,6 +144,7 @@
                 size="small"
                 [text]="true"
                 styleClass="h-8 w-8 text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                [disabled]="impersonating()"
                 (onClick)="openEditMemberModal(member)"
                 [attr.data-testid]="'member-edit-' + member.uid">
               </lfx-button>
@@ -153,7 +155,7 @@
                 [text]="true"
                 styleClass="h-8 w-8 text-gray-500 hover:text-red-600 hover:bg-red-50"
                 [loading]="deletingUid() === member.uid"
-                [disabled]="deletingUid() !== null"
+                [disabled]="impersonating() || deletingUid() !== null"
                 (onClick)="deleteMember(member)"
                 [attr.data-testid]="'member-delete-' + member.uid">
               </lfx-button>

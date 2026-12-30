@@ -45,6 +45,7 @@ import {
   filterActivityForVisitor,
   formatRelativeTime,
   getSurveyDisplayStatus,
+  isNoCompanyOrganization,
   isValidUrl,
   mapActivityEventsToFeedItems,
   selectNextUpcomingMeeting,
@@ -216,10 +217,10 @@ export class CommitteeOverviewComponent {
   // Computed: chairs derived from members
   public chairs: Signal<CommitteeMember[]> = this.initChairs();
 
-  // Computed: distinct organization count from members
+  // Computed: distinct organization count from members; members with no company don't count as one
   public orgCount: Signal<number> = computed(() => {
     const allMembers = this.members();
-    const orgs = new Set(allMembers.map((m) => m.organization?.name).filter(Boolean));
+    const orgs = new Set(allMembers.map((m) => (isNoCompanyOrganization(m.organization) ? null : m.organization?.name)).filter(Boolean));
     return orgs.size;
   });
 
@@ -531,7 +532,7 @@ export class CommitteeOverviewComponent {
         filter((c) => !!c?.uid && !this.redesigned()),
         switchMap((c) => {
           this.pastMeetingsLoading.set(true);
-          return this.meetingService.getPastMeetingsByCommittee(c.uid, PAST_MEETING_SORT.NAME_DESC).pipe(
+          return this.meetingService.getPastMeetingsByCommittee(c.uid, PAST_MEETING_SORT.NAME_DESC, { includeArtifacts: true }).pipe(
             catchError(() => of([])),
             finalize(() => this.pastMeetingsLoading.set(false))
           );

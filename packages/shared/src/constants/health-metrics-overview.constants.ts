@@ -438,8 +438,17 @@ export const HEALTH_METRICS_OVERVIEW_TREND_COLORS = {
 export const HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP =
   "Where registrations are expected to land by the event day, projected from the current pace and how last year's registrations built up. High and low are the likely range.";
 
+/** The trend tab of a held event with no registration data, in place of an empty chart; opening such an event's row opens it on Snapshot. */
+export const HEALTH_METRICS_OVERVIEW_TREND_NO_DATA = {
+  heading: 'No registration data',
+  description: 'This event has no registrations recorded, so there is no history to chart. Sponsorship and revenue are on the Snapshot tab.',
+} as const;
+
 /** The narrowest span, in days, the trend's navigator lets the reader zoom to. */
 export const HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS = 7;
+
+/** A window this short hides the event dialog's zoom strip, and the trend shows its best fit while it does. */
+export const HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY = '(max-height: 700px)';
 
 /** The newsletter rate chart's fixed top, 60%; a higher rate grows it in 10-point steps. */
 export const HEALTH_METRICS_OVERVIEW_NEWSLETTER_SCALE_MIN = 0.6;
@@ -555,6 +564,15 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS = [
   { value: 'trend', label: 'Registration trend', icon: 'fa-light fa-chart-line' },
   { value: 'snapshot', label: 'Snapshot', icon: 'fa-light fa-table-list' },
 ] as const;
+
+/** A past event's trend tab, as the design names it: its registrations are history, not a trend still forming. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL = 'Registration history';
+
+/** The second line of the event dialog's Download PNG toast, as the design words it, when the image has a metrics row. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE = 'Includes the event header and the metrics row.';
+
+/** The toast's second line when the image has no metrics row: an upcoming event's Snapshot, whose metrics sit in its trend. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE = 'Includes the event header.';
 
 /** The event dialog's phone layout, which the design starts at 640px, that width included. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY = '(max-width: 640px)';

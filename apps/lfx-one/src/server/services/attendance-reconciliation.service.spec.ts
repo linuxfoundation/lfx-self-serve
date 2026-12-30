@@ -60,7 +60,7 @@ vi.mock('./logger.service', () => ({
   },
 }));
 
-import type { PastMeeting, PastMeetingParticipant } from '@lfx-one/shared/interfaces';
+import type { AttendanceReconciliationCandidate, PastMeeting, PastMeetingParticipant } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { AttendanceReconciliationService } from './attendance-reconciliation.service';
@@ -302,6 +302,35 @@ describe('AttendanceReconciliationService', () => {
       // scan must exclude it (only 'occ-0' is scanned) — two calls total, not three.
       expect(getPastMeetingParticipants).toHaveBeenCalledTimes(2);
       expect(getPastMeetingParticipants).toHaveBeenCalledWith(req, 'occ-0', true);
+    });
+
+    it('gives candidates from any source no company when they are recorded as having none (#7730)', async () => {
+      const marker = 'Individual - No Account';
+      getPastMeetingParticipants
+        .mockResolvedValueOnce([
+          buildParticipant({ uid: 'attendee-1', email: '', is_attended: true, is_verified: false }),
+          buildParticipant({ uid: 'invitee-1', email: 'invitee@example.com', org_name: marker, is_invited: true, is_attended: false }),
+        ])
+        .mockResolvedValueOnce([buildParticipant({ uid: 'prior-1', email: 'prior@example.com', org_name: marker, is_verified: true, is_attended: true })]);
+      getPastOccurrencesForMeeting.mockResolvedValue([{ meeting_and_occurrence_id: 'occ-0' }]);
+      getCommitteeMembers.mockResolvedValue([
+        { email: 'member@example.com', first_name: 'Mia', last_name: 'One', organization: { name: marker } },
+        { email: 'vendor@example.com', first_name: 'Val', last_name: 'Two', organization: { name: 'Vendor Corp' } },
+      ]);
+      isAiConfigured.mockReturnValue(true);
+      reconcileAttendees.mockResolvedValue({ matches: [] });
+
+      await service.reconcilePastMeetingParticipants(req, 'occ-1', { ...pastMeeting, committees: [{ uid: 'committee-1' }] } as unknown as PastMeeting);
+
+      const { candidates } = reconcileAttendees.mock.calls[0][1] as { candidates: AttendanceReconciliationCandidate[] };
+      expect(new Map(candidates.map((candidate) => [candidate.email, candidate.org_name]))).toEqual(
+        new Map([
+          ['invitee@example.com', undefined],
+          ['member@example.com', undefined],
+          ['vendor@example.com', 'Vendor Corp'],
+          ['prior@example.com', undefined],
+        ])
+      );
     });
 
     it('leaves a high-confidence match for review when the write to persist it fails', async () => {

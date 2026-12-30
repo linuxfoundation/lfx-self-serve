@@ -36,7 +36,7 @@ describe('Marketing OS approval route', () => {
       (entry) => entry.route?.path === '/documents/:agentKey/:documentId/comments' && entry.route?.stack[0]?.method === 'post'
     )?.route;
     expect(route?.stack[0].handle).toBe(blockDuringImpersonation);
-    const req = { path: '/documents/foundation-message/living/comments', method: 'POST', impersonationActive } as Request;
+    const req = { path: '/documents/foundation-message/living/comments', method: 'POST', baseUrl: '', params: {}, impersonationActive } as Request;
     const res = {} as Response;
     const next = vi.fn();
     route?.stack[0].handle(req, res, next);
@@ -58,7 +58,7 @@ describe('Marketing OS approval route', () => {
     const route = router.stack.find((entry) => entry.route?.path === path)?.route;
     expect(route?.stack[0].handle).toBe(blockDuringImpersonation);
     const next = vi.fn();
-    route?.stack[0].handle({ path, method: 'POST', impersonationActive: true } as Request, {} as Response, next);
+    route?.stack[0].handle({ path, method: 'POST', baseUrl: '', params: {}, impersonationActive: true } as Request, {} as Response, next);
     expect(next).toHaveBeenCalledWith(expect.any(AuthorizationError));
   });
 
@@ -67,7 +67,7 @@ describe('Marketing OS approval route', () => {
       (entry) => entry.route?.path === '/documents/:agentKey/:documentId/comments' && entry.route?.stack[0]?.method === 'get'
     )?.route;
     expect(route?.stack).toHaveLength(1);
-    const req = { path: '/documents/foundation-message/living/comments', method: 'GET', impersonationActive: true } as Request;
+    const req = { path: '/documents/foundation-message/living/comments', method: 'GET', baseUrl: '', params: {}, impersonationActive: true } as Request;
     const res = {} as Response;
     const next = vi.fn();
     route?.stack[0].handle(req, res, next);
@@ -77,7 +77,11 @@ describe('Marketing OS approval route', () => {
     const layer = router.stack.find((entry) => entry.route?.path === `/rebuild/${method}`);
     expect(layer?.route?.stack[0].handle).toBe(blockDuringImpersonation);
     const next = vi.fn();
-    layer?.route?.stack[0].handle({ path: `/rebuild/${method}`, method: 'POST', impersonationActive: true } as Request, {} as Response, next);
+    layer?.route?.stack[0].handle(
+      { path: `/rebuild/${method}`, method: 'POST', baseUrl: '', params: {}, impersonationActive: true } as Request,
+      {} as Response,
+      next
+    );
     expect(next).toHaveBeenCalledWith(expect.any(AuthorizationError));
   });
 
@@ -86,7 +90,7 @@ describe('Marketing OS approval route', () => {
     expect(layer?.route?.stack[0].handle).toBe(blockDuringImpersonation);
     const next = vi.fn();
     layer?.route?.stack[0].handle(
-      { path: `/slides-export/family/${action}`, method: action === 'last' ? 'GET' : 'POST', impersonationActive: true } as Request,
+      { path: `/slides-export/family/${action}`, method: action === 'last' ? 'GET' : 'POST', baseUrl: '', params: {}, impersonationActive: true } as Request,
       {} as Response,
       next
     );
@@ -98,7 +102,7 @@ describe('Marketing OS approval route', () => {
     expect(layer?.route?.stack[0].method).toBe('post');
     expect(layer?.route?.stack[0].handle).toBe(blockDuringImpersonation);
     const next = vi.fn();
-    const req = { path: '/documents/faq/living/revisions/example/approve', method: 'POST', impersonationActive: true } as Request;
+    const req = { path: '/documents/faq/living/revisions/example/approve', method: 'POST', baseUrl: '', params: {}, impersonationActive: true } as Request;
     layer?.route?.stack[0].handle(req, {} as Response, next);
     expect(next).toHaveBeenCalledWith(expect.any(AuthorizationError));
     expect(approve).not.toHaveBeenCalled();

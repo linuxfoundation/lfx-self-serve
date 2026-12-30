@@ -85,6 +85,12 @@ describe('MyGroupsCardGridComponent', () => {
     expect(TestBed.inject(Location).getState()).toMatchObject({ backLabel: 'Groups', fromMeLens: true });
   });
 
+  it('badges a formation team member as Manager on a project in formation (#7894)', async () => {
+    await render([group({ viewer_is_formation_manager: true })]);
+
+    expect(fixture.nativeElement.querySelector('lfx-badge')?.textContent?.trim()).toBe('Manager');
+  });
+
   it('omits the project query when the owner slug is unavailable', async () => {
     element<HTMLAnchorElement>('groups-card-grid-title-group-1').click();
     await fixture.whenStable();

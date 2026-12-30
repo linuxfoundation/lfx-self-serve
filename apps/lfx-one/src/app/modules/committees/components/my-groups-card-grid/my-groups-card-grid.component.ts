@@ -14,6 +14,7 @@ import {
   formatRelativeTime,
   getCommitteeMailingListLink,
   getGroupCommands,
+  getViewerGroupRoleLabel,
   resolveGroupsCardRoleSeverity,
   resolveJoinModeSeverity,
   resolveTypeDisplay,
@@ -80,7 +81,8 @@ export class MyGroupsCardGridComponent {
         const mailingListLink = getCommitteeMailingListLink(committee);
         return {
           committee,
-          roleBadgeSeverity: resolveGroupsCardRoleSeverity(committee.my_role),
+          roleLabel: getViewerGroupRoleLabel(committee) || 'Member',
+          roleBadgeSeverity: resolveGroupsCardRoleSeverity(committee.viewer_is_formation_manager ? undefined : committee.my_role),
           lastActivityLabel,
           // Canonical tier-prefixed view link (GH-1566): the group's own `is_foundation` picks
           // /foundation vs /project; rows without tier data keep the flat /groups/:uid fallback.

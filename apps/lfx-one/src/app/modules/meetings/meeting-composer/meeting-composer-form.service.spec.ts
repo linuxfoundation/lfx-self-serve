@@ -1283,6 +1283,15 @@ describe('MeetingComposerFormService — group reconciliation', () => {
     });
   });
 
+  it('gives a group member recorded with no company no company as a guest (#7730)', () => {
+    service.syncCommitteeMembers([
+      { ...member('committee-board', 'Board'), organization: { name: 'Individual - No Account' } },
+      { ...member('committee-board', 'Board', 'vendor@example.com'), organization: { name: 'Vendor Corp' } },
+    ]);
+
+    expect(service.guests().map((guest) => guest.org_name)).toEqual([null, 'Vendor Corp']);
+  });
+
   // GH-1463: someone who sits on two selected groups matches the existing row on the second pass, so
   // deselecting the group that first added them used to leave that group's `committee_uid` on the row.
   // The create write then hits `resolveRegistrantCommitteeUids`, which strips a UID no longer attached

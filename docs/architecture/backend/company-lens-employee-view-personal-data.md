@@ -143,6 +143,7 @@ ROI routes return modelled portfolio figures with no person-level rows (#6682). 
 | `hidden.groups`      | Groups and committee seat holders                                                                                              | `/api/orgs/:orgUid/lens/groups, /lens/people/committee-members`                            | `seat holders (name, email), committee seat counts`                                      | `name: 'Ada Example'`          | member-service | No, count only | blocked-403 | enforced |
 | `hidden.initiatives` | Crowdfunding Initiatives (the initiatives list, stats and detail)                                                              | `/api/crowdfunding/initiatives?orgUid=..., /api/crowdfunding/initiatives-stats?orgUid=...` | `initiative owners, sponsors, beneficiaries, creators, free-text names and descriptions` | `creator: 'Ada Example'`       | crowdfunding   | No, count only | blocked-403 | enforced |
 | `hidden.donations`   | Crowdfunding Donations (the company donations table)                                                                           | `/api/crowdfunding/org-donations?orgUid=...`                                               | `donor name, donor email, anonymous flag, per-donation records`                          | `donorName: 'Ada Example'`     | crowdfunding   | No, count only | blocked-403 | enforced |
+| `hidden.audit-log`   | Audit Log (committee and board membership changes)                                                                             | `/api/orgs/:orgUid/lens/audit-log`                                                         | `member names before and after a change, the name of whoever made it`                    | `actorName: 'Ada Example'`     | snowflake      | No, count only | blocked-403 | enforced |
 
 ### Cross-cutting
 
@@ -164,6 +165,7 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | POST   | `/:p/lens/access/users`                                       | hidden             | read-only-refused |
 | DELETE | `/:p/lens/access/users/:p`                                    | hidden             | read-only-refused |
 | PUT    | `/:p/lens/access/users/:p`                                    | hidden             | read-only-refused |
+| GET    | `/:p/lens/audit-log`                                          | hidden             | blocked           |
 | GET    | `/:p/lens/contributions`                                      | code-contributions | counts            |
 | GET    | `/:p/lens/edit-check`                                         | navigation         | counts            |
 | GET    | `/:p/lens/employees`                                          | hidden             | blocked           |

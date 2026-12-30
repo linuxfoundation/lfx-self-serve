@@ -94,9 +94,10 @@ function pastRow(overrides: Record<string, unknown> = {}) {
     REGISTRATIONS: 900,
     GOAL: 1000,
     HAS_GOAL: true,
-    REVENUE_USD: 0,
+    REGISTRATION_REVENUE_USD: 0,
     EVENT_CITY: 'Springfield',
     EVENT_LOCATION: null,
+    EVENT_END_DATE: new Date('2026-03-12T00:00:00.000Z'),
     IS_IN_PERIOD_YTD: true,
     SCOPE_PAST_EVENTS_COUNT_YTD: 4,
     SCOPE_REGISTRATIONS_COUNT_YTD: 2400,
@@ -479,10 +480,12 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     // The place join binds the slug ahead of the outer query.
     expect(binds).toEqual(['acme', 'acme']);
     expect(sql).toContain('MARKETING_EVENT_PAST_EVENTS');
-    expect(sql).toContain('is_all_projects = TRUE');
-    expect(sql).toContain('is_in_period_3rd_last_completed_year OR is_in_period_prev_completed_year OR is_in_period_last_completed_year OR is_in_period_ytd');
-    expect(sql).toContain('scope_registrations_count_3rd_last_completed_year');
-    expect(sql).toContain('ORDER BY event_start_date DESC');
+    expect(sql).toContain('e.is_all_projects = TRUE');
+    expect(sql).toContain(
+      'e.is_in_period_3rd_last_completed_year OR e.is_in_period_prev_completed_year OR e.is_in_period_last_completed_year OR e.is_in_period_ytd'
+    );
+    expect(sql).toContain('e.scope_registrations_count_3rd_last_completed_year');
+    expect(sql).toContain('ORDER BY e.event_start_date DESC');
     expect(sql).toContain(`LIMIT ${HEALTH_METRICS_EVENTS_PAST_EVENT_CAP + 1}`);
   });
 
@@ -494,9 +497,24 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
     expect(sql).toContain('WHERE event_id IN (SELECT event_id FROM ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_PAST_EVENTS WHERE foundation_slug = ?)');
     expect(sql).toContain('GROUP BY event_id\n      ) p ON p.event_id = e.event_id');
     expect(sql).toContain('p.event_city,');
+    // The event dialog's header reads the end date the same join carries.
+    expect(sql).toContain('p.event_end_date,');
   });
 
-  it('maps an event with the periods it closed in, keeping $0 revenue as measured', async () => {
+  it('reads registration revenue from the revenue view, one row per event and foundation, not the total the past-events view carries', async () => {
+    await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
+
+    const [sql] = execute.mock.calls[0];
+    expect(sql).toContain('v.registration_revenue_usd,');
+    expect(sql).not.toContain('total_event_revenue_usd');
+    expect(sql).toMatch(
+      /LEFT JOIN ANALYTICS\.PLATINUM_LFX_ONE\.MARKETING_EVENT_REVENUE v\s+ON v\.event_id = e\.event_id\s+AND v\.foundation_slug = e\.foundation_slug/
+    );
+    // The revenue view shares column names with the past-events view, so the outer filters name theirs.
+    expect(sql).toContain('WHERE e.foundation_slug = ?');
+  });
+
+  it('maps an event with the periods it closed in, keeping $0 registration revenue as measured', async () => {
     const { events } = await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
 
     expect(events).toEqual([
@@ -504,9 +522,10 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
         eventId: 'past-1',
         eventName: 'Acme Summit',
         eventStartDate: '2026-03-10',
+        eventEndDate: '2026-03-12',
         registrations: 900,
         goal: 1000,
-        revenueUsd: 0,
+        registrationRevenueUsd: 0,
         ranges: ['YTD'],
         city: 'Springfield',
         isVirtual: false,
@@ -527,13 +546,13 @@ describe('HealthMetricsEventsService.getPastEvents', () => {
 
   it('clears the goal when the view flags no goal, and drops an event with no id', async () => {
     execute.mockResolvedValue({
-      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
+      rows: [pastRow({ HAS_GOAL: false, GOAL: 0, REGISTRATION_REVENUE_USD: null }), pastRow({ EVENT_ID: null })],
     });
 
     const { events } = await new HealthMetricsEventsService().getPastEvents(req, { foundationSlug: 'acme' });
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ goal: null, revenueUsd: null });
+    expect(events[0]).toMatchObject({ goal: null, registrationRevenueUsd: null });
   });
 
   it('returns measured zeros for every period when the foundation has no closed events', async () => {

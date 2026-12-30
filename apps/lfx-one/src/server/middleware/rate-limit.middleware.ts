@@ -19,6 +19,8 @@ import {
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
+  MKTG_OS_EMBED_RATE_LIMIT_MAX,
   MEETING_EXPORT_RATE_LIMIT_MAX,
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
@@ -545,3 +547,19 @@ export const companyCodeShareRateLimiter = rateLimit({
   message: { error: 'Too many tries. Wait a minute and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
+
+// Separate stores keep repeated ticket renewals from blocking membership checks.
+function createMktgOsEmbedRateLimiter() {
+  return rateLimit({
+    windowMs: MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
+    max: MKTG_OS_EMBED_RATE_LIMIT_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    statusCode: 429,
+    message: { error: 'Too many Marketing OS requests. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+    keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+  });
+}
+
+export const mktgOsEmbedAccessRateLimiter = createMktgOsEmbedRateLimiter();
+export const mktgOsEmbedTicketRateLimiter = createMktgOsEmbedRateLimiter();
