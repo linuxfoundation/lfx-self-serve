@@ -384,7 +384,7 @@ export class ProjectClaGroupCreateComponent {
     switch (failure.kind) {
       case 'name-taken':
         this.refusedName.set(name);
-        this.step.set('details');
+        this.goToStep('details');
         break;
       case 'projects-changed':
         // The projects changed under the user: read them again, which unticks what can no longer be picked.

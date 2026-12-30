@@ -40,6 +40,17 @@
         </a>
       </lfx-empty-state>
     }
+    @case ('refused') {
+      <lfx-empty-state icon="fa-light fa-circle-info" [title]="copy.blockedTitle" [subtitle]="detail()" data-testid="project-cla-wizard-state-refused">
+        <a
+          class="text-sm text-blue-700 hover:underline"
+          [routerLink]="listRoute"
+          [queryParams]="projectQueryParams()"
+          data-testid="project-cla-wizard-back-to-easycla">
+          {{ copy.backToEasycla }}
+        </a>
+      </lfx-empty-state>
+    }
     @case ('ready') {
       @if (context(); as wizard) {
         <div class="flex flex-col gap-6" data-testid="project-cla-wizard-state-ready">
@@ -51,10 +62,10 @@
                 [projectUid]="wizard.projectUid"
                 [refusedName]="refusedName()"
                 (back)="leave()"
-                (next)="step.set('template')" />
+                (next)="goToStep('template')" />
             }
             @case ('template') {
-              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" (back)="step.set('details')" (next)="step.set('projects')" />
+              <lfx-project-cla-wizard-template-step [form]="form" [context]="wizard" (back)="goToStep('details')" (next)="goToStep('projects')" />
             }
             @case ('projects') {
               <lfx-project-cla-wizard-projects-step
@@ -62,7 +73,7 @@
                 [context]="wizard"
                 [submitting]="submitPhase() === 'submitting'"
                 [error]="createError()"
-                (back)="step.set('template')"
+                (back)="goToStep('template')"
                 (finish)="onFinish()" />
             }
           }
