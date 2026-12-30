@@ -54,6 +54,7 @@ Request → Controller → Service → Microservice/Data Layer
 | [NATS Integration](./nats-integration.md)                                             | Inter-service messaging, project slug resolution, lazy connections                                      |
 | [Snowflake Integration](./snowflake-integration.md)                                   | Analytics queries, connection pooling, query deduplication                                              |
 | [Public Meetings](./public-meetings.md)                                               | Unauthenticated meeting access, M2M token flow                                                          |
+| [Public Event Page](./public-event-page.md)                                           | Signed-out event page, public read, discount-code handling                                              |
 | [Meeting Messages](./meeting-messages.md)                                             | Organizer messages to guests, bulk invite resend, organizer check, send outcomes                        |
 | [Login-Free Vote Links](./vote-links.md)                                              | Token-in-fragment ballots, public proxy routes, send-ballots flow                                       |
 | [Mentorship Mentee Registration](./mentorship-mentee-registration.md)                 | Register BFF, replace-all upsert pre-check, error mapping, impersonation block                          |
