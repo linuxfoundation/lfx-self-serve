@@ -4203,8 +4203,12 @@ describe('AudienceBuilderTabComponent', () => {
   });
 
   describe('layout', () => {
-    function stepNumber(step: string): string {
-      return host().querySelector(`[data-testid="campaigns-audience-step-${step}-step"]`)?.textContent?.trim() ?? '';
+    function railSteps(): { key: string; current: boolean; done: boolean; disabled: boolean }[] {
+      return Array.from(host().querySelectorAll<HTMLButtonElement>('[data-testid^="campaigns-audience-step-rail-"][data-testid$="-bubble"]')).map((bubble) => {
+        const button = bubble.closest('button') as HTMLButtonElement;
+        const key = button.getAttribute('data-testid')?.replace('campaigns-audience-step-rail-', '') ?? '';
+        return { key, current: button.getAttribute('aria-current') === 'step', done: button.textContent?.includes('Done') ?? false, disabled: button.disabled };
+      });
     }
 
     async function discoverInReuse(): Promise<void> {
@@ -4215,8 +4219,23 @@ describe('AudienceBuilderTabComponent', () => {
       completeDiscovery();
     }
 
-    it('numbers only the steps on screen in the Build tab', async () => {
+    it('opens on the Event step, with only that step reachable, until the event is settled', async () => {
       await render();
+
+      expect(railSteps().map((step) => step.key)).toEqual(['event', 'reach', 'exclude', 'review', 'qa']);
+      expect(railSteps().map((step) => step.current)).toEqual([true, false, false, false, false]);
+      expect(
+        railSteps().map((step) => step.disabled),
+        'a step with nothing to show yet was reachable'
+      ).toEqual([false, true, true, true, true]);
+      expect(host().querySelector('[data-testid="campaigns-audience-modes"]')?.classList.contains('hidden'), 'two steps were open at once').toBe(true);
+    });
+
+    it('opens on Who to reach when the brief names the event, and moves to Exclusions once a list is reused', async () => {
+      await render({ initialEventUrl: 'https://events.example.org/synthetic-summit' });
+      expect(railSteps().find((step) => step.key === 'reach')?.current, 'fixture precondition').toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-step-event"]')?.classList.contains('hidden')).toBe(true);
+
       (fixture.debugElement.query(By.directive(AudienceCustomBuilderComponent)).componentInstance as AudienceCustomBuilderComponent).reuse.emit({
         listId: '411',
         name: 'Synthetic Summit - Prospects',
@@ -4224,13 +4243,49 @@ describe('AudienceBuilderTabComponent', () => {
       });
       fixture.detectChanges();
 
-      expect([stepNumber('exclude'), stepNumber('compose'), stepNumber('qa')], 'the Build tab read 3 → 6 → 2').toEqual(['1', '2', '3']);
+      expect(railSteps().find((step) => step.key === 'exclude')?.current).toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-step-rail-reach-summary"]')?.textContent?.trim()).toBe('Synthetic Summit - Prospects');
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-next"]')?.textContent?.trim()).toBe('Next: review and attach');
     });
 
-    it('numbers every step in order after a discovery', async () => {
-      await discoverInReuse();
+    it('moves past the Event step when the brief names the event after the tab was placed', async () => {
+      await render();
+      expect(railSteps().find((step) => step.key === 'event')?.current, 'fixture precondition').toBe(true);
 
-      expect(['discover', 'include', 'exclude', 'reuse', 'gaps', 'compose', 'qa'].map(stepNumber)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+      // The handoff from the Plan tab sets the brief's page after the tab first placed itself.
+      fixture.componentRef.setInput('initialEventUrl', 'https://events.example.org/synthetic-summit');
+      fixture.detectChanges();
+
+      expect(railSteps().find((step) => step.key === 'reach')?.current, 'the flow stayed parked on an Event step with nothing to do').toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-step-event"]')?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('has no Event step for a newsletter', async () => {
+      fixture = TestBed.createComponent(AudienceBuilderTabComponent);
+      fixture.componentRef.setInput('projectSlug', 'tlf');
+      fixture.componentRef.setInput('active', true);
+      fixture.componentRef.setInput('newsletterBrand', 'LF Research');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(railSteps().map((step) => step.key)).toEqual(['reach', 'exclude', 'review', 'qa']);
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-back"]'), 'a Back button on the first step').toBeNull();
+    });
+
+    it('walks Back and Next between the steps from the footer', async () => {
+      await discoverInReuse();
+      click('audience-card-grid-toggle-101');
+      click('campaigns-audience-step-rail-exclude');
+      expect(railSteps().find((step) => step.key === 'exclude')?.current, 'fixture precondition').toBe(true);
+
+      click('campaigns-audience-summary-bar-back');
+      expect(railSteps().find((step) => step.key === 'reach')?.current).toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-modes"]')?.classList.contains('hidden')).toBe(false);
+
+      click('campaigns-audience-summary-bar-next');
+      expect(railSteps().find((step) => step.key === 'exclude')?.current).toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-step-exclude"]')).not.toBeNull();
     });
 
     it('shows the most urgent notice and folds the rest behind a toggle', async () => {
@@ -5488,12 +5543,12 @@ describe('AudienceBuilderTabComponent', () => {
         of({ master: { listId: '101', name: 'Registrants', hubspotUrl: 'u' }, suppressionListIds: ['300'], standardSuppression: STANDING, audience: AUDIENCE })
       );
       useSelectionDirectly();
-      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-review"]'), 'fixture precondition').toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-attached"]'), 'fixture precondition').not.toBeNull();
 
       (fixture.componentInstance as unknown as { add: (id: string, name: string) => boolean }).add('102', 'Another list');
       fixture.detectChanges();
 
-      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-review"]'), 'an edited selection read as attached').not.toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-attached"]'), 'an edited selection read as attached').toBeNull();
     });
 
     it('reads an attach of a copied standing-list exclusion beside the ticked standard row as attached', async () => {
@@ -5514,7 +5569,10 @@ describe('AudienceBuilderTabComponent', () => {
       );
       useSelectionDirectly();
 
-      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-review"]'), 'the unchanged audience just attached read as a change').toBeNull();
+      expect(
+        host().querySelector('[data-testid="campaigns-audience-summary-bar-attached"]'),
+        'the unchanged audience just attached read as a change'
+      ).not.toBeNull();
     });
 
     it('stops reading as attached when a registrants list still to be created is ticked after the attach', async () => {
@@ -5526,11 +5584,11 @@ describe('AudienceBuilderTabComponent', () => {
         of({ master: { listId: '101', name: 'Registrants', hubspotUrl: 'u' }, suppressionListIds: ['300'], standardSuppression: STANDING, audience: AUDIENCE })
       );
       useSelectionDirectly();
-      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-review"]'), 'fixture precondition').toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-attached"]'), 'fixture precondition').not.toBeNull();
 
       click('audience-suppression-grid-toggle-current_registrants');
 
-      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-review"]')).not.toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-attached"]')).toBeNull();
     });
 
     it('withdraws an open confirmation when the email it was opened for changes', async () => {
@@ -5642,14 +5700,15 @@ describe('AudienceBuilderTabComponent', () => {
       expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-excluded"]')?.textContent?.trim()).toBe('1');
     });
 
-    it('moves focus to the review step from the summary bar', async () => {
+    it('opens the review step from the step rail once a list is ticked', async () => {
       await discover();
       click('audience-card-grid-toggle-101');
 
-      click('campaigns-audience-summary-bar-review');
-      await fixture.whenStable();
+      click('campaigns-audience-step-rail-review');
 
-      expect(document.activeElement?.getAttribute('data-testid')).toBe('campaigns-audience-step-compose');
+      expect(host().querySelector('[data-testid="campaigns-audience-step-rail-review"]')?.getAttribute('aria-current')).toBe('step');
+      expect(host().querySelector('[data-testid="campaigns-audience-step-review-body"]')?.classList.contains('hidden')).toBe(false);
+      expect(host().querySelector('[data-testid="campaigns-audience-step-compose"]')).not.toBeNull();
     });
 
     it('withdraws a reuse confirmation once attaching is no longer possible', async () => {
@@ -5680,14 +5739,16 @@ describe('AudienceBuilderTabComponent', () => {
   describe('input shortcuts', () => {
     it('runs discovery on opening Use existing lists when the event page is already known, once per page', async () => {
       await render({ initialEventUrl: 'https://events.example.org/synthetic-summit' });
+      // The draft made on arrival looks its opt-ins up through a discovery stream of its own.
+      expect(discoverAudience, 'fixture precondition').toHaveBeenCalledTimes(1);
 
       click('campaigns-audience-mode-reuse');
-      expect(discoverAudience).toHaveBeenCalledTimes(1);
-      expect(discoverAudience.mock.calls[0]?.[1]).toEqual({ eventUrl: 'https://events.example.org/synthetic-summit' });
+      expect(discoverAudience).toHaveBeenCalledTimes(2);
+      expect(discoverAudience.mock.calls[1]?.[1]).toEqual({ eventUrl: 'https://events.example.org/synthetic-summit' });
 
       click('campaigns-audience-mode-build');
       click('campaigns-audience-mode-reuse');
-      expect(discoverAudience, 'the same page was discovered twice').toHaveBeenCalledTimes(1);
+      expect(discoverAudience, 'the same page was discovered twice').toHaveBeenCalledTimes(2);
     });
 
     // An arrow key moves along the tab strip and may only be passing through. Discovery is a paid
@@ -5701,7 +5762,8 @@ describe('AudienceBuilderTabComponent', () => {
       fixture.detectChanges();
 
       expect(host().querySelector('[data-testid="campaigns-audience-mode-reuse"]')?.getAttribute('aria-selected')).toBe('true');
-      expect(discoverAudience).not.toHaveBeenCalled();
+      // Only the arrival draft's opt-in lookup: the arrow key started no discovery of its own.
+      expect(discoverAudience).toHaveBeenCalledTimes(1);
     });
 
     // Criteria typed into the custom builder are not visible to the tab until they are created,
@@ -5713,7 +5775,7 @@ describe('AudienceBuilderTabComponent', () => {
 
       click('campaigns-audience-mode-reuse');
 
-      expect(discoverAudience).toHaveBeenCalledTimes(1);
+      expect(discoverAudience).toHaveBeenCalledTimes(2);
       expect(resetKey(), 'the builder was reset by a discovery nobody asked for').toBe(before);
     });
 
@@ -5728,7 +5790,7 @@ describe('AudienceBuilderTabComponent', () => {
       typeEventUrl('https://events.example.org/another-summit');
       click('campaigns-audience-mode-reuse');
 
-      expect(discoverAudience, 'a different event started over without the Discover button').toHaveBeenCalledTimes(1);
+      expect(discoverAudience, 'a different event started over without the Discover button').toHaveBeenCalledTimes(2);
       // The panel still shows the first page's lists, so it has to say whose they are.
       expect(staleNotice()?.textContent, 'lists for one event were shown under another with no cue').toContain('https://events.example.org/synthetic-summit');
     });

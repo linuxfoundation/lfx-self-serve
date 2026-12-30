@@ -13,6 +13,8 @@ import type {
   AudienceSignal,
   AudienceSignalGroup,
   AudienceSpeakerScope,
+  AudienceGuidedStep,
+  AudienceGuidedStepDefinition,
   AudienceStepKey,
   BriefMetricsActionRule,
   CampaignBiddingPlatform,
@@ -7086,8 +7088,25 @@ export const AUDIENCE_OPT_IN_SIGNALS: readonly AudienceOptInSignal[] = ['project
 /** An opt-in lookup that has not run: nothing found, nothing added. */
 export const AUDIENCE_OPT_IN_LOOKUP_EMPTY: AudienceOptInLookup = { status: 'idle', added: [], pending: [], others: [], missing: [] };
 
-/** The Audience tab's steps in page order; each visible one is numbered by its place here. */
-export const AUDIENCE_STEP_ORDER: readonly AudienceStepKey[] = ['discover', 'include', 'exclude', 'reuse', 'gaps', 'compose', 'qa'] as const;
+/** The Audience tab's guided steps, in the order the step rail shows them. */
+export const AUDIENCE_GUIDED_STEPS: readonly AudienceGuidedStepDefinition[] = [
+  { key: 'event', label: 'Event' },
+  { key: 'reach', label: 'Who to reach' },
+  { key: 'exclude', label: 'Exclusions' },
+  { key: 'review', label: 'Review and attach' },
+  { key: 'qa', label: 'Quality check' },
+] as const;
+
+/** Which guided step each of the older section keys lives in, for hints that still name a section. */
+export const AUDIENCE_STEP_TO_GUIDED: Readonly<Record<AudienceStepKey, AudienceGuidedStep>> = {
+  discover: 'reach',
+  include: 'reach',
+  exclude: 'exclude',
+  reuse: 'reach',
+  gaps: 'reach',
+  compose: 'review',
+  qa: 'qa',
+} as const;
 
 /** Operators the custom-audience builder offers for an extra property filter, in display order. */
 export const AUDIENCE_CUSTOM_OPERATORS: readonly { value: AudienceCustomOperator; label: string }[] = [

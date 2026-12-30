@@ -1,23 +1,30 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-6" data-testid="campaigns-audience-builder">
+<!--
+  One guided step at a time: Event, Who to reach, Exclusions, Review and attach, Quality check. The
+  rail at the top says where the operator is and what is done; the sticky footer carries the one
+  action that moves on. Every step body stays MOUNTED and is only hidden, because the builder, the
+  searches and the QA panel hold state the operator typed, and a `@switch` would discard it.
+-->
+<div class="flex flex-col gap-4" data-testid="campaigns-audience-builder">
   <!-- Every reason the tab is paused or limited, most urgent first, in one banner. -->
   <lfx-audience-readiness-banner [notices]="readinessNotices()" (action)="onReadinessAction($event)" />
 
-  <!-- === How to set the audience: build a new list, or use existing lists === -->
+  <lfx-audience-step-rail [steps]="guidedSteps()" (select)="onSelectStep($event)" />
+
+  <!-- === Step: Event. Not on a newsletter: it has no event page, and its precedent loads from the brand. === -->
   <section
     class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4"
-    aria-label="Choose how to set the send audience"
-    data-testid="campaigns-audience-modes">
+    [class.hidden]="currentStep() !== 'event' || newsletterBrand() !== ''"
+    aria-label="Which event this email is for"
+    data-testid="campaigns-audience-step-event">
     <div class="flex flex-col gap-1">
-      <h4 class="text-sm font-semibold text-gray-900">Audience</h4>
-      <p class="text-xs text-gray-600">Build a new list, or use lists that already exist in HubSpot. Either way, it becomes this email's send list.</p>
+      <h4 class="text-sm font-semibold text-gray-900">Which event is this email for?</h4>
+      <p class="text-xs text-gray-600">The event was chosen on the Plan tab. Change it here only for the rare other page.</p>
     </div>
-    <!-- One event field for both tabs: Build drafts from it, Use existing lists discovers from it. -->
-    <!-- Not on a newsletter: it has no event page, and its precedent loads from the brand. -->
-    <!-- The event is chosen once, on Plan. Here it is shown, with Change for the rare other page. -->
-    <div class="flex flex-col gap-2" [class.hidden]="newsletterBrand() !== ''">
+    <!-- One event field for both modes: Build drafts from it, Use existing lists discovers from it. -->
+    <div class="flex flex-col gap-2">
       @if (showEventSummary()) {
         <div
           class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2"
@@ -109,6 +116,25 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- === Step: Who to reach: build a new list, or use existing lists === -->
+  <section
+    class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4"
+    [class.hidden]="currentStep() !== 'reach'"
+    aria-label="Choose how to set the send audience"
+    data-testid="campaigns-audience-modes">
+    <div class="flex flex-col gap-1">
+      <h4 class="text-sm font-semibold text-gray-900">Who should this email reach?</h4>
+      <p class="text-xs text-gray-600">
+        @if (newsletterBrand() !== '') {
+          The previous issue's recipients are loaded for you. Keep them, or pick other lists.
+        } @else {
+          A list is drafted from the event page for you. Review it and create it, or use lists that already exist in HubSpot. Either way, it becomes this
+          email's send list.
+        }
+      </p>
+    </div>
     <div class="flex flex-wrap gap-2" role="tablist" aria-label="How to set the send audience" (keydown)="onModeKeydown($event)">
       @for (option of modeOptions; track option.mode) {
         <button
@@ -138,14 +164,14 @@
         aria-labelledby="audience-mode-tab-build"
         data-testid="campaigns-audience-event-panel">
         <p class="text-xs text-gray-600" data-testid="campaigns-audience-build-panel">
-          Draft from the event page, or describe the audience below. Nothing is created in HubSpot until you preview and confirm.
+          Nothing is created in HubSpot until you preview the criteria and confirm. Draft again from the event page, or describe the audience below.
         </p>
-        <div>
+        <div class="flex flex-wrap gap-2">
           <button
             type="button"
             (click)="onGenerateEventPlan()"
             [disabled]="degraded() || selectionLocked() || customCreating() || eventUrlValue().trim().length === 0"
-            class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            class="inline-flex items-center gap-2 rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
             data-testid="campaigns-audience-event-generate">
             <i class="fa-light fa-wand-magic-sparkles" aria-hidden="true"></i>
             Draft from event page
@@ -154,7 +180,7 @@
             type="button"
             (click)="onGenerateEventPlan(false, true)"
             [disabled]="degraded() || selectionLocked() || customCreating() || eventUrlValue().trim().length === 0"
-            class="ml-2 inline-flex items-center gap-2 rounded-md border border-blue-600 bg-white px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            class="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             data-testid="campaigns-audience-event-generate-visitors">
             <i class="fa-light fa-eye" aria-hidden="true"></i>
             Visitors only (not registered)
@@ -185,8 +211,9 @@
           </div>
         }
         <p class="text-xs text-gray-500" data-testid="campaigns-audience-event-generate-scope">
-          Drafts this event's past registrants, education enrollees in the brand's courses, and the event page's visitors, and adds the project's and the LF
-          Newsletter's existing opt-in lists once the drafted list is created. Not limited to the host city or country unless you ask for it.
+          A draft from the event page covers this event's past registrants, education enrollees in the brand's courses, and the event page's visitors, and adds
+          the project's and the LF Newsletter's existing opt-in lists once the drafted list is created. Not limited to the host city or country unless you ask
+          for it.
         </p>
         <!-- Opt-ins come from lists the portal already keeps, never from new filters: see lookUpOptIns. -->
         @if (optInView(); as lookup) {
@@ -374,113 +401,224 @@
         </div>
       }
     </div>
+
+    <!-- Use existing lists: discover, include, reuse a past send, fill the gaps. -->
+    <div class="flex flex-col gap-4 border-t border-gray-100 pt-3" [class.hidden]="mode() !== 'reuse'" data-testid="campaigns-audience-reuse-view">
+      <!-- === Discover === -->
+      <lfx-audience-step-card
+        [class.hidden]="newsletterBrand() !== ''"
+        heading="Discover qualifying lists"
+        subheading="Searches HubSpot for the lists that match each audience signal of the event page."
+        icon="fa-light fa-magnifying-glass-chart"
+        testId="campaigns-audience-step-discover">
+        <div>
+          <button
+            type="button"
+            (click)="onDiscover()"
+            [disabled]="
+              degraded() ||
+              discovering() ||
+              composing() ||
+              attachInFlight() ||
+              customCreating() ||
+              eventUrlValue().trim().length === 0 ||
+              (composeAttempted() && eventUrlValue().trim() === composedFor())
+            "
+            class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            data-testid="campaigns-audience-discover">
+            @if (discovering()) {
+              <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+              Discovering...
+            } @else {
+              <i class="fa-light fa-magnifying-glass-chart" aria-hidden="true"></i>
+              Discover lists
+            }
+          </button>
+        </div>
+        @if (pendingStartOver() === 'discover') {
+          <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-start-over-discover">
+            <p class="text-xs text-gray-800">
+              Discovering starts over: the lists you included or excluded, any list built on the Build tab and its planned event, and the suppression ticks are
+              cleared. Lists already created in HubSpot stay there.
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                (click)="onConfirmStartOver()"
+                class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+                data-testid="campaigns-audience-start-over-confirm">
+                Start over and discover
+              </button>
+              <button
+                type="button"
+                (click)="onCancelStartOver()"
+                class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                data-testid="campaigns-audience-start-over-cancel">
+                Cancel
+              </button>
+            </div>
+          </div>
+        }
+
+        @if (progressMessage(); as message) {
+          <div
+            class="flex items-center gap-2 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600"
+            aria-live="polite"
+            data-testid="campaigns-audience-progress">
+            <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+            <span>{{ message }}</span>
+            @if (inspected() !== null) {
+              <span class="text-gray-400">· {{ inspected() }} lists inspected</span>
+            }
+          </div>
+        }
+
+        @if (identity(); as event) {
+          <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600" data-testid="campaigns-audience-identity">
+            <span class="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-700">{{ event.eventName }}</span>
+            <span class="rounded bg-gray-100 px-2 py-0.5">{{ event.brandShort }}</span>
+            @if (identityDates()) {
+              <span class="text-gray-500" data-testid="campaigns-audience-identity-dates">{{ identityDates() }}</span>
+            }
+          </div>
+        }
+
+        @if (discoveryError(); as message) {
+          <div class="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3" role="alert" data-testid="campaigns-audience-discover-error">
+            <i class="fa-light fa-circle-exclamation mt-0.5 text-red-600" aria-hidden="true"></i>
+            <p class="text-xs text-red-700">{{ message }}</p>
+          </div>
+        }
+      </lfx-audience-step-card>
+
+      <!-- Include, Reuse and Fill gaps each ADD to the selection, so the review comes after all of them. Rendered only
+           once there is a selection to show: an interrupted discovery must not leave an empty review grid behind. -->
+      @if (showSelection()) {
+        <div class="flex flex-col gap-4" [class.hidden]="!hasDiscovered()" data-testid="campaigns-audience-discovered-steps">
+          <!-- === Include === -->
+          <lfx-audience-step-card
+            heading="Include lists"
+            subheading="Tick the lists this send should reach. Each card is one audience signal."
+            icon="fa-light fa-user-plus"
+            [count]="inclusionEntries().length"
+            testId="campaigns-audience-step-include">
+            <lfx-audience-card-grid
+              [buckets]="buckets()"
+              [selectedIds]="inclusionIds()"
+              [excludedIds]="exclusionIds()"
+              [disabled]="selectionLocked()"
+              (toggleList)="onToggleDiscovered($event)"
+              (toggleExclude)="onToggleExclude($event)"
+              (selectAll)="onSelectAllDiscovered($event)"
+              (clearAll)="onClearDiscovered($event)" />
+            @if (hiddenCount() > 0) {
+              <p class="text-xs text-gray-500" data-testid="campaigns-audience-hidden-count">
+                {{ hiddenCount() }} more list(s) found but not offered here: suppression lists are under Exclusions, master lists under Reuse a previous
+                audience, and test or staff lists are left out.
+              </p>
+            }
+          </lfx-audience-step-card>
+
+          <!-- === Reuse === -->
+          <lfx-audience-step-card
+            heading="Reuse a previous audience"
+            subheading="Master lists already built for this event, and the lists earlier sends for this event used."
+            icon="fa-light fa-clock-rotate-left"
+            testId="campaigns-audience-step-reuse">
+            <lfx-audience-last-sent
+              [newsletterMode]="newsletterBrand() !== ''"
+              [emails]="lastSentEmails()"
+              [masterLists]="reuseMasterLists()"
+              [selectedIds]="selectedIds()"
+              [excludedIds]="exclusionIds()"
+              [loading]="reuseLoading()"
+              [mastersLoading]="mastersLoading()"
+              [mastersFailed]="mastersFailed()"
+              [emailsFailed]="emailsFailed()"
+              [disabled]="selectionLocked()"
+              [canAttach]="canAttach()"
+              [canUseExistingMaster]="canUseExistingMaster()"
+              [attachUnavailableMessage]="attachUnavailableMessage()"
+              [attachNote]="reuseAttachNote()"
+              [attachingId]="attachingId()"
+              [attachedListId]="attachedListId()"
+              [attachedMasterId]="attachedMasterId()"
+              [attachedExclusionIds]="recordedExclusions()"
+              [standingExpansion]="standingExpansion()"
+              [attachedIncludeIds]="attachedIncludeIds()"
+              [pendingExclusionIds]="comparableExcludeIds()"
+              [registrantsListId]="registrantsSentId()"
+              (addList)="onAddListBrief($event)"
+              (excludeList)="onExcludeList($event)"
+              (addMasterList)="onAddMasterList($event)"
+              (copySelection)="onCopySelection($event)"
+              (useSendLists)="onUseSendLists($event)"
+              (useMasterList)="onUseMasterList($event)" />
+            <!-- Gated like the other confirmations: an attach that can no longer run is not offered. -->
+            @if (canUseExistingMaster() ? reuseAttachConfirming() : null; as pending) {
+              <div
+                class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
+                role="alertdialog"
+                aria-labelledby="audience-reuse-attach-confirm-title"
+                data-testid="campaigns-audience-reuse-attach-confirming">
+                <p id="audience-reuse-attach-confirm-title" class="text-xs font-medium text-gray-900">
+                  Using {{ pending.label }} for this email also creates {{ pending.creates }} in HubSpot. Continue?
+                </p>
+                <p class="text-xs text-gray-700">Later emails reuse these lists by name rather than creating them again.</p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    (click)="onConfirmReuseAttach()"
+                    class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                    data-testid="campaigns-audience-reuse-attach-confirm">
+                    <i class="fa-light fa-link" aria-hidden="true"></i>
+                    Create and attach
+                  </button>
+                  <button
+                    type="button"
+                    (click)="onCancelUseSelection()"
+                    class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    data-testid="campaigns-audience-reuse-attach-cancel">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            }
+          </lfx-audience-step-card>
+
+          <!-- === Fill gaps === -->
+          <lfx-audience-step-card
+            heading="Fill the gaps"
+            subheading="Signals discovery found no list for, and a search for anything else the send should reach."
+            icon="fa-light fa-puzzle-piece"
+            [count]="missingSignals().length"
+            countLabel="missing"
+            testId="campaigns-audience-step-gaps">
+            <lfx-audience-missing-signals
+              [missingSignals]="missingSignals()"
+              [searchResults]="searchResults()"
+              [searching]="searching()"
+              [selectedIds]="selectedIds()"
+              [excludedIds]="exclusionIds()"
+              [disabled]="selectionLocked()"
+              [canCreate]="!degraded() && !customCreating()"
+              (search)="onSearch($event)"
+              (addList)="onAddSearchResult($event)"
+              (excludeList)="onExcludeList($event)"
+              (createList)="onCreateForSignal($event)" />
+
+            <p class="text-xs text-gray-500">"Create list" switches to Build a new audience, pre-filled for that signal.</p>
+          </lfx-audience-step-card>
+        </div>
+      }
+    </div>
   </section>
 
-  <!-- Nothing new selected, but the email already has an audience (restored, or attached earlier):
-       explain that one here, above both modes, so the operator reads what the email is already
-       set to reach before deciding whether to change it. Not a list id to look up in HubSpot. -->
-  @if (inclusionEntries().length === 0 && summaryAttachedIncludes().length > 0) {
-    <lfx-audience-selection-summary
-      heading="What the attached audience means"
-      [includes]="summaryAttachedIncludes()"
-      [otherExcludes]="summaryAttachedExcludes()"
-      [loading]="describing()"
-      [error]="describeError()"
-      (retry)="onRetryDescribe()" />
-  }
-
-  <div class="flex flex-col gap-4" [class.hidden]="mode() !== 'reuse'" data-testid="campaigns-audience-reuse-view">
-    <!-- === Discover === -->
-    <lfx-audience-step-card
-      [class.hidden]="newsletterBrand() !== ''"
-      [step]="stepNumbers().discover"
-      heading="Discover qualifying lists"
-      subheading="Searches HubSpot for the lists that match each audience signal of the event page above."
-      icon="fa-light fa-magnifying-glass-chart"
-      testId="campaigns-audience-step-discover">
-      <div>
-        <button
-          type="button"
-          (click)="onDiscover()"
-          [disabled]="
-            degraded() ||
-            discovering() ||
-            composing() ||
-            attachInFlight() ||
-            customCreating() ||
-            eventUrlValue().trim().length === 0 ||
-            (composeAttempted() && eventUrlValue().trim() === composedFor())
-          "
-          class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          data-testid="campaigns-audience-discover">
-          @if (discovering()) {
-            <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-            Discovering...
-          } @else {
-            <i class="fa-light fa-magnifying-glass-chart" aria-hidden="true"></i>
-            Discover lists
-          }
-        </button>
-      </div>
-      @if (pendingStartOver() === 'discover') {
-        <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-start-over-discover">
-          <p class="text-xs text-gray-800">
-            Discovering starts over: the lists you included or excluded, any list built on the Build tab and its planned event, and the suppression ticks are
-            cleared. Lists already created in HubSpot stay there.
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              (click)="onConfirmStartOver()"
-              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
-              data-testid="campaigns-audience-start-over-confirm">
-              Start over and discover
-            </button>
-            <button
-              type="button"
-              (click)="onCancelStartOver()"
-              class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              data-testid="campaigns-audience-start-over-cancel">
-              Cancel
-            </button>
-          </div>
-        </div>
-      }
-
-      @if (progressMessage(); as message) {
-        <div class="flex items-center gap-2 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600" aria-live="polite" data-testid="campaigns-audience-progress">
-          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-          <span>{{ message }}</span>
-          @if (inspected() !== null) {
-            <span class="text-gray-400">· {{ inspected() }} lists inspected</span>
-          }
-        </div>
-      }
-
-      @if (identity(); as event) {
-        <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600" data-testid="campaigns-audience-identity">
-          <span class="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-700">{{ event.eventName }}</span>
-          <span class="rounded bg-gray-100 px-2 py-0.5">{{ event.brandShort }}</span>
-          @if (identityDates()) {
-            <span class="text-gray-500" data-testid="campaigns-audience-identity-dates">{{ identityDates() }}</span>
-          }
-        </div>
-      }
-
-      @if (discoveryError(); as message) {
-        <div class="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3" role="alert" data-testid="campaigns-audience-discover-error">
-          <i class="fa-light fa-circle-exclamation mt-0.5 text-red-600" aria-hidden="true"></i>
-          <p class="text-xs text-red-700">{{ message }}</p>
-        </div>
-      }
-    </lfx-audience-step-card>
-
-    <!--
+  <!--
     A project switch abandoned a compose that was already running. The HubSpot create is
     not cancelled by the reset, so lists may exist with nothing on screen naming them —
     and the next compose would duplicate them.
-  --></div>
-
+  -->
   @if (composeStranded()) {
     <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-compose-stranded">
       <div class="flex items-center gap-2">
@@ -513,948 +651,857 @@
     </div>
   }
 
-  @if (showSelection()) {
-    <!-- Whether the selection is attached yet, and what was attached. The counts (included,
-         excluded, reach) are in the summary bar pinned below, once, rather than repeated here. -->
-    <section class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" aria-label="Audience summary" data-testid="campaigns-audience-summary">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-sm font-semibold text-gray-900">Audience summary</h4>
-        @if (attachedListId()) {
-          <span
-            class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
-            data-testid="campaigns-audience-summary-attached">
-            <i class="fa-light fa-circle-check" aria-hidden="true"></i>
-            Attached to this email
-          </span>
-        } @else if (briefId() === '') {
-          <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700" data-testid="campaigns-audience-summary-no-plan">{{
-            briefState() === 'resolving' ? 'Saving the plan…' : 'No saved plan to attach to'
-          }}</span>
-        } @else {
-          <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600" data-testid="campaigns-audience-summary-unattached"
-            >Not attached yet</span
-          >
-        }
-      </div>
-      @if (attachResult(); as attached) {
-        <div class="flex flex-col gap-1 rounded-md border border-emerald-200 bg-emerald-50 p-3" role="status" data-testid="campaigns-audience-attach-result">
-          @if (attachedIncludeNames().length > 1) {
-            <p class="text-xs font-medium text-gray-900">This email will send to {{ attachedIncludeNames().length }} lists, with no master list:</p>
-            <ul class="list-inside list-disc text-xs text-gray-800" data-testid="campaigns-audience-attach-includes">
-              @for (name of attachedIncludeNames(); track $index) {
-                <li>{{ name }}</li>
+  <!-- Nothing new selected, but the email already has an audience (restored, or attached earlier):
+       explain that one, so the operator reads what the email is already set to reach before
+       deciding whether to change it. Shown with the steps that act on it, not with the event. -->
+  @if (inclusionEntries().length === 0 && summaryAttachedIncludes().length > 0) {
+    <div [class.hidden]="currentStep() === 'event'">
+      <lfx-audience-selection-summary
+        heading="What the attached audience means"
+        [includes]="summaryAttachedIncludes()"
+        [otherExcludes]="summaryAttachedExcludes()"
+        [loading]="describing()"
+        [error]="describeError()"
+        (retry)="onRetryDescribe()" />
+    </div>
+  }
+
+  <!-- === Step: Exclusions === -->
+  <div class="flex flex-col gap-4" [class.hidden]="currentStep() !== 'exclude'" data-testid="campaigns-audience-step-exclude-body">
+    @if (showSelection()) {
+      <lfx-audience-step-card
+        heading="Exclusions"
+        subheading="Ticked for you; at least one must stay ticked. Rows not found in this portal cannot be applied."
+        icon="fa-light fa-user-slash"
+        [count]="composeExcludeCount()"
+        countLabel="excluded"
+        testId="campaigns-audience-step-exclude">
+        <lfx-audience-suppression-grid
+          [lists]="suppressionLists()"
+          [selectedKeys]="suppressionKeys()"
+          [loading]="suppressionLoading()"
+          [failed]="suppressionFailed()"
+          [standardList]="standardList()"
+          [disabled]="selectionLocked()"
+          (toggleList)="onToggleSuppression($event)"
+          (toggleStandard)="onToggleStandardSuppression($event)" />
+        <div class="flex flex-col gap-2 border-t border-gray-100 pt-3" data-testid="campaigns-audience-exclude-search-block">
+          <label class="flex flex-col gap-1 text-xs text-gray-700">
+            Suppress another list
+            <input
+              type="search"
+              [formControl]="excludeSearchControl"
+              placeholder="Search HubSpot lists, e.g. an existing registrants list..."
+              class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+              data-testid="campaigns-audience-exclude-search" />
+          </label>
+          @if (excludeSearching()) {
+            <span class="text-xs text-gray-500">Searching...</span>
+          } @else if (excludeSearchResults().length > 0) {
+            <div class="flex flex-col gap-1">
+              @for (row of excludeSearchRows(); track row.list.listId) {
+                @let list = row.list;
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-100 bg-gray-50 p-2">
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <span class="text-xs font-medium break-words text-gray-900">{{ list.name }}</span>
+                    <span class="text-xs text-gray-500">{{ list.size === undefined ? 'size unknown' : (list.size | number) + ' contacts' }}</span>
+                  </div>
+                  <button
+                    type="button"
+                    (click)="onExcludeSearchResult(list)"
+                    [disabled]="selectionLocked() || row.taken"
+                    class="rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    [attr.data-testid]="'campaigns-audience-exclude-' + list.listId">
+                    {{ row.label }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+          <label class="flex flex-col gap-1 text-xs text-gray-700">
+            Also suppress the current registrants of these editions (one per line, with the year, e.g. "Embedded Linux Conference Asia 2026")
+            <textarea
+              [formControl]="extraEditionsControl"
+              rows="2"
+              placeholder="Co-located event names, one per line"
+              class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+              data-testid="campaigns-audience-extra-editions"></textarea>
+          </label>
+          @if (extraEditionsTooLong().length > 0) {
+            <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-too-long">
+              Too long to suppress (at most {{ maxEditionLength }} characters): {{ extraEditionsTooLong().join('; ') }}. Shorten it to the edition name before
+              composing or attaching.
+            </p>
+          }
+          @if (extraEditionsOverLimit()) {
+            <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-over-limit">
+              At most {{ maxExtraEditions }} further editions can be suppressed in one send. Remove some before composing or attaching.
+            </p>
+          }
+          @if (extraEditionsWithoutYear().length > 0) {
+            <p class="text-xs text-amber-700" data-testid="campaigns-audience-extra-editions-no-year">
+              Ignored, no year: {{ extraEditionsWithoutYear().join('; ') }}. Registrations record the edition with its year.
+            </p>
+          }
+          @if (manualExclusions().length > 0) {
+            <ul class="flex flex-wrap gap-1.5" data-testid="campaigns-audience-manual-exclusions">
+              @for (item of manualExclusions(); track item.listId) {
+                <li class="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs text-gray-800">
+                  {{ item.name }}
+                  <button
+                    type="button"
+                    (click)="onRemoveExclusion(item.listId)"
+                    [disabled]="selectionLocked()"
+                    [attr.aria-label]="'Stop suppressing ' + item.name"
+                    class="text-gray-500 hover:text-gray-900">
+                    <i class="fa-light fa-xmark" aria-hidden="true"></i>
+                  </button>
+                </li>
               }
             </ul>
-          } @else {
-            <p class="text-xs font-medium text-gray-900">
-              This email will send to
-              @if (attached.master.hubspotUrl) {
-                <a [href]="attached.master.hubspotUrl" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">{{
-                  attached.master.name
-                }}</a>
-              } @else {
-                <span>{{ attached.master.name }}</span>
-              }
-            </p>
           }
-          <p class="text-xs text-gray-700" data-testid="campaigns-audience-attach-suppression">
-            @if (attached.standardSuppression; as standing) {
-              Excluding the standard suppressions through the shared list
-              @if (standing.hubspotUrl) {
-                <a
-                  [href]="standing.hubspotUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-blue-600 hover:underline"
-                  data-testid="campaigns-audience-attach-standard-suppression-link"
-                  >{{ standing.name }}</a
-                >
-              } @else {
-                <span>{{ standing.name }}</span>
-              }
-              @if (attached.suppressionListIds.length > 1) {
-                and {{ attached.suppressionListIds.length - 1 }} more list(s).
-              }
-            } @else if (attached.suppressionListIds.length > 0) {
-              Excluding {{ attached.suppressionListIds.length }} list(s).
-            } @else {
-              No exclusion list is applied.
-            }
-          </p>
-          <p class="text-xs text-gray-600" data-testid="campaigns-audience-attach-created">
-            {{ attachCreationText() }} It appears on the Implement tab's send-audience step; run QA below before scheduling.
-          </p>
+        </div>
+        @if (suppressionFailed() && !suppressionLoading()) {
           <button
             type="button"
-            (click)="continueToEmail.emit()"
-            class="mt-1 inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-            data-testid="campaigns-audience-attach-continue">
-            Continue to Implement
-            <i class="fa-light fa-arrow-right" aria-hidden="true"></i>
+            (click)="onRetrySuppression()"
+            class="inline-flex w-fit items-center gap-1.5 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-50"
+            data-testid="campaigns-audience-suppression-retry">
+            <i class="fa-light fa-arrows-rotate" aria-hidden="true"></i>
+            Reload suppression lists
           </button>
-        </div>
-      }
-      @if (attachError(); as message) {
-        <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-attach-error">{{ message }}</p>
-      }
-      @if (listNameConflict(); as conflict) {
-        <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-name-conflict">
-          <p class="text-xs font-medium text-gray-900">A HubSpot list is using a name this send needs</p>
-          <p class="text-xs text-gray-700" data-testid="campaigns-audience-name-conflict-message">{{ conflict.message }}</p>
-          <p class="text-xs text-gray-600">
-            Nothing was attached{{ conflict.fromCompose ? ' and no master list was created' : '' }}. Trying again gets the same answer until that list is
-            renamed or removed in HubSpot.
-          </p>
-          <button
-            type="button"
-            (click)="onNameConflictResolved()"
-            class="w-fit rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
-            data-testid="campaigns-audience-name-conflict-resolved">
-            I renamed or removed it in HubSpot
-          </button>
-        </div>
-      }
-    </section>
-
-    <!-- Include, Exclude, Reuse and Fill gaps each ADD to the selection, so compose comes after all of them: composing
-         before Reuse and Fill gaps built a master list that the next two steps then changed. -->
-    <div class="flex flex-col gap-4" [class.hidden]="mode() !== 'reuse' || !hasDiscovered()" data-testid="campaigns-audience-discovered-steps">
-      <!-- === Include === -->
-      <lfx-audience-step-card
-        [step]="stepNumbers().include"
-        heading="Include lists"
-        subheading="Tick the lists this send should reach. Each card is one audience signal."
-        icon="fa-light fa-user-plus"
-        [count]="inclusionEntries().length"
-        testId="campaigns-audience-step-include">
-        <lfx-audience-card-grid
-          [buckets]="buckets()"
-          [selectedIds]="inclusionIds()"
-          [excludedIds]="exclusionIds()"
-          [disabled]="selectionLocked()"
-          (toggleList)="onToggleDiscovered($event)"
-          (toggleExclude)="onToggleExclude($event)"
-          (selectAll)="onSelectAllDiscovered($event)"
-          (clearAll)="onClearDiscovered($event)" />
-        @if (hiddenCount() > 0) {
-          <p class="text-xs text-gray-500" data-testid="campaigns-audience-hidden-count">
-            {{ hiddenCount() }} more list(s) found but not offered here: suppression lists are under Exclusions, master lists under Reuse a previous audience,
-            and test or staff lists are left out.
-          </p>
         }
-      </lfx-audience-step-card>
-    </div>
-
-    <!-- === Exclude === -->
-    <lfx-audience-step-card
-      [step]="stepNumbers().exclude"
-      heading="Exclusions"
-      subheading="Ticked by default; at least one must stay ticked. Rows not found in this portal cannot be applied."
-      icon="fa-light fa-user-slash"
-      [count]="composeExcludeCount()"
-      countLabel="excluded"
-      testId="campaigns-audience-step-exclude">
-      <lfx-audience-suppression-grid
-        [lists]="suppressionLists()"
-        [selectedKeys]="suppressionKeys()"
-        [loading]="suppressionLoading()"
-        [failed]="suppressionFailed()"
-        [standardList]="standardList()"
-        [disabled]="selectionLocked()"
-        (toggleList)="onToggleSuppression($event)"
-        (toggleStandard)="onToggleStandardSuppression($event)" />
-      <div class="flex flex-col gap-2 border-t border-gray-100 pt-3" data-testid="campaigns-audience-exclude-search-block">
-        <label class="flex flex-col gap-1 text-xs text-gray-700">
-          Suppress another list
-          <input
-            type="search"
-            [formControl]="excludeSearchControl"
-            placeholder="Search HubSpot lists, e.g. an existing registrants list..."
-            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            data-testid="campaigns-audience-exclude-search" />
-        </label>
-        @if (excludeSearching()) {
-          <span class="text-xs text-gray-500">Searching...</span>
-        } @else if (excludeSearchResults().length > 0) {
-          <div class="flex flex-col gap-1">
-            @for (row of excludeSearchRows(); track row.list.listId) {
-              @let list = row.list;
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-100 bg-gray-50 p-2">
-                <div class="flex min-w-0 flex-col gap-0.5">
-                  <span class="text-xs font-medium break-words text-gray-900">{{ list.name }}</span>
-                  <span class="text-xs text-gray-500">{{ list.size === undefined ? 'size unknown' : (list.size | number) + ' contacts' }}</span>
-                </div>
-                <button
-                  type="button"
-                  (click)="onExcludeSearchResult(list)"
-                  [disabled]="selectionLocked() || row.taken"
-                  class="rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                  [attr.data-testid]="'campaigns-audience-exclude-' + list.listId">
-                  {{ row.label }}
-                </button>
-              </div>
+        @if (excludeIds().length > 0) {
+          <div class="flex flex-wrap items-center gap-2 text-xs" data-testid="campaigns-audience-suppression-count">
+            <button
+              type="button"
+              (click)="onCountSuppression()"
+              [disabled]="degraded() || suppressionCounting() || suppressionCountTooMany()"
+              class="rounded border border-gray-300 bg-white px-2 py-1 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              data-testid="campaigns-audience-suppression-count-run">
+              @if (suppressionCounting()) {
+                <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                Counting...
+              } @else {
+                Get exact suppression count
+              }
+            </button>
+            @if (suppressionCountTooMany()) {
+              <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-too-many"
+                >Too many lists to count exactly: {{ countedExcludeIds().length }}, and one count unions at most {{ previewMaxListIds }}. Every one is still
+                excluded.</span
+              >
+            }
+            @if (suppressionCount(); as count) {
+              <span class="text-gray-700" data-testid="campaigns-audience-suppression-count-value">
+                @if (count.exact) {
+                  {{ count.count | number }} contacts suppressed
+                } @else if (count.count > 0) {
+                  Up to {{ count.count | number }} contacts suppressed (estimate)
+                } @else {
+                  Suppression count unavailable
+                }
+              </span>
+              @if (!count.exact && count.reason) {
+                <span class="text-gray-500">— {{ count.reason }}</span>
+              }
+              @if (suppressionCountOmitsExtraEditions()) {
+                <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-extra-editions"
+                  >— not counting the further editions' current-registrants lists, which are resolved when you attach or compose</span
+                >
+              }
+              @if (suppressionCountOmitsRegistrants()) {
+                <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-registrants"
+                  >— not counting the current-registrants list, which is created when you attach or compose</span
+                >
+              }
+            }
+            @if (suppressionCountError(); as message) {
+              <span class="text-red-700" role="alert">{{ message }}</span>
             }
           </div>
         }
-        <label class="flex flex-col gap-1 text-xs text-gray-700">
-          Also suppress the current registrants of these editions (one per line, with the year, e.g. "Embedded Linux Conference Asia 2026")
-          <textarea
-            [formControl]="extraEditionsControl"
-            rows="2"
-            placeholder="Co-located event names, one per line"
-            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            data-testid="campaigns-audience-extra-editions"></textarea>
-        </label>
-        @if (extraEditionsTooLong().length > 0) {
-          <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-too-long">
-            Too long to suppress (at most {{ maxEditionLength }} characters): {{ extraEditionsTooLong().join('; ') }}. Shorten it to the edition name before
-            composing or attaching.
+        @if (suppressionMissing() && !suppressionLoading()) {
+          <p class="text-xs font-medium text-red-700" role="alert" data-testid="campaigns-audience-suppression-required">
+            {{ suppressionMissingMessage() }}
           </p>
         }
-        @if (extraEditionsOverLimit()) {
-          <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-over-limit">
-            At most {{ maxExtraEditions }} further editions can be suppressed in one send. Remove some before composing or attaching.
-          </p>
-        }
-        @if (extraEditionsWithoutYear().length > 0) {
-          <p class="text-xs text-amber-700" data-testid="campaigns-audience-extra-editions-no-year">
-            Ignored, no year: {{ extraEditionsWithoutYear().join('; ') }}. Registrations record the edition with its year.
-          </p>
-        }
-        @if (manualExclusions().length > 0) {
-          <ul class="flex flex-wrap gap-1.5" data-testid="campaigns-audience-manual-exclusions">
-            @for (item of manualExclusions(); track item.listId) {
-              <li class="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs text-gray-800">
-                {{ item.name }}
-                <button
-                  type="button"
-                  (click)="onRemoveExclusion(item.listId)"
-                  [disabled]="selectionLocked()"
-                  [attr.aria-label]="'Stop suppressing ' + item.name"
-                  class="text-gray-500 hover:text-gray-900">
-                  <i class="fa-light fa-xmark" aria-hidden="true"></i>
-                </button>
-              </li>
-            }
-          </ul>
-        }
-      </div>
-      @if (suppressionFailed() && !suppressionLoading()) {
-        <button
-          type="button"
-          (click)="onRetrySuppression()"
-          class="inline-flex w-fit items-center gap-1.5 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-50"
-          data-testid="campaigns-audience-suppression-retry">
-          <i class="fa-light fa-arrows-rotate" aria-hidden="true"></i>
-          Reload suppression lists
-        </button>
-      }
-      @if (excludeIds().length > 0) {
-        <div class="flex flex-wrap items-center gap-2 text-xs" data-testid="campaigns-audience-suppression-count">
-          <button
-            type="button"
-            (click)="onCountSuppression()"
-            [disabled]="degraded() || suppressionCounting() || suppressionCountTooMany()"
-            class="rounded border border-gray-300 bg-white px-2 py-1 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-            data-testid="campaigns-audience-suppression-count-run">
-            @if (suppressionCounting()) {
-              <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-              Counting...
-            } @else {
-              Get exact suppression count
-            }
-          </button>
-          @if (suppressionCountTooMany()) {
-            <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-too-many"
-              >Too many lists to count exactly: {{ countedExcludeIds().length }}, and one count unions at most {{ previewMaxListIds }}. Every one is still
-              excluded.</span
+      </lfx-audience-step-card>
+    } @else {
+      <p class="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600" data-testid="campaigns-audience-step-exclude-empty">
+        Choose who to reach first. The exclusions are ticked for you once a list is chosen.
+      </p>
+    }
+  </div>
+
+  <!-- === Step: Review and attach, and the attach result, which the quality check keeps in view === -->
+  <div class="flex flex-col gap-4" [class.hidden]="currentStep() !== 'review' && currentStep() !== 'qa'" data-testid="campaigns-audience-step-review-body">
+    @if (showSelection()) {
+      <!-- Whether the selection is attached yet, and what was attached. The counts (included,
+           excluded, reach) are in the footer, once, rather than repeated here. -->
+      <section
+        class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4"
+        aria-label="Audience summary"
+        data-testid="campaigns-audience-summary">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4 class="text-sm font-semibold text-gray-900">Audience summary</h4>
+          @if (attachedListId()) {
+            <span
+              class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
+              data-testid="campaigns-audience-summary-attached">
+              <i class="fa-light fa-circle-check" aria-hidden="true"></i>
+              Attached to this email
+            </span>
+          } @else if (briefId() === '') {
+            <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700" data-testid="campaigns-audience-summary-no-plan">{{
+              briefState() === 'resolving' ? 'Saving the plan…' : 'No saved plan to attach to'
+            }}</span>
+          } @else {
+            <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600" data-testid="campaigns-audience-summary-unattached"
+              >Not attached yet</span
             >
           }
-          @if (suppressionCount(); as count) {
-            <span class="text-gray-700" data-testid="campaigns-audience-suppression-count-value">
-              @if (count.exact) {
-                {{ count.count | number }} contacts suppressed
-              } @else if (count.count > 0) {
-                Up to {{ count.count | number }} contacts suppressed (estimate)
-              } @else {
-                Suppression count unavailable
-              }
-            </span>
-            @if (!count.exact && count.reason) {
-              <span class="text-gray-500">— {{ count.reason }}</span>
-            }
-            @if (suppressionCountOmitsExtraEditions()) {
-              <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-extra-editions"
-                >— not counting the further editions' current-registrants lists, which are resolved when you attach or compose</span
-              >
-            }
-            @if (suppressionCountOmitsRegistrants()) {
-              <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-registrants"
-                >— not counting the current-registrants list, which is created when you attach or compose</span
-              >
-            }
-          }
-          @if (suppressionCountError(); as message) {
-            <span class="text-red-700" role="alert">{{ message }}</span>
-          }
         </div>
-      }
-      @if (suppressionMissing() && !suppressionLoading()) {
-        <p class="text-xs font-medium text-red-700" role="alert" data-testid="campaigns-audience-suppression-required">
-          {{ suppressionMissingMessage() }}
-        </p>
-      }
-    </lfx-audience-step-card>
-
-    <div class="flex flex-col gap-4" [class.hidden]="mode() !== 'reuse' || !hasDiscovered()">
-      <!-- === Reuse === -->
-      <lfx-audience-step-card
-        [step]="stepNumbers().reuse"
-        heading="Reuse a previous audience"
-        subheading="Master lists already built for this event, and the lists earlier sends for this event used."
-        icon="fa-light fa-clock-rotate-left"
-        testId="campaigns-audience-step-reuse">
-        <lfx-audience-last-sent
-          [newsletterMode]="newsletterBrand() !== ''"
-          [emails]="lastSentEmails()"
-          [masterLists]="reuseMasterLists()"
-          [selectedIds]="selectedIds()"
-          [excludedIds]="exclusionIds()"
-          [loading]="reuseLoading()"
-          [mastersLoading]="mastersLoading()"
-          [mastersFailed]="mastersFailed()"
-          [emailsFailed]="emailsFailed()"
-          [disabled]="selectionLocked()"
-          [canAttach]="canAttach()"
-          [canUseExistingMaster]="canUseExistingMaster()"
-          [attachUnavailableMessage]="attachUnavailableMessage()"
-          [attachNote]="reuseAttachNote()"
-          [attachingId]="attachingId()"
-          [attachedListId]="attachedListId()"
-          [attachedMasterId]="attachedMasterId()"
-          [attachedExclusionIds]="recordedExclusions()"
-          [standingExpansion]="standingExpansion()"
-          [attachedIncludeIds]="attachedIncludeIds()"
-          [pendingExclusionIds]="comparableExcludeIds()"
-          [registrantsListId]="registrantsSentId()"
-          (addList)="onAddListBrief($event)"
-          (excludeList)="onExcludeList($event)"
-          (addMasterList)="onAddMasterList($event)"
-          (copySelection)="onCopySelection($event)"
-          (useSendLists)="onUseSendLists($event)"
-          (useMasterList)="onUseMasterList($event)" />
-        <!-- Gated like the other confirmations: an attach that can no longer run is not offered. -->
-        @if (canUseExistingMaster() ? reuseAttachConfirming() : null; as pending) {
-          <div
-            class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
-            role="alertdialog"
-            aria-labelledby="audience-reuse-attach-confirm-title"
-            data-testid="campaigns-audience-reuse-attach-confirming">
-            <p id="audience-reuse-attach-confirm-title" class="text-xs font-medium text-gray-900">
-              Using {{ pending.label }} for this email also creates {{ pending.creates }} in HubSpot. Continue?
-            </p>
-            <p class="text-xs text-gray-700">Later emails reuse these lists by name rather than creating them again.</p>
-            <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                (click)="onConfirmReuseAttach()"
-                class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                data-testid="campaigns-audience-reuse-attach-confirm">
-                <i class="fa-light fa-link" aria-hidden="true"></i>
-                Create and attach
-              </button>
-              <button
-                type="button"
-                (click)="onCancelUseSelection()"
-                class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                data-testid="campaigns-audience-reuse-attach-cancel">
-                Cancel
-              </button>
-            </div>
-          </div>
-        }
-      </lfx-audience-step-card>
-
-      <!-- === Fill gaps === -->
-      <lfx-audience-step-card
-        [step]="stepNumbers().gaps"
-        heading="Fill the gaps"
-        subheading="Signals discovery found no list for, and a search for anything else the send should reach."
-        icon="fa-light fa-puzzle-piece"
-        [count]="missingSignals().length"
-        countLabel="missing"
-        testId="campaigns-audience-step-gaps">
-        <lfx-audience-missing-signals
-          [missingSignals]="missingSignals()"
-          [searchResults]="searchResults()"
-          [searching]="searching()"
-          [selectedIds]="selectedIds()"
-          [excludedIds]="exclusionIds()"
-          [disabled]="selectionLocked()"
-          [canCreate]="!degraded() && !customCreating()"
-          (search)="onSearch($event)"
-          (addList)="onAddSearchResult($event)"
-          (excludeList)="onExcludeList($event)"
-          (createList)="onCreateForSignal($event)" />
-
-        <p class="text-xs text-gray-500">"Create list" switches to Build a new audience, pre-filled for that signal.</p>
-      </lfx-audience-step-card>
-    </div>
-
-    <!-- === Review & compose === -->
-    <lfx-audience-step-card
-      [step]="stepNumbers().compose"
-      heading="Review and attach"
-      subheading="Everything selected above. Send to these lists as they are, or combine them into one HubSpot master list."
-      icon="fa-light fa-layer-plus"
-      [count]="inclusionEntries().length"
-      testId="campaigns-audience-step-compose">
-      <div class="flex flex-col gap-3" data-testid="campaigns-audience-selection">
-        <h5 class="text-sm font-semibold text-gray-900">Selected for inclusion ({{ inclusionEntries().length }})</h5>
-        @if (inclusionEntries().length === 0) {
-          <p class="text-sm text-gray-500">Nothing selected yet.</p>
-        } @else {
-          <div class="flex flex-wrap gap-2">
-            @for (entry of inclusionChips(); track entry.listId) {
-              <span class="inline-flex items-center gap-2 rounded-full bg-blue-50 py-1 pr-1 pl-3 text-xs text-blue-800">
-                @if (entry.hubspotUrl) {
+        @if (attachResult(); as attached) {
+          <div class="flex flex-col gap-1 rounded-md border border-emerald-200 bg-emerald-50 p-3" role="status" data-testid="campaigns-audience-attach-result">
+            @if (attachedIncludeNames().length > 1) {
+              <p class="text-xs font-medium text-gray-900">This email will send to {{ attachedIncludeNames().length }} lists, with no master list:</p>
+              <ul class="list-inside list-disc text-xs text-gray-800" data-testid="campaigns-audience-attach-includes">
+                @for (name of attachedIncludeNames(); track $index) {
+                  <li>{{ name }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="text-xs font-medium text-gray-900">
+                This email will send to
+                @if (attached.master.hubspotUrl) {
+                  <a [href]="attached.master.hubspotUrl" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">{{
+                    attached.master.name
+                  }}</a>
+                } @else {
+                  <span>{{ attached.master.name }}</span>
+                }
+              </p>
+            }
+            <p class="text-xs text-gray-700" data-testid="campaigns-audience-attach-suppression">
+              @if (attached.standardSuppression; as standing) {
+                Excluding the standard suppressions through the shared list
+                @if (standing.hubspotUrl) {
                   <a
-                    [href]="entry.hubspotUrl"
+                    [href]="standing.hubspotUrl"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="hover:underline"
-                    [attr.data-testid]="'campaigns-audience-include-link-' + entry.listId"
-                    >{{ entry.name }}</a
+                    class="text-blue-600 hover:underline"
+                    data-testid="campaigns-audience-attach-standard-suppression-link"
+                    >{{ standing.name }}</a
                   >
                 } @else {
-                  {{ entry.name }}
+                  <span>{{ standing.name }}</span>
                 }
-                @if (entry.sizeText) {
-                  <span class="text-blue-600">· {{ entry.sizeText }}</span>
+                @if (attached.suppressionListIds.length > 1) {
+                  and {{ attached.suppressionListIds.length - 1 }} more list(s).
                 }
-                <button
-                  type="button"
-                  (click)="onRemoveInclusion(entry.listId)"
-                  [disabled]="selectionLocked()"
-                  class="rounded-full p-1 hover:bg-blue-100 disabled:opacity-50"
-                  [attr.aria-label]="'Remove ' + entry.name"
-                  [attr.data-testid]="'campaigns-audience-remove-' + entry.listId">
-                  <i class="fa-light fa-xmark" aria-hidden="true"></i>
-                </button>
-              </span>
-            }
-          </div>
-        }
-
-        <h5 class="text-sm font-semibold text-gray-900">Exclusions ({{ suppressionEntries().length }})</h5>
-        @if (suppressionMissing()) {
-          <p class="text-xs font-medium text-red-700" role="alert" data-testid="campaigns-audience-exclude-none">
-            {{ suppressionMissingMessage() }}
-            <button type="button" (click)="onGoToStep('exclude')" data-testid="campaigns-audience-goto-exclude" class="underline hover:text-red-900">
-              Go to Exclusions
+              } @else if (attached.suppressionListIds.length > 0) {
+                Excluding {{ attached.suppressionListIds.length }} list(s).
+              } @else {
+                No exclusion list is applied.
+              }
+            </p>
+            <p class="text-xs text-gray-600" data-testid="campaigns-audience-attach-created">
+              {{ attachCreationText() }} It appears on the Implement tab's send-audience step; run the quality check before scheduling.
+            </p>
+            <button
+              type="button"
+              (click)="continueToEmail.emit()"
+              class="mt-1 inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              data-testid="campaigns-audience-attach-continue">
+              Continue to Implement
+              <i class="fa-light fa-arrow-right" aria-hidden="true"></i>
             </button>
-          </p>
-        }
-        @if (suppressionEntries().length > 0) {
-          <p class="text-xs text-gray-500" data-testid="campaigns-audience-exclude-summary">{{ composeExcludeCount() }} list(s) will be excluded in total.</p>
-          <div class="flex flex-wrap gap-2">
-            @for (entry of suppressionEntries(); track entry.key) {
-              <span class="inline-flex items-center gap-2 rounded-full bg-gray-100 py-1 pr-1 pl-3 text-xs text-gray-700">
-                @if (entry.hubspotUrl) {
-                  <a [href]="entry.hubspotUrl" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ entry.name }}</a>
-                } @else {
-                  {{ entry.name }}
-                }
-                <button
-                  type="button"
-                  (click)="onRemoveSuppression(entry.key)"
-                  [disabled]="selectionLocked()"
-                  class="rounded-full p-1 hover:bg-gray-200 disabled:opacity-50"
-                  [attr.aria-label]="'Stop excluding ' + entry.name"
-                  [attr.data-testid]="'campaigns-audience-remove-exclude-' + entry.key">
-                  <i class="fa-light fa-xmark" aria-hidden="true"></i>
-                </button>
-              </span>
-            }
           </div>
         }
+        @if (attachError(); as message) {
+          <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-attach-error">{{ message }}</p>
+        }
+        @if (listNameConflict(); as conflict) {
+          <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-name-conflict">
+            <p class="text-xs font-medium text-gray-900">A HubSpot list is using a name this send needs</p>
+            <p class="text-xs text-gray-700" data-testid="campaigns-audience-name-conflict-message">{{ conflict.message }}</p>
+            <p class="text-xs text-gray-600">
+              Nothing was attached{{ conflict.fromCompose ? ' and no master list was created' : '' }}. Trying again gets the same answer until that list is
+              renamed or removed in HubSpot.
+            </p>
+            <button
+              type="button"
+              (click)="onNameConflictResolved()"
+              class="w-fit rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+              data-testid="campaigns-audience-name-conflict-resolved">
+              I renamed or removed it in HubSpot
+            </button>
+          </div>
+        }
+      </section>
 
-        <!-- Lists marked Exclude in Include, Reuse and Fill the gaps: their contacts are kept off this
-             send on top of the standard suppressions above. -->
-        @if (exclusionChips().length > 0) {
-          <div class="flex flex-col gap-2" data-testid="campaigns-audience-exclusions">
-            <h5 class="text-sm font-semibold text-gray-900">Also excluded ({{ exclusionChips().length }})</h5>
+      <!-- === Review & compose: only on the review step; the quality check keeps the summary above. === -->
+      <lfx-audience-step-card
+        [class.hidden]="currentStep() !== 'review'"
+        heading="Review and attach"
+        subheading="Everything selected so far. Send to these lists as they are, or combine them into one HubSpot master list."
+        icon="fa-light fa-layer-plus"
+        [count]="inclusionEntries().length"
+        testId="campaigns-audience-step-compose">
+        <div class="flex flex-col gap-3" data-testid="campaigns-audience-selection">
+          <h5 class="text-sm font-semibold text-gray-900">Selected for inclusion ({{ inclusionEntries().length }})</h5>
+          @if (inclusionEntries().length === 0) {
+            <p class="text-sm text-gray-500">Nothing selected yet.</p>
+          } @else {
             <div class="flex flex-wrap gap-2">
-              @for (entry of exclusionChips(); track entry.listId) {
-                <span class="inline-flex items-center gap-2 rounded-full bg-red-50 py-1 pr-1 pl-3 text-xs text-red-800">
+              @for (entry of inclusionChips(); track entry.listId) {
+                <span class="inline-flex items-center gap-2 rounded-full bg-blue-50 py-1 pr-1 pl-3 text-xs text-blue-800">
                   @if (entry.hubspotUrl) {
                     <a
                       [href]="entry.hubspotUrl"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="hover:underline"
-                      [attr.data-testid]="'campaigns-audience-exclusion-link-' + entry.listId"
+                      [attr.data-testid]="'campaigns-audience-include-link-' + entry.listId"
                       >{{ entry.name }}</a
                     >
                   } @else {
                     {{ entry.name }}
                   }
                   @if (entry.sizeText) {
-                    <span class="text-red-600">· {{ entry.sizeText }}</span>
+                    <span class="text-blue-600">· {{ entry.sizeText }}</span>
                   }
                   <button
                     type="button"
-                    (click)="onRemoveExclusion(entry.listId)"
+                    (click)="onRemoveInclusion(entry.listId)"
                     [disabled]="selectionLocked()"
-                    class="rounded-full p-1 hover:bg-red-100 disabled:opacity-50"
-                    [attr.aria-label]="'Stop excluding ' + entry.name"
-                    [attr.data-testid]="'campaigns-audience-remove-exclusion-' + entry.listId">
+                    class="rounded-full p-1 hover:bg-blue-100 disabled:opacity-50"
+                    [attr.aria-label]="'Remove ' + entry.name"
+                    [attr.data-testid]="'campaigns-audience-remove-' + entry.listId">
                     <i class="fa-light fa-xmark" aria-hidden="true"></i>
                   </button>
                 </span>
               }
             </div>
-          </div>
-        }
-
-        <!-- What the selection means, in plain English, from each list's own HubSpot rules: the
-             names above are claims about the lists, this is what they actually select. -->
-        @if (inclusionEntries().length > 0) {
-          <lfx-audience-selection-summary
-            [includes]="summaryIncludes()"
-            [standardExcludes]="summaryStandardExcludes()"
-            [otherExcludes]="summaryOtherExcludes()"
-            [pendingRegistrantsEdition]="registrantsToCreate()"
-            [loading]="describing()"
-            [error]="describeError()"
-            (retry)="onRetryDescribe()" />
-        }
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            (click)="onPreviewCount()"
-            [disabled]="degraded() || previewing() || inclusionEntries().length === 0"
-            class="inline-flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-            data-testid="campaigns-audience-preview-count">
-            @if (previewing()) {
-              <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-              Counting...
-            } @else {
-              <i class="fa-light fa-users" aria-hidden="true"></i>
-              Preview audience size
-            }
-          </button>
-
-          @if (previewCount(); as count) {
-            <div class="flex flex-col" data-testid="campaigns-audience-count">
-              <span class="text-sm font-semibold text-gray-900">{{ previewCountLabel() }} contacts</span>
-              <span class="text-xs text-gray-500">{{ count.reason }}</span>
-            </div>
           }
-        </div>
 
-        @if (previewError(); as message) {
-          <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-preview-error">{{ message }}</p>
-        }
-
-        <div class="border-t border-gray-100 pt-3">
-          <!-- A list ticked on BOTH sides used to resolve silently in favour of inclusion: both
-               boxes stayed ticked while the request dropped the exclusion, so the panel claimed a
-               suppression was applied that the send did not carry. Which side wins is the
-               operator's call, so it is shown and blocks compose instead. -->
-          @if (conflictNames().length > 0) {
-            <div class="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-conflict">
-              <p class="text-xs font-medium text-amber-900">
-                {{ conflictNames().length === 1 ? 'One list is' : conflictNames().length + ' lists are' }} ticked as both included and excluded:
-              </p>
-              <ul class="mt-1 list-inside list-disc text-xs text-amber-800">
-                @for (name of conflictNames(); track name) {
-                  <li>{{ name }}</li>
-                }
-              </ul>
-              <p class="mt-1 text-xs text-amber-800">Untick one side before composing — otherwise the exclusion would be silently dropped.</p>
-            </div>
-          }
-          <!-- The brief already HAS a send audience (restored, or recorded earlier). Compose creates a
-               new HubSpot master, so it stays blocked until replacing is an explicit choice. -->
-          @if (blockingAudience(); as existing) {
-            <div
-              class="mb-3 flex flex-col gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3"
-              role="status"
-              data-testid="campaigns-audience-existing">
-              <p class="text-xs font-medium text-gray-900">
-                This email already has a send audience{{ existing.platformMasterListId ? ': list ' + existing.platformMasterListId : '' }} ({{
-                  existing.status
-                }}).
-              </p>
-              @if (existing.inclusionSummary) {
-                <p class="text-xs text-gray-600">{{ existing.inclusionSummary }}</p>
-              }
-              <p class="text-xs text-gray-600">
-                Composing creates another master list in HubSpot and makes it this email's audience. Only do this to replace the current one.
-              </p>
-              @if (canReplaceExisting()) {
-                <button
-                  type="button"
-                  (click)="replaceRequestedFor.set(existing.id); composeOpen.set(true)"
-                  class="inline-flex w-fit items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                  data-testid="campaigns-audience-existing-replace">
-                  Compose a replacement
-                </button>
-              } @else if (looseComposeForThisSend()) {
-                <!-- Only for a loose master THIS send composed: that one is in the reuse grid. A failed
-                     compose created nothing, and another send's master is not this email's fix. -->
-                <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-loose">
-                  The master list composed here was not attached. To send to it instead, choose "Use for this email" on it under
-                  <!-- That section shows only after a discovery, as in the compose result's links below. -->
-                  @if (hasDiscovered()) {
-                    <button
-                      type="button"
-                      (click)="onGoToStep('reuse')"
-                      class="text-blue-600 underline hover:text-blue-800"
-                      data-testid="campaigns-audience-existing-replace-loose-link">
-                      Master lists already built</button
-                    >.
-                  } @else {
-                    Master lists already built (run Discover under Use existing lists first).
-                  }
-                </p>
-              } @else if (composeAttempted()) {
-                <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-after-compose">
-                  Composing again is unavailable on this panel after a compose. Reload the page to start a new one.
-                </p>
-              } @else {
-                <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-unavailable">
-                  {{ attachUnavailableMessage() || 'A replacement cannot be attached right now.' }}
-                </p>
-              }
-            </div>
-          }
-          <!-- Direct use first: it creates nothing in HubSpot. A HubSpot email takes several include
-               lists, so the email can send to them as they are, with the exclusions above. -->
-          @if (inclusionEntries().length > 0) {
-            <div class="flex flex-col gap-1">
-              <button
-                type="button"
-                (click)="onUseSelectionDirectly()"
-                [disabled]="!canUseSelectionDirectly()"
-                class="inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                data-testid="campaigns-audience-use-direct">
-                @if (attachingId() === 'selection') {
-                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-                  Attaching...
-                } @else {
-                  <i class="fa-light fa-link" aria-hidden="true"></i>
-                  Use selected lists for this email
-                }
+          <h5 class="text-sm font-semibold text-gray-900">Exclusions ({{ suppressionEntries().length }})</h5>
+          @if (suppressionMissing()) {
+            <p class="text-xs font-medium text-red-700" role="alert" data-testid="campaigns-audience-exclude-none">
+              {{ suppressionMissingMessage() }}
+              <button type="button" (click)="onGoToStep('exclude')" data-testid="campaigns-audience-goto-exclude" class="underline hover:text-red-900">
+                Go to Exclusions
               </button>
-              @if (attachUnavailableMessage(); as reason) {
-                <p class="text-xs text-amber-700" data-testid="campaigns-audience-use-direct-unavailable">{{ reason }}</p>
-              } @else if (directUseLimitMessage(); as limit) {
-                <p class="text-xs text-amber-700" data-testid="campaigns-audience-use-direct-limit">{{ limit }}</p>
-              } @else {
-                <p class="text-xs text-gray-500" data-testid="campaigns-audience-use-direct-note">
-                  Sends to the {{ inclusionEntries().length }} selected list(s) directly. {{ directUseNote() }}
-                </p>
-              }
-              @if (attachConfirming() && canUseSelectionDirectly()) {
-                <div
-                  class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
-                  role="alertdialog"
-                  aria-labelledby="audience-attach-confirm-title"
-                  data-testid="campaigns-audience-use-direct-confirming">
-                  <p id="audience-attach-confirm-title" class="text-xs font-medium text-gray-900">
-                    Attaching also creates {{ writeCreatesText() }} in HubSpot. Continue?
-                  </p>
-                  <p class="text-xs text-gray-700">Later emails reuse these lists by name rather than creating them again.</p>
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      (click)="onConfirmUseSelection()"
-                      class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                      data-testid="campaigns-audience-use-direct-confirm">
-                      <i class="fa-light fa-link" aria-hidden="true"></i>
-                      Create and attach
-                    </button>
-                    <button
-                      type="button"
-                      (click)="onCancelUseSelection()"
-                      class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                      data-testid="campaigns-audience-use-direct-cancel">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
+            </p>
+          }
+          @if (suppressionEntries().length > 0) {
+            <p class="text-xs text-gray-500" data-testid="campaigns-audience-exclude-summary">{{ composeExcludeCount() }} list(s) will be excluded in total.</p>
+            <div class="flex flex-wrap gap-2">
+              @for (entry of suppressionEntries(); track entry.key) {
+                <span class="inline-flex items-center gap-2 rounded-full bg-gray-100 py-1 pr-1 pl-3 text-xs text-gray-700">
+                  @if (entry.hubspotUrl) {
+                    <a [href]="entry.hubspotUrl" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ entry.name }}</a>
+                  } @else {
+                    {{ entry.name }}
+                  }
+                  <button
+                    type="button"
+                    (click)="onRemoveSuppression(entry.key)"
+                    [disabled]="selectionLocked()"
+                    class="rounded-full p-1 hover:bg-gray-200 disabled:opacity-50"
+                    [attr.aria-label]="'Stop excluding ' + entry.name"
+                    [attr.data-testid]="'campaigns-audience-remove-exclude-' + entry.key">
+                    <i class="fa-light fa-xmark" aria-hidden="true"></i>
+                  </button>
+                </span>
               }
             </div>
           }
 
-          <!-- Compose is the one action here that creates lists, and it cannot be undone or safely
-               repeated, so it sits behind a disclosure and asks before it runs. -->
-          <div class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3">
+          <!-- Lists marked Exclude in Include, Reuse and Fill the gaps: their contacts are kept off this
+               send on top of the standard suppressions above. -->
+          @if (exclusionChips().length > 0) {
+            <div class="flex flex-col gap-2" data-testid="campaigns-audience-exclusions">
+              <h5 class="text-sm font-semibold text-gray-900">Also excluded ({{ exclusionChips().length }})</h5>
+              <div class="flex flex-wrap gap-2">
+                @for (entry of exclusionChips(); track entry.listId) {
+                  <span class="inline-flex items-center gap-2 rounded-full bg-red-50 py-1 pr-1 pl-3 text-xs text-red-800">
+                    @if (entry.hubspotUrl) {
+                      <a
+                        [href]="entry.hubspotUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="hover:underline"
+                        [attr.data-testid]="'campaigns-audience-exclusion-link-' + entry.listId"
+                        >{{ entry.name }}</a
+                      >
+                    } @else {
+                      {{ entry.name }}
+                    }
+                    @if (entry.sizeText) {
+                      <span class="text-red-600">· {{ entry.sizeText }}</span>
+                    }
+                    <button
+                      type="button"
+                      (click)="onRemoveExclusion(entry.listId)"
+                      [disabled]="selectionLocked()"
+                      class="rounded-full p-1 hover:bg-red-100 disabled:opacity-50"
+                      [attr.aria-label]="'Stop excluding ' + entry.name"
+                      [attr.data-testid]="'campaigns-audience-remove-exclusion-' + entry.listId">
+                      <i class="fa-light fa-xmark" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+              </div>
+            </div>
+          }
+
+          <!-- What the selection means, in plain English, from each list's own HubSpot rules: the
+               names above are claims about the lists, this is what they actually select. -->
+          @if (inclusionEntries().length > 0) {
+            <lfx-audience-selection-summary
+              [includes]="summaryIncludes()"
+              [standardExcludes]="summaryStandardExcludes()"
+              [otherExcludes]="summaryOtherExcludes()"
+              [pendingRegistrantsEdition]="registrantsToCreate()"
+              [loading]="describing()"
+              [error]="describeError()"
+              (retry)="onRetryDescribe()" />
+          }
+
+          <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              (click)="composeOpen.set(!composeOpen())"
-              [attr.aria-expanded]="composeOpen()"
-              aria-controls="audience-compose-options"
-              class="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gray-700 hover:text-gray-900"
-              data-testid="campaigns-audience-compose-toggle">
-              <i [class]="composeOpen() ? 'fa-light fa-chevron-down' : 'fa-light fa-chevron-right'" aria-hidden="true"></i>
-              Or combine them into one HubSpot master list
-            </button>
-            <div id="audience-compose-options" class="flex flex-col gap-2" [class.hidden]="!composeOpen()">
-              <label class="flex flex-col gap-1 text-xs text-gray-700">
-                List name
-                <input
-                  type="text"
-                  [formControl]="masterNameControl"
-                  placeholder="Quarter - event"
-                  class="max-w-xl rounded-md border border-gray-300 px-2 py-1 text-sm"
-                  data-testid="campaigns-audience-compose-name" />
-              </label>
-              @if (composeConfirming() && canCompose()) {
-                <div
-                  class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
-                  role="alertdialog"
-                  aria-labelledby="audience-compose-confirm-title"
-                  data-testid="campaigns-audience-compose-confirming">
-                  <p id="audience-compose-confirm-title" class="text-xs font-medium text-gray-900">
-                    Create a master list in HubSpot from {{ inclusionEntries().length }} list(s), excluding {{ composeExcludeCount() }}?
-                  </p>
-                  <p class="text-xs text-gray-700">This creates real contact lists and cannot be undone here. Composing twice creates duplicates.</p>
-                  @if (writeCreatesText(); as creates) {
-                    <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-confirm-creates">It also creates {{ creates }}.</p>
-                  }
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      (click)="onConfirmCompose()"
-                      class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                      data-testid="campaigns-audience-compose-confirm">
-                      <i class="fa-light fa-layer-plus" aria-hidden="true"></i>
-                      Create lists in HubSpot
-                    </button>
-                    <button
-                      type="button"
-                      (click)="onCancelCompose()"
-                      class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                      data-testid="campaigns-audience-compose-cancel">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
+              (click)="onPreviewCount()"
+              [disabled]="degraded() || previewing() || inclusionEntries().length === 0"
+              class="inline-flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              data-testid="campaigns-audience-preview-count">
+              @if (previewing()) {
+                <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                Counting...
               } @else {
+                <i class="fa-light fa-users" aria-hidden="true"></i>
+                Preview audience size
+              }
+            </button>
+
+            @if (previewCount(); as count) {
+              <div class="flex flex-col" data-testid="campaigns-audience-count">
+                <span class="text-sm font-semibold text-gray-900">{{ previewCountLabel() }} contacts</span>
+                <span class="text-xs text-gray-500">{{ count.reason }}</span>
+              </div>
+            }
+          </div>
+
+          @if (previewError(); as message) {
+            <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-preview-error">{{ message }}</p>
+          }
+
+          <div class="border-t border-gray-100 pt-3">
+            <!-- A list ticked on BOTH sides used to resolve silently in favour of inclusion: both
+                 boxes stayed ticked while the request dropped the exclusion, so the panel claimed a
+                 suppression was applied that the send did not carry. Which side wins is the
+                 operator's call, so it is shown and blocks compose instead. -->
+            @if (conflictNames().length > 0) {
+              <div class="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-conflict">
+                <p class="text-xs font-medium text-amber-900">
+                  {{ conflictNames().length === 1 ? 'One list is' : conflictNames().length + ' lists are' }} ticked as both included and excluded:
+                </p>
+                <ul class="mt-1 list-inside list-disc text-xs text-amber-800">
+                  @for (name of conflictNames(); track name) {
+                    <li>{{ name }}</li>
+                  }
+                </ul>
+                <p class="mt-1 text-xs text-amber-800">Untick one side before composing — otherwise the exclusion would be silently dropped.</p>
+              </div>
+            }
+            <!-- The brief already HAS a send audience (restored, or recorded earlier). Compose creates a
+                 new HubSpot master, so it stays blocked until replacing is an explicit choice. -->
+            @if (blockingAudience(); as existing) {
+              <div
+                class="mb-3 flex flex-col gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3"
+                role="status"
+                data-testid="campaigns-audience-existing">
+                <p class="text-xs font-medium text-gray-900">
+                  This email already has a send audience{{ existing.platformMasterListId ? ': list ' + existing.platformMasterListId : '' }} ({{
+                    existing.status
+                  }}).
+                </p>
+                @if (existing.inclusionSummary) {
+                  <p class="text-xs text-gray-600">{{ existing.inclusionSummary }}</p>
+                }
+                <p class="text-xs text-gray-600">
+                  Composing creates another master list in HubSpot and makes it this email's audience. Only do this to replace the current one.
+                </p>
+                @if (canReplaceExisting()) {
+                  <button
+                    type="button"
+                    (click)="replaceRequestedFor.set(existing.id); composeOpen.set(true)"
+                    class="inline-flex w-fit items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    data-testid="campaigns-audience-existing-replace">
+                    Compose a replacement
+                  </button>
+                } @else if (looseComposeForThisSend()) {
+                  <!-- Only for a loose master THIS send composed: that one is in the reuse grid. A failed
+                       compose created nothing, and another send's master is not this email's fix. -->
+                  <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-loose">
+                    The master list composed here was not attached. To send to it instead, choose "Use for this email" on it under
+                    <!-- That section shows only after a discovery, as in the compose result's links below. -->
+                    @if (hasDiscovered()) {
+                      <button
+                        type="button"
+                        (click)="onGoToStep('reuse')"
+                        class="text-blue-600 underline hover:text-blue-800"
+                        data-testid="campaigns-audience-existing-replace-loose-link">
+                        Master lists already built</button
+                      >.
+                    } @else {
+                      Master lists already built (run Discover under Use existing lists first).
+                    }
+                  </p>
+                } @else if (composeAttempted()) {
+                  <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-after-compose">
+                    Composing again is unavailable on this panel after a compose. Reload the page to start a new one.
+                  </p>
+                } @else {
+                  <p class="text-xs text-gray-600" data-testid="campaigns-audience-existing-replace-unavailable">
+                    {{ attachUnavailableMessage() || 'A replacement cannot be attached right now.' }}
+                  </p>
+                }
+              </div>
+            }
+            <!-- Direct use first: it creates nothing in HubSpot. A HubSpot email takes several include
+                 lists, so the email can send to them as they are, with the exclusions above. The footer's
+                 primary action is this same attach; the button here keeps its gates and warnings beside it. -->
+            @if (inclusionEntries().length > 0) {
+              <div class="flex flex-col gap-1">
                 <button
                   type="button"
-                  (click)="onRequestCompose()"
-                  [disabled]="!canCompose()"
-                  class="inline-flex w-fit items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                  data-testid="campaigns-audience-compose">
-                  @if (composing()) {
+                  (click)="onUseSelectionDirectly()"
+                  [disabled]="!canUseSelectionDirectly()"
+                  class="inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  data-testid="campaigns-audience-use-direct">
+                  @if (attachingId() === 'selection') {
                     <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-                    Creating lists in HubSpot...
+                    Attaching...
                   } @else {
-                    <i class="fa-light fa-layer-plus" aria-hidden="true"></i>
-                    Compose master list
+                    <i class="fa-light fa-link" aria-hidden="true"></i>
+                    Use selected lists for this email
                   }
                 </button>
-              }
-              @if (listLimitMessage(); as limit) {
-                <p class="text-xs text-amber-700" data-testid="campaigns-audience-compose-limit">{{ limit }}</p>
-              }
+                @if (attachUnavailableMessage(); as reason) {
+                  <p class="text-xs text-amber-700" data-testid="campaigns-audience-use-direct-unavailable">{{ reason }}</p>
+                } @else if (directUseLimitMessage(); as limit) {
+                  <p class="text-xs text-amber-700" data-testid="campaigns-audience-use-direct-limit">{{ limit }}</p>
+                } @else {
+                  <p class="text-xs text-gray-500" data-testid="campaigns-audience-use-direct-note">
+                    Sends to the {{ inclusionEntries().length }} selected list(s) directly. {{ directUseNote() }}
+                  </p>
+                }
+                @if (attachConfirming() && canUseSelectionDirectly()) {
+                  <div
+                    class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
+                    role="alertdialog"
+                    aria-labelledby="audience-attach-confirm-title"
+                    data-testid="campaigns-audience-use-direct-confirming">
+                    <p id="audience-attach-confirm-title" class="text-xs font-medium text-gray-900">
+                      Attaching also creates {{ writeCreatesText() }} in HubSpot. Continue?
+                    </p>
+                    <p class="text-xs text-gray-700">Later emails reuse these lists by name rather than creating them again.</p>
+                    <div class="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        (click)="onConfirmUseSelection()"
+                        class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                        data-testid="campaigns-audience-use-direct-confirm">
+                        <i class="fa-light fa-link" aria-hidden="true"></i>
+                        Create and attach
+                      </button>
+                      <button
+                        type="button"
+                        (click)="onCancelUseSelection()"
+                        class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        data-testid="campaigns-audience-use-direct-cancel">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- Compose is the one action here that creates lists, and it cannot be undone or safely
+                 repeated, so it sits behind a disclosure and asks before it runs. -->
+            <div class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3">
+              <button
+                type="button"
+                (click)="composeOpen.set(!composeOpen())"
+                [attr.aria-expanded]="composeOpen()"
+                aria-controls="audience-compose-options"
+                class="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gray-700 hover:text-gray-900"
+                data-testid="campaigns-audience-compose-toggle">
+                <i [class]="composeOpen() ? 'fa-light fa-chevron-down' : 'fa-light fa-chevron-right'" aria-hidden="true"></i>
+                Or combine them into one HubSpot master list
+              </button>
+              <div id="audience-compose-options" class="flex flex-col gap-2" [class.hidden]="!composeOpen()">
+                <label class="flex flex-col gap-1 text-xs text-gray-700">
+                  List name
+                  <input
+                    type="text"
+                    [formControl]="masterNameControl"
+                    placeholder="Quarter - event"
+                    class="max-w-xl rounded-md border border-gray-300 px-2 py-1 text-sm"
+                    data-testid="campaigns-audience-compose-name" />
+                </label>
+                @if (composeConfirming() && canCompose()) {
+                  <div
+                    class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3"
+                    role="alertdialog"
+                    aria-labelledby="audience-compose-confirm-title"
+                    data-testid="campaigns-audience-compose-confirming">
+                    <p id="audience-compose-confirm-title" class="text-xs font-medium text-gray-900">
+                      Create a master list in HubSpot from {{ inclusionEntries().length }} list(s), excluding {{ composeExcludeCount() }}?
+                    </p>
+                    <p class="text-xs text-gray-700">This creates real contact lists and cannot be undone here. Composing twice creates duplicates.</p>
+                    @if (writeCreatesText(); as creates) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-confirm-creates">It also creates {{ creates }}.</p>
+                    }
+                    <div class="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        (click)="onConfirmCompose()"
+                        class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                        data-testid="campaigns-audience-compose-confirm">
+                        <i class="fa-light fa-layer-plus" aria-hidden="true"></i>
+                        Create lists in HubSpot
+                      </button>
+                      <button
+                        type="button"
+                        (click)="onCancelCompose()"
+                        class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        data-testid="campaigns-audience-compose-cancel">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                } @else {
+                  <button
+                    type="button"
+                    (click)="onRequestCompose()"
+                    [disabled]="!canCompose()"
+                    class="inline-flex w-fit items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    data-testid="campaigns-audience-compose">
+                    @if (composing()) {
+                      <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                      Creating lists in HubSpot...
+                    } @else {
+                      <i class="fa-light fa-layer-plus" aria-hidden="true"></i>
+                      Compose master list
+                    }
+                  </button>
+                }
+                @if (listLimitMessage(); as limit) {
+                  <p class="text-xs text-amber-700" data-testid="campaigns-audience-compose-limit">{{ limit }}</p>
+                }
+              </div>
             </div>
           </div>
-        </div>
 
-        @if (composeResult(); as result) {
-          <div class="flex flex-col gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3" data-testid="campaigns-audience-compose-result">
-            <div class="flex items-center gap-2">
-              <i class="fa-light fa-circle-check text-emerald-600" aria-hidden="true"></i>
-              <span class="text-xs font-medium text-gray-900">Master list created</span>
-            </div>
-            <!-- A created list can come back without a usable link; its name is still shown, as text,
-                 because href="" would open this app rather than the list. -->
-            @if (result.master.hubspotUrl) {
-              <a
-                [href]="result.master.hubspotUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-xs text-blue-600 hover:underline"
-                data-testid="campaigns-audience-compose-result-master-link"
-                >{{ result.master.name }}</a
-              >
-            } @else {
-              <span class="text-xs text-gray-900" data-testid="campaigns-audience-compose-result-master-name">{{ result.master.name }}</span>
-            }
-            @if (result.suppression; as suppression) {
-              @if (suppression.hubspotUrl) {
+          @if (composeResult(); as result) {
+            <div class="flex flex-col gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3" data-testid="campaigns-audience-compose-result">
+              <div class="flex items-center gap-2">
+                <i class="fa-light fa-circle-check text-emerald-600" aria-hidden="true"></i>
+                <span class="text-xs font-medium text-gray-900">Master list created</span>
+              </div>
+              <!-- A created list can come back without a usable link; its name is still shown, as text,
+                   because href="" would open this app rather than the list. -->
+              @if (result.master.hubspotUrl) {
                 <a
-                  [href]="suppression.hubspotUrl"
+                  [href]="result.master.hubspotUrl"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="text-xs text-blue-600 hover:underline"
-                  data-testid="campaigns-audience-compose-result-suppression-link">
-                  {{ suppression.name }} (standard suppressions, shared)
-                </a>
+                  data-testid="campaigns-audience-compose-result-master-link"
+                  >{{ result.master.name }}</a
+                >
               } @else {
-                <span class="text-xs text-gray-900">{{ suppression.name }} (standard suppressions, shared)</span>
+                <span class="text-xs text-gray-900" data-testid="campaigns-audience-compose-result-master-name">{{ result.master.name }}</span>
               }
-            }
-            <p class="text-xs text-gray-600">Built from {{ result.sourceListIds.length }} list(s). Run QA below before scheduling the send.</p>
-            @if (composeSuppressionText(); as text) {
-              <p class="text-xs text-gray-600" data-testid="campaigns-audience-compose-suppression">{{ text }}</p>
-            }
-            <!-- Says whether the email will actually use it. "Master list created" alone read as done
-                 even when no plan was saved and nothing was attached. -->
-            @if (composeForOtherSend()) {
-              <!-- The compose was for ANOTHER brief: the parent moved on while it was in flight. Its
-                   outcome describes that email, not this one. -->
-              <p class="text-xs font-medium text-gray-600" data-testid="campaigns-audience-compose-other-brief">
-                This list was composed for a different email.
-              </p>
-            } @else if (result.recorded) {
-              <p class="text-xs font-medium text-emerald-700" data-testid="campaigns-audience-compose-attached">Attached to this email as its send list.</p>
-            } @else {
-              <!-- `recorded: false` has two causes, and only one is fixed by saving the plan. With a
-                   brief, the service accepted it but did not confirm the attachment (an older
-                   campaign-service omits the recording fields), so a re-save changes nothing. -->
-              @if (composeBriefId() === '') {
-                <p class="text-xs font-medium text-amber-700" data-testid="campaigns-audience-compose-not-attached">
-                  Not attached to this email — it had no saved plan when this list was composed. Once the plan is saved, choose "Use for this email" on this
-                  list under
-                  @if (hasDiscovered()) {
-                    <button
-                      type="button"
-                      (click)="onGoToStep('reuse')"
-                      data-testid="campaigns-audience-goto-reuse-not-attached"
-                      class="text-blue-600 underline hover:text-blue-800">
-                      Master lists already built</button
-                    >;
-                  } @else {
-                    Master lists already built (run Discover under Use existing lists first);
-                  }
-                  that creates nothing new.
-                </p>
-              } @else {
-                <p class="text-xs font-medium text-amber-700" data-testid="campaigns-audience-compose-not-confirmed">
-                  Attachment to this email was not confirmed. Choose "Use for this email" on this list under
-                  @if (hasDiscovered()) {
-                    <button
-                      type="button"
-                      (click)="onGoToStep('reuse')"
-                      data-testid="campaigns-audience-goto-reuse-not-confirmed"
-                      class="text-blue-600 underline hover:text-blue-800">
-                      Master lists already built
-                    </button>
-                  } @else {
-                    Master lists already built (run Discover under Use existing lists first)
-                  }
-                  to record it as the send list; that creates nothing new.
-                </p>
-              }
-            }
-          </div>
-        }
-
-        <!-- The way forward after a compose. The parent's step bar is at the top of a long panel, out
-             of sight from here. An attach has its own button in the summary's attach result, so it
-             is not offered twice. -->
-        @if (composeResult() && !attachResult()) {
-          <button
-            type="button"
-            (click)="continueToEmail.emit()"
-            class="inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            data-testid="campaigns-audience-continue">
-            Continue to Implement
-            <i class="fa-light fa-arrow-right" aria-hidden="true"></i>
-          </button>
-        }
-
-        <!-- Partial state, and deliberately no Retry: compose is not idempotent, so a second click can
-             create a second master. The link or name is the way forward — check HubSpot, then compose
-             again knowingly. A current campaign-service reports only the master here (unconfirmed by
-             name, or created but not recorded); a suppression list in the body is legacy. -->
-        @if (composePartial(); as partial) {
-          <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-compose-partial">
-            <div class="flex items-center gap-2">
-              <i class="fa-light fa-triangle-exclamation text-amber-600" aria-hidden="true"></i>
-              <span class="text-xs font-medium text-gray-900">Partially completed</span>
-            </div>
-            <p class="text-xs text-gray-700">{{ partial.error }}</p>
-            <!--
-              `suppression?.listId` and not truthiness: the widened discriminator admits bodies
-              whose suppression object carries no confirmed id, and a link rendered for one of
-              those asserts a list exists when nothing confirmed it.
-            -->
-            @if (partial.suppression?.listId ? partial.suppression : null; as suppression) {
-              <p class="text-xs text-gray-700">
-                @if (partialSuppressionShared()) {
-                  This is the project's shared standard suppression list. Other emails use it, so keep it:
-                } @else {
-                  A suppression list exists in HubSpot from this compose. Check it there before composing again, and do not delete it without checking whether
-                  other emails exclude it:
-                }
+              @if (result.suppression; as suppression) {
                 @if (suppression.hubspotUrl) {
                   <a
                     [href]="suppression.hubspotUrl"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="text-blue-600 hover:underline"
-                    data-testid="campaigns-audience-compose-partial-suppression-link"
-                    >{{ suppression.name }}</a
-                  >
+                    class="text-xs text-blue-600 hover:underline"
+                    data-testid="campaigns-audience-compose-result-suppression-link">
+                    {{ suppression.name }} (standard suppressions, shared)
+                  </a>
                 } @else {
-                  <span class="font-medium">{{ suppression.name }}</span>
+                  <span class="text-xs text-gray-900">{{ suppression.name }} (standard suppressions, shared)</span>
                 }
-              </p>
-            }
-            <!--
-              An UNCONFIRMED create has a name but no id, so there is no portal link to offer —
-              only the name to search by. Saying so explicitly matters more here than anywhere
-              else on this panel: the operator cannot tell from the outside whether the list
-              exists, and composing again without checking duplicates it.
-            -->
-            @if (partial.suppressionName; as suppressionName) {
-              <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-partial-suppression-name">
-                A suppression list may have been created under the name
-                <span class="font-medium">{{ suppressionName }}</span
-                >, but HubSpot did not confirm it. Search the portal for that name before composing again.
-              </p>
-            }
-            @if (partial.masterName; as masterName) {
-              <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-partial-master-name">
-                The master list may have been created under the name <span class="font-medium">{{ masterName }}</span
-                >, but HubSpot did not confirm it. Search the portal for that name before composing again.
-              </p>
-            }
-            <p class="text-xs text-gray-600">Composing again without checking HubSpot will create duplicate lists.</p>
-          </div>
-        }
+              }
+              <p class="text-xs text-gray-600">Built from {{ result.sourceListIds.length }} list(s). Run the quality check before scheduling the send.</p>
+              @if (composeSuppressionText(); as text) {
+                <p class="text-xs text-gray-600" data-testid="campaigns-audience-compose-suppression">{{ text }}</p>
+              }
+              <!-- Says whether the email will actually use it. "Master list created" alone read as done
+                   even when no plan was saved and nothing was attached. -->
+              @if (composeForOtherSend()) {
+                <!-- The compose was for ANOTHER brief: the parent moved on while it was in flight. Its
+                     outcome describes that email, not this one. -->
+                <p class="text-xs font-medium text-gray-600" data-testid="campaigns-audience-compose-other-brief">
+                  This list was composed for a different email.
+                </p>
+              } @else if (result.recorded) {
+                <p class="text-xs font-medium text-emerald-700" data-testid="campaigns-audience-compose-attached">Attached to this email as its send list.</p>
+              } @else {
+                <!-- `recorded: false` has two causes, and only one is fixed by saving the plan. With a
+                     brief, the service accepted it but did not confirm the attachment (an older
+                     campaign-service omits the recording fields), so a re-save changes nothing. -->
+                @if (composeBriefId() === '') {
+                  <p class="text-xs font-medium text-amber-700" data-testid="campaigns-audience-compose-not-attached">
+                    Not attached to this email — it had no saved plan when this list was composed. Once the plan is saved, choose "Use for this email" on this
+                    list under
+                    @if (hasDiscovered()) {
+                      <button
+                        type="button"
+                        (click)="onGoToStep('reuse')"
+                        data-testid="campaigns-audience-goto-reuse-not-attached"
+                        class="text-blue-600 underline hover:text-blue-800">
+                        Master lists already built</button
+                      >;
+                    } @else {
+                      Master lists already built (run Discover under Use existing lists first);
+                    }
+                    that creates nothing new.
+                  </p>
+                } @else {
+                  <p class="text-xs font-medium text-amber-700" data-testid="campaigns-audience-compose-not-confirmed">
+                    Attachment to this email was not confirmed. Choose "Use for this email" on this list under
+                    @if (hasDiscovered()) {
+                      <button
+                        type="button"
+                        (click)="onGoToStep('reuse')"
+                        data-testid="campaigns-audience-goto-reuse-not-confirmed"
+                        class="text-blue-600 underline hover:text-blue-800">
+                        Master lists already built
+                      </button>
+                    } @else {
+                      Master lists already built (run Discover under Use existing lists first)
+                    }
+                    to record it as the send list; that creates nothing new.
+                  </p>
+                }
+              }
+            </div>
+          }
 
-        @if (composeError(); as message) {
-          <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-compose-error">{{ message }}</p>
-        }
-      </div>
+          <!-- The way forward after a compose. An attach has its own button in the summary's attach
+               result, so it is not offered twice. -->
+          @if (composeResult() && !attachResult()) {
+            <button
+              type="button"
+              (click)="continueToEmail.emit()"
+              class="inline-flex w-fit items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              data-testid="campaigns-audience-continue">
+              Continue to Implement
+              <i class="fa-light fa-arrow-right" aria-hidden="true"></i>
+            </button>
+          }
+
+          <!-- Partial state, and deliberately no Retry: compose is not idempotent, so a second click can
+               create a second master. The link or name is the way forward — check HubSpot, then compose
+               again knowingly. A current campaign-service reports only the master here (unconfirmed by
+               name, or created but not recorded); a suppression list in the body is legacy. -->
+          @if (composePartial(); as partial) {
+            <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-compose-partial">
+              <div class="flex items-center gap-2">
+                <i class="fa-light fa-triangle-exclamation text-amber-600" aria-hidden="true"></i>
+                <span class="text-xs font-medium text-gray-900">Partially completed</span>
+              </div>
+              <p class="text-xs text-gray-700">{{ partial.error }}</p>
+              <!--
+                `suppression?.listId` and not truthiness: the widened discriminator admits bodies
+                whose suppression object carries no confirmed id, and a link rendered for one of
+                those asserts a list exists when nothing confirmed it.
+              -->
+              @if (partial.suppression?.listId ? partial.suppression : null; as suppression) {
+                <p class="text-xs text-gray-700">
+                  @if (partialSuppressionShared()) {
+                    This is the project's shared standard suppression list. Other emails use it, so keep it:
+                  } @else {
+                    A suppression list exists in HubSpot from this compose. Check it there before composing again, and do not delete it without checking whether
+                    other emails exclude it:
+                  }
+                  @if (suppression.hubspotUrl) {
+                    <a
+                      [href]="suppression.hubspotUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-blue-600 hover:underline"
+                      data-testid="campaigns-audience-compose-partial-suppression-link"
+                      >{{ suppression.name }}</a
+                    >
+                  } @else {
+                    <span class="font-medium">{{ suppression.name }}</span>
+                  }
+                </p>
+              }
+              <!--
+                An UNCONFIRMED create has a name but no id, so there is no portal link to offer —
+                only the name to search by. Saying so explicitly matters more here than anywhere
+                else on this panel: the operator cannot tell from the outside whether the list
+                exists, and composing again without checking duplicates it.
+              -->
+              @if (partial.suppressionName; as suppressionName) {
+                <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-partial-suppression-name">
+                  A suppression list may have been created under the name
+                  <span class="font-medium">{{ suppressionName }}</span
+                  >, but HubSpot did not confirm it. Search the portal for that name before composing again.
+                </p>
+              }
+              @if (partial.masterName; as masterName) {
+                <p class="text-xs text-gray-700" data-testid="campaigns-audience-compose-partial-master-name">
+                  The master list may have been created under the name <span class="font-medium">{{ masterName }}</span
+                  >, but HubSpot did not confirm it. Search the portal for that name before composing again.
+                </p>
+              }
+              <p class="text-xs text-gray-600">Composing again without checking HubSpot will create duplicate lists.</p>
+            </div>
+          }
+
+          @if (composeError(); as message) {
+            <p class="text-xs text-red-700" role="alert" data-testid="campaigns-audience-compose-error">{{ message }}</p>
+          }
+        </div>
+      </lfx-audience-step-card>
+    } @else if (currentStep() === 'review') {
+      <p class="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600" data-testid="campaigns-audience-step-review-empty">
+        Choose who to reach first. The lists you choose are reviewed here and attached to this email.
+      </p>
+    }
+  </div>
+
+  <!-- === Step: Quality check === -->
+  <div class="flex flex-col gap-4" [class.hidden]="currentStep() !== 'qa'" data-testid="campaigns-audience-step-qa-body">
+    <lfx-audience-step-card
+      heading="Quality check"
+      subheading="Run the checks against the built list before scheduling the send."
+      icon="fa-light fa-clipboard-check"
+      testId="campaigns-audience-step-qa">
+      <!-- `degraded()`, not `selectionLocked()`: QA is exactly what you run AFTER composing. -->
+      <lfx-audience-qa-panel
+        [projectSlug]="projectSlug()"
+        [disabled]="degraded()"
+        [suggestedListRef]="qaListRef()"
+        [eventName]="qaEventName()"
+        [stage]="emailStage()"
+        [sendSuppressionIds]="qaSendSuppressionIds()" />
     </lfx-audience-step-card>
-  }
-
-  <!-- === QA === -->
-  <lfx-audience-step-card
-    [step]="stepNumbers().qa"
-    heading="Quality check"
-    subheading="Run the checks against the built list before scheduling the send."
-    icon="fa-light fa-clipboard-check"
-    testId="campaigns-audience-step-qa">
-    <!-- `degraded()`, not `selectionLocked()`: QA is exactly what you run AFTER composing. -->
-    <lfx-audience-qa-panel
-      [projectSlug]="projectSlug()"
-      [disabled]="degraded()"
-      [suggestedListRef]="composedMasterListId()"
-      [eventName]="qaEventName()"
-      [stage]="emailStage()"
-      [sendSuppressionIds]="qaSendSuppressionIds()" />
-  </lfx-audience-step-card>
+  </div>
 
   <!-- Was a cross-link telling the operator to go and attach the list by hand, because nothing
        carried it across. The compose now sends the brief id and campaign-service records the
@@ -1467,24 +1514,31 @@
        a compose there creates real lists that no send points at. Saying so BEFORE the compose is
        the only point at which it is still free to act on. -->
   @if (briefId() === '') {
+    <!-- The state message leads ("This email has no saved plan yet. Fill in the Plan tab…"), so the
+         consequence follows it rather than repeating its first sentence. -->
     <p class="rounded-md bg-amber-50 p-3 text-xs text-amber-800" data-testid="campaigns-audience-crosslink">
-      This email has no saved plan yet, so a master list composed now will be created in HubSpot but <span class="font-medium">not attached</span> to the send.
       {{ briefStateMessage() }}
+      A master list composed now will be created in HubSpot but <span class="font-medium">not attached</span> to the send.
     </p>
   } @else {
-    <p class="rounded-md bg-gray-50 p-3 text-xs text-gray-500" data-testid="campaigns-audience-crosslink">
-      Lists created here live in HubSpot. Composing the master list also attaches it to this campaign as its send audience — it appears on the
-      <span class="font-medium">Implement</span> tab's send-audience step.
+    <p class="rounded-md bg-gray-50 p-3 text-xs text-gray-500" [class.hidden]="currentStep() !== 'review'" data-testid="campaigns-audience-crosslink">
+      Lists created here live in HubSpot. Attaching them, or composing the master list, also attaches it to this campaign as its send audience — it appears on
+      the <span class="font-medium">Implement</span> tab's send-audience step.
     </p>
   }
 
-  @if (showSelection()) {
-    <lfx-audience-summary-bar
-      [included]="summary().included"
-      [excluded]="suppressionLoading() ? null : composeExcludeCount()"
-      [reachText]="summary().reachText"
-      [reachLabel]="summary().reachLabel"
-      [attached]="selectionAttached()"
-      (review)="onGoToStep('compose')" />
-  }
+  <!-- The sticky footer: where the selection stands, and the one action that moves on. -->
+  <lfx-audience-summary-bar
+    [included]="summary().included"
+    [excluded]="suppressionLoading() ? null : composeExcludeCount()"
+    [reachText]="summary().reachText"
+    [reachLabel]="summary().reachLabel"
+    [attached]="selectionAttached()"
+    [showCounts]="showSelection()"
+    [backLabel]="backLabel()"
+    [nextLabel]="footerAction().label"
+    [nextDisabled]="footerAction().disabled"
+    [nextHint]="footerAction().hint"
+    (back)="onStepBack()"
+    (next)="onFooterAction()" />
 </div>

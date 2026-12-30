@@ -15318,6 +15318,36 @@ export type AudienceBuildMode = 'build' | 'reuse';
 /** The Audience tab's numbered steps, in page order. Numbers are assigned to the visible ones only. */
 export type AudienceStepKey = 'discover' | 'include' | 'exclude' | 'reuse' | 'gaps' | 'compose' | 'qa';
 
+/** The Audience tab's guided steps, in page order. A newsletter has no event, so it skips `event`. */
+export type AudienceGuidedStep = 'event' | 'reach' | 'exclude' | 'review' | 'qa';
+
+/** Where a guided step stands on the step rail. */
+export type AudienceGuidedStepStatus = 'done' | 'current' | 'todo';
+
+/** A guided step's label, as the step rail shows it. */
+export interface AudienceGuidedStepDefinition {
+  key: AudienceGuidedStep;
+  label: string;
+}
+
+/** One entry of the Audience tab's step rail. */
+export interface AudienceGuidedStepState extends AudienceGuidedStepDefinition {
+  status: AudienceGuidedStepStatus;
+  /** One line under the label once the step has something to say (the event, the lists chosen, ...). */
+  summary: string;
+  /** Whether the rail lets the operator jump to this step. */
+  reachable: boolean;
+}
+
+/** The sticky footer's one action for the current guided step. */
+export interface AudienceGuidedFooterAction {
+  kind: 'next' | 'attach' | 'continue';
+  label: string;
+  disabled: boolean;
+  /** Why the action is disabled, shown beside it; '' when it is enabled. */
+  hint: string;
+}
+
 /** The two opt-in signals an event draft adds as existing lists rather than as new filters. */
 export type AudienceOptInSignal = 'project_opt_in' | 'lf_newsletter_opt_in';
 

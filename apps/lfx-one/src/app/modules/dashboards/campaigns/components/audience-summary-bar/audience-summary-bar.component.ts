@@ -4,12 +4,11 @@
 import { Component, input, output } from '@angular/core';
 
 /**
- * The Audience tab's always-visible answer to "what will this email go to?", pinned to the bottom
- * of the viewport while the operator works through the steps above it.
+ * The Audience tab's sticky footer: what the email will go to so far, and the one action that moves
+ * the operator on from the current step -- Back, and Next or the step's own primary action.
  *
- * Presentational, and deliberately without an attach or compose button of its own: those carry
- * gates and warnings that live beside them in the review step, so the bar's action only takes the
- * operator there.
+ * Presentational: the tab decides the labels, whether the action is enabled and what it does, and
+ * says why it is disabled through `nextHint`.
  */
 @Component({
   selector: 'lfx-audience-summary-bar',
@@ -29,5 +28,15 @@ export class AudienceSummaryBarComponent {
    */
   public readonly reachLabel = input('Reach');
   public readonly attached = input(false);
-  public readonly review = output<void>();
+  /** Whether the counts apply yet; before anything is selected the footer only carries the actions. */
+  public readonly showCounts = input(true);
+  /** The Back button's label; '' on the first step hides it. */
+  public readonly backLabel = input('');
+  /** The primary action's label. */
+  public readonly nextLabel = input.required<string>();
+  public readonly nextDisabled = input(false);
+  /** Why the primary action is disabled, shown beside it. */
+  public readonly nextHint = input('');
+  public readonly back = output<void>();
+  public readonly next = output<void>();
 }

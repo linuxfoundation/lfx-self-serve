@@ -4,15 +4,16 @@
 import { Component, input } from '@angular/core';
 
 /**
- * The frame every Audience tab step renders in, so the tab reads as one numbered sequence rather
- * than five differently-styled blocks. Presentational only: the step's own content is projected.
+ * The frame every Audience tab section renders in, so the tab reads as one sequence rather than
+ * differently-styled blocks. Presentational only: the section's own content is projected.
  */
 @Component({
   selector: 'lfx-audience-step-card',
   templateUrl: './audience-step-card.component.html',
 })
 export class AudienceStepCardComponent {
-  public readonly step = input.required<number>();
+  /** The number bubble; null hides it, for a section inside a step the rail already numbers. */
+  public readonly step = input<number | null>(null);
   public readonly heading = input.required<string>();
   public readonly subheading = input('');
   public readonly icon = input('fa-light fa-list');

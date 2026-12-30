@@ -6,32 +6,54 @@
   role="region"
   aria-label="Selected audience"
   data-testid="campaigns-audience-summary-bar">
-  <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-    <div class="flex items-center gap-1">
-      <dt>Included</dt>
-      <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-included">{{ included() }}</dd>
-    </div>
-    <div class="flex items-center gap-1">
-      <dt>Excluded</dt>
-      <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-excluded">{{ excluded() ?? '—' }}</dd>
-    </div>
-    <div class="flex items-center gap-1">
-      <dt data-testid="campaigns-audience-summary-bar-reach-label">{{ reachLabel() }}</dt>
-      <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-reach">{{ reachText() }}</dd>
-    </div>
-  </dl>
-  @if (attached()) {
-    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-      <i class="fa-light fa-circle-check" aria-hidden="true"></i>
-      Attached to this email
-    </span>
-  } @else {
+  <div class="flex flex-wrap items-center gap-3">
+    @if (backLabel()) {
+      <button
+        type="button"
+        (click)="back.emit()"
+        class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+        data-testid="campaigns-audience-summary-bar-back">
+        <i class="fa-light fa-arrow-left" aria-hidden="true"></i>
+        {{ backLabel() }}
+      </button>
+    }
+    @if (showCounts()) {
+      <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+        <div class="flex items-center gap-1">
+          <dt>Included</dt>
+          <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-included">{{ included() }}</dd>
+        </div>
+        <div class="flex items-center gap-1">
+          <dt>Excluded</dt>
+          <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-excluded">{{ excluded() ?? '—' }}</dd>
+        </div>
+        <div class="flex items-center gap-1">
+          <dt data-testid="campaigns-audience-summary-bar-reach-label">{{ reachLabel() }}</dt>
+          <dd class="font-semibold text-gray-900" data-testid="campaigns-audience-summary-bar-reach">{{ reachText() }}</dd>
+        </div>
+      </dl>
+    }
+    @if (attached()) {
+      <span
+        class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
+        data-testid="campaigns-audience-summary-bar-attached">
+        <i class="fa-light fa-circle-check" aria-hidden="true"></i>
+        Attached to this email
+      </span>
+    }
+  </div>
+  <div class="flex flex-wrap items-center justify-end gap-2">
+    @if (nextDisabled() && nextHint()) {
+      <span class="max-w-md text-xs text-gray-500" data-testid="campaigns-audience-summary-bar-hint">{{ nextHint() }}</span>
+    }
     <button
       type="button"
-      (click)="review.emit()"
-      class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-      data-testid="campaigns-audience-summary-bar-review">
-      Review and attach
+      (click)="next.emit()"
+      [disabled]="nextDisabled()"
+      class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+      data-testid="campaigns-audience-summary-bar-next">
+      {{ nextLabel() }}
+      <i class="fa-light fa-arrow-right" aria-hidden="true"></i>
     </button>
-  }
+  </div>
 </div>

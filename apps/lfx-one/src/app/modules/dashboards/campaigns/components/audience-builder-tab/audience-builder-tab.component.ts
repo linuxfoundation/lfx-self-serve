@@ -39,6 +39,7 @@ import {
   AUDIENCE_DESCRIBE_DEBOUNCE_MS,
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
   AUDIENCE_EDITION_YEAR_PATTERN,
+  AUDIENCE_GUIDED_STEPS,
   AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENTS_MAX,
   AUDIENCE_STANDARD_SUPPRESSION_GROUP_KEY,
@@ -50,7 +51,7 @@ import {
   AUDIENCE_PREVIEW_MAX_LIST_IDS,
   AUDIENCE_SIGNAL_INFO,
   AUDIENCE_SIGNAL_ORDER,
-  AUDIENCE_STEP_ORDER,
+  AUDIENCE_STEP_TO_GUIDED,
   AUDIENCE_UNION_EXACT_CAP,
 } from '@lfx-one/shared/constants';
 import type {
@@ -72,6 +73,10 @@ import type {
   AudienceDiscoveryProgress,
   AudienceDiscoveryResult,
   AudienceDiscoverySSEEventType,
+  AudienceGuidedFooterAction,
+  AudienceGuidedStep,
+  AudienceGuidedStepState,
+  AudienceGuidedStepStatus,
   AudienceLastSentEmail,
   AudienceListBrief,
   AudienceListDescription,
@@ -106,6 +111,7 @@ import { AudienceQaPanelComponent } from '../audience-qa-panel/audience-qa-panel
 import { AudienceReadinessBannerComponent } from '../audience-readiness-banner/audience-readiness-banner.component';
 import { AudienceSelectionSummaryComponent } from '../audience-selection-summary/audience-selection-summary.component';
 import { AudienceStepCardComponent } from '../audience-step-card/audience-step-card.component';
+import { AudienceStepRailComponent } from '../audience-step-rail/audience-step-rail.component';
 import { AudienceSuppressionGridComponent } from '../audience-suppression-grid/audience-suppression-grid.component';
 import { AudienceSummaryBarComponent } from '../audience-summary-bar/audience-summary-bar.component';
 import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
@@ -135,6 +141,7 @@ import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-
     AudienceReadinessBannerComponent,
     AudienceSelectionSummaryComponent,
     AudienceStepCardComponent,
+    AudienceStepRailComponent,
     AudienceSummaryBarComponent,
     CampaignEventPickerComponent,
   ],
@@ -748,6 +755,12 @@ export class AudienceBuilderTabComponent {
   protected readonly composeResult = signal<AudienceComposeMasterResult | null>(null);
   /** The composed master's id, handed to QA as its suggested target. Empty until a compose succeeds. */
   protected readonly composedMasterListId = computed(() => this.composeResult()?.master.listId ?? '');
+  /**
+   * The list the Quality check starts from: the one this email sends to, whether it was composed or
+   * attached directly. Offering only the composed master left the field empty after the common
+   * path, "Use these lists for this email", which composes nothing.
+   */
+  protected readonly qaListRef = computed(() => this.attachedListId() ?? this.composedMasterListId());
   protected readonly composePartial = signal<AudienceComposeMasterPartial | null>(null);
   /** What the last compose expected to create, so its result can say what it actually created. */
   private readonly composeDispatch = signal<AudienceWriteDispatchContext | null>(null);
@@ -1848,28 +1861,95 @@ export class AudienceBuilderTabComponent {
     };
   });
 
+  // === State: guided steps ===
   /**
-   * Each step's number, counting only the steps on screen. Fixed numbers read 3 → 6 → 2 in the
-   * Build tab, where Discover, Include, Reuse and Fill gaps are all hidden.
+   * The guided step on screen. Placed once per context on the first unfinished step (see
+   * `placeStep`), then moved only by the operator (rail, Back, Next) or by a step finishing with an
+   * explicit act -- a list created, the audience attached. Never by a tick alone: the first list
+   * ticked under Include would otherwise jump the operator away before the second.
    */
-  protected readonly stepNumbers = computed<Record<AudienceStepKey, number>>(() => {
-    const reuse = this.mode() === 'reuse';
-    const visible: Record<AudienceStepKey, boolean> = {
-      discover: reuse,
-      include: reuse && this.hasDiscovered(),
-      exclude: this.showSelection(),
-      reuse: reuse && this.hasDiscovered(),
-      gaps: reuse && this.hasDiscovered(),
-      compose: this.showSelection(),
-      qa: true,
+  protected readonly currentStep = signal<AudienceGuidedStep>('event');
+  /** The steps this send has: a newsletter has no event page, so it has no Event step. */
+  protected readonly guidedStepKeys = computed<readonly AudienceGuidedStep[]>(() =>
+    AUDIENCE_GUIDED_STEPS.map((step) => step.key).filter((key) => key !== 'event' || this.newsletterBrand() === '')
+  );
+  /** Whether each guided step has what the next one needs. */
+  protected readonly stepDone = computed<Record<AudienceGuidedStep, boolean>>(() => {
+    const chosen = this.inclusion().size > 0;
+    // An audience the brief already has (restored, or attached earlier) counts as chosen: the
+    // operator may change it, but nothing is missing.
+    const reach = chosen || this.attachedListId() !== null;
+    const exclude = reach && (!chosen || (this.suppressionSeeded() && !this.suppressionLoading() && !this.suppressionFailed() && !this.suppressionMissing()));
+    return {
+      // A page drafted or discovered from counts too: the operator chose it by using it.
+      event: this.newsletterBrand() !== '' || this.showEventSummary() || this.discoveredEventUrl() !== '' || this.draftedEventUrl() !== '',
+      reach,
+      exclude,
+      review: this.selectionAttached() || (!chosen && this.attachedListId() !== null),
+      // The quality check is the last step and optional: it is never "done", only reached.
+      qa: false,
     };
-    const numbers = {} as Record<AudienceStepKey, number>;
-    let next = 1;
-    for (const step of AUDIENCE_STEP_ORDER) {
-      numbers[step] = visible[step] ? next++ : 0;
-    }
-    return numbers;
   });
+  /** The first step still to do; the quality check when everything before it is done. */
+  protected readonly firstIncompleteStep = computed<AudienceGuidedStep>(() => {
+    const done = this.stepDone();
+    return this.guidedStepKeys().find((key) => !done[key]) ?? 'qa';
+  });
+  /** The rail's view of the steps: status, summary and whether a click may go there. */
+  protected readonly guidedSteps = computed<readonly AudienceGuidedStepState[]>(() => {
+    const keys = this.guidedStepKeys();
+    const done = this.stepDone();
+    const current = this.currentStep();
+    const firstIndex = keys.indexOf(this.firstIncompleteStep());
+    return AUDIENCE_GUIDED_STEPS.filter((step) => keys.includes(step.key)).map((step, index) => ({
+      ...step,
+      status: this.stepStatus(step.key, current, done[step.key]),
+      summary: this.stepSummary(step.key),
+      // Every finished step, and everything up to the first unfinished one: a step beyond that has
+      // nothing to show yet.
+      reachable: done[step.key] || index <= firstIndex,
+    }));
+  });
+  /** The sticky footer's one action for the step on screen. */
+  protected readonly footerAction = computed<AudienceGuidedFooterAction>(() => {
+    const done = this.stepDone();
+    switch (this.currentStep()) {
+      case 'event':
+        return { kind: 'next', label: 'Next: who to reach', disabled: !done.event, hint: 'Pick the event, or paste its page, to continue.' };
+      case 'reach':
+        return { kind: 'next', label: 'Next: exclusions', disabled: !done.reach, hint: 'Create a list, or pick at least one existing list, to continue.' };
+      case 'exclude':
+        return { kind: 'next', label: 'Next: review and attach', disabled: !done.exclude, hint: this.excludeHint() };
+      case 'review':
+        if (done.review) {
+          return { kind: 'continue', label: 'Continue to Implement', disabled: false, hint: '' };
+        }
+        if (this.attachingId() !== null) {
+          // The attach the footer just started: the button is off while it runs, and the hint says
+          // so rather than asking for a list that is already chosen.
+          return { kind: 'attach', label: 'Use these lists for this email', disabled: true, hint: 'Attaching the lists to this email…' };
+        }
+        return {
+          kind: 'attach',
+          label: 'Use these lists for this email',
+          disabled: !this.canUseSelectionDirectly(),
+          hint: this.attachUnavailableMessage() || this.directUseLimitMessage() || 'Choose at least one list first.',
+        };
+      default:
+        return { kind: 'continue', label: 'Continue to Implement', disabled: false, hint: '' };
+    }
+  });
+  /** The Back button's label: the previous step's name, or '' on the first step. */
+  protected readonly backLabel = computed(() => {
+    const keys = this.guidedStepKeys();
+    const index = keys.indexOf(this.currentStep());
+    const previous = index > 0 ? keys[index - 1] : null;
+    return previous === null ? '' : `Back: ${this.guidedStepLabel(previous)}`;
+  });
+  /** Whether the guided step has been placed for this context yet. See `placeStep`. */
+  private stepPlaced = false;
+  /** The project and event page the tab last drafted from on its own, so it drafts each once. */
+  private autoDraftedFor = '';
 
   /**
    * Everything pausing or limiting the tab, most urgent first, for the one readiness banner.
@@ -2228,6 +2308,13 @@ export class AudienceBuilderTabComponent {
           this.eventUrlControl.setValue(url);
           // The brief already names the event, so it is shown rather than asked for again.
           this.eventSettled.set(true);
+          // The event step is done before the operator sees it, so the flow opens past it. The
+          // brief's page can land after the tab was first placed (the handoff sets both at once),
+          // which left the flow parked on an Event step with nothing to do.
+          this.stepPlaced = false;
+          if (this.active() && !this.audienceReadPending()) {
+            this.placeStep();
+          }
         }
       });
 
@@ -2300,6 +2387,68 @@ export class AudienceBuilderTabComponent {
         }
         this.resetForNewContext(this.projectSlug());
         this.resetEventUrl(advertised);
+      });
+
+    // Where to open the guided flow: on the first unfinished step, once the brief's own audience is
+    // known. Before that, a restored audience would arrive under a tab already opened on "Who to
+    // reach" and the operator would be asked for lists the email already has.
+    toObservable(computed(() => ({ active: this.active(), settled: !this.audienceReadPending() })))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ active, settled }) => {
+        if (active && settled) {
+          this.placeStep();
+        }
+      });
+
+    // Once the audience is attached the review step is done: move on to the quality check, so the
+    // operator is not left on a step with nothing more to do. Only from Review: an attach made from
+    // a past send under "Who to reach" is reviewed first.
+    toObservable(this.selectionAttached)
+      .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((attached) => {
+        if (attached && this.currentStep() === 'review') {
+          this.currentStep.set('qa');
+        }
+      });
+
+    // The one draft the tab makes on its own: an EVENT email arriving with its event page, no
+    // audience yet and nothing chosen is drafted from that page at once, so the operator reviews a
+    // proposal rather than starting from a blank builder. Read-only: nothing is created until they
+    // preview and confirm. Each project and page is drafted once; a draft the operator cleared is
+    // not redone behind their back. The survey surface drafts from its own text instead.
+    toObservable(
+      computed(() => ({
+        active: this.active(),
+        // The event the brief supplied or the operator picked: never a page still being typed,
+        // which would draft from every partial address along the way.
+        url: this.eventSettled() ? this.eventUrlValue().trim() : '',
+        project: this.projectSlug(),
+        ready: this.capabilitiesKnown() && !this.degraded() && !this.selectionLocked() && !this.customCreating(),
+        known: !this.audienceUnknown(),
+        skip: this.newsletterBrand().trim() !== '' || this.surveySourceText().trim() !== '',
+      }))
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ active, url, project, ready, known, skip }) => {
+        if (!active || url === '' || project === '' || !ready || !known || skip) {
+          return;
+        }
+        if (
+          this.existingAudience() !== null ||
+          this.hasDiscovered() ||
+          this.discovering() ||
+          this.eventDraftActive() ||
+          this.draftedEventUrl() !== '' ||
+          this.hasHandWork()
+        ) {
+          return;
+        }
+        const key = `${project}\n${url}`;
+        if (this.autoDraftedFor === key) {
+          return;
+        }
+        this.autoDraftedFor = key;
+        this.onGenerateEventPlan();
       });
 
     // The newsletter path, in place of discovery. Runs when the tab is shown for a brand and nothing
@@ -2389,18 +2538,75 @@ export class AudienceBuilderTabComponent {
     this.eventUrlControl.setValue(event.url);
     this.eventUrlControl.markAsDirty();
     this.eventSettled.set(true);
+    // The event is settled: on to who to reach, without a second click.
+    if (this.currentStep() === 'event') {
+      this.currentStep.set('reach');
+    }
   }
 
   /** Reopen the event choice. Nothing is cleared: the drafted or discovered work starts over only when a draft or discovery runs for the new page. */
   protected onChangeEvent(): void {
     this.eventSettled.set(false);
+    this.currentStep.set('event');
   }
 
   /** Keep the page typed into the field as the event, when it is an http(s) address. */
   protected onUseTypedEvent(): void {
     if (this.canUseTypedEvent()) {
       this.eventSettled.set(true);
+      if (this.currentStep() === 'event') {
+        this.currentStep.set('reach');
+      }
     }
+  }
+
+  // === Protected Methods: guided steps ===
+  /** A step chosen on the rail. */
+  protected onSelectStep(step: AudienceGuidedStep): void {
+    if (!this.guidedStepKeys().includes(step)) {
+      return;
+    }
+    this.currentStep.set(step);
+    this.scrollTo('campaigns-audience-step-rail');
+  }
+
+  protected onStepBack(): void {
+    const keys = this.guidedStepKeys();
+    const index = keys.indexOf(this.currentStep());
+    if (index > 0) {
+      this.onSelectStep(keys[index - 1]);
+    }
+  }
+
+  protected onStepNext(): void {
+    const keys = this.guidedStepKeys();
+    const index = keys.indexOf(this.currentStep());
+    if (index >= 0 && index < keys.length - 1) {
+      this.onSelectStep(keys[index + 1]);
+    }
+  }
+
+  /** The footer's primary action: Next, the attach, or on to Implement. */
+  protected onFooterAction(): void {
+    const action = this.footerAction();
+    if (action.disabled) {
+      return;
+    }
+    switch (action.kind) {
+      case 'next':
+        this.onStepNext();
+        return;
+      case 'attach':
+        this.onUseSelectionDirectly();
+        return;
+      default:
+        this.continueToEmail.emit();
+    }
+  }
+
+  /** A step's label, as the rail shows it. */
+  protected guidedStepLabel(step: AudienceGuidedStep): string {
+    return AUDIENCE_GUIDED_STEPS.find((entry) => entry.key === step)?.label ?? '';
   }
 
   /**
@@ -2717,6 +2923,7 @@ export class AudienceBuilderTabComponent {
     this.add(list.listId, list.name);
     this.ensureSuppressionLoaded();
     this.settleDraftList(list.listId);
+    this.advanceFromReach();
   }
 
   /** An existing list the builder suggested and the operator chose to reuse. */
@@ -2726,6 +2933,7 @@ export class AudienceBuilderTabComponent {
     // Reusing an existing list in place of the draft's is the draft's list existing, as a create is:
     // without this the held opt-ins waited forever with no way to add them.
     this.settleDraftList(list.listId);
+    this.advanceFromReach();
   }
 
   /**
@@ -2893,6 +3101,8 @@ export class AudienceBuilderTabComponent {
     if (step === 'discover' || step === 'include' || step === 'reuse' || step === 'gaps') {
       this.mode.set('reuse');
     }
+    // The section lives inside a guided step, which has to be the one open before it can be seen.
+    this.currentStep.set(AUDIENCE_STEP_TO_GUIDED[step]);
     // Focus, not only scroll: from the summary bar at the bottom, keyboard and screen-reader users
     // otherwise kept their place there and tabbed out of the builder. Focusing scrolls it into view.
     this.scrollTo(`campaigns-audience-step-${step}`, true);
@@ -4316,6 +4526,69 @@ export class AudienceBuilderTabComponent {
   }
 
   /**
+   * Opens the guided flow on the first unfinished step, once per context. Later changes to what is
+   * done move nothing on their own (see `currentStep`).
+   */
+  private placeStep(): void {
+    if (this.stepPlaced) {
+      return;
+    }
+    this.stepPlaced = true;
+    this.currentStep.set(this.firstIncompleteStep());
+  }
+
+  /** The reach step finished with an explicit act (a list created or reused): on to the exclusions. */
+  private advanceFromReach(): void {
+    if (this.currentStep() === 'reach') {
+      this.currentStep.set('exclude');
+      this.scrollTo('campaigns-audience-step-rail');
+    }
+  }
+
+  /** A guided step's rail status; a helper so the computed holds no nested conditions. */
+  private stepStatus(step: AudienceGuidedStep, current: AudienceGuidedStep, done: boolean): AudienceGuidedStepStatus {
+    if (step === current) {
+      return 'current';
+    }
+    return done ? 'done' : 'todo';
+  }
+
+  /** One line under a step's label on the rail: what it settled on, or '' while it has nothing to say. */
+  private stepSummary(step: AudienceGuidedStep): string {
+    switch (step) {
+      case 'event':
+        return this.showEventSummary() ? this.eventSummaryTitle() || this.eventUrlValue().trim() : '';
+      case 'reach': {
+        const names = this.inclusionEntries().length > 0 ? this.inclusionEntries().map((entry) => entry.name) : this.attachedIncludeNames();
+        if (names.length === 0) {
+          return '';
+        }
+        return names.length === 1 ? names[0] : `${names.length} lists: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ', …' : ''}`;
+      }
+      case 'exclude':
+        if (!this.stepDone().reach || this.suppressionLoading()) {
+          return '';
+        }
+        return this.suppressionMissing() ? '' : `${this.composeExcludeCount()} list(s) excluded`;
+      case 'review':
+        return this.stepDone().review ? 'Attached to this email' : '';
+      default:
+        return '';
+    }
+  }
+
+  /** Why the exclusions step cannot be left yet, in the operator's terms. */
+  private excludeHint(): string {
+    if (this.suppressionLoading()) {
+      return 'The suppression lists are still loading.';
+    }
+    if (this.suppressionFailed()) {
+      return 'The suppression lists could not be loaded. Reload them to continue.';
+    }
+    return this.suppressionMissingMessage() || 'Choose a list under Who to reach first.';
+  }
+
+  /**
    * Work a reset would lose that discovery cannot rebuild: a created, reused or searched list, an
    * exclusion, a planned event, or a create in flight.
    */
@@ -4543,6 +4816,12 @@ export class AudienceBuilderTabComponent {
     this.suppressionScope = '';
     this.loadedSuppressionKeys.clear();
     this.invalidatePreview();
+    // The guided flow opens afresh for the new context: now when the tab is on screen with its
+    // audience known, otherwise when it next is (see the placement in the constructor).
+    this.stepPlaced = false;
+    if (this.active() && !this.audienceReadPending()) {
+      this.placeStep();
+    }
   }
 
   /**
