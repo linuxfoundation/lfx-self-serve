@@ -12,7 +12,7 @@ import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError, NEVER } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card.component';
@@ -332,6 +332,26 @@ describe('GroupWeeklyBriefComponent shared layout (#7928)', () => {
       groupProject: { uid: 'p-1', stage: 'Formation - Exploratory' },
     });
     expect(statusText(el)).toContain('At risk');
+  });
+
+  it('keeps the action items while a new revision’s are being read', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { items: [ITEM] });
+    const api = TestBed.inject(WeeklyBriefService) as unknown as Record<'getWeeklyBrief' | 'getActionItems', ReturnType<typeof vi.fn>>;
+    api.getWeeklyBrief.mockReturnValue(of({ brief: brief({ revision: 2 }), throttle: THROTTLE }));
+    api.getActionItems.mockReturnValue(NEVER);
+    fixture.componentInstance.onRetry();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.getActionItems).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[data-testid="group-weekly-brief-action-items"]')?.textContent).toContain('Review the charter');
+  });
+
+  it('looks the group’s project up by uid when the slug is withheld', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { statusLine: LINE });
+    fixture.componentRef.setInput('committee', { ...COMMITTEE, project_slug: undefined });
+    await fixture.whenStable();
+    const projects = TestBed.inject(ProjectService) as unknown as { getProject: ReturnType<typeof vi.fn> };
+    expect(projects.getProject).toHaveBeenLastCalledWith('p-1', false, expect.anything());
   });
 
   it('reads no action items for a viewer who cannot manage the group', async () => {

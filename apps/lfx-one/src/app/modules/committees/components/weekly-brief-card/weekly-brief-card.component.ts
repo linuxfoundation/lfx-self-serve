@@ -810,7 +810,8 @@ export class WeeklyBriefCardComponent {
     const slug = computed(() => {
       const { project_uid: uid, project_slug: projectSlug } = this.committee();
       const isActive = this.projectContextService.activeProject()?.uid === uid;
-      return this.aiReadKey() && !isActive ? (projectSlug ?? '') : '';
+      // Enrichment can withhold the slug; the lookup takes the uid too.
+      return this.aiReadKey() && !isActive ? projectSlug || uid : '';
     });
 
     return toSignal(
@@ -824,14 +825,19 @@ export class WeeklyBriefCardComponent {
     );
   }
 
-  // Action items are follow-ups for the group's managers, so only they read them.
+  // Action items are follow-ups for the group's managers, so only they read them. A new revision keeps the current
+  // items until its own arrive; only another group (or losing access) clears them.
   private initActionItems(): Signal<WeeklyBriefActionItem[]> {
+    const key$ = toObservable(this.aiReadKey).pipe(filter((key) => !!key));
+    const reader = computed(() => (this.canEdit() ? this.committee().uid : ''));
+
     return toSignal(
-      toObservable(computed(() => (this.canEdit() ? this.aiReadKey() : ''))).pipe(
-        switchMap((key) => {
-          if (!key || !isPlatformBrowser(this.platformId)) return of<WeeklyBriefActionItem[]>([]);
-          return this.weeklyBriefService.getActionItems(key.split('|')[0]).pipe(
-            map(({ items }) => items),
+      toObservable(reader).pipe(
+        switchMap((uid) => {
+          if (!uid || !isPlatformBrowser(this.platformId)) return of<WeeklyBriefActionItem[]>([]);
+          return key$.pipe(
+            filter((key) => key.startsWith(`${uid}|`)),
+            switchMap(() => this.weeklyBriefService.getActionItems(uid).pipe(map(({ items }) => items))),
             startWith<WeeklyBriefActionItem[]>([])
           );
         })
