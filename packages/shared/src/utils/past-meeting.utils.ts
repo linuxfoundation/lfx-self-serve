@@ -10,6 +10,7 @@ import {
   PastMeetingRecording,
   PastParticipantFilters,
 } from '../interfaces';
+import { getPersonCompanyName } from './invitation.utils';
 import { firstValidTimestampMs } from './iso-timestamp.utils';
 
 // scheduled_start_time can be absent or a Go zero-date depending on the row's source — fall back to
@@ -97,7 +98,7 @@ export function filterPastMeetingParticipants(
       !!participant.first_name?.toLowerCase().includes(query) ||
       !!participant.last_name?.toLowerCase().includes(query) ||
       !!participant.email?.toLowerCase().includes(query) ||
-      !!participant.org_name?.toLowerCase().includes(query);
+      !!getPersonCompanyName(participant.org_name)?.toLowerCase().includes(query);
 
     let matchesAttendance = true;
     if (attendance === 'attended') {

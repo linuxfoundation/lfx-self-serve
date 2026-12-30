@@ -339,6 +339,14 @@ describe('ComposerGuestsComponent', () => {
       expect(rows()[0].trackId).toBe('registrant-1');
     });
 
+    it('leaves the no-company marker out of the second line', () => {
+      formService.setGuests([{ ...savedGroupGuest, org_name: 'Individual - No Account' }]);
+      expect(rows()[0].secondaryLine).toBe('member@example.com');
+
+      formService.setGuests([{ ...savedGroupGuest, org_name: 'Example Org' }]);
+      expect(rows()[0].secondaryLine).toBe('member@example.com · Example Org');
+    });
+
     it('names the guest in the remove button', () => {
       formService.setGuests([savedGroupGuest]);
 

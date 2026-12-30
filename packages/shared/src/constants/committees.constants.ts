@@ -7,6 +7,7 @@ import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
   CommitteeMemberFilterChip,
+  CommitteeOrganizationReference,
   CommitteePermissionLevel,
   CommitteeSettingsFeature,
   CommitteeTab,
@@ -25,6 +26,7 @@ import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface
 import type { CommitteeMemberSortField } from '../interfaces/member.interface';
 import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
+import { FORMATION_V1_PLACEHOLDER_ACCOUNT_ID } from './formation-companies.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
 // Re-export helper functions from utils for backward compatibility
@@ -1134,3 +1136,22 @@ export const ADD_MEMBER_SEARCH_PLACEHOLDER = 'Search groups you can see by name,
 
 /** Add Member helper line, shown to managers only, for the exact-email LF account lookup (#7346). */
 export const ADD_MEMBER_SEARCH_LOOKUP_HELP = 'Enter a full email to also find their LF account.';
+
+/**
+ * What a member with no company is stored as (#7730): committee-service accepts the v1 placeholder account id as an
+ * explicit "no company", clears the id and keeps this name. Never show it; use `getCommitteeCompanyName`.
+ */
+export const NO_COMPANY_ORGANIZATION_NAME = 'Individual - No Account';
+
+/** Organization payload that records a member as having no company, even in a group that requires one (#7730). */
+export const NO_COMPANY_ORGANIZATION: Readonly<CommitteeOrganizationReference> = {
+  id: FORMATION_V1_PLACEHOLDER_ACCOUNT_ID,
+  name: NO_COMPANY_ORGANIZATION_NAME,
+  website: null,
+};
+
+/** Member form note replacing the "Individual" checkbox when the seat comes from a company's membership (#7730). */
+export const MEMBERSHIP_SEAT_COMPANY_NOTE = 'Members appointed by Membership Entitlement must have a company.';
+
+/** Checkbox label, and what lists show in place of a company name, for a member with no company (#7730). */
+export const NO_COMPANY_LABEL = 'Individual';

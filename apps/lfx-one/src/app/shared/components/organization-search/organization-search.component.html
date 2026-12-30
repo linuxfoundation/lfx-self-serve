@@ -100,7 +100,7 @@
         <div class="flex flex-col gap-1">
           <label [for]="domainControl()! + '-input'" class="block text-sm font-medium text-gray-700">
             Company Website
-            @if (domainRequired()) {
+            @if (domainRequired() && !disabled()) {
               <span class="text-red-500"> *</span>
             }
           </label>
@@ -121,7 +121,13 @@
         </div>
       }
 
-      <button type="button" class="text-xs text-primary hover:underline" (click)="switchToSearchMode()">← Back to search</button>
+      <button
+        type="button"
+        class="text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline"
+        [disabled]="disabled()"
+        (click)="switchToSearchMode()">
+        ← Back to search
+      </button>
     </div>
   }
 </div>

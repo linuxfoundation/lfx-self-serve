@@ -4,7 +4,7 @@ description: How to create a group (committee) in LFX Self Serve with the four-s
 audience: [maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, create, wizard, join-mode, governance]
-last_updated: 2026-12-23
+last_updated: 2026-12-29
 intercom_collection: Committees
 ---
 
@@ -48,7 +48,7 @@ Choose **Newsletter** for a group that receives a newsletter. A newsletter can o
   - **Show Meeting Attendees**: lets guests see who else is invited to the group's meetings. Board meetings never share their guest list.
   - **Members Can View Social Listening**: lets the board's members view [Social Listening](../../social-listening/) for the whole foundation. Shown for Board groups only. Off by default. Applies to the foundation's own board, not its projects' groups.
 
-  With **Business Email Required** or **Enable Voting** on, members joining the group must give a company name and URL.
+  With **Business Email Required** or **Enable Voting** on, members joining the group must give a company name and URL. When you add someone yourself, you can select **Individual** if they don't have one.
 
 Select **Create Group**. The group is saved at this point, before you add members.
 

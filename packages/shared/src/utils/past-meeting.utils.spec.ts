@@ -111,6 +111,11 @@ describe('filterPastMeetingParticipants', () => {
     expect(uids(filterPastMeetingParticipants(everyone, { search: 'acme' }))).toEqual(['1', '3']);
   });
 
+  it('does not match the hidden no-company marker', () => {
+    const individual = { ...everyone[0], org_name: 'Individual - No Account' };
+    expect(filterPastMeetingParticipants([individual], { search: 'no account' })).toEqual([]);
+  });
+
   it('treats search as case-insensitive and trims whitespace', () => {
     expect(uids(filterPastMeetingParticipants(everyone, { search: '  LOVELACE  ' }))).toEqual(['1']);
   });

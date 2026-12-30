@@ -707,6 +707,19 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(button()).not.toBeNull();
   });
 
+  it('leaves the no-company marker off a guest row', async () => {
+    const { fixture } = await mount({
+      registrants: [
+        { ...listed('ada@example.com'), org_name: 'Individual - No Account' },
+        { ...listed('bo@example.com'), org_name: 'Example Company' },
+      ],
+    });
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+
+    expect(text).toContain('Example Company');
+    expect(text).not.toContain('No Account');
+  });
+
   it('is hidden when the user is already listed under another of their emails', async () => {
     const { button } = await mount({ registrants: [listed('Pat@Vendor-Corp.example')] });
 

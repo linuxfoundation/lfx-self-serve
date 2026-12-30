@@ -22,6 +22,7 @@ import {
 // @angular/forms and crashes JIT compilation outside Angular's own runtime (GH-2381).
 import { buildCommitteeCadenceSummary } from '@lfx-one/shared/utils/meeting.utils';
 import { getGroupBehavioralClass } from '@lfx-one/shared/utils/committee.utils';
+import { isNoCompanyOrganization } from '@lfx-one/shared/utils/invitation.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError, isBaseApiError, ResourceNotFoundError } from '../errors';
@@ -121,7 +122,7 @@ export class PublicGroupsController {
               .map(
                 (m: CommitteeMember): PublicGroupMember => ({
                   name: `${m.first_name} ${m.last_name}`.trim(),
-                  organization: m.organization?.name,
+                  organization: isNoCompanyOrganization(m.organization) ? undefined : m.organization?.name,
                   role: m.role?.name,
                 })
               );

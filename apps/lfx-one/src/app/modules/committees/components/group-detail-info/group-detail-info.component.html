@@ -162,13 +162,13 @@
               >
               <lfx-ui-badge class="flex-none" variant="line" size="sm">{{ leader.role?.name }}</lfx-ui-badge>
             </span>
-            @if (leader.organization?.name) {
+            @if (leader.organization | companyName; as company) {
               <span
                 class="truncate text-[11px] text-gray-400"
-                [lfxUiTooltip]="leader.organization?.name ?? ''"
+                [lfxUiTooltip]="company"
                 [lfxUiTooltipDisabled]="!truncated().has(leader.uid + '-org')"
                 [attr.data-truncate-key]="leader.uid + '-org'"
-                >{{ leader.organization?.name }}</span
+                >{{ company }}</span
               >
             }
           </span>

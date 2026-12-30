@@ -12,9 +12,11 @@ import { SelectChipComponent, SelectChipOption } from '@components/select-chip/s
 import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { FullNamePipe } from '@pipes/full-name.pipe';
+import { PersonCompanyPipe } from '@pipes/person-company.pipe';
 import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_MEMBER_LABEL, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus } from '@lfx-one/shared/enums';
 import { GroupsIOMailingList, MailingListMember, UpdateMailingListMemberRequest } from '@lfx-one/shared/interfaces';
+import { getPersonCompanyName } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -32,6 +34,7 @@ import { ManageMemberModalComponent } from '../manage-member-modal/manage-member
     TableComponent,
     LowerCasePipe,
     FullNamePipe,
+    PersonCompanyPipe,
     SelectChipComponent,
     ConfirmDialogModule,
     ReactiveFormsModule,
@@ -362,7 +365,7 @@ export class MailingListMembersComponent {
             member.first_name?.toLowerCase().includes(searchTerm) ||
             member.last_name?.toLowerCase().includes(searchTerm) ||
             member.email?.toLowerCase().includes(searchTerm) ||
-            member.organization?.toLowerCase().includes(searchTerm) ||
+            getPersonCompanyName(member.organization)?.toLowerCase().includes(searchTerm) ||
             member.job_title?.toLowerCase().includes(searchTerm)
         );
       }
