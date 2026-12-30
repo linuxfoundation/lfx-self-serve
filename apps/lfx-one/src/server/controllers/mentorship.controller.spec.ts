@@ -294,3 +294,59 @@ describe('MentorshipController LFX profile sync', () => {
     expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
   });
 });
+
+describe('MentorshipController mentee details', () => {
+  const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  let res: Response;
+  let next: NextFunction;
+
+  const get = (id: string): Promise<void> => new MentorshipController().getMenteeDetails({ params: { applicationId: id } } as unknown as Request, res, next);
+
+  beforeEach(() => {
+    res = { json: vi.fn(), setHeader: vi.fn() } as unknown as Response;
+    next = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('returns the details, kept out of shared caches, and logs only the application id', async () => {
+    const details = { userId: 'u1', name: 'Test Mentee' } as never;
+    const read = vi.spyOn(MentorshipService.prototype, 'getMenteeDetails').mockResolvedValue(details);
+
+    await get(applicationId);
+
+    expect(read).toHaveBeenCalledWith(expect.anything(), applicationId);
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(res.json).toHaveBeenCalledWith(details);
+    expect(logger.success).toHaveBeenLastCalledWith(expect.anything(), 'get_mentorship_mentee_details', 0, { applicationId });
+  });
+
+  it('refuses an id that is not a UUID without calling upstream', async () => {
+    const read = vi.spyOn(MentorshipService.prototype, 'getMenteeDetails');
+
+    await get('12');
+
+    expect(read).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+
+  it('refuses a caller who is not signed in', async () => {
+    vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null);
+
+    await get(applicationId);
+
+    expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
+  });
+
+  it.each([403, 404])('passes upstream’s %i through', async (status) => {
+    const error = new MicroserviceError('refused', status, 'REFUSED');
+    vi.spyOn(MentorshipService.prototype, 'getMenteeDetails').mockRejectedValue(error);
+
+    await get(applicationId);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+});

@@ -9,6 +9,7 @@ import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +68,7 @@ describe('MyMeetingsComponent', () => {
           },
         },
         { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
       ],
     });
 
@@ -277,7 +279,7 @@ describe('MyMeetingsComponent', () => {
     await fixture.whenStable();
 
     expect(getUpcomingMeetingsByProject).toHaveBeenCalledWith('uid-cascade');
-    expect(getPastMeetingsByProject).toHaveBeenCalledWith('uid-cascade');
+    expect(getPastMeetingsByProject).toHaveBeenCalledWith('uid-cascade', { includeArtifacts: true });
     expect(getUserMeetings).not.toHaveBeenCalled();
     expect(testId('dashboard-next-meeting-empty')?.textContent).toContain('No upcoming meetings found.');
   });

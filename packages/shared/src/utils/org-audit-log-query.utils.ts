@@ -20,6 +20,7 @@ import { ISO_DATE_REGEX } from '../constants/regex.constants';
 import type {
   OrgAuditLogActorType,
   OrgAuditLogGroupType,
+  OrgAuditLogPageRange,
   OrgAuditLogPageSize,
   OrgAuditLogQuery,
   OrgAuditLogQueryParseResult,
@@ -78,6 +79,17 @@ export function orgAuditLogQueryParams(query: OrgAuditLogQuery): Record<string, 
   const search = query.search.trim();
   if (search) params[ORG_AUDIT_LOG_QUERY_PARAMS.search] = search;
   return params;
+}
+
+export function orgAuditLogPageRange(page: number, pageSize: number, total: number): OrgAuditLogPageRange {
+  const safeTotal = Math.max(0, total);
+  const first = Math.min(safeTotal, (page - 1) * pageSize + 1);
+  const last = Math.min(safeTotal, page * pageSize);
+  return { first, last, total: safeTotal, hasPrevious: page > 1, hasNext: page * pageSize < safeTotal };
+}
+
+export function orgAuditLogLastPage(pageSize: number, total: number): number {
+  return Math.max(1, Math.ceil(Math.max(0, total) / pageSize));
 }
 
 function readQuery(raw: Readonly<Record<string, unknown>>, today: Date): OrgAuditLogQuery {

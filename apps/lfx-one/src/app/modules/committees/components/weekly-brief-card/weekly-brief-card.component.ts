@@ -4,9 +4,11 @@
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, PLATFORM_ID, Signal, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
+import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -22,9 +24,11 @@ import {
   WEEKLY_BRIEF_SHAREABLE_STATES,
   WEEKLY_BRIEF_SOURCE_SECTIONS,
   WEEKLY_BRIEF_SOURCES_COLLAPSE_THRESHOLD,
+  WEEKLY_BRIEF_IMPERSONATION_NOTE,
   WEEKLY_BRIEF_TERMINAL_STATES,
   WEEKLY_BRIEF_TEXT_MAX_LENGTH,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
+  PROJECT_ACCESS_LOOKUP,
 } from '@lfx-one/shared/constants';
 import {
   Committee,
@@ -39,13 +43,19 @@ import {
   WeeklyBriefSourceChip,
   WeeklyBriefSourceChipAction,
   WeeklyBriefSourceChipSection,
+  WeeklyBriefActionItem,
   WeeklyBriefStaleness,
+  WeeklyBriefStatusLine,
   WeeklyBriefThrottle,
+  Project,
 } from '@lfx-one/shared/interfaces';
-import { formatUtcDateRangeLabel, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
+import { formatIsoDateLabel, formatUtcDateRangeLabel, isFormationBlockStage, isGoverningBoard, mapWeeklyBriefSourceRefsToChips } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectService } from '@services/project.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
+import { weeklyBriefAudienceLabel, weeklyBriefGenerateErrorDetail, weeklyBriefShareError } from '@shared/utils/weekly-brief-messages.util';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -61,6 +71,7 @@ import {
   Observable,
   of,
   skip,
+  startWith,
   switchMap,
   take,
   takeUntil,
@@ -74,6 +85,8 @@ import {
 @Component({
   selector: 'lfx-weekly-brief-card',
   imports: [
+    BriefActionItemsCardComponent,
+    BriefSummaryCardComponent,
     CardComponent,
     ButtonComponent,
     SkeletonModule,
@@ -98,6 +111,8 @@ export class WeeklyBriefCardComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly userService = inject(UserService);
   private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly projectContextService = inject(ProjectContextService);
+  private readonly projectService = inject(ProjectService);
   private readonly router = inject(Router);
 
   // Inputs
@@ -319,6 +334,28 @@ export class WeeklyBriefCardComponent {
       : `${this.currentActivityPrefix} ${sections.map((section) => section.countText).join(', ')}`;
   });
 
+  public readonly updatedLabel: Signal<string> = computed(() => {
+    const updatedAt = this.renderableBrief()?.updated_at;
+    return updatedAt ? `Updated ${formatIsoDateLabel(updatedAt.slice(0, 10))}` : '';
+  });
+
+  // The brief the AI reads run against, `''` while there is none: they are read again when the group or revision changes.
+  private readonly aiReadKey: Signal<string> = computed(() => {
+    const b = this.renderableBrief();
+    if (!b || !WEEKLY_BRIEF_SHAREABLE_STATES.includes(b.state) || !b.brief_text?.trim()) return '';
+    return b.committee_uid === this.committee().uid ? `${b.committee_uid}|${b.uid}|${b.revision}` : '';
+  });
+  public readonly statusLine: Signal<WeeklyBriefStatusLine | null> = this.initStatusLine();
+  private readonly groupProject: Signal<Project | null> = this.initGroupProject();
+  // The verdict follows the stage of the group's own project (#7928): the active context is another project on some
+  // routes. Until the group's project is known, no verdict is shown.
+  public readonly showVerdict: Signal<boolean> = computed(() => {
+    const uid = this.committee().project_uid;
+    const project = [this.projectContextService.activeProject(), this.groupProject()].find((candidate) => candidate?.uid === uid);
+    return isFormationBlockStage(project?.stage);
+  });
+  public readonly actionItems: Signal<WeeklyBriefActionItem[]> = this.initActionItems();
+
   // "no_sources" is the only error_reason meaningful to the UI today (LFXV2-3000) —
   // a committee with zero activity in the lookback window, not a genuine generation
   // failure. Retrying it can never succeed and would just spend a regeneration slot,
@@ -360,14 +397,26 @@ export class WeeklyBriefCardComponent {
     return `${s.event_count}${suffix} new ${noun} since this brief was last updated`;
   });
 
+  // Generate is refused server-side while impersonating (#7927).
   public readonly canGenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !t || t.generates_used < t.generates_limit;
+    return !this.impersonating() && (!t || t.generates_used < t.generates_limit);
   });
 
   public readonly canRegenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !t || t.regenerations_used < t.regenerations_limit;
+    return !this.impersonating() && (!t || t.regenerations_used < t.regenerations_limit);
+  });
+
+  /** Why Generate and Regenerate are disabled, `''` while they are not. */
+  public readonly generateDisabledReason: Signal<string> = computed(() => {
+    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
+    return this.canGenerate() ? '' : 'Weekly generate limit reached';
+  });
+
+  public readonly regenerateDisabledReason: Signal<string> = computed(() => {
+    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
+    return this.canRegenerate() ? '' : 'Weekly regeneration limit reached';
   });
 
   public readonly weekLabel: Signal<string> = computed(() => {
@@ -381,12 +430,11 @@ export class WeeklyBriefCardComponent {
   // send pipeline), not the Groups.io mailing list — the label must describe
   // the real audience, not the list address, or the confirm dialog would
   // promise a destination the send never uses.
-  public readonly shareAudienceLabel: Signal<string> = computed(() => `all members of ${this.committee()?.name ?? 'this committee'}`);
+  public readonly shareAudienceLabel: Signal<string> = computed(() => weeklyBriefAudienceLabel(this.committee()?.name));
 
-  // The server authorizes the email share against the REAL caller (LFXV2-3093), while the access input
-  // reflects the effective user, so the client gate is skipped while impersonating and the server decides.
+  // Email is refused server-side while impersonating (#7927), whatever the access input says.
   public readonly shareBlockedByAccess: Signal<boolean> = computed(
-    () => !this.impersonating() && (this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail())
+    () => this.impersonating() || this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail()
   );
   // Denial copy only once the lookup settles, so authorized writers never see a flash of it.
   public readonly shareAccessDenied: Signal<boolean> = computed(
@@ -404,7 +452,7 @@ export class WeeklyBriefCardComponent {
   }
 
   public onGenerate(): void {
-    if (this.generating()) return;
+    if (this.generating() || this.impersonating()) return;
     const committeeUid = this.committee()?.uid;
     if (!committeeUid) return;
     this.generating.set(true);
@@ -490,25 +538,10 @@ export class WeeklyBriefCardComponent {
             return;
           }
           this.generating.set(false);
-          let detail: string;
-          switch (err?.status) {
-            case 429:
-              detail = currentBrief ? 'Weekly regeneration limit reached. Try again next week.' : 'Weekly generation limit reached. Try again next week.';
-              // Without this, a stale client-side throttle count can leave canGenerate/
-              // canRegenerate enabled after a quota-exhausted response, letting the user
-              // re-trigger the same 429 on every click — matches the 409 branch below.
-              this.refresh$.next();
-              break;
-            case 409:
-              // Upstream's edited-brief guard: someone else edited the brief
-              // for this window. Prompt reload — the user can decide whether
-              // to force-regenerate from the refreshed copy.
-              detail = 'Someone else edited this brief. Reload to see the latest version before regenerating.';
-              this.refresh$.next();
-              break;
-            default:
-              detail = 'Failed to generate brief. Please try again.';
-          }
+          // Without a reload, a stale client-side throttle count can leave the button enabled after a 429, and a 409
+          // means someone else edited the brief for this window.
+          if (err?.status === 429 || err?.status === 409) this.refresh$.next();
+          const detail = weeklyBriefGenerateErrorDetail(err?.status, !!currentBrief);
           this.notify({ severity: 'error', summary: 'Generate failed', detail });
         },
       });
@@ -758,6 +791,67 @@ export class WeeklyBriefCardComponent {
   }
 
   // Private initializer functions
+  private initStatusLine(): Signal<WeeklyBriefStatusLine | null> {
+    return toSignal(
+      toObservable(this.aiReadKey).pipe(
+        switchMap((key) => {
+          if (!key || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.weeklyBriefService.getStatusLine(key.split('|')[0]).pipe(
+            map(({ status_line: line }) => line),
+            startWith(null)
+          );
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  private initGroupProject(): Signal<Project | null> {
+    const slug = computed(() => {
+      const { project_uid: uid, project_slug: projectSlug } = this.committee();
+      const isActive = this.projectContextService.activeProject()?.uid === uid;
+      // Enrichment can withhold the slug; the lookup takes the uid too.
+      return this.aiReadKey() && !isActive ? projectSlug || uid : '';
+    });
+
+    return toSignal(
+      toObservable(slug).pipe(
+        switchMap((projectSlug) => {
+          if (!projectSlug || !isPlatformBrowser(this.platformId)) return of(null);
+          return this.projectService.getProject(projectSlug, false, PROJECT_ACCESS_LOOKUP).pipe(startWith(null));
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  // Action items are follow-ups for the group's managers, so only they read them. A new revision keeps the current
+  // items until its own arrive, as does a generation in progress; a brief with no readable text clears them. The items
+  // carry their group, so the previous group's are never handed out under the next one's name.
+  private initActionItems(): Signal<WeeklyBriefActionItem[]> {
+    const none = { uid: '', items: [] as WeeklyBriefActionItem[] };
+    // `null` while generating: nothing to read yet, and nothing to clear.
+    const key$ = toObservable(computed(() => this.aiReadKey() || (this.brief()?.state === 'generating' ? null : ''))).pipe(
+      filter((key): key is string => key !== null)
+    );
+    const reader = computed(() => (this.canEdit() ? this.committee().uid : ''));
+    const read = toSignal(
+      toObservable(reader).pipe(
+        switchMap((uid) => {
+          if (!uid || !isPlatformBrowser(this.platformId)) return of(none);
+          return key$.pipe(
+            filter((key) => !key || key.startsWith(`${uid}|`)),
+            switchMap((key) => (key ? this.weeklyBriefService.getActionItems(uid).pipe(map(({ items }) => ({ uid, items }))) : of(none))),
+            startWith(none)
+          );
+        })
+      ),
+      { initialValue: none }
+    );
+
+    return computed(() => (this.canEdit() && read().uid === this.committee().uid ? read().items : []));
+  }
+
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS
   // (LFXV2-3335), appending a trailing "Other" section for any chip whose kind isn't one of the
   // known ones — kind is an open string (see WeeklyBriefSourceRef's doc comment), so without this
@@ -1102,40 +1196,8 @@ export class WeeklyBriefCardComponent {
           });
         },
         error: (err: HttpErrorResponse) => {
-          const code = (err?.error as { code?: string } | undefined)?.code;
-          const status = err?.status;
-          let detail: string;
-          if (status === 404) {
-            detail = 'No brief available to share.';
-          } else if (status === 403) {
-            detail = 'Only project writers can email the brief to group members. Contact a project administrator.';
-          } else if (status === 409) {
-            if (code === 'NO_MAILING_LIST') {
-              detail = 'No mailing list configured for this committee.';
-            } else if (code === 'BACKEND_NOT_LIVE') {
-              detail = 'Sharing is not available in this environment yet.';
-            } else if (code === 'REVISION_MISMATCH') {
-              detail = 'This brief was updated since you last viewed it. Reload to review the latest version before sharing.';
-              this.refresh$.next();
-            } else {
-              detail = 'This brief is already being sent, or was already sent.';
-            }
-          } else if (status === 400) {
-            // ServiceValidationError's top-level `error` field is a generic
-            // "Validation failed for X" — the actionable text lives in the
-            // per-field `errors[]` array.
-            const fieldErrors = (err?.error as { errors?: ValidationError[] } | undefined)?.errors;
-            detail = fieldErrors?.[0]?.message ?? 'Failed to share brief. Please try again.';
-          } else if (status === 0 || status === 408 || status >= 500) {
-            // The send is async — a dropped connection, timeout, or 5xx here
-            // may mean the newsletter was already accepted upstream before
-            // the failure reached the client. Don't invite a retry that
-            // could send the brief twice. (status === 0 covers network
-            // failures/aborts, which never surface an HTTP status.)
-            detail = 'The send may not have completed — check the project’s Newsletters list before trying again.';
-          } else {
-            detail = 'Failed to share brief. Please try again.';
-          }
+          const { detail, reload } = weeklyBriefShareError(err);
+          if (reload) this.refresh$.next();
           this.notify({ severity: 'error', summary: 'Share failed', detail });
         },
       });

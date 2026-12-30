@@ -136,14 +136,14 @@
                 <div class="col-span-2 mb-[4px] flex min-w-0 flex-col gap-[2px] @[561px]/evtbl:col-span-1 @[561px]/evtbl:mb-0" role="cell">
                   <!-- The design's year badge follows the name, wrapping under it when the name runs long. -->
                   <div class="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
-                    <!-- A narrow table's whole row opens the trend: the name becomes a button whose hit area and focus ring cover the row. -->
+                    <!-- A narrow table's whole row opens the event, on its trend or, with no registration data, on Snapshot: the name becomes a button whose hit area and focus ring cover the row. -->
                     @if (narrow()) {
                       <button
                         type="button"
                         class="m-0 border-0 bg-transparent p-0 text-left text-[13px] font-semibold leading-[1.35] text-gray-900 outline-none after:absolute after:inset-0 after:z-[1] after:rounded-[4px] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-blue-500"
                         aria-haspopup="dialog"
                         [attr.data-testid]="'overview-events-row-' + row.eventId + '-open'"
-                        (click)="openEvent(row, 'trend')">
+                        (click)="openEvent(row, row.openTab)">
                         {{ row.name }}
                       </button>
                     } @else {

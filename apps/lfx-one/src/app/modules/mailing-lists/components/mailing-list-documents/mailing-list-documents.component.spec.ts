@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import type { GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
+import { DocumentsTableComponent } from '@components/documents-table/documents-table.component';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -33,13 +37,16 @@ describe('MailingListDocumentsComponent', () => {
   const deleteArtifact = vi.fn();
   const add = vi.fn();
   const open = vi.fn();
+  const impersonating = signal(false);
 
   beforeEach(() => {
     vi.clearAllMocks();
+    impersonating.set(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: MailingListService, useValue: { getArtifacts, deleteArtifact } },
         { provide: MessageService, useValue: { add } },
+        { provide: UserService, useValue: { impersonating } },
         provideRouter([]),
         provideNoopAnimations(),
       ],
@@ -171,5 +178,27 @@ describe('MailingListDocumentsComponent', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
 
     expect(component.filteredDocuments().map((doc) => doc.name)).toEqual(['Meeting minutes']);
+  });
+
+  it.each([true, false])('blocks Rename and Delete on the table only while viewing as someone else (%s)', async (active) => {
+    impersonating.set(active);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+
+    const { fixture } = await mount();
+
+    const table = fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance as DocumentsTableComponent;
+    expect([table.blockRename(), table.blockDelete()]).toEqual([active, active]);
+  });
+
+  it('sends no rename or delete while viewing as someone else', async () => {
+    impersonating.set(true);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+    const { component } = await mount();
+
+    component.onDocumentRename(component.documents()[0]);
+    component.onDocumentDelete(component.documents()[0]);
+
+    expect(open).not.toHaveBeenCalled();
+    expect(deleteArtifact).not.toHaveBeenCalled();
   });
 });

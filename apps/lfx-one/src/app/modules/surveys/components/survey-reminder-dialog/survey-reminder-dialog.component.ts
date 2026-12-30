@@ -8,6 +8,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { SURVEY_FOLLOW_UP_PRECHECK_FAILED, SURVEY_REMINDER_MAX_RECIPIENTS } from '@lfx-one/shared/constants';
 import { SurveyReminderDialogData, SurveyResponseItem } from '@lfx-one/shared/interfaces';
+import { PersonCompanyPipe } from '@pipes/person-company.pipe';
 import { SurveyService } from '@services/survey.service';
 import { lockDynamicDialogWhile } from '@shared/utils/lock-dynamic-dialog.util';
 import { isBffTransportFailure } from '@shared/utils/upstream-error.utils';
@@ -21,7 +22,7 @@ import { finalize, take } from 'rxjs';
  */
 @Component({
   selector: 'lfx-survey-reminder-dialog',
-  imports: [ButtonComponent, CheckboxComponent, ReactiveFormsModule],
+  imports: [ButtonComponent, CheckboxComponent, ReactiveFormsModule, PersonCompanyPipe],
   templateUrl: './survey-reminder-dialog.component.html',
 })
 export class SurveyReminderDialogComponent {

@@ -139,13 +139,7 @@ export class MktgOsEmbedComponent {
   /** True while a project is selected and `/access` has not answered for it yet. */
   protected readonly accessPending: Signal<boolean> = computed(() => {
     const slug = this.context.activeContext()?.slug;
-    if (!slug) {
-      return false;
-    }
-
-    const decisionFor = (this.embedAccess as { decisionFor?: (projectSlug: string | undefined) => unknown }).decisionFor;
-    const answer = typeof decisionFor === 'function' ? decisionFor.call(this.embedAccess, slug) : this.embedAccess.answerFor(slug);
-    return answer === null;
+    return !!slug && this.embedAccess.decisionFor(slug) === null;
   });
   /** Matches the exact remaining viewport height below the mobile header and impersonation banner. */
   protected readonly shellHeightClass: Signal<string> = computed(() => {
@@ -266,6 +260,10 @@ export class MktgOsEmbedComponent {
         finalize(() => this.retrying.set(false))
       )
       .subscribe(() => {
+        if (this.context.activeContext()?.slug !== slug) {
+          return;
+        }
+
         this.framePath = null;
         this.framePathOrigin = '';
         this.resetTicketThrottle();

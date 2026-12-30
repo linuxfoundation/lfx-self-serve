@@ -524,8 +524,8 @@
                 <span class="text-xs text-gray-400">{{ p.email }}</span>
               </td>
               <td>
-                @if (p.org_name) {
-                  <span class="text-sm text-gray-700 truncate">{{ p.org_name }}</span>
+                @if (p.org_name | personCompany; as company) {
+                  <span class="text-sm text-gray-700 truncate">{{ company }}</span>
                 } @else {
                   <span class="text-xs text-gray-300">—</span>
                 }

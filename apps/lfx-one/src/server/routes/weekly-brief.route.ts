@@ -21,24 +21,23 @@ router.get('/:committeeId/weekly-briefs/current', (req, res, next) => weeklyBrie
 // GET /committees/:committeeId/weekly-briefs/action-items - AI-extracted action items for the current brief
 router.get('/:committeeId/weekly-briefs/action-items', (req, res, next) => weeklyBriefController.getActionItems(req, res, next));
 
+// GET /committees/:committeeId/weekly-briefs/status-line - AI-read status line for the current brief
+router.get('/:committeeId/weekly-briefs/status-line', (req, res, next) => weeklyBriefController.getStatusLine(req, res, next));
+
 // POST /committees/:committeeId/weekly-briefs/generate - generate (or regenerate) the current brief
-router.post('/:committeeId/weekly-briefs/generate', (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
+// Blocked during impersonation (#7927): it spends the group's quota and can replace an edited brief.
+router.post('/:committeeId/weekly-briefs/generate', blockDuringImpersonation, (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
 
 // PUT /committees/:committeeId/weekly-briefs/current - save edits to the current brief
 router.put('/:committeeId/weekly-briefs/current', (req, res, next) => weeklyBriefController.saveBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share - share the current brief to the committee mailing list
-// Deliberately NOT blocked during impersonation, unlike share-slack and rating below (LFXV2-3093):
-// staff still need to be able to trigger a mailing-list share while impersonating a chair for
-// support purposes. Instead, weekly-brief.service.ts's shareBrief resolves and authorizes the
-// write boundary (the project-writer check, and the newsletter create/send/cleanup) against the
-// REAL impersonating staff member's identity/token, not the impersonated target's — so the
-// outgoing email is never sent under, or misattributed to, a user who never took the action. See
-// shareBrief's own doc comment for the full rationale.
-router.post('/:committeeId/weekly-briefs/share', (req, res, next) => weeklyBriefController.shareBrief(req, res, next));
+// Blocked during impersonation (#7927), replacing the support exception of LFXV2-3093: an email to every group member
+// cannot be recalled. shareBrief still authorizes and sends as the real caller, so a missed guard fails safe.
+router.post('/:committeeId/weekly-briefs/share', blockDuringImpersonation, (req, res, next) => weeklyBriefController.shareBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share-slack - share the current brief to the committee's Slack channel
-// Blocked during impersonation, unlike the mailing-list share above: a Slack incoming-webhook
+// Blocked during impersonation: a Slack incoming-webhook
 // POST carries no caller identity in its payload at all (no reply-to equivalent to route
 // responses back to the real ED), so an impersonation-triggered send would be a fully
 // unattributed broadcast to a third-party, externally-visible channel with no way to correct or

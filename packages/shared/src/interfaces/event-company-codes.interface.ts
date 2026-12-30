@@ -118,6 +118,8 @@ export interface CompanyCodeDialogData {
   eventTimezone?: string;
   /** The event's codes: a company that has one gets more uses or a later expiry on it, never a second code (#7832, #7866). */
   codes?: EventCompanyCodeStaffRow[];
+  /** Told of each change to a code the service accepted, while the dialog is still open (#7922). */
+  onChanged?: (row: EventCompanyCodeStaffRow) => void;
 }
 
 /** The `company_event_code` index document (lfx-v2-event-service `internal/companycodes/publish.go`). It never holds the code. */

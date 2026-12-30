@@ -48,6 +48,34 @@ export class MentorshipController {
     }
   }
 
+  // GET /api/mentorship/applications/:applicationId/mentee-details
+  // Auth: logged-in user required (401 otherwise). The id must be a UUID (400). Upstream's 403 (not an admin or mentor of
+  // the program) and 404 pass through. Only the application id is logged, never the mentee's details.
+  public async getMenteeDetails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_mentee_details';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const applicationId = parseTrimmedString(req.params['applicationId']);
+      if (!applicationId || !isUuid(applicationId)) {
+        throw ServiceValidationError.forField('applicationId', 'applicationId must be a UUID.', { operation });
+      }
+
+      const details = await this.mentorshipService.getMenteeDetails(req, applicationId);
+
+      logger.success(req, operation, startTime, { applicationId });
+      // Personal data the viewer was authorized for; it must not be kept by a shared cache.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(details);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // GET /api/mentorship/lf-projects
   public async getLfProjects(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_mentorship_lf_projects');

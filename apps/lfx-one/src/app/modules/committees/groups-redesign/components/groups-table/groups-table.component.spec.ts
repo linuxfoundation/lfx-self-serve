@@ -81,6 +81,14 @@ describe('GroupsTableComponent', () => {
     expect(cells(second)[5]).toBe('Disabled');
   });
 
+  it('shows Manager as the role of a formation team member (#7894)', async () => {
+    const fixture = await render([group('a', { viewer_is_formation_manager: true }), group('b', { my_role: 'Member' })]);
+    const [first, second] = rows(fixture);
+
+    expect(cells(first)[2]).toBe('Manager');
+    expect(cells(second)[2]).toBe('Member');
+  });
+
   it('shows the description under the project on the Me lens', async () => {
     const fixture = await render([group('a', { description: ' Writes the docs ' }), group('b')]);
     const [first, second] = rows(fixture);

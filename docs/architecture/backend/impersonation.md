@@ -207,7 +207,7 @@ These check `req.appSession['impersonationUser']` first, falling back to `req.oi
 | `getRealUsername(req)`        | The real user's OIDC LF username claim (Authelia local dev: `preferred_username`), never the impersonation target's; `null` when absent | Username counterpart of `getRealEmail`; `getEffectiveUsername`'s non-impersonating branch delegates to it                                                                                                                                                                                                                 |
 | `resolveRealAccessToken(req)` | `Promise<string \| null>` — the real user's own bearer token, even while impersonating                                                  | Reads `req.oidc.accessToken` directly (never touched by the impersonation-token swap), refreshing it if expired since `extractBearerToken`'s own refresh step is skipped whenever impersonation is active; returns `null` (fail closed) if it can't be resolved — callers must never fall back to the impersonation token |
 
-Current callers: `WeeklyBriefService.shareBrief()`'s mailing-list send (see Limitation 2 below); `ImpersonationController.startImpersonation`, which seeds the token exchange when switching users (see § 3); and the meeting join path — `PublicMeetingController.postMeetingJoinUrl` — where the viewer joins as themselves and the client-supplied email (the target's, since SSR overrides the user) is ignored while impersonating.
+Current callers: `WeeklyBriefService.shareBrief()`'s mailing-list send (unreachable while impersonating since #7927; see Limitation 2 below); `ImpersonationController.startImpersonation`, which seeds the token exchange when switching users (see § 3); and the meeting join path — `PublicMeetingController.postMeetingJoinUrl` — where the viewer joins as themselves and the client-supplied email (the target's, since SSR overrides the user) is ignored while impersonating.
 
 **Profile & account settings — read-only during impersonation (LFXV2-2572):** The profile controller's **read** endpoints resolve identity through the effective helpers, so Profile pages and Account Settings show the _target_ user's data:
 
@@ -283,6 +283,14 @@ The user form, permissions table, formation invite dialog, staff dialog, documen
 | `/api/projects/:projectUid/easycla`, every request other than `GET` or `HEAD` | Router     |
 
 Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
+
+### Weekly brief (#7927)
+
+`POST /api/committees/:committeeId/weekly-briefs/generate`, `share`, `share-slack` and the rating routes use `blockDuringImpersonation`. The group page and the Dashboard's Formation status card disable **Generate** and **Email** while `userService.impersonating()` is true. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
+
+### Mailing list page (#7900)
+
+The routes for member writes (`POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`), document rename and delete (`PUT` and `DELETE .../artifacts/:artifactId`) and sync apply (`POST .../sync-apply` and `.../sync-apply/start`) use `blockDuringImpersonation`. While `userService.impersonating()` is true, the list's page says editing is not available and disables **Add**, edit, remove, delivery mode and role for subscribers, and **Rename** and **Delete** for documents. **Sync Now** still opens the preview, and its dialog disables **Apply Changes**. Editing the list itself (`PUT /api/mailing-lists/:id`, including the automatic sync toggle) is not guarded and stays enabled.
 
 ### Project Lens EasyCLA writes
 
@@ -360,6 +368,10 @@ When the impersonation token expires, the auth middleware clears the session and
 
 ## Audit Trail
 
+A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path.
+
+Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in the auth middleware's log lines and in the request logger's `req.url`, on every request log line. Other routes that carry a username or email in the path are not covered.
+
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 
 ```text
@@ -393,7 +405,7 @@ impersonation_granted: Impersonation session started
 
 1. **Profile viewing is impersonated but read-only (LFXV2-2572)** — Profile pages and Account Settings show the _target_ user's data during impersonation (including CDP work history/identities and the target's individual-enrollment + Linux.com add-on status, fetched with the target's bearer token). All profile writes are blocked (`403 IMPERSONATION_READ_ONLY`), the developer API token is suppressed, and CDP writes (including the `getIdentities` reconciliation create) are suppressed. Edit affordances render visible-but-disabled; editing would act on the real user's account, so it is disabled rather than allowed — except **Edit profile** and **Public profile settings**, which stay enabled and open their drawers in read-only impersonation mode (form disabled client-side, mutations still blocked with 403 `IMPERSONATION_READ_ONLY`). The Linux.com forward target is the one datum that can't be shown (needs the impersonator's Flow-C token). The Flow C and social-link root callbacks enforce the same block, but as a redirect (`?error=impersonation_read_only`) rather than a 403, since they sit outside the `/api` error-handler mount (#1936). Which component reports that error depends on where the flow started, because social-link's `returnTo` is caller-supplied (allowlisted in `ProfileController.allowedProfileReturnPaths`): `ProfileLayoutComponent` toasts it under `/profile`, and `ProfileCardComponent` toasts it on the mentorship registration form, which mounts under the main layout where that shell never renders. A page added to the allowlist has to read these codes itself.
 
-2. **Write operations use the target's identity** — creating meetings, committees, or votes while impersonating will attribute them to the target user (via the bearer token). The `created_by_name` field on committees is an exception (uses the real user's name), as is the weekly-brief mailing-list share (LFXV2-3093): `WeeklyBriefService.shareBrief()` authorizes and sends under the real impersonator's identity/token (`resolveRealAccessToken`/`getRealEmail`), not the target's, because it creates a real, persisted, hard-to-retract external send — see that method's doc comment for the full rationale. Joining a meeting is another exception: the join-url and `.ics` join link resolve the real impersonator's identity (`getRealEmail`/`getRealUsername`), so the impersonator is never joined as the target.
+2. **Write operations use the target's identity** — creating meetings, committees, or votes while impersonating will attribute them to the target user (via the bearer token). The `created_by_name` field on committees is an exception (uses the real user's name). Weekly-brief generate and email are refused at their routes (`403 IMPERSONATION_READ_ONLY`, #7927), which replaced the earlier support exception of sending as the real user (LFXV2-3093). `WeeklyBriefService.shareBrief()` still authorizes and sends under the real impersonator's identity (`resolveRealAccessToken`/`getRealEmail`), so a missed guard fails safe. Joining a meeting is another exception: the join-url and `.ics` join link resolve the real impersonator's identity (`getRealEmail`/`getRealUsername`), so the impersonator is never joined as the target.
 
 3. **Local dev (Authelia) not supported** — CTE is an Auth0-specific feature. Impersonation won't work with the Authelia dev auth provider.
 

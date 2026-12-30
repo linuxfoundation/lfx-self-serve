@@ -110,4 +110,30 @@ describe('MktgOsEmbedNavService', () => {
     TestBed.tick();
     expect(service.itemsFor('aaif', ORIGIN)).toEqual([]);
   });
+
+  it('preserves and persists navigation reported before viewer identity arrives', () => {
+    window.localStorage.setItem(
+      `${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}alice.user`,
+      JSON.stringify({ [`${OTHER_ORIGIN} tlf`]: [{ kind: 'page', label: 'Files', path: '/files' }] })
+    );
+
+    TestBed.resetTestingModule();
+    const viewerUsername = signal<string | null>(null);
+    TestBed.configureTestingModule({
+      providers: [{ provide: UserService, useValue: { viewerUsername } }],
+    });
+    const service = TestBed.inject(MktgOsEmbedNavService);
+    TestBed.tick();
+
+    service.report('aaif', ORIGIN, SAMPLE_NAV);
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual(SAMPLE_NAV);
+
+    viewerUsername.set('alice.user');
+    TestBed.tick();
+
+    expect(service.itemsFor('aaif', ORIGIN)).toEqual(SAMPLE_NAV);
+    expect(service.itemsFor('tlf', OTHER_ORIGIN)).toEqual([{ kind: 'page', label: 'Files', path: '/files' }]);
+    const persisted = JSON.parse(window.localStorage.getItem(`${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}alice.user`) ?? '{}');
+    expect(persisted[`${ORIGIN} aaif`]).toEqual(SAMPLE_NAV);
+  });
 });

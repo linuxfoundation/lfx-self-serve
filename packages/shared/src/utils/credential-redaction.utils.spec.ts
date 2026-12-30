@@ -328,6 +328,11 @@ describe('campaign search URL redaction', () => {
     ['/api/campaigns/meta/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/meta/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/reddit/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/reddit/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/hubspot/emails?project=tlf&match=name&q=KubeCon', '/api/campaigns/hubspot/emails?project=tlf&match=name&q=redacted'],
+    ['/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=Ada%20Lovelace&page=1', '/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=redacted&page=1'],
+    ['/company/audit-log?search=Ada%20Lovelace&page=2', '/company/audit-log?search=redacted&page=2'],
+    ['/company/acme-cloud/audit-log?sort=type&search=Ada%20Lovelace', '/company/acme-cloud/audit-log?sort=type&search=redacted'],
+    ['/company/acme-cloud/audit-log;tab=all?search=Ada%20Lovelace', '/company/acme-cloud/audit-log;tab=all?search=redacted'],
+    ['/company/acme-cloud/%61udit-log?search=Ada%20Lovelace', '/company/acme-cloud/%61udit-log?search=redacted'],
   ])('redacts the search text of %s, keeping other params', (url, expected) => {
     expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
   });

@@ -4,13 +4,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getFormationPeople, getMyFormations, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(() => ({
-  getMyFormations: vi.fn(),
-  getFormationPeople: vi.fn(),
-  updateFormationItem: vi.fn(),
-  updateFormationItemAssignment: vi.fn(),
-  updateFormationItemStatus: vi.fn(),
-}));
+const { getFormationPeople, getMyFormations, getStatusBrief, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(
+  () => ({
+    getStatusBrief: vi.fn(),
+    getMyFormations: vi.fn(),
+    getFormationPeople: vi.fn(),
+    updateFormationItem: vi.fn(),
+    updateFormationItemAssignment: vi.fn(),
+    updateFormationItemStatus: vi.fn(),
+  })
+);
 
 // The `@lfx-one/shared/*` path alias isn't wired into the server-side vitest config.
 vi.mock('@lfx-one/shared/constants', () => ({}));
@@ -25,6 +28,7 @@ vi.mock('../helpers/validation.helper', () => ({
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief } }));
 vi.mock('../services/formation.service', () => ({
   formationService: { getFormationPeople, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus },
 }));
@@ -43,6 +47,7 @@ vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
 
 import {
   getFormationPeople as getFormationPeopleController,
+  getFormationStatusBrief as getFormationStatusBriefController,
   getMyFormations as getMyFormationsController,
   updateFormationItem as updateFormationItemController,
   updateFormationItemAssignment as updateFormationItemAssignmentController,
@@ -207,5 +212,34 @@ describe('formation.controller — getMyFormations (#7028)', () => {
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'AuthenticationError' }));
     expect(getMyFormations).not.toHaveBeenCalled();
+  });
+});
+
+describe('formation.controller — getFormationStatusBrief (#7896)', () => {
+  const req = (): any => ({ params: { projectUid: 'project-1' }, path: '/api/formations/project-1/status-brief', log: {} });
+  const res = (): any => ({ json: vi.fn(), setHeader: vi.fn() });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('keeps the brief out of shared caches', async () => {
+    getStatusBrief.mockResolvedValue({ committee_state: 'none' });
+    const response = res();
+
+    await getFormationStatusBriefController(req(), response, vi.fn());
+
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(response.json).toHaveBeenCalledWith({ committee_state: 'none' });
+  });
+
+  it('passes a refusal to the error handler without answering', async () => {
+    const refusal = Object.assign(new Error('refused'), { statusCode: 403 });
+    getStatusBrief.mockRejectedValue(refusal);
+    const response = res();
+    const next = vi.fn();
+
+    await getFormationStatusBriefController(req(), response, next);
+
+    expect(next).toHaveBeenCalledWith(refusal);
+    expect(response.json).not.toHaveBeenCalled();
   });
 });

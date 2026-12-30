@@ -35,7 +35,6 @@ import {
   Survey,
   Vote,
   WeeklyBriefActionItem,
-  WeeklyBriefState,
 } from '@lfx-one/shared/interfaces';
 import { COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW } from '@lfx-one/shared/constants';
 import {
@@ -45,6 +44,7 @@ import {
   filterActivityForVisitor,
   formatRelativeTime,
   getSurveyDisplayStatus,
+  isNoCompanyOrganization,
   isValidUrl,
   mapActivityEventsToFeedItems,
   selectNextUpcomingMeeting,
@@ -54,13 +54,12 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { MeetingService } from '@services/meeting.service';
 import { SurveyService } from '@services/survey.service';
 import { VoteService } from '@services/vote.service';
-import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { HiddenActionsService } from '@shared/services/hidden-actions.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
-import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, of, startWith, switchMap, take, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, of, switchMap, take, tap } from 'rxjs';
 
 import { DashboardMeetingCardComponent } from '../../../dashboards/components/dashboard-meeting-card/dashboard-meeting-card.component';
 import { SurveyResultsDrawerComponent } from '../../../surveys/components/survey-results-drawer/survey-results-drawer.component';
@@ -102,15 +101,9 @@ export class CommitteeOverviewComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly featureFlagService = inject(FeatureFlagService);
-  private readonly weeklyBriefService = inject(WeeklyBriefService);
   private readonly hiddenActionsService = inject(HiddenActionsService);
 
-  // Reactive handle on the child card's own `brief` signal (LFXV2-3043, Cursor Bugbot review) —
-  // initBriefActionItems needs to know when a generate/regenerate/save lands a new revision on
-  // the SAME page visit, not just when the committee or the enabled gate changes. The card now
-  // renders for engagementAccessible() users (GH-2031), which is broader than canEdit(), so this
-  // may be non-null for read-only auditors too — but initBriefActionItems' own `enabled` gate
-  // (weeklyBriefEnabled() && canEdit()) still prevents a non-writer from triggering the fetch.
+  // The card renders for auditors too (GH-2031), but reads action items for writers only.
   private readonly weeklyBriefCardRef = viewChild(WeeklyBriefCardComponent);
 
   // Inputs
@@ -216,10 +209,10 @@ export class CommitteeOverviewComponent {
   // Computed: chairs derived from members
   public chairs: Signal<CommitteeMember[]> = this.initChairs();
 
-  // Computed: distinct organization count from members
+  // Computed: distinct organization count from members; members with no company don't count as one
   public orgCount: Signal<number> = computed(() => {
     const allMembers = this.members();
-    const orgs = new Set(allMembers.map((m) => m.organization?.name).filter(Boolean));
+    const orgs = new Set(allMembers.map((m) => (isNoCompanyOrganization(m.organization) ? null : m.organization?.name)).filter(Boolean));
     return orgs.size;
   });
 
@@ -231,7 +224,7 @@ export class CommitteeOverviewComponent {
   // util (also used by committee-members.component.ts's votingRepCount).
   public votingRepsCount: Signal<number> = computed(() => countVotingReps(this.members()));
 
-  // Feature flag: WG Weekly Brief AI Assistant card. Declared ahead of briefActionItems below,
+  // Feature flag: WG Weekly Brief card. Declared ahead of briefActionItems below,
   // which reads it as part of its fetch trigger — toObservable's async first emission means field
   // order doesn't matter for correctness today, but a future synchronous source would throw on
   // reading an as-yet-undeclared field, so this stays ahead of its first reader.
@@ -531,7 +524,7 @@ export class CommitteeOverviewComponent {
         filter((c) => !!c?.uid && !this.redesigned()),
         switchMap((c) => {
           this.pastMeetingsLoading.set(true);
-          return this.meetingService.getPastMeetingsByCommittee(c.uid, PAST_MEETING_SORT.NAME_DESC).pipe(
+          return this.meetingService.getPastMeetingsByCommittee(c.uid, PAST_MEETING_SORT.NAME_DESC, { includeArtifacts: true }).pipe(
             catchError(() => of([])),
             finalize(() => this.pastMeetingsLoading.set(false))
           );
@@ -563,91 +556,9 @@ export class CommitteeOverviewComponent {
     );
   }
 
-  // Only fetched when weeklyBriefEnabled() — the same 'wg-weekly-brief' flag gating the brief card
-  // itself. getActionItems() already degrades any transport failure to `{items: []}` internally, so
-  // there's no separate error branch to handle here.
-  //
-  // The flag is folded into the source stream (not just read inside switchMap) so a flag
-  // transition re-triggers this pipeline — weeklyBriefEnabled() is a computed signal that only
-  // resolves once FeatureFlagService finishes initializing; if committee()'s first emission landed
-  // before that resolution, reading the flag only inside switchMap would take the disabled branch
-  // once and never re-evaluate, since committee() itself doesn't change again.
-  //
-  // brief uid/revision/state (read off the card's own `brief` signal via weeklyBriefCardRef)
-  // drive an inner refetch trigger — a generate/regenerate/save can land a new brief revision on
-  // the same page visit without committee uid or the enabled gate ever changing, and the server's
-  // cache key is revision-scoped, so without this the widget would keep showing stale (or empty,
-  // pre-first-generate) items until a full remount/reload (Cursor Bugbot review). `state` alone
-  // isn't enough either: a regenerate's revision bump lands immediately (in the 202 response),
-  // while `state` is still 'generating' until the poll completes — tracking both means both the
-  // revision bump AND the later generating→generated transition each re-trigger a fetch, so the
-  // real content is picked up once it's actually ready rather than only once at 'generating'.
-  // `uid` (the brief's own uid, not the committee's) is in the key too — a weekly window rollover
-  // produces a new brief with a new uid but restarts at revision 1, same as the just-finished
-  // window's first generate; without the brief uid, that rollover would compare equal to the
-  // prior window's {revision: 1, state: 'generated'} and leave the old window's items displayed
-  // even though the server cache is uid-scoped (Copilot review, round 4).
-  //
-  // Filtered to only emit once the child card has actually loaded a brief (non-null) — the card
-  // fetches its own current brief asynchronously, so on an uncached initial load this signal is
-  // null for a beat before the card's own request resolves. Without this filter, that null→loaded
-  // transition itself counted as a "change" and fired a second, concurrent getActionItems call
-  // racing the first — and since the BFF's cache check isn't single-flight, both misses could
-  // each invoke the AI proxy for the same revision (Copilot review, round 4).
-  //
-  // Deliberately kept as its OWN observable rather than folded into the outer `{uid, enabled}`
-  // stream below: `startWith([])` needs to fire once per committee/enabled transition (to clear
-  // the previous committee's items — see below), but NOT on every revision/state change within
-  // the SAME committee visit, or a same-visit generate/regenerate/save would synchronously flash
-  // the whole widget to empty before the refetch resolves (Cursor Bugbot review, round 2 — the
-  // first attempt applied startWith per revision/state change too). Nesting this inside the outer
-  // switchMap means `startWith([])` only wraps the outer transition; inner revision/state-driven
-  // refetches replace the displayed array only once new data arrives, no interim clear.
+  // The card reads the action items; this list shows the same ones, so the brief is only extracted once (#7928).
   private initBriefActionItems(): Signal<WeeklyBriefActionItem[]> {
-    const briefRevisionState$ = toObservable(
-      computed(() => {
-        const brief = this.weeklyBriefCardRef()?.brief();
-        return brief ? { briefUid: brief.uid, revision: brief.revision, briefState: brief.state } : null;
-      })
-    ).pipe(
-      filter((v): v is { briefUid: string; revision: number; briefState: WeeklyBriefState } => v !== null),
-      distinctUntilChanged((a, b) => a.briefUid === b.briefUid && a.revision === b.revision && a.briefState === b.briefState)
-    );
-
-    return toSignal(
-      // enabled requires canEdit() (committee#writer), not just the feature flag — the backend
-      // endpoint (getActionItems) is gated on committee#auditor via assertCommitteeRead, which
-      // explicitly excludes rank-and-file committee members (see
-      // committee-read-access.helper.ts's doc comment). Without this, every non-writer viewing
-      // Overview with the flag on would fire a guaranteed 401/403 on every page load — dead
-      // weight, degrading silently to an empty list, but a real authorization mismatch between
-      // what this fetch attempts and what the backend permits. The sibling
-      // weekly-brief-card gate (weeklyBriefEnabled() && engagementAccessible()) now shows the
-      // card to read-only auditors too (GH-2031), but action items remain writer-only: they
-      // describe tasks for the ED/chair to act on, not read-only overview for board members.
-      toObservable(computed(() => ({ uid: this.committee()?.uid, enabled: this.weeklyBriefEnabled() && this.canEdit() }))).pipe(
-        filter((state): state is { uid: string; enabled: boolean } => !!state.uid),
-        distinctUntilChanged((a, b) => a.uid === b.uid && a.enabled === b.enabled),
-        // startWith([]) here clears the previous committee's items synchronously on every uid/
-        // enabled change — without it, toSignal retains the last-emitted array until the new
-        // fetch resolves, so a committee switch could briefly re-badge committee A's AI-extracted
-        // items with committee B's name (initPendingActionItems() stamps `badge: this.committee().
-        // name` onto whatever briefActionItems() currently holds). Safe against a spurious fade:
-        // votesLoading()/surveysLoading() are already true for the new committee at this point
-        // (both reset synchronously in their own switchMap), so the section's outer visibility
-        // gate stays satisfied through this transition. Positioned OUTSIDE the inner switchMap
-        // below (not per revision/state change) — see the class-level comment above.
-        switchMap(({ uid, enabled }) =>
-          enabled
-            ? briefRevisionState$.pipe(
-                switchMap(() => this.weeklyBriefService.getActionItems(uid).pipe(map((response) => response.items))),
-                startWith<WeeklyBriefActionItem[]>([])
-              )
-            : of<WeeklyBriefActionItem[]>([])
-        )
-      ),
-      { initialValue: [] }
-    );
+    return computed(() => this.weeklyBriefCardRef()?.actionItems() ?? []);
   }
 
   private initPendingActionItems(): Signal<CommitteePendingActionRow[]> {

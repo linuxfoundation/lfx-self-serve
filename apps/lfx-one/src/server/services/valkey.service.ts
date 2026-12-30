@@ -694,6 +694,12 @@ export function buildWeeklyBriefActionItemsCacheKey(committeeId: string, briefUi
   return `${keyPrefix()}:${VALKEY_CACHE.WEEKLY_BRIEF_ACTION_ITEMS_NAMESPACE}:${committeeId}:${briefUid}:${revision}`;
 }
 
+/** Status-line cache key (#7927), scoped like the action items: one entry per committee, brief and revision. */
+export function buildWeeklyBriefStatusCacheKey(committeeId: string, briefUid: string, revision: number): string | null {
+  if (!isFilterSafeIdentifier(committeeId) || !isFilterSafeIdentifier(briefUid)) return null;
+  return `${keyPrefix()}:${VALKEY_CACHE.WEEKLY_BRIEF_STATUS_NAMESPACE}:${committeeId}:${briefUid}:${revision}`;
+}
+
 /**
  * Per-caller weekly-brief rating cache key (LFXV2-3042) — one entry per (committee_uid, brief_uid,
  * revision, username), so a new revision (post-regenerate) never inherits the prior revision's

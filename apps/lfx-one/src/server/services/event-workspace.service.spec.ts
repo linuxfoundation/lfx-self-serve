@@ -84,7 +84,7 @@ const pastEvent = (overrides: Record<string, unknown> = {}) => ({
   eventStartDate: '2026-10-22',
   registrations: 4369,
   goal: 5000,
-  revenueUsd: 4063739.02,
+  registrationRevenueUsd: 4063739.02,
   ranges: ['YTD'],
   city: 'San Jose',
   isVirtual: false,

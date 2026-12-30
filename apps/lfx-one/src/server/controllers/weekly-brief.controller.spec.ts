@@ -10,6 +10,7 @@ const { weeklyBriefSvc, assertCommitteeRead, assertCommitteeWrite } = vi.hoisted
   weeklyBriefSvc: {
     getCurrentBrief: vi.fn(),
     getActionItems: vi.fn(),
+    getStatusLine: vi.fn(),
     generateBrief: vi.fn(),
     saveBrief: vi.fn(),
     shareBrief: vi.fn(),
@@ -334,6 +335,19 @@ describe('WeeklyBriefController', () => {
       await controller.getCurrentBrief(buildReq(), res, vi.fn());
 
       expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    });
+  });
+
+  describe('getStatusLine (#7927)', () => {
+    it('propagates a 403 from assertCommitteeRead via next without calling the service', async () => {
+      const forbidden = new Error('forbidden');
+      assertCommitteeRead.mockRejectedValueOnce(forbidden);
+      const next = vi.fn();
+
+      await controller.getStatusLine(buildReq(), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(forbidden);
+      expect(weeklyBriefSvc.getStatusLine).not.toHaveBeenCalled();
     });
   });
 

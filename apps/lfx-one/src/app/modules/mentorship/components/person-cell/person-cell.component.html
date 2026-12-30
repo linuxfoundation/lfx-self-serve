@@ -4,13 +4,12 @@
 <div class="flex items-center gap-3 min-w-0 w-full">
   <lfx-avatar [image]="avatarUrl() ?? ''" [label]="initials()" shape="circle" size="normal" [styleClass]="avatarStyleClass()" [ariaLabel]="name()" />
   <div class="flex flex-col min-w-0 w-[calc(100%-2rem)]">
-    @if (href(); as url) {
+    @if (link(); as route) {
       <a
         class="max-w-full block truncate text-sm font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline"
-        [href]="url"
+        [routerLink]="route"
+        [queryParams]="linkQueryParams()"
         [title]="name()"
-        target="_blank"
-        rel="noopener noreferrer"
         [attr.data-testid]="linkTestId()">
         {{ name() }}
       </a>

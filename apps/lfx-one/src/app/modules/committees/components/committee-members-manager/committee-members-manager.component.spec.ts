@@ -6,6 +6,7 @@ import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { NO_COMPANY_ORGANIZATION } from '@lfx-one/shared/constants';
 import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -238,6 +239,16 @@ describe('CommitteeMembersManagerComponent', () => {
       first_name: 'Changed',
       organization: { name: 'Example Org', website: 'https://org.example' },
     });
+  });
+
+  it('sends the standard no-company value for staged adds and edits (#7730)', async () => {
+    await setupStateOnly({
+      memberUpdates: { toAdd: [{ ...REQUEST, organization: NO_COMPANY_ORGANIZATION }], toUpdate: [], toDelete: [], toInvite: [] },
+    });
+    component.handleMemberUpdate({ id: EXISTING.uid, data: { ...EXISTING, organization: { name: 'Individual with No Account' } } });
+
+    expect(updates.at(-1)?.toAdd[0].organization).toEqual(NO_COMPANY_ORGANIZATION);
+    expect(updates.at(-1)?.toUpdate[0].changes.organization).toEqual(NO_COMPANY_ORGANIZATION);
   });
 
   it('skips duplicate collected members and removes matching locally staged invitations', async () => {

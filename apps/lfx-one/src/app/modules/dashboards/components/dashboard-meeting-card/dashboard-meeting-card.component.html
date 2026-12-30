@@ -283,6 +283,20 @@
         data-testid="dashboard-meeting-card-recording-button" />
     }
 
+    @if (hasTranscriptLink()) {
+      <lfx-button
+        class="flex-1"
+        severity="secondary"
+        size="small"
+        styleClass="w-full"
+        label="Transcript"
+        type="button"
+        [outlined]="true"
+        icon="fa-light fa-file-lines text-xs"
+        (onClick)="openTranscript()"
+        data-testid="dashboard-meeting-card-transcript-button" />
+    }
+
     @if (canJoinMeeting() && joinUrl()) {
       <lfx-button
         class="flex-1"

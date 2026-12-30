@@ -260,6 +260,7 @@ describe('mapMentorshipAdminHeaderProgram', () => {
       stats: { mentors: 2, mentees: 3, graduated: 1 },
       acceptMentorRequests: false,
       mentorRequestsOpen: false,
+      isPaid: false,
       createdOn: '2026-01-01T00:00:00Z',
       updatedOn: '2026-01-02T00:00:00Z',
     });
@@ -272,6 +273,12 @@ describe('mapMentorshipAdminHeaderProgram', () => {
 
     expect(program(true, true)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: true });
     expect(program(true, false)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: false });
+  });
+
+  it.each([true, false])('maps the pays a stipend answer when it is %s', (isPaid) => {
+    const base = header('published');
+
+    expect(mapMentorshipAdminHeaderProgram({ ...base, program: { ...base.program, is_paid: isPaid } }).program.isPaid).toBe(isPaid);
   });
 
   it('leaves logoMissing to the list row, even for a pending program without a logo', () => {

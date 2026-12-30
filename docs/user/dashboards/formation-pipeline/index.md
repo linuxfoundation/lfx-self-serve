@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 intercom_collection: Dashboards
 ---
 
@@ -38,7 +38,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the formation details there: stage, Formation Lead and legal entity. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
+Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees a [Formation status](#formation-status) card and the companies involved in the project, and can edit the formation details there: stage, Formation Lead and legal entity. Anyone with admin access to the project also gets an **Other fields in admin tool** link in the block. The block replaces the header subtitle and the Formation card in the right column, so the stage is shown once. Once the project is Active, Disengaged or Archived, the block goes away and the subtitle and Formation card return (Active and Archived projects show neither). Old links to the separate formation page open the project dashboard. After you save a stage change, the dashboard reads the project again; if that read fails because of a network or server problem, the dashboard keeps the last loaded details and shows a warning with **Retry**.
 
 While a project is in formation, anyone who can open the project sees this dashboard, including from a Pipeline link or an old formation link. That is true even if you do not have the **Projects** lens: the page lists that project's meetings (without the **View all** link), and the menu stays as it was. Once the project leaves formation, you see your usual dashboard again.
 
@@ -68,6 +68,34 @@ Your stage, foundation, foundation type, classification filters, search and sort
 ## Export the list as a CSV
 
 Select **Export CSV** to download the projects you are looking at, across all pages, with the same columns in the same order. The file is named `formation-pipeline-` followed by today's date. **Formation lead** is one column, and **ED** and **PM** are separate columns in the file. Three columns at the end, **Technical activity type**, **Technology** and **Industry**, list each project's values separated by a semicolon. It opens in Excel with names in any language.
+
+## Formation status
+
+Where the group Weekly Brief is available, formation team members see a **Formation status** card in the **Project in formation** block, under the stage strip. It shows this week's brief from the project's formation committee under **Launch status summary**, with the action items found in it in a second card. You can generate and email the brief from here; editing it and sharing it to Slack stay on the group's page.
+
+Which group the card reads:
+
+- The committee picked as the **Formation committee** (see [Choose the committee and mailing list to read](#choose-the-committee-and-mailing-list-to-read)).
+- With none picked and only one group on the project, that group, labelled **the only group on this project**.
+- With several groups and none picked, the card asks you to pick one in **Edit formation details**.
+- With no group yet, it says so, with a **Create group** link if you can edit the project.
+
+The card shows the brief's text, the week it covers, whether it has been edited or approved, the sources it names and when it was last updated. Above the text, a status line reads the brief as **On track**, **At risk** or **Off track**, with a count of risks and a one-line headline. The brief and the status line are written by AI, so check them before passing them on. When the status line cannot be worked out, it is left out.
+
+**Action items** are picked out of the brief by AI and split into **Linux Foundation** and **Community members**, by the role suggested to own each one. They are suggestions: there are no checkboxes, due dates or named owners.
+
+The card also says when the brief was emailed to the group, and whether it has changed since. A share to Slack is not recorded, so **No email share on record** does not rule one out.
+
+### Generate and email from the card
+
+If you can edit the group:
+
+- **Generate brief** writes this week's brief. Once there is one, the refresh icon next to the title regenerates it, replacing any edits. Weekly generation limits are the same as on the group's page. The card checks for the result for a short while; if it takes longer, select **Refresh**.
+- **Email to group** sends the brief to all members of the group after you confirm. You also need to be able to edit the group's project, and the group needs a mailing list; otherwise the button is disabled and the card says why.
+
+Both are disabled while you are viewing as someone else.
+
+**Edit in group** takes you to the group's page. If you cannot edit the group, the link reads **Open in group** and there are no Generate or Email buttons. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
 
 ## Companies involved in a project
 

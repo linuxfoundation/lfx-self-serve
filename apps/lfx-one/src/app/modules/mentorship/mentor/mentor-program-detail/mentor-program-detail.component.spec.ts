@@ -1,10 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import {
   MentorshipApplicantTask,
   MentorshipMentorProgramDetail,
@@ -15,7 +16,7 @@ import {
 import { MentorshipMentorService } from '@services/mentorship-mentor.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, map, Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MenteeNoteDialogComponent } from '../../components/mentee-note-dialog/mentee-note-dialog.component';
@@ -75,11 +76,19 @@ describe('MentorProgramDetailComponent', () => {
   const buildWith = (
     onClose: Observable<string | undefined> | null,
     program$: Observable<MentorshipMentorProgramDetail> = of(detail()),
-    save$: Observable<boolean> = of(true)
+    save$: Observable<boolean> = of(true),
+    tab?: string
   ): void => {
     dialogOpen = vi.fn(() => (onClose ? { onClose } : null));
     getMentorProgram = vi.fn(() => program$);
-    saveNote = vi.fn(() => save$);
+    // `false` stands for a refused save.
+    saveNote = vi.fn(() =>
+      save$.pipe(
+        map((saved) => {
+          if (!saved) throw new HttpErrorResponse({ status: 500 });
+        })
+      )
+    );
     createTasks = vi.fn(() => of<MentorshipTaskCreateResponse | null>({ created: ['mnt_1'], failed: [] }));
     reviewTask = vi.fn(() => of(true));
 
@@ -95,12 +104,17 @@ describe('MentorProgramDetailComponent', () => {
           provide: MentorshipTaskDialogService,
           useValue: { openCreate: vi.fn().mockReturnValue(EMPTY), openCreateGroup: vi.fn().mockReturnValue(EMPTY), openEdit: vi.fn().mockReturnValue(EMPTY) },
         },
-        { provide: MentorshipMentorService, useValue: { getMentorProgram } },
-        { provide: MentorNoteSaveService, useValue: { save: saveNote } },
+        { provide: MentorshipMentorService, useValue: { getMentorProgram, updateApplicationNote: saveNote } },
         { provide: MentorshipTaskCreateService, useValue: { create: createTasks } },
         { provide: MentorTaskReviewService, useValue: { review: reviewTask } },
         { provide: MentorshipTaskFileService, useValue: { download: vi.fn() } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(new Map([['programId', 'mp_gridflow_fall26']]) as never) } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: of(new Map([['programId', 'mp_gridflow_fall26']]) as never),
+            snapshot: { queryParamMap: convertToParamMap(tab ? { tab } : {}) },
+          },
+        },
       ],
     });
 
@@ -193,6 +207,37 @@ describe('MentorProgramDetailComponent', () => {
 
     expect(fixture.componentInstance['activeTab']()).toBe('mentees');
     expect(element().querySelector('[data-testid="mentorship-mentor-mentees-tab"]')).not.toBeNull();
+  });
+
+  it('opens on the tab the URL names, and on Tasks for an unknown one', () => {
+    buildWith(of(undefined), undefined, undefined, 'applicants');
+    expect(fixture.componentInstance['activeTab']()).toBe('applicants');
+
+    buildWith(of(undefined), undefined, undefined, 'nope');
+    expect(fixture.componentInstance['activeTab']()).toBe('tasks');
+  });
+
+  it('puts a picked tab into the URL, and sends a name to Mentee details with it', () => {
+    build();
+    const replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState').mockImplementation(() => undefined);
+
+    fixture.componentInstance['onTabChange']('mentees');
+    fixture.detectChanges();
+
+    expect(replaceState.mock.lastCall?.[0]).toContain('tab=mentees');
+    expect(element().querySelector('[data-testid="mentorship-mentor-mentee-link-mnt_1"]')?.getAttribute('href')).toBe(
+      '/mentorship/mentor/programs/mp_gridflow_fall26/applications/mnt_1?tab=mentees'
+    );
+  });
+
+  it('keeps a note saved elsewhere while its read was in flight, as when Back leaves Mentee details mid-save', () => {
+    const read = new Subject<MentorshipMentorProgramDetail>();
+    buildWith(of(undefined), read);
+
+    TestBed.inject(MentorNoteSaveService).save('mnt_1', 'saved on Mentee details').subscribe();
+    read.next(detail());
+
+    expect(fixture.componentInstance['detail']()?.mentees[0].note).toBe('saved on Mentee details');
   });
 
   /** An accepted mentee is listed on both tabs under its application id. */

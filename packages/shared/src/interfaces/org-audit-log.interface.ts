@@ -6,10 +6,13 @@ import type {
   ORG_AUDIT_LOG_CHANGE_KINDS,
   ORG_AUDIT_LOG_CHANGED_FIELDS,
   ORG_AUDIT_LOG_GROUP_TYPES,
+  ORG_AUDIT_LOG_LOAD_STATUSES,
   ORG_AUDIT_LOG_PAGE_SIZES,
   ORG_AUDIT_LOG_SORT_DIRECTIONS,
   ORG_AUDIT_LOG_SORT_FIELDS,
+  ORG_AUDIT_LOG_VALUE_CHANGE_KINDS,
 } from '../constants/org-audit-log.constants';
+import type { UiTone } from './uikit.interface';
 
 export type OrgAuditLogSortField = (typeof ORG_AUDIT_LOG_SORT_FIELDS)[number];
 export type OrgAuditLogSortDirection = (typeof ORG_AUDIT_LOG_SORT_DIRECTIONS)[number];
@@ -18,6 +21,7 @@ export type OrgAuditLogActorType = (typeof ORG_AUDIT_LOG_ACTOR_TYPES)[number];
 export type OrgAuditLogGroupType = (typeof ORG_AUDIT_LOG_GROUP_TYPES)[number];
 export type OrgAuditLogChangeKind = (typeof ORG_AUDIT_LOG_CHANGE_KINDS)[number];
 export type OrgAuditLogChangedField = (typeof ORG_AUDIT_LOG_CHANGED_FIELDS)[number];
+export type OrgAuditLogLoadStatus = (typeof ORG_AUDIT_LOG_LOAD_STATUSES)[number];
 
 export interface OrgAuditLogQuery {
   from: string;
@@ -98,3 +102,75 @@ export interface OrgAuditLogResponse extends OrgAuditLogPage {
 }
 
 export type OrgAuditLogViewState = 'loading' | 'error' | 'empty' | 'ready';
+
+export type OrgAuditLogValueChangeKind = (typeof ORG_AUDIT_LOG_VALUE_CHANGE_KINDS)[number];
+
+export interface OrgAuditLogValueChange {
+  kind: OrgAuditLogValueChangeKind;
+  before: string | null;
+  after: string | null;
+}
+
+export interface OrgAuditLogRowTarget {
+  label: string;
+  committeeUid: string | null;
+}
+
+export interface OrgAuditLogRowType {
+  groupType: OrgAuditLogGroupType;
+  label: string;
+  icon: string;
+}
+
+export interface OrgAuditLogRowActor {
+  name: string | null;
+  label: string | null;
+  tone: UiTone;
+}
+
+export interface OrgAuditLogDisplayRow {
+  id: string;
+  occurredAt: string;
+  change: string;
+  target: OrgAuditLogRowTarget | null;
+  type: OrgAuditLogRowType | null;
+  valueChanges: OrgAuditLogValueChange[];
+  actor: OrgAuditLogRowActor | null;
+}
+
+export interface OrgAuditLogDisplayTime {
+  date: string;
+  time: string;
+}
+
+export interface OrgAuditLogTimeFormatters {
+  date: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+}
+
+export interface OrgAuditLogTableRow extends Record<string, unknown>, OrgAuditLogDisplayRow, OrgAuditLogDisplayTime {}
+
+export interface OrgAuditLogRequest {
+  orgUid: string;
+  query: OrgAuditLogQuery;
+  key: string;
+}
+
+export interface OrgAuditLogLoad {
+  orgUid: string;
+  status: OrgAuditLogLoadStatus;
+  response: OrgAuditLogResponse | null;
+}
+
+export interface OrgAuditLogSortChange {
+  sort: OrgAuditLogSortField;
+  direction: OrgAuditLogSortDirection;
+}
+
+export interface OrgAuditLogPageRange {
+  first: number;
+  last: number;
+  total: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+}

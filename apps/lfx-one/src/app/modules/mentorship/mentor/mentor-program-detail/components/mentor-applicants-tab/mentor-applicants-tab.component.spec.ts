@@ -8,7 +8,7 @@ import { provideRouter } from '@angular/router';
 import { environment } from '@environments/environment';
 import { MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES } from '@lfx-one/shared/constants';
 import { MentorshipApplicantTaskRow, MentorshipApplicantTaskStatus, MentorshipMentorProgramApplicant, MentorshipNoteRequest } from '@lfx-one/shared/interfaces';
-import { buildMentorshipProgramsUrl, buildMentorshipPublicUrl } from '@lfx-one/shared/utils';
+import { buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { EMPTY, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -86,6 +86,7 @@ describe('MentorApplicantsTabComponent', () => {
 
     fixture = TestBed.createComponent(MentorApplicantsTabComponent);
     fixture.componentRef.setInput('applicants', applicants);
+    fixture.componentRef.setInput('detailsPath', '/mentorship/mentor/programs/prog_1/applications');
     fixture.componentRef.setInput('taskSaved', taskSaved);
     fixture.detectChanges();
   };
@@ -100,9 +101,9 @@ describe('MentorApplicantsTabComponent', () => {
 
   beforeEach(() => setup());
 
-  it("links the applicant's name to the public mentee page", () => {
+  it("opens Mentee details from the applicant's name", () => {
     const link = element().querySelector('[data-testid="mentorship-mentor-applicant-link-app_1"]');
-    expect(link?.getAttribute('href')).toBe(buildMentorshipPublicUrl(environment.urls.mentorship, 'mentees', '6f1c2d3e-4a5b-4c6d-8e7f-901234567890'));
+    expect(link?.getAttribute('href')).toBe('/mentorship/mentor/programs/prog_1/applications/app_1');
   });
 
   it('renders the mentor-facing columns from the design', () => {

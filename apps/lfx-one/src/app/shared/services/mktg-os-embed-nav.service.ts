@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, computed, effect, inject, Injectable, Signal, signal } from '@angular/core';
+import { afterNextRender, computed, effect, inject, Injectable, Signal, signal, untracked } from '@angular/core';
 import { MKTG_OS_EMBED_NAV_STORAGE_PREFIX } from '@lfx-one/shared/constants';
 import type { MktgOsEmbedNavNode } from '@lfx-one/shared/interfaces';
 import { parseMktgOsEmbedNav } from '@lfx-one/shared/utils';
@@ -32,6 +32,7 @@ export class MktgOsEmbedNavService {
   /** Instance and project (`navKey`) to navigation. Filled from storage after hydration and whenever the signed-in person changes. */
   private readonly navByProject = signal<Record<string, MktgOsEmbedNavNode[]>>({});
   private readonly hydrated = signal(false);
+  private lastStorageKey: string | null = null;
   private readonly storageKey: Signal<string | null> = computed(() => {
     const username = this.userService.viewerUsername();
     return username ? `${MKTG_OS_EMBED_NAV_STORAGE_PREFIX}${username}` : null;
@@ -42,14 +43,29 @@ export class MktgOsEmbedNavService {
     // sidebar hydrates would draw a section the server-rendered page does not have.
     afterNextRender(() => this.hydrated.set(true));
 
-    // Re-read storage once hydrated and whenever the signed-in identity arrives or changes, so a
-    // late-arriving username loads its remembered nav and a user switch drops the previous user's.
+    // Re-read storage once hydrated and whenever the signed-in identity arrives or changes. When an
+    // initial null identity resolves to a signed-in user, preserve any navigation the frame already
+    // reported during bootstrap and persist it; when switching away from a signed-in user, replace.
     effect(() => {
       if (!this.hydrated()) {
         return;
       }
 
-      this.navByProject.set(this.readStored(this.storageKey()));
+      const key = this.storageKey();
+      const previousKey = this.lastStorageKey;
+      this.lastStorageKey = key;
+      const stored = this.readStored(key);
+      if (previousKey === null && key !== null) {
+        const current = untracked(this.navByProject);
+        if (Object.keys(current).length > 0) {
+          const merged = { ...stored, ...current };
+          this.navByProject.set(merged);
+          this.writeStored(key, merged);
+          return;
+        }
+      }
+
+      this.navByProject.set(stored);
     });
   }
 
@@ -68,8 +84,12 @@ export class MktgOsEmbedNavService {
       return;
     }
 
+    this.writeStored(key, next);
+  }
+
+  private writeStored(key: string, value: Record<string, MktgOsEmbedNavNode[]>): void {
     try {
-      window.localStorage.setItem(key, JSON.stringify(next));
+      window.localStorage.setItem(key, JSON.stringify(value));
     } catch {
       // Storage full or refused: the section still shows for this visit, it just is not remembered.
     }

@@ -8,6 +8,7 @@ import { validateItemKeyParameter, validateUidParameter } from '../helpers/valid
 import { formationCompaniesService } from '../services/formation-companies.service';
 import { formationService } from '../services/formation.service';
 import { formationSourcesService } from '../services/formation-sources.service';
+import { formationStatusBriefService } from '../services/formation-status-brief.service';
 import { myFormationsService } from '../services/my-formations.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -204,6 +205,29 @@ export const getFormationCompanies = async (req: Request, res: Response, next: N
   try {
     const result = await formationCompaniesService.getCompanies(req, projectUid);
     logger.success(req, 'get_formation_companies', startTime, { projectUid, company_count: result.rows.length });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * `GET /formations/:projectUid/status-brief` (#7896) — the formation committee's current weekly brief and action items. Formation team
+ * only: the service checks `team:formation` before any upstream read and answers 403 `FORMATION_TEAM_REQUIRED`.
+ */
+export const getFormationStatusBrief = async (req: Request, res: Response, next: NextFunction) => {
+  const { projectUid } = req.params;
+  const startTime = logger.startOperation(req, 'get_formation_status_brief', { projectUid });
+
+  if (!validateUidParameter(projectUid, req, next, { operation: 'get_formation_status_brief' })) {
+    return;
+  }
+
+  try {
+    const result = await formationStatusBriefService.getStatusBrief(req, projectUid);
+    logger.success(req, 'get_formation_status_brief', startTime, { projectUid, committee_state: result.committee_state });
+    // Brief text is permission-filtered; keep it out of shared and intermediary caches, like the brief endpoints.
+    res.setHeader('Cache-Control', 'no-store');
     return res.json(result);
   } catch (error) {
     return next(error);

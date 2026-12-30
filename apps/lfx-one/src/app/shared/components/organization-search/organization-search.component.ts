@@ -42,6 +42,7 @@ export class OrganizationSearchComponent {
   public maxLength = input<number | null>(null);
   /** Forwarded to the search box as `aria-required`; off by default, so no attribute renders. */
   public required = input<boolean>(false);
+  /** Disables the search box, the manual-mode controls and the parent's name and website controls, keeping their values. */
   public disabled = input<boolean>(false);
   /** When false, the field keeps the user-selected name instead of being overwritten with the
    *  CDP canonical name returned by /api/organizations/resolve. Defaults to true for backward
@@ -87,6 +88,7 @@ export class OrganizationSearchComponent {
   // Resolve state signals
   public resolvingOrg = signal(false);
   public resolvedOrg = signal<OrganizationResolveResult | null>(null);
+  private readonly locked = computed(() => this.resolvingOrg() || this.disabled());
 
   // Search term signal for footer "create" button
   public searchTerm = signal('');
@@ -238,16 +240,17 @@ export class OrganizationSearchComponent {
     // directly to the parent form and bypass the staleness-invalidation listener above) while a
     // resolve is in flight. Without this, editing the org during a pending resolveOrg()/
     // resolveCurrentEntry() call lets its stale result land on whatever is now displayed.
-    toObservable(this.resolvingOrg)
+    // `disabled` shares the lock, so a resolve finishing (or the first run) never re-enables a disabled field.
+    toObservable(this.locked)
       .pipe(takeUntilDestroyed())
-      .subscribe((isResolving) => {
+      .subscribe((locked) => {
         const parentForm = this.form();
         const nameControlName = this.nameControl();
         const domainControlName = this.domainControl();
 
         const toggle = (ctrl: AbstractControl | null | undefined): void => {
           if (!ctrl) return;
-          if (isResolving) {
+          if (locked) {
             ctrl.disable({ emitEvent: false });
           } else {
             ctrl.enable({ emitEvent: false });

@@ -109,6 +109,8 @@ export class EventWorkspaceCompanyCodesComponent {
       eventEndDate: this.eventEndDate(),
       eventTimezone: this.eventTimezone(),
       codes: this.codes() ?? [],
+      // The table does not wait for the dialog to close to show a saved change (#7922).
+      onChanged: (row) => this.refresh(row),
     };
     const ref = this.dialogService.open(CompanyCodeDialogComponent, {
       header: 'Issue a company code',
@@ -122,10 +124,13 @@ export class EventWorkspaceCompanyCodesComponent {
       data,
     });
     // Read again however it closed: a code may exist even when the answer to its creation was lost.
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeStaffRow) => {
-      if (issued) this.issuedHere.update((rows) => [issued, ...rows.filter((row) => row.uid !== issued.uid)]);
-      this.reload$.next();
-    });
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((issued?: EventCompanyCodeStaffRow) => this.refresh(issued));
+  }
+
+  /** Shows the row this page was answered with, when there is one, and reads the list again. */
+  private refresh(seen?: EventCompanyCodeStaffRow): void {
+    if (seen) this.issuedHere.update((rows) => [seen, ...rows.filter((row) => row.uid !== seen.uid)]);
+    this.reload$.next();
   }
 
   private offerOf(list: EventCompanyCodeList | null): EventCompanyCodesOffer {

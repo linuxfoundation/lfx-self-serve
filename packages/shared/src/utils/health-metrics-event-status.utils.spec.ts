@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatHealthMetricsEventGoalProgress,
+  formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
   hasHealthMetricsEventsGoal,
   resolveHealthMetricsEventForecastStatus,
   resolveHealthMetricsEventGoalStatus,
@@ -18,6 +20,15 @@ describe('hasHealthMetricsEventsGoal', () => {
     expect(hasHealthMetricsEventsGoal(0)).toBe(false);
     expect(hasHealthMetricsEventsGoal(-5)).toBe(false);
     expect(hasHealthMetricsEventsGoal(null)).toBe(false);
+  });
+});
+
+describe('hasHealthMetricsEventRegistrations', () => {
+  it('reads a count above zero as registration data, and none, zero or a negative count as no data', () => {
+    expect(hasHealthMetricsEventRegistrations(1)).toBe(true);
+    expect(hasHealthMetricsEventRegistrations(0)).toBe(false);
+    expect(hasHealthMetricsEventRegistrations(null)).toBe(false);
+    expect(hasHealthMetricsEventRegistrations(-3)).toBe(false);
   });
 });
 
@@ -109,5 +120,42 @@ describe('formatHealthMetricsEventGoalProgress', () => {
     expect(formatHealthMetricsEventGoalProgress(845, null)).toBeNull();
     expect(formatHealthMetricsEventGoalProgress(845, 0)).toBeNull();
     expect(formatHealthMetricsEventGoalProgress(null, 1000)).toBeNull();
+  });
+});
+
+describe('formatHealthMetricsEventMoney', () => {
+  it('keeps one decimal for thousands and two for millions, dropping trailing zeros, as the design does', () => {
+    expect(formatHealthMetricsEventMoney(59812)).toBe('$59.8K');
+    expect(formatHealthMetricsEventMoney(12345)).toBe('$12.3K');
+    expect(formatHealthMetricsEventMoney(12000)).toBe('$12K');
+    expect(formatHealthMetricsEventMoney(1070000)).toBe('$1.07M');
+    expect(formatHealthMetricsEventMoney(1074000)).toBe('$1.07M');
+    expect(formatHealthMetricsEventMoney(1500000)).toBe('$1.5M');
+    expect(formatHealthMetricsEventMoney(1000000)).toBe('$1M');
+  });
+
+  it('shows whole dollars under a thousand, and $0 for nothing', () => {
+    expect(formatHealthMetricsEventMoney(999)).toBe('$999');
+    expect(formatHealthMetricsEventMoney(42.4)).toBe('$42');
+    expect(formatHealthMetricsEventMoney(0)).toBe('$0');
+    expect(formatHealthMetricsEventMoney(0.4)).toBe('$0');
+    expect(formatHealthMetricsEventMoney(-0.4)).toBe('$0');
+    expect(formatHealthMetricsEventMoney(Number.NaN)).toBe('$0');
+  });
+
+  it('moves a figure that rounds up into the next unit, never "$1000K"', () => {
+    expect(formatHealthMetricsEventMoney(999.6)).toBe('$1K');
+    expect(formatHealthMetricsEventMoney(999950)).toBe('$1M');
+    expect(formatHealthMetricsEventMoney(999995000)).toBe('$1B');
+  });
+
+  it('rounds a shortened figure once, from the exact amount, never from whole dollars first', () => {
+    expect(formatHealthMetricsEventMoney(1249.6)).toBe('$1.2K');
+    expect(formatHealthMetricsEventMoney(1074999.6)).toBe('$1.07M');
+  });
+
+  it('keeps the sign of a negative figure', () => {
+    expect(formatHealthMetricsEventMoney(-59812)).toBe('-$59.8K');
+    expect(formatHealthMetricsEventMoney(-999.6)).toBe('-$1K');
   });
 });

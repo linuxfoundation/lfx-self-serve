@@ -9,7 +9,7 @@ import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP } from '@lfx-one/shared/constants';
+import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP, NO_COMPANY_ORGANIZATION } from '@lfx-one/shared/constants';
 import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -886,6 +886,26 @@ describe('CommitteeMembersComponent add-people actions', () => {
         expect(tag?.hasAttribute('tabindex')).toBe(false);
         expect(tag?.hasAttribute('role')).toBe(false);
       }
+    });
+  });
+
+  describe('company link (#7730)', () => {
+    const website = 'https://company.example';
+
+    async function renderMember(organization: CommitteeMember['organization']): Promise<HTMLElement> {
+      await setup(WRITER_GROUP, { members: [{ ...MEMBERS[0], organization }] });
+      return fixture.nativeElement;
+    }
+
+    it('links a real company to its website', async () => {
+      const element = await renderMember({ name: 'Example Company', website });
+      expect(element.querySelector(`a[href="${website}"]`)?.textContent?.trim()).toBe('Example Company');
+    });
+
+    it.each(['Individual', 'Individual - No Account'])('shows Individual without a link for a placeholder account stored as "%s"', async (name) => {
+      const element = await renderMember({ ...NO_COMPANY_ORGANIZATION, name, website });
+      expect(element.querySelector(`a[href="${website}"]`)).toBeNull();
+      expect(Array.from(element.querySelectorAll('td')).map((cell) => cell.textContent?.trim())).toContain('Individual');
     });
   });
 

@@ -11,8 +11,10 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { RichEditorComponent } from '@components/rich-editor/rich-editor.component';
 import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTEE_COUNTRY_INTRO,
   MENTORSHIP_MENTEE_COUNTRY_REQUIRED_MESSAGE,
   MENTORSHIP_MENTEE_PROFILE_EXISTS_ERROR_CODE,
+  MENTORSHIP_MENTEE_PROFILE_NOTICE,
   MENTORSHIP_MENTEE_REGISTER_ERROR_INELIGIBLE,
   MENTORSHIP_MENTEE_REGISTER_ERROR_PROFILE_EXISTS,
   MENTORSHIP_MENTEE_SUBMIT_SUCCESS_DETAIL,
@@ -144,6 +146,11 @@ describe('MenteeRegisterComponent', () => {
     }
     expect(byTestId('mentorship-mentee-resume')).toBeNull();
     expect(element().querySelector('#mentorship-mentee-terms-text')).not.toBeNull();
+  });
+
+  it('tells the mentee who can see their profile and their country', () => {
+    expect(byTestId('mentorship-mentee-register-profile-notice')?.textContent?.trim()).toBe(MENTORSHIP_MENTEE_PROFILE_NOTICE);
+    expect(byTestId('mentorship-mentee-country')?.textContent).toContain(MENTORSHIP_MENTEE_COUNTRY_INTRO);
   });
 
   it('no longer renders the dev dashboard shortcut', () => {

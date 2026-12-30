@@ -56,7 +56,12 @@
       </div>
     } @else {
       @for (brief of briefs(); track brief.uid) {
-        <div class="flex flex-col gap-2 p-4 rounded-lg border border-slate-200" [attr.data-testid]="'weekly-brief-archive-entry-' + brief.uid">
+        <!-- Masked as a whole: a click anywhere on the entry would otherwise name the action after the brief text. -->
+        <div
+          class="flex flex-col gap-2 p-4 rounded-lg border border-slate-200"
+          data-dd-privacy="mask"
+          data-dd-action-name="Past brief"
+          [attr.data-testid]="'weekly-brief-archive-entry-' + brief.uid">
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-semibold text-slate-800" [attr.data-testid]="'weekly-brief-archive-date-' + brief.uid">
               {{ formatDateRange(brief.window_start, brief.window_end) }}

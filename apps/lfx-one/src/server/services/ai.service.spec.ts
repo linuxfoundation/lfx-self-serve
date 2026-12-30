@@ -23,6 +23,9 @@ vi.mock('@lfx-one/shared/constants', async () => {
   return {
     AI_AGENDA_SYSTEM_PROMPT: 'agenda prompt',
     AI_BRIEF_ACTION_ITEMS_SYSTEM_PROMPT: 'brief action items prompt',
+    AI_BRIEF_STATUS_SYSTEM_PROMPT: 'brief status prompt',
+    WEEKLY_BRIEF_HEADLINE_MAX_LENGTH: 160,
+    WEEKLY_BRIEF_STATUS_DISPLAY: { on_track: {}, at_risk: {}, off_track: {} },
     AI_MODEL: 'mock-model',
     AI_NEWSLETTER_SYSTEM_PROMPT: 'newsletter prompt',
     AI_RECONCILIATION_SYSTEM_PROMPT: 'reconciliation prompt',
@@ -96,7 +99,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'The committee discussed onboarding.' });
 
-    expect(result.items).toEqual([{ text: 'Onboard the new member', suggested_owner_role: 'chair' }]);
+    expect(result.items).toEqual([{ text: 'Onboard the new member', suggested_owner_role: 'chair', owner_group: 'community' }]);
   });
 
   it('returns an empty items array for a genuinely quiet week', async () => {
@@ -132,7 +135,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Valid item', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Valid item', suggested_owner_role: undefined, owner_group: 'community' }]);
   });
 
   it('drops whitespace-only text instead of caching a blank row (PR #1362 review)', async () => {
@@ -140,7 +143,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Real item', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Real item', suggested_owner_role: undefined, owner_group: 'community' }]);
   });
 
   it('normalizes a null suggested_owner_role (the strict-schema-required shape) to undefined', async () => {
@@ -148,7 +151,19 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Item with no inferable owner', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Item with no inferable owner', suggested_owner_role: undefined, owner_group: 'community' }]);
+  });
+
+  it('keeps a Linux Foundation owner group and defaults anything else to community', async () => {
+    const items = [
+      { text: 'Staff task', owner_group: 'linux_foundation' },
+      { text: 'Other task', owner_group: 'unknown' },
+    ];
+    fetchMock.mockResolvedValue(mockChatResponse(JSON.stringify({ items })));
+
+    const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
+
+    expect(result.items.map((item) => item.owner_group)).toEqual(['linux_foundation', 'community']);
   });
 
   it('sends a schema where every property in the items schema is also in required (strict-mode requirement, PR #1362 review)', async () => {
@@ -674,5 +689,47 @@ describe('AiService request body per model family (#4460)', () => {
     const body = await sentBody(undefined);
     expect(body['model']).toBe('mock-model');
     expect(body).not.toHaveProperty('temperature');
+  });
+});
+
+describe('AiService.extractBriefStatus (#7927)', () => {
+  const originalEnv = { ...process.env };
+  const req = {} as Parameters<AiService['extractBriefStatus']>[0];
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let service: AiService;
+  const respond = (content: unknown): void => {
+    fetchMock.mockResolvedValue(mockChatResponse(JSON.stringify(content)));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env = { ...originalEnv, AI_PROXY_URL: 'https://ai-proxy.example.com', AI_API_KEY: 'test-key' };
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    service = new AiService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...originalEnv };
+  });
+
+  it('returns the status, risk count and a clamped headline', async () => {
+    respond({ status: 'at_risk', risk_count: 2, decision_count: -1, headline: 'x'.repeat(400) });
+
+    const line = await service.extractBriefStatus(req, { brief_text: 'brief' });
+
+    expect(line).toMatchObject({ status: 'at_risk', risk_count: 2, decision_count: 0 });
+    expect(line.headline).toHaveLength(160);
+  });
+
+  it('throws on an unknown status or an empty headline, so no line is shown', async () => {
+    for (const content of [
+      { status: 'fine', risk_count: 0, headline: 'ok' },
+      { status: 'on_track', risk_count: 0, headline: '  ' },
+    ]) {
+      respond(content);
+      await expect(service.extractBriefStatus(req, { brief_text: 'brief' })).rejects.toThrow();
+    }
   });
 });

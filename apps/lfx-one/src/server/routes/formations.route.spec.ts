@@ -34,6 +34,7 @@ const updateSources = vi.fn();
 const isImpersonating = vi.fn(() => false);
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {

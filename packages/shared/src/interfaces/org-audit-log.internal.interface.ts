@@ -36,3 +36,8 @@ export interface OrgAuditLogSummaryRow {
   AUTOMATED: number | null;
   HIGH_IMPACT: number | null;
 }
+
+export interface OrgAuditLogSqlFragment {
+  sql: string;
+  binds: string[];
+}

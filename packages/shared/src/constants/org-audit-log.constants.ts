@@ -35,3 +35,44 @@ export const ORG_AUDIT_LOG_QUERY_PARAMS = {
 export const ORG_AUDIT_LOG_TABLE = 'ORG_LENS_AUDIT_LOG';
 export const ORG_AUDIT_LOG_UNAVAILABLE_CODE = 'AUDIT_LOG_UNAVAILABLE';
 export const ORG_AUDIT_LOG_UNAVAILABLE_MESSAGE = 'The audit log is not available right now. Please try again later.';
+
+export const ORG_AUDIT_LOG_VALUE_CHANGE_KINDS = ['replace', 'add', 'remove'] as const;
+
+export const ORG_AUDIT_LOG_ACTOR_LABELS = {
+  company_employee: 'Company employee',
+  lf_staff: 'LF staff',
+  automated: 'Automated',
+} as const;
+
+export const ORG_AUDIT_LOG_ACTOR_TONES = {
+  company_employee: 'accent',
+  lf_staff: 'warning',
+  automated: 'neutral',
+} as const;
+
+export const ORG_AUDIT_LOG_GROUP_TYPE_DISPLAY = {
+  board: { label: 'Boards', icon: 'fa-light fa-landmark' },
+  committee: { label: 'Committees', icon: 'fa-light fa-users' },
+} as const;
+
+export const ORG_AUDIT_LOG_CHANGED_FIELD_LABELS = {
+  member_name: 'member',
+  role: 'role',
+  voting_status: 'voting status',
+  company: 'company',
+} as const;
+
+export const ORG_AUDIT_LOG_FALLBACK_SUBJECT = 'a member';
+
+export const ORG_AUDIT_LOG_GROUP_ROUTE = '/groups';
+
+export const ORG_AUDIT_LOG_LOAD_STATUSES = ['loading', 'error', 'ready'] as const;
+
+export const ORG_AUDIT_LOG_FILTER_PARAMS = [
+  ORG_AUDIT_LOG_QUERY_PARAMS.from,
+  ORG_AUDIT_LOG_QUERY_PARAMS.to,
+  ORG_AUDIT_LOG_QUERY_PARAMS.performedBy,
+  ORG_AUDIT_LOG_QUERY_PARAMS.types,
+  ORG_AUDIT_LOG_QUERY_PARAMS.highImpact,
+  ORG_AUDIT_LOG_QUERY_PARAMS.search,
+] as const;
