@@ -1,12 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, signal } from '@angular/core';
+import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { PublicEvent } from '@lfx-one/shared/interfaces';
+import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
+import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
 import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -38,8 +40,13 @@ const full: PublicEvent = {
 
 describe('PublicEventPageComponent', () => {
   let fixture: ComponentFixture<PublicEventPageComponent>;
+  let getPublicEvent: ReturnType<typeof vi.fn>;
+  let replaceState: ReturnType<typeof vi.spyOn>;
 
-  async function setup(options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean } = {}) {
+  async function setup(
+    options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean; transferred?: PublicEventPageState; server?: object } = {}
+  ) {
+    getPublicEvent = vi.fn(() => options.response ?? of(full));
     await TestBed.configureTestingModule({
       imports: [PublicEventPageComponent],
       providers: [
@@ -54,12 +61,22 @@ describe('PublicEventPageComponent', () => {
             },
           },
         },
-        { provide: PublicEventService, useValue: { getPublicEvent: vi.fn(() => options.response ?? of(full)) } },
+        { provide: PublicEventService, useValue: { getPublicEvent } },
+        ...(options.server
+          ? [
+              { provide: PLATFORM_ID, useValue: 'server' },
+              { provide: REQUEST_CONTEXT, useValue: options.server },
+            ]
+          : []),
         { provide: UserService, useValue: { authenticated: signal(options.signedIn ?? false) } },
       ],
     })
       .overrideComponent(PublicEventPageComponent, { remove: { imports: [NotFoundComponent] }, add: { imports: [NotFoundStubComponent] } })
       .compileComponents();
+    if (options.transferred) {
+      TestBed.inject(TransferState).set(makeStateKey<PublicEventPageState>('publicEventState'), options.transferred);
+    }
+    replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState');
     fixture = TestBed.createComponent(PublicEventPageComponent);
     await fixture.whenStable();
   }
@@ -125,5 +142,46 @@ describe('PublicEventPageComponent', () => {
     await setup({ response: throwError(() => new HttpErrorResponse({ status: 503 })) });
 
     expect(find('public-event-error')).not.toBeNull();
+  });
+
+  it('masks every link that carries the code from session replay', async () => {
+    await setup({ code: 'SAVE1' });
+
+    const links = [...fixture.nativeElement.querySelectorAll('a[href*="SAVE1"]')] as HTMLElement[];
+    expect(links).toHaveLength(3);
+    expect(links.every((link) => link.closest('[data-dd-privacy="mask"]'))).toBe(true);
+  });
+
+  it('takes the code out of the address bar on a client-side visit', async () => {
+    await setup({ code: 'SAVE1' });
+
+    expect(replaceState).toHaveBeenCalledOnce();
+    expect(String(replaceState.mock.calls[0])).not.toContain('SAVE1');
+  });
+
+  it('picks up the code main.ts took from the address bar', async () => {
+    const win = { location: { href: 'https://lfx.example.com/events/test-summit?code=HELD1' }, history: { state: null, replaceState: vi.fn() } };
+    captureRegisterLinkCode(win as unknown as Window);
+    await setup();
+
+    expect(registerHrefs()).toEqual(['/events/test-summit/register?code=HELD1', '/events/test-summit/register?code=HELD1']);
+  });
+
+  it('keeps the server-rendered event instead of refetching it', async () => {
+    await setup({
+      response: throwError(() => new HttpErrorResponse({ status: 503 })),
+      transferred: { slug: 'test-summit', loading: false, notFound: false, error: false, event: full },
+    });
+
+    expect(getPublicEvent).not.toHaveBeenCalled();
+    expect(find('public-event-title')?.textContent).toContain('Test Summit');
+  });
+
+  it('marks an unreadable event unavailable on the server render', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reqContext: { unavailable?: boolean } = {};
+    await setup({ response: throwError(() => new HttpErrorResponse({ status: 503 })), server: reqContext });
+
+    expect(reqContext.unavailable).toBe(true);
   });
 });

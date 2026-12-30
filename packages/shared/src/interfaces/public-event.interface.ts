@@ -43,6 +43,6 @@ export interface PublicEventPageState {
 /** An event's date, formatted in the event's own time zone. */
 export interface PublicEventDateRow {
   day: string;
-  /** Empty when the event has no start time. */
+  /** The start and end times with the zone name, in the event's timezone. */
   time: string;
 }

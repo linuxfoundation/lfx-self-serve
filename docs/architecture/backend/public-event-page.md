@@ -7,7 +7,7 @@
 | Step  | Where                                                                                                                                  |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Route | `events/:slug` (`pathMatch: 'full'`) in `app.routes.ts`; `/events/:slug/register` and `/events/:slug/share-kit` keep their own routes. |
-| Auth  | `auth.middleware.ts` treats a one-segment `/events/{slug}` as optional auth; `server.ts` adds silent login for it.                     |
+| Auth  | `auth.middleware.ts` treats a one-segment `/events/{slug}` as optional auth. No silent login, so clients without cookies get the page. |
 | BFF   | `GET /public/api/events/:slug` (`public-event.controller.ts`), with no session required.                                               |
 | Read  | `GET /events/{slug}/public` on the event service, called with no bearer token. It serves from its own cache.                           |
 
@@ -17,8 +17,8 @@
 - **Status.** 404 when the flag is off for the caller, the slug is not served, or the event service has no such endpoint. 503 when the event cannot be read, without the upstream message. The page sends the same status on the server render.
 - **Caching.** The BFF response is `private, no-store` with `Vary: Cookie`, because the flag makes it depend on the caller.
 - **Fields.** The BFF copies only the fields of the `PublicEvent` interface and keeps only https URLs. An absent field renders nothing.
-- **Rate limit.** `publicApiRateLimiter` skips this read, as it does the share-kit read, because the server render calls it over loopback.
+- **Rate limit.** `publicApiRateLimiter` skips this read only over loopback, where the server render calls it. Callers from outside keep the limit.
 
 ## Discount codes
 
-A share link may carry `?code=`. The page never shows or logs it: it only passes it to the register and sign-in links. The code is removed from the address bar before analytics load, redacted from telemetry (`credential-redaction.utils.ts`, mirrored in `otel.mjs`) and the response sends `Referrer-Policy: strict-origin`.
+A share link may carry `?code=`. The page never shows or logs it: it only passes it to the register and sign-in links. The code is removed from the address bar before analytics load, redacted from telemetry (`credential-redaction.utils.ts`, mirrored in `otel.mjs`) and a page request that carries it is answered with `Referrer-Policy: strict-origin`. Links that carry it are masked from session replay.

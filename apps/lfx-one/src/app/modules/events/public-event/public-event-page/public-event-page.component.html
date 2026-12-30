@@ -1,7 +1,8 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- Chrome-less public page. Anything the event does not have is left out, with no placeholder. -->
+<!-- Chrome-less public page. Anything the event does not have is left out, with no placeholder. Links that carry a share link's
+     code are masked, so session replay does not record it. -->
 <div class="min-h-screen bg-gray-50 text-gray-900" data-testid="public-event-page">
   <div class="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-4 pb-28 pt-4 md:px-8 md:pb-16">
     <header class="flex items-center justify-between gap-4">
@@ -9,7 +10,9 @@
         <img src="/images/logo_lfx.svg" alt="LFX" class="h-4 w-auto" />
       </a>
       @if (!authenticated()) {
-        <a [href]="signInUrl()" class="text-sm font-semibold text-blue-600 hover:text-blue-700" data-testid="public-event-sign-in">Sign in</a>
+        <a [href]="signInUrl()" data-dd-privacy="mask" class="text-sm font-semibold text-blue-600 hover:text-blue-700" data-testid="public-event-sign-in"
+          >Sign in</a
+        >
       }
     </header>
 
@@ -91,7 +94,7 @@
             }
             <p class="text-sm text-gray-600">Have a code? You can apply it when you register.</p>
             <div class="hidden md:block" data-testid="public-event-register">
-              <lfx-ui-button [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
+              <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
             </div>
           </section>
         </aside>
@@ -137,7 +140,7 @@
           <span class="shrink-0 font-semibold">{{ price() }}</span>
         }
         <div class="min-w-0 flex-1">
-          <lfx-ui-button [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
+          <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
         </div>
       </div>
     }

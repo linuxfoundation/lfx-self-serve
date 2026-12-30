@@ -350,8 +350,8 @@ if (mktgOsEmbedConfigured) {
 // Public pages are optional-auth; silent login picks up any existing SSO session.
 app.use('/meetings/', attemptSilentLogin());
 app.use('/groups/', attemptSilentLogin());
-// The public event page only (#7936): `/events` itself, register and share-kit pages under it are not matched.
-app.use(PUBLIC_EVENT_PAGE_PATH, publicEventReferrerPolicy, attemptSilentLogin());
+// The public event page (#7936) takes no silent login: its redirect would keep the page from crawlers and other clients without cookies.
+app.use(PUBLIC_EVENT_PAGE_PATH, publicEventReferrerPolicy);
 
 // Must precede the /login handler below, which always ends the response.
 app.use('/login', authRateLimiter);
