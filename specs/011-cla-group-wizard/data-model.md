@@ -88,13 +88,13 @@ Salesforce ids never leave the server.
 
 ## Page state (browser only)
 
-| Type                          | Values                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `ProjectClaWizardStep`        | `'details' \| 'template' \| 'projects'`                                                                      |
-| `ProjectClaWizardPageState`   | `loading`, `not-active`, `no-access`, `unavailable`, `blocked` (with the reason), `ready` (with the context) |
-| `ProjectClaNameLookupStatus`  | `'idle' \| 'checking' \| 'available' \| 'taken' \| 'unavailable'`                                            |
-| `ProjectClaPreviewState`      | per CLA type: `idle`, `loading`, `ready` (blob address), `failed`                                            |
-| `ProjectClaWizardSubmitPhase` | `'idle' \| 'submitting' \| 'done'`                                                                           |
+| Type                          | Values                                                                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProjectClaWizardStep`        | `'details' \| 'template' \| 'projects'`                                                                                                                    |
+| `ProjectClaWizardPageState`   | `loading`, `not-active`, `no-access`, `unavailable`, `blocked` (with the reason), `refused` (with the reason the server wrote), `ready` (with the context) |
+| `ProjectClaNameLookupStatus`  | `'idle' \| 'checking' \| 'available' \| 'taken' \| 'unavailable'`                                                                                          |
+| `ProjectClaPreviewState`      | per CLA type: `idle`, `loading`, `ready` (blob address), `failed`                                                                                          |
+| `ProjectClaWizardSubmitPhase` | `'idle' \| 'submitting' \| 'done'`                                                                                                                         |
 
 The form is one reactive `FormGroup`: `name`, `description`, `iclaEnabled`, `cclaEnabled`, `templateId`, `contactEmail`, and `projects`, a form record with one boolean control per row (the app's checkbox wrapper needs a form control).
 

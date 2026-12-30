@@ -76,14 +76,15 @@ Changing the CLA types in step 1 discards previews that no longer apply. Blob ad
 2. The create request runs once. Finish and Go Back are disabled and show progress. The request is not cancelled when the user leaves the page.
 3. Result:
 
-| Answer                                | The page does                                                                                                                                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `201`, no missing document            | toast "CLA group created successfully"; refreshes the cached access; goes to the new CLA Group with `tab=repositories`                                                                                         |
-| `201` with missing documents          | goes to the new CLA Group; warning toast naming the missing document and support; no success toast                                                                                                             |
-| `409 EASYCLA_CLA_GROUP_NAME_TAKEN`    | step 1, message under the name                                                                                                                                                                                 |
-| `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN` | reads the context again (the spinner shows meanwhile; the page keeps the entries and the step), then step 3 with the message above the table. If no project is left to pick, the `blocked` state shows instead |
-| `403`                                 | the no-access message as a toast                                                                                                                                                                               |
-| anything else                         | the generic create error above the table, or the "check the CLA Groups list" message for `502` and `504`                                                                                                       |
+| Answer                                         | The page does                                                                                                                                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `201`, no missing document                     | toast "CLA group created successfully"; refreshes the cached access; goes to the new CLA Group with `tab=repositories`                                                                                         |
+| `201` with missing documents                   | goes to the new CLA Group; warning toast naming the missing document and support; no success toast                                                                                                             |
+| `409 EASYCLA_CLA_GROUP_NAME_TAKEN`             | step 1, message under the name                                                                                                                                                                                 |
+| `409 EASYCLA_CLA_GROUP_PROJECT_TAKEN`          | reads the context again (the spinner shows meanwhile; the page keeps the entries and the step), then step 3 with the message above the table. If no project is left to pick, the `blocked` state shows instead |
+| `409 EASYCLA_REJECTED` with the selection text | as for a taken project: reads the context again, which unticks the rows that are no longer free, then step 3 with "These projects cannot be in one new CLA Group." above the table                             |
+| `403`                                          | the no-access message as a toast                                                                                                                                                                               |
+| anything else                                  | the generic create error above the table, or the "check the CLA Groups list" message for `502` and `504`                                                                                                       |
 
 ## Leaving
 
