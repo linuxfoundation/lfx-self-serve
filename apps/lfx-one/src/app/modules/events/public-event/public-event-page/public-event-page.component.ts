@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT, isPlatformBrowser, isPlatformServer, Location } from '@angular/common';
-import { Component, computed, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, Signal, TransferState } from '@angular/core';
+import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, Signal, TransferState } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '@lfx-one/shared/constants';
 import { PublicEventDateRow, PublicEventPageState, ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
@@ -28,6 +29,8 @@ export class PublicEventPageComponent {
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly eventService = inject(PublicEventService);
   private readonly userService = inject(UserService);
+  private readonly overlayState = inject(OverlayStateService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly title = inject(Title);
   private readonly meta = inject(Meta);
   private readonly location = inject(Location);
@@ -63,7 +66,12 @@ export class PublicEventPageComponent {
         filter((state) => !state.loading),
         takeUntilDestroyed()
       )
-      .subscribe((state) => this.applyMetadata(state));
+      .subscribe((state) => {
+        this.applyMetadata(state);
+        // The support launcher steps aside for the phone's Register bar.
+        if (this.isBrowser) this.overlayState.stickyBarVisible.set(!!state.event);
+      });
+    this.destroyRef.onDestroy(() => this.overlayState.stickyBarVisible.set(false));
   }
 
   private pagePath(): string {

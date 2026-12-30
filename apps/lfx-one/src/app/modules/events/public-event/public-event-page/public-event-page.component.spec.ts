@@ -7,6 +7,7 @@ import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, Transfer
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
 import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
 import { Observable, of, throwError } from 'rxjs';
@@ -183,5 +184,14 @@ describe('PublicEventPageComponent', () => {
     await setup({ response: throwError(() => new HttpErrorResponse({ status: 503 })), server: reqContext });
 
     expect(reqContext.unavailable).toBe(true);
+  });
+
+  it('asks the support launcher to step aside while the Register bar is shown', async () => {
+    await setup();
+    const overlay = TestBed.inject(OverlayStateService);
+    expect(overlay.stickyBarVisible()).toBe(true);
+
+    fixture.destroy();
+    expect(overlay.stickyBarVisible()).toBe(false);
   });
 });
