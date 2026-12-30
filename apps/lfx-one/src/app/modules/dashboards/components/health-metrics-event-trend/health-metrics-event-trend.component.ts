@@ -20,7 +20,7 @@ import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.com
 import { injectMediaQueryMatches } from '@shared/utils/mobile-viewport.util';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { HealthMetricsInfoTipComponent } from '../health-metrics-info-tip/health-metrics-info-tip.component';
+import { HealthMetricsEventKpisComponent } from '../health-metrics-event-kpis/health-metrics-event-kpis.component';
 
 import type {
   HealthMetricsEventPhase,
@@ -42,7 +42,7 @@ import type {
  */
 @Component({
   selector: 'lfx-health-metrics-event-trend',
-  imports: [HealthMetricsInfoTipComponent, SkeletonModule, UiButtonComponent, UiEmptyStateComponent],
+  imports: [HealthMetricsEventKpisComponent, SkeletonModule, UiButtonComponent, UiEmptyStateComponent],
   templateUrl: './health-metrics-event-trend.component.html',
   // On a phone the dialog's tab takes its height, and the chart fills what the metrics leave.
   host: { class: 'flex min-h-0 flex-auto flex-col' },
@@ -55,7 +55,7 @@ export class HealthMetricsEventTrendComponent {
   /** `null` until the read lands, and after it fails. */
   public readonly reads = input<HealthMetricsOverviewEventTrendReads | null>(null);
   public readonly status = input<HealthMetricsOverviewCardStatus>('loading');
-  /** The headline figures over the chart; the Events card shows its own. */
+  /** The headline figures over the chart; the Events card shows its own, and the event dialog a past event's above its tabs. */
   public readonly showKpis = input<boolean>(true);
   /** `dialog` sizes the chart to the window and, on a phone, to what the dialog leaves; `card` holds the design's 280px. */
   public readonly variant = input<'dialog' | 'card'>('dialog');
@@ -63,18 +63,6 @@ export class HealthMetricsEventTrendComponent {
   protected readonly colors = HEALTH_METRICS_OVERVIEW_TREND_COLORS;
   protected readonly windowDays = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
   protected readonly minSpan = HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS;
-  /** Exact px, by metric: on a phone the first metric spans both rows on the left, with the third over the second. */
-  protected readonly kpiItemClasses: readonly string[] = [
-    'pl-0 max-[640px]:col-start-1 max-[640px]:row-span-2 max-[640px]:row-start-1 max-[640px]:justify-between max-[640px]:py-[12px] max-[640px]:pl-0 max-[640px]:pr-[12px]',
-    'border-l border-gray-200 pl-[32px] max-[640px]:col-start-2 max-[640px]:row-start-2 max-[640px]:pb-[12px] max-[640px]:pl-[16px] max-[640px]:pr-0 max-[640px]:pt-[6px]',
-    'border-l border-gray-200 pl-[32px] max-[640px]:col-start-2 max-[640px]:row-start-1 max-[640px]:pb-[6px] max-[640px]:pl-[16px] max-[640px]:pr-0 max-[640px]:pt-[12px]',
-  ];
-  /** Current stays large on a phone, at 40px; the others drop to 16px. */
-  protected readonly kpiValueClasses: readonly string[] = [
-    'max-[640px]:text-[40px] max-[640px]:leading-[44px]',
-    'max-[640px]:text-[16px] max-[640px]:font-normal max-[640px]:leading-[22px]',
-    'max-[640px]:text-[16px] max-[640px]:font-normal max-[640px]:leading-[22px]',
-  ];
   /**
    * Exact px: the dialog's chart follows the window; the card's is the design's fixed 280px at every width. A window
    * 700px tall or less hides the dialog's navigator before the plot shrinks (see `navigatorClass`), so above a phone's

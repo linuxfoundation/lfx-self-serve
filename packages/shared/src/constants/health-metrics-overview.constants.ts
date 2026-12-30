@@ -565,6 +565,15 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS = [
   { value: 'snapshot', label: 'Snapshot', icon: 'fa-light fa-table-list' },
 ] as const;
 
+/** A past event's trend tab, as the design names it: its registrations are history, not a trend still forming. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL = 'Registration history';
+
+/** The second line of the event dialog's Download PNG toast, as the design words it, when the image has a metrics row. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE = 'Includes the event header and the metrics row.';
+
+/** The toast's second line when the image has no metrics row: an upcoming event's Snapshot, whose metrics sit in its trend. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE = 'Includes the event header.';
+
 /** The event dialog's phone layout, which the design starts at 640px, that width included. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY = '(max-width: 640px)';
 
