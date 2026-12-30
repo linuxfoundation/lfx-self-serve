@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { _IdGenerator } from '@angular/cdk/a11y';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DOCUMENT } from '@angular/common';
@@ -45,8 +46,6 @@ import { take } from 'rxjs';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingDetailsSource } from '../meeting-details-drawer/meeting-details.source';
 import { MeetingRsvpScopeModalComponent } from '../meeting-rsvp-scope-modal/meeting-rsvp-scope-modal.component';
-
-let nextCaptionId = 0;
 
 /**
  * The viewer's RSVP on one upcoming date: Yes / Maybe / No until answered, then a status badge whose menu changes it.
@@ -113,7 +112,7 @@ export class MeetingRsvpControlsComponent {
     const row = this.row();
     return getMeetingPreviousRsvpHint(row.meeting, row.occurrenceId);
   });
-  protected readonly captionId = `meeting-rsvp-previous-${nextCaptionId++}`;
+  protected readonly captionId = inject(_IdGenerator).getId('meeting-rsvp-previous-');
   protected readonly wrapperClass: Signal<string> = computed(() =>
     this.fullWidth() ? 'flex w-full flex-col gap-[4px]' : 'inline-flex flex-none flex-col items-end gap-[2px]'
   );

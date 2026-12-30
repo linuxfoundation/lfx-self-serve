@@ -1326,11 +1326,12 @@ export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string
 
 /**
  * "previously Accepted" style hint for the viewer's date, or '' when no schedule change made an answer stale for it.
- * @description Uses the answer history when it is loaded, otherwise the single previous answer of the next date.
+ * @description Uses the answer history when it is loaded, otherwise the single previous answer of the next date. Either way
+ * the answer is judged against the requested date, so dates a reset does not cover get no hint.
  */
 export function getMeetingPreviousRsvpHint(meeting: Meeting, occurrenceId: string | null | undefined): string {
-  const previous = meeting.my_rsvps ? selectMeetingPreviousRsvp(meeting, occurrenceId, meeting.my_rsvps) : meeting.my_previous_rsvp;
-  return getPreviousRsvpHint(previous);
+  const history = meeting.my_rsvps ?? (meeting.my_previous_rsvp ? [meeting.my_previous_rsvp] : []);
+  return getPreviousRsvpHint(selectMeetingPreviousRsvp(meeting, occurrenceId, history));
 }
 
 /**

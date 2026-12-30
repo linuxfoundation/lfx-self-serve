@@ -2436,6 +2436,19 @@ describe('getMeetingPreviousRsvpHint', () => {
     expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: answer('declined', 4) }), undefined)).toBe('previously Declined');
     expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: undefined }), undefined)).toBe('');
   });
+
+  it('judges the fallback answer against the requested date', () => {
+    const laterMs = String(Date.parse(start) + 7 * 24 * 60 * 60 * 1000);
+    const singleReset = [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5, single_occurrence: true }];
+    const recurring = meeting({
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      response_resets: singleReset,
+      my_rsvps: undefined,
+      my_previous_rsvp: answer('declined', 4),
+    });
+    expect(getMeetingPreviousRsvpHint(recurring, startMs)).toBe('previously Declined');
+    expect(getMeetingPreviousRsvpHint(recurring, laterMs)).toBe('');
+  });
 });
 
 describe('getLatestResetSequence', () => {
