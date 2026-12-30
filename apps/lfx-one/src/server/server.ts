@@ -74,6 +74,8 @@ import publicNewslettersRouter from './routes/public-newsletters.route';
 import publicVotesRouter from './routes/public-votes.route';
 import publicProfileRouter from './routes/public-profile.route';
 import publicProjectsRouter from './routes/public-projects.route';
+import { publicEventReferrerPolicy } from './middleware/public-event-page.middleware';
+import publicEventsRouter from './routes/public-events.route';
 import publicShareKitsRouter from './routes/public-share-kits.route';
 import rewardsRouter from './routes/rewards.route';
 import searchRouter from './routes/search.route';
@@ -348,6 +350,8 @@ if (mktgOsEmbedConfigured) {
 // Public pages are optional-auth; silent login picks up any existing SSO session.
 app.use('/meetings/', attemptSilentLogin());
 app.use('/groups/', attemptSilentLogin());
+// The public event page (#7936) takes no silent login: its redirect would keep the page from crawlers and other clients without cookies.
+app.use(publicEventReferrerPolicy);
 
 // Must precede the /login handler below, which always ends the response.
 app.use('/login', authRateLimiter);
@@ -398,6 +402,7 @@ app.use('/public/api/groups', publicGroupsRouter);
 app.use('/public/api/profile', publicProfileRouter);
 app.use('/public/api/projects', publicProjectsRouter);
 app.use('/public/api/events', publicShareKitsRouter);
+app.use('/public/api/events', publicEventsRouter);
 
 app.use('/api/projects', projectsRouter);
 app.use('/api/committees', committeesRouter);

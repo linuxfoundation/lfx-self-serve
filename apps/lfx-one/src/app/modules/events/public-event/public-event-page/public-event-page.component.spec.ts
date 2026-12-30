@@ -1,0 +1,205 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Location } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
+import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
+import { OverlayStateService } from '@services/overlay-state.service';
+import { UserService } from '@services/user.service';
+import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
+import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { NotFoundComponent } from '../../../not-found/not-found.component';
+import { PublicEventService } from '../services/public-event.service';
+import { PublicEventPageComponent } from './public-event-page.component';
+
+// The real page pulls in PrimeNG card and buttons; only its presence matters here.
+@Component({ selector: 'lfx-not-found', template: '<p data-testid="not-found-stub">Page not found</p>' })
+class NotFoundStubComponent {}
+
+const full: PublicEvent = {
+  slug: 'test-summit',
+  name: 'Test Summit',
+  start: '2027-02-02T23:00:00.000Z',
+  end: '2027-02-03T03:00:00.000Z',
+  timezone: 'America/New_York',
+  city: 'Oslo',
+  country: 'Norway',
+  venue_name: 'Test Hall',
+  venue_address: '1 Main St, Oslo',
+  cover_url: 'https://example.com/cover.png',
+  description: 'About the summit.',
+  host: { name: 'Test Project', logo_url: 'https://example.com/logo.png', parent: 'Test Foundation' },
+  price_from: 10,
+  currency: 'USD',
+  website_url: 'https://example.com/summit',
+};
+
+describe('PublicEventPageComponent', () => {
+  let fixture: ComponentFixture<PublicEventPageComponent>;
+  let getPublicEvent: ReturnType<typeof vi.fn>;
+  let replaceState: ReturnType<typeof vi.spyOn>;
+  let paramMap: BehaviorSubject<ParamMap>;
+  let queryParamMap: BehaviorSubject<ParamMap>;
+
+  async function setup(
+    options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean; transferred?: PublicEventPageState; server?: object } = {}
+  ) {
+    getPublicEvent = vi.fn(() => options.response ?? of(full));
+    paramMap = new BehaviorSubject(convertToParamMap({ slug: 'test-summit' }));
+    queryParamMap = new BehaviorSubject(convertToParamMap(options.code ? { code: options.code } : {}));
+    await TestBed.configureTestingModule({
+      imports: [PublicEventPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap, queryParamMap },
+        },
+        { provide: PublicEventService, useValue: { getPublicEvent } },
+        ...(options.server
+          ? [
+              { provide: PLATFORM_ID, useValue: 'server' },
+              { provide: REQUEST_CONTEXT, useValue: options.server },
+            ]
+          : []),
+        { provide: UserService, useValue: { authenticated: signal(options.signedIn ?? false) } },
+      ],
+    })
+      .overrideComponent(PublicEventPageComponent, { remove: { imports: [NotFoundComponent] }, add: { imports: [NotFoundStubComponent] } })
+      .compileComponents();
+    if (options.transferred) {
+      TestBed.inject(TransferState).set(makeStateKey<PublicEventPageState>('publicEventState'), options.transferred);
+    }
+    replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState');
+    fixture = TestBed.createComponent(PublicEventPageComponent);
+    await fixture.whenStable();
+  }
+
+  const find = (testId: string) => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
+  const registerHrefs = () =>
+    [...fixture.nativeElement.querySelectorAll('a[href*="/register"]')].map((link) => (link as HTMLAnchorElement).getAttribute('href'));
+
+  it('shows every field the event has', async () => {
+    await setup();
+
+    expect(find('public-event-title')?.textContent).toContain('Test Summit');
+    expect(find('public-event-date')?.textContent).toContain('Tuesday, February 2, 2027');
+    expect(find('public-event-place')?.textContent).toContain('Oslo, Norway');
+    expect(find('public-event-host')?.textContent).toContain('Part of Test Foundation');
+    expect(find('public-event-price')?.textContent).toContain('From $10');
+    expect(find('public-event-about')?.textContent).toContain('About the summit.');
+    expect(find('public-event-location')?.textContent).toContain('1 Main St, Oslo');
+    expect(find('public-event-schedule')?.getAttribute('href')).toBe('https://example.com/summit');
+    expect(find('public-event-cover')).not.toBeNull();
+    expect(find('public-event-cover-fallback')).toBeNull();
+  });
+
+  it('renders nothing for absent fields, and the type fallback without a cover', async () => {
+    await setup({ response: of({ slug: 'test-summit', name: 'Test Summit' }) });
+
+    for (const testId of ['date', 'place', 'host', 'price', 'about', 'location', 'schedule', 'cover']) {
+      expect(find(`public-event-${testId}`), testId).toBeNull();
+    }
+    expect(find('public-event-cover-fallback')?.textContent).toContain('Test Summit');
+  });
+
+  it('links Register to the register page, in the card and the phone bar, in the same tab', async () => {
+    await setup();
+
+    expect(registerHrefs()).toEqual(['/events/test-summit/register', '/events/test-summit/register']);
+    expect(find('public-event-register')?.querySelector('a')?.getAttribute('target')).toBe('_self');
+  });
+
+  it('carries the share link code to Register and sign-in without showing it', async () => {
+    await setup({ code: 'SAVE 1' });
+
+    expect(registerHrefs()).toEqual(['/events/test-summit/register?code=SAVE%201', '/events/test-summit/register?code=SAVE%201']);
+    expect(find('public-event-sign-in')?.getAttribute('href')).toBe(`/login?returnTo=${encodeURIComponent('/events/test-summit?code=SAVE%201')}`);
+    expect(fixture.nativeElement.textContent).not.toContain('SAVE');
+  });
+
+  it('offers Sign in only to a signed-out visitor', async () => {
+    await setup({ signedIn: true });
+
+    expect(find('public-event-sign-in')).toBeNull();
+  });
+
+  it('shows the not-found page for a 404', async () => {
+    await setup({ response: throwError(() => new HttpErrorResponse({ status: 404 })) });
+
+    expect(find('not-found-stub')).not.toBeNull();
+    expect(find('public-event-register-bar')).toBeNull();
+  });
+
+  it('says the event is unavailable for another failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await setup({ response: throwError(() => new HttpErrorResponse({ status: 503 })) });
+
+    expect(find('public-event-error')).not.toBeNull();
+  });
+
+  it('masks every link that carries the code from session replay', async () => {
+    await setup({ code: 'SAVE1' });
+
+    const links = [...fixture.nativeElement.querySelectorAll('a[href*="SAVE1"]')] as HTMLElement[];
+    expect(links).toHaveLength(3);
+    expect(links.every((link) => link.closest('[data-dd-privacy="mask"]'))).toBe(true);
+  });
+
+  it('takes the code out of the address bar on a client-side visit', async () => {
+    await setup({ code: 'SAVE1' });
+
+    expect(replaceState).toHaveBeenCalledOnce();
+    expect(String(replaceState.mock.calls[0])).not.toContain('SAVE1');
+  });
+
+  it('picks up the code main.ts took from the address bar', async () => {
+    const win = { location: { href: 'https://lfx.example.com/events/test-summit?code=HELD1' }, history: { state: null, replaceState: vi.fn() } };
+    captureRegisterLinkCode(win as unknown as Window);
+    await setup();
+
+    expect(registerHrefs()).toEqual(['/events/test-summit/register?code=HELD1', '/events/test-summit/register?code=HELD1']);
+  });
+
+  it('keeps the server-rendered event instead of refetching it', async () => {
+    await setup({
+      response: throwError(() => new HttpErrorResponse({ status: 503 })),
+      transferred: { slug: 'test-summit', loading: false, notFound: false, error: false, event: full },
+    });
+
+    expect(getPublicEvent).not.toHaveBeenCalled();
+    expect(find('public-event-title')?.textContent).toContain('Test Summit');
+  });
+
+  it('marks an unreadable event unavailable on the server render', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reqContext: { unavailable?: boolean } = {};
+    await setup({ response: throwError(() => new HttpErrorResponse({ status: 503 })), server: reqContext });
+
+    expect(reqContext.unavailable).toBe(true);
+  });
+
+  it('asks the support launcher to step aside while the Register bar is shown', async () => {
+    await setup();
+    const overlay = TestBed.inject(OverlayStateService);
+    expect(overlay.stickyBarVisible()).toBe(true);
+
+    fixture.destroy();
+    expect(overlay.stickyBarVisible()).toBe(false);
+  });
+
+  it("drops one event's code when the router reuses the page for another", async () => {
+    await setup({ code: 'SAVE1' });
+
+    queryParamMap.next(convertToParamMap({}));
+    paramMap.next(convertToParamMap({ slug: 'other-summit' }));
+    await fixture.whenStable();
+
+    expect(registerHrefs()).toEqual(['/events/other-summit/register', '/events/other-summit/register']);
+  });
+});
