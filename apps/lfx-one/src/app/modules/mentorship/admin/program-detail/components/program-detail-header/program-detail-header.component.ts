@@ -32,7 +32,8 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ProgramMetaComponent } from '../../../../components/program-meta/program-meta.component';
 
 /**
- * Admin program-detail header: title, season line, status, created date and program admin, View Public Page (published programs only, since the public
+ * Admin program-detail header: title, season line, status, created date and program admin, whether the program pays a
+ * stipend (read-only; Edit Program changes it), View Public Page (published programs only, since the public
  * site has no page for a pending, rejected or hidden one), Edit Program, a `…` menu that hides a
  * published program or unhides a hidden one after a confirm, and underline tabs with count badges; a pending program
  * shows the Terms tab only. Visual spec matches the admin screenshot and the crowdfunding initiative header.
@@ -70,6 +71,7 @@ export class ProgramDetailHeaderComponent {
 
   protected readonly statusLabel = computed(() => MENTORSHIP_PROGRAM_STATUS_LABELS[this.program().status]);
   protected readonly statusBadgeClass = computed(() => MENTORSHIP_PROGRAM_STATUS_BADGE_CLASSES[this.program().status]);
+  protected readonly stipendLabel = computed(() => (this.program().isPaid ? 'Yes' : 'No'));
   protected readonly publicPageUrl = computed(() => buildMentorshipProgramsUrl(environment.urls.mentorship, this.program().id));
   protected readonly showPublicPage = computed(() => MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(this.program().status));
 
