@@ -285,6 +285,9 @@ const REGISTER_PAGE_PATH_PATTERN = /^\/events\/([^/]+)\/register\/?$/i;
 // The sign-in callback's `state` carries the page to return to, a register link's discount code included, base64 encoded (#7722).
 const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
 
+// The public event page (`/events/:slug`, #7936) is opened from share links that carry the same `?code=`, and passes it on to the register page.
+const PUBLIC_EVENT_PAGE_PATH_PATTERN = /^\/events\/([^/]+)\/?$/i;
+
 /** `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. */
 function routedPath(pathname: string): string {
   return pathname
@@ -306,8 +309,14 @@ export function registerPageSlug(pathname: string): string | null {
   return REGISTER_PAGE_PATH_PATTERN.exec(routedPath(pathname))?.[1] ?? null;
 }
 
+/** The event slug when `pathname` is a page that takes a discount `code`: the public event page or the register page; otherwise null. */
+export function discountCodePageSlug(pathname: string): string | null {
+  const routed = routedPath(pathname);
+  return (REGISTER_PAGE_PATH_PATTERN.exec(routed) ?? PUBLIC_EVENT_PAGE_PATH_PATTERN.exec(routed))?.[1] ?? null;
+}
+
 /**
- * Returns `url` with the register page's discount `code` query param, and the sign-in callback's `state`, replaced by a marker, or unchanged otherwise. A nested URL (the login
+ * Returns `url` with the register and public event pages' discount `code` query param, and the sign-in callback's `state`, replaced by a marker, or unchanged otherwise. A nested URL (the login
  * redirect's `returnTo`, for one) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels and a deeper one loses its query.
  */
 export function redactDiscountCode(url: string, base?: string): string {
@@ -317,10 +326,10 @@ export function redactDiscountCode(url: string, base?: string): string {
 function redactDiscountCodeAt(url: string, base: string | undefined, depth: number): string {
   try {
     const parsed = new URL(url, base);
-    const isRegisterPage = registerPageSlug(parsed.pathname) !== null;
+    const takesDiscountCode = discountCodePageSlug(parsed.pathname) !== null;
     const isSignInCallback = SIGN_IN_CALLBACK_PATH_PATTERN.test(parsed.pathname);
     const redacted = redactQueryValues(parsed, (key, value) => {
-      if ((isRegisterPage && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) || (isSignInCallback && key === 'state')) {
+      if ((takesDiscountCode && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) || (isSignInCallback && key === 'state')) {
         return CREDENTIAL_REDACTION_MARKER;
       }
       if (isNestedUrlWithQuery(value)) {

@@ -37,6 +37,7 @@ import {
   SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
   VOTE_LINK_RATE_LIMIT_MAX,
   VOTE_LINK_RATE_LIMIT_WINDOW_MS,
+  PUBLIC_EVENT_READ_PATTERN,
   SHARE_KIT_PUBLIC_READ_PATTERN,
   VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
@@ -77,6 +78,8 @@ export const apiRateLimiter = rateLimit({
  * Also skips the share kit read (`GET /events/:eventSlug/share-kit`): the page's SSR fetch arrives over loopback, so
  * every visitor would share one 127.0.0.1 budget and a busy launch would render the kit unavailable for everyone.
  * The read is an in-memory lookup of repo-owned content.
+ *
+ * Skips the public event read (`GET /events/:eventSlug`, #7936) for the same loopback reason: the event service answers it from memory.
  */
 export const publicApiRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
@@ -85,7 +88,7 @@ export const publicApiRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) =>
     VOTE_LINK_RATE_LIMITED_REQUESTS.some((request) => request === `${req.method} ${req.path}`) ||
-    ((req.method === 'GET' || req.method === 'HEAD') && SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path)),
+    ((req.method === 'GET' || req.method === 'HEAD') && (SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path) || PUBLIC_EVENT_READ_PATTERN.test(req.path))),
 });
 
 /**

@@ -525,6 +525,31 @@ describe('authMiddleware route classification', () => {
     expect(res.oidc.login).not.toHaveBeenCalled();
   });
 
+  it('allows an anonymous GET to the public event page (/events/:slug)', async () => {
+    const req = buildReq({ path: '/events/test-one-page-form-2027' });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalledWith();
+    expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a nested path', '/events/example-summit-2027/extra'],
+    ['an encoded slash in the slug', '/events/example%2Fsummit'],
+    ['the register page', '/events/example-summit-2027/register'],
+  ])('does not treat %s as the public event page (%s)', async (_label, path) => {
+    const req = buildReq({ path });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['a nested path', '/events/example-summit-2027/share-kit/extra'],
     ['an encoded slash in the slug', '/events/example%2Fsummit/share-kit'],

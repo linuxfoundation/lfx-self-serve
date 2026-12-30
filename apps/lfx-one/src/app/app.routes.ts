@@ -364,6 +364,14 @@ export const routes: Routes = [
     title: 'Share kit',
     loadComponent: () => import('./modules/events/share-kit/share-kit-page/share-kit-page.component').then((m) => m.ShareKitPageComponent),
   },
+  // Public event page (#7936): chrome-less and open to any visitor, ahead of the shell for the same reason as the share kit. A full match
+  // on one segment, so `/events`, `/events/:slug/register` and the share kit keep their own routes.
+  {
+    path: 'events/:slug',
+    pathMatch: 'full',
+    title: 'Event',
+    loadComponent: () => import('./modules/events/public-event/public-event-page/public-event-page.component').then((m) => m.PublicEventPageComponent),
+  },
   {
     path: '',
     canActivate: [authGuard],

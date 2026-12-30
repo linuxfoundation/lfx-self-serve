@@ -20,6 +20,13 @@ describe('register link code', () => {
     expect(takeRegisterLinkCode('summit')).toBeNull();
   });
 
+  it('takes the code from the public event page too', () => {
+    const replaceState = open('/events/summit?code=SECRET');
+
+    expect(replaceState).toHaveBeenCalledWith({ navigationId: 1 }, '', '/events/summit');
+    expect(takeRegisterLinkCode('summit')).toBe('SECRET');
+  });
+
   it('keeps the code for its own event only', () => {
     open('/events/summit/register?code=SECRET');
     expect(takeRegisterLinkCode('other')).toBeNull();
@@ -32,7 +39,7 @@ describe('register link code', () => {
     expect(takeRegisterLinkCode('summit')).toBeNull();
   });
 
-  it.each(['/callback?code=abc&state=s', '/events/summit?code=abc', '/events/summit/register?utm_source=x'])('leaves %s alone', (path) => {
+  it.each(['/callback?code=abc&state=s', '/events/summit/share-kit?code=abc', '/events/summit/register?utm_source=x'])('leaves %s alone', (path) => {
     expect(open(path)).not.toHaveBeenCalled();
   });
 });

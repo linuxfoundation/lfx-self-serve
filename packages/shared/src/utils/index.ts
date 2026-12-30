@@ -380,6 +380,7 @@ export * from './formation-pipeline.utils';
 export * from './my-formations.utils';
 export * from './formation-stage-strip.utils';
 export * from './share-kit.utils';
+export * from './public-event.utils';
 export * from './event-registration-link.utils';
 export * from './event-company-codes.utils';
 export * from './event-service-event.utils';
