@@ -141,8 +141,8 @@
     </div>
   </lfx-card>
 } @else if (renderableBrief(); as b) {
-  <!-- The brief can hold private source data: keep its text out of Session Replay. -->
-  <div class="flex flex-col gap-3" data-dd-privacy="mask">
+  <!-- The brief can hold private source data: keep its text out of Session Replay and click names. -->
+  <div class="flex flex-col gap-3" data-dd-privacy="mask" data-dd-action-name="Weekly brief card">
     <lfx-brief-summary-card
       heading="Weekly brief"
       headingId="weekly-brief-card-title"

@@ -346,6 +346,24 @@ describe('GroupWeeklyBriefComponent shared layout (#7928)', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="group-weekly-brief-action-items"]')?.textContent).toContain('Review the charter');
   });
 
+  it.each([
+    ['fails', brief({ revision: 2, state: 'error' }), 0],
+    ['is empty', brief({ revision: 2, state: 'empty', brief_text: '' }), 0],
+    ['is still generating', brief({ revision: 2, state: 'generating' }), 1],
+  ])('keeps action items only while they can still apply: the brief %s', async (_name, next, kept) => {
+    const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { items: [ITEM] });
+    const api = TestBed.inject(WeeklyBriefService) as unknown as { getWeeklyBrief: ReturnType<typeof vi.fn> };
+    api.getWeeklyBrief.mockReturnValue(of({ brief: next, throttle: THROTTLE }));
+    fixture.componentInstance.onRetry();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.actionItems()).toHaveLength(kept);
+  });
+
+  it('keeps the brief’s text out of click-action names', async () => {
+    const el = await render({});
+    expect(el.querySelector('section')?.getAttribute('data-dd-action-name')).toBe('Weekly brief card');
+  });
+
   it('looks the group’s project up by uid when the slug is withheld', async () => {
     const fixture = await setup(GroupWeeklyBriefComponent, response(), true, { statusLine: LINE });
     fixture.componentRef.setInput('committee', { ...COMMITTEE, project_slug: undefined });

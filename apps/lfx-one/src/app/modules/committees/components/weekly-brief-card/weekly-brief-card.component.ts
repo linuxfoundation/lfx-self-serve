@@ -826,24 +826,30 @@ export class WeeklyBriefCardComponent {
   }
 
   // Action items are follow-ups for the group's managers, so only they read them. A new revision keeps the current
-  // items until its own arrive; only another group (or losing access) clears them.
+  // items until its own arrive, as does a generation in progress; a brief with no readable text clears them. The items
+  // carry their group, so the previous group's are never handed out under the next one's name.
   private initActionItems(): Signal<WeeklyBriefActionItem[]> {
-    const key$ = toObservable(this.aiReadKey).pipe(filter((key) => !!key));
+    const none = { uid: '', items: [] as WeeklyBriefActionItem[] };
+    // `null` while generating: nothing to read yet, and nothing to clear.
+    const key$ = toObservable(computed(() => this.aiReadKey() || (this.brief()?.state === 'generating' ? null : ''))).pipe(
+      filter((key): key is string => key !== null)
+    );
     const reader = computed(() => (this.canEdit() ? this.committee().uid : ''));
-
-    return toSignal(
+    const read = toSignal(
       toObservable(reader).pipe(
         switchMap((uid) => {
-          if (!uid || !isPlatformBrowser(this.platformId)) return of<WeeklyBriefActionItem[]>([]);
+          if (!uid || !isPlatformBrowser(this.platformId)) return of(none);
           return key$.pipe(
-            filter((key) => key.startsWith(`${uid}|`)),
-            switchMap(() => this.weeklyBriefService.getActionItems(uid).pipe(map(({ items }) => items))),
-            startWith<WeeklyBriefActionItem[]>([])
+            filter((key) => !key || key.startsWith(`${uid}|`)),
+            switchMap((key) => (key ? this.weeklyBriefService.getActionItems(uid).pipe(map(({ items }) => ({ uid, items }))) : of(none))),
+            startWith(none)
           );
         })
       ),
-      { initialValue: [] as WeeklyBriefActionItem[] }
+      { initialValue: none }
     );
+
+    return computed(() => (this.canEdit() && read().uid === this.committee().uid ? read().items : []));
   }
 
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS

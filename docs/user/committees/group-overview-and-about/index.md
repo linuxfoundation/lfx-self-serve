@@ -38,7 +38,7 @@ Members with access to engagement data may also see an AI-written weekly brief c
 
 Above the text, a line read from the brief by AI gives a one-line headline. For a group whose project is in formation it starts with **On track**, **At risk** or **Off track** and the number of risks. For other groups it shows the number of risks and decisions instead, with no verdict. The line is left out if it can't be produced.
 
-When the brief has follow-ups, an **Action items** card below it lists them in two columns, **Linux Foundation** and **Community members**, by the suggested owner's role. They are suggestions: review them before assigning anything.
+When the brief has follow-ups, group managers also see an **Action items** card below it that lists them in two columns, **Linux Foundation** and **Community members**, by the suggested owner's role. They are suggestions: review them before assigning anything.
 
 Managers can generate or regenerate the brief (within a weekly limit), edit it, copy it, email it, share it to Slack where that's set up, and rate it. While you are viewing as someone else, generating, emailing, Slack sharing and rating are turned off.
 
