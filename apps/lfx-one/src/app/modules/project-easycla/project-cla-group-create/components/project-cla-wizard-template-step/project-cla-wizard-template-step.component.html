@@ -1,0 +1,153 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-6 rounded-2xl border border-gray-200 bg-white p-4 md:p-6" data-testid="project-cla-wizard-template-step">
+  <p class="flex items-start gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900" data-testid="project-cla-wizard-support-note">
+    <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+    <span>{{ copy.supportNote }}</span>
+  </p>
+
+  <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(16rem,24rem)_1fr]">
+    <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-1.5">
+        <label id="project-cla-wizard-template-label" for="project-cla-wizard-template" class="text-sm font-medium text-gray-900"
+          >{{ copy.templateLabel }} <span aria-hidden="true">*</span></label
+        >
+        <lfx-select
+          [form]="form()"
+          control="templateId"
+          inputId="project-cla-wizard-template"
+          ariaLabelledBy="project-cla-wizard-template-label"
+          [options]="context().templates"
+          optionLabel="name"
+          optionValue="id"
+          [placeholder]="copy.templatePlaceholder"
+          [required]="true"
+          styleClass="w-full"
+          data-testid="project-cla-wizard-template" />
+        @if (templateDescription()) {
+          <p class="text-xs text-gray-500" data-testid="project-cla-wizard-template-description">{{ templateDescription() }}</p>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="text-sm font-medium text-gray-900">{{ copy.projectNameLabel }}</span>
+        <p class="min-h-9 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700" data-testid="project-cla-wizard-project-name">
+          {{ context().projectName }}
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="text-sm font-medium text-gray-900">{{ copy.entityNameLabel }}</span>
+        <p class="min-h-9 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700" data-testid="project-cla-wizard-entity-name">
+          {{ entityName() }}
+        </p>
+      </div>
+
+      <p class="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="project-cla-wizard-legal-guidance">
+        <i class="fa-light fa-scale-balanced mt-0.5" aria-hidden="true"></i>
+        <span>
+          {{ copy.legalGuidance }}
+          <a class="underline" [href]="'mailto:' + copy.legalEmail" data-testid="project-cla-wizard-legal-email">{{ copy.legalEmail }}</a
+          >.
+          <a class="underline" [href]="copy.legalLearnMoreUrl" target="_blank" rel="noopener noreferrer" data-testid="project-cla-wizard-legal-learn-more">{{
+            copy.legalLearnMoreLabel
+          }}</a>
+        </span>
+      </p>
+
+      @if (entityMessage(); as message) {
+        <p class="text-sm text-red-600" role="alert" data-testid="project-cla-wizard-entity-missing">{{ message }}</p>
+      }
+
+      <div class="flex flex-col gap-1.5">
+        <label for="project-cla-wizard-email" class="text-sm font-medium text-gray-900">{{ copy.emailLabel }} <span aria-hidden="true">*</span></label>
+        <lfx-input-text
+          [form]="form()"
+          control="contactEmail"
+          type="email"
+          inputId="project-cla-wizard-email"
+          autocomplete="off"
+          [required]="true"
+          [readonly]="!!entityMessage()"
+          [invalid]="emailInvalid()"
+          [describedBy]="emailInvalid() ? 'project-cla-wizard-email-error project-cla-wizard-email-help' : 'project-cla-wizard-email-help'"
+          data-testid="project-cla-wizard-email" />
+        <p id="project-cla-wizard-email-help" class="text-xs text-gray-500">{{ copy.emailHelper }}</p>
+        @if (emailInvalid()) {
+          <p id="project-cla-wizard-email-error" class="text-xs text-red-600" role="alert" data-testid="project-cla-wizard-email-error">
+            {{ copy.emailInvalid }}
+          </p>
+        }
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-4" aria-live="polite" data-testid="project-cla-wizard-previews">
+      @for (frame of frames(); track frame.claType) {
+        <div class="flex flex-col gap-2" [attr.data-testid]="'project-cla-wizard-preview-' + frame.claType">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-sm font-semibold text-gray-900">{{ frame.heading }}</h2>
+            @if (frame.url) {
+              <a
+                class="text-xs text-blue-700 hover:underline"
+                [href]="frame.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                [attr.data-testid]="'project-cla-wizard-preview-open-' + frame.claType"
+                >{{ copy.previewOpen }}</a
+              >
+            }
+          </div>
+          @switch (frame.kind) {
+            @case ('loading') {
+              <div class="flex min-h-64 items-center justify-center rounded-lg border border-gray-200" role="status">
+                <div class="h-9 w-9 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+                <span class="sr-only">{{ copy.previewLoading }}</span>
+              </div>
+            }
+            @case ('failed') {
+              <div class="flex min-h-64 flex-col items-center justify-center gap-2 rounded-lg border border-red-200 px-4 text-center text-sm text-red-600">
+                <span [attr.data-testid]="'project-cla-wizard-preview-error-' + frame.claType">{{ previewFailed }}</span>
+                <lfx-button
+                  [label]="copy.retry"
+                  icon="fa-light fa-arrow-rotate-right"
+                  size="small"
+                  [text]="true"
+                  (onClick)="retryPreviews()"
+                  [attr.data-testid]="'project-cla-wizard-preview-retry-' + frame.claType" />
+              </div>
+            }
+            @case ('ready') {
+              <iframe
+                class="h-[32rem] w-full rounded-lg border border-gray-200"
+                [src]="frame.frameUrl"
+                [title]="frame.heading"
+                [attr.data-testid]="'project-cla-wizard-preview-frame-' + frame.claType"></iframe>
+            }
+          }
+        </div>
+      } @empty {
+        <div
+          class="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-gray-300 px-4 text-center text-sm text-gray-500"
+          data-testid="project-cla-wizard-preview-not-ready">
+          {{ copy.previewNotReady }}
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <lfx-button [label]="copy.goBack" severity="secondary" [outlined]="true" (onClick)="back.emit()" data-testid="project-cla-wizard-back" />
+    <div class="flex flex-wrap items-center gap-3">
+      <lfx-button
+        [label]="copy.download"
+        icon="fa-light fa-download"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="!allShown()"
+        (onClick)="download()"
+        data-testid="project-cla-wizard-download" />
+      <lfx-button [label]="copy.next" [disabled]="!canContinue()" (onClick)="next.emit()" data-testid="project-cla-wizard-next" />
+    </div>
+  </div>
+</section>

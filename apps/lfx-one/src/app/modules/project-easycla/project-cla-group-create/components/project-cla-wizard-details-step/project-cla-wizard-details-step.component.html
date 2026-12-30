@@ -1,0 +1,112 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-6 rounded-2xl border border-gray-200 bg-white p-4 md:p-6" data-testid="project-cla-wizard-details-step">
+  <div class="flex max-w-xl flex-col gap-1.5">
+    <div class="flex items-center gap-1.5">
+      <label for="project-cla-wizard-name" class="text-sm font-medium text-gray-900">{{ copy.nameLabel }} <span aria-hidden="true">*</span></label>
+      <i
+        class="fa-light fa-circle-info cursor-help text-gray-400"
+        role="img"
+        tabindex="0"
+        [pTooltip]="copy.nameTip"
+        tooltipPosition="top"
+        [attr.aria-label]="copy.nameTip"
+        data-testid="project-cla-wizard-name-tip"></i>
+    </div>
+    <lfx-input-text
+      [form]="form()"
+      control="name"
+      inputId="project-cla-wizard-name"
+      autocomplete="off"
+      [required]="true"
+      [invalid]="!!nameMessage()"
+      describedBy="project-cla-wizard-name-status"
+      data-testid="project-cla-wizard-name" />
+    <div id="project-cla-wizard-name-status" class="min-h-5 text-xs" aria-live="polite">
+      @if (nameMessage(); as message) {
+        <p class="text-red-600" data-testid="project-cla-wizard-name-error">{{ message }}</p>
+      } @else {
+        @switch (lookup().status) {
+          @case ('checking') {
+            <p class="text-gray-500" data-testid="project-cla-wizard-name-checking">{{ copy.nameChecking }}</p>
+          }
+          @case ('available') {
+            <p class="text-emerald-700" data-testid="project-cla-wizard-name-valid">
+              <i class="fa-solid fa-check" aria-hidden="true"></i> {{ copy.nameValid }}
+            </p>
+          }
+          @case ('unavailable') {
+            <div class="flex flex-wrap items-center gap-2 text-red-600" data-testid="project-cla-wizard-name-unavailable">
+              <span>{{ copy.nameCheckFailed }}</span>
+              <lfx-button
+                [label]="copy.retry"
+                icon="fa-light fa-arrow-rotate-right"
+                size="small"
+                [text]="true"
+                (onClick)="retryNameLookup()"
+                data-testid="project-cla-wizard-name-retry" />
+            </div>
+          }
+        }
+      }
+    </div>
+  </div>
+
+  <div class="flex max-w-xl flex-col gap-1.5">
+    <div class="flex items-center gap-1.5">
+      <label for="project-cla-wizard-description" class="text-sm font-medium text-gray-900">{{ copy.descriptionLabel }}</label>
+      <i
+        class="fa-light fa-circle-info cursor-help text-gray-400"
+        role="img"
+        tabindex="0"
+        [pTooltip]="copy.descriptionTip"
+        tooltipPosition="top"
+        [attr.aria-label]="copy.descriptionTip"
+        data-testid="project-cla-wizard-description-tip"></i>
+    </div>
+    <lfx-input-text
+      [form]="form()"
+      control="description"
+      inputId="project-cla-wizard-description"
+      autocomplete="off"
+      [invalid]="!!descriptionMessage()"
+      [describedBy]="descriptionMessage() ? 'project-cla-wizard-description-error' : null"
+      data-testid="project-cla-wizard-description" />
+    @if (descriptionMessage(); as message) {
+      <p id="project-cla-wizard-description-error" class="text-xs text-red-600" role="alert" data-testid="project-cla-wizard-description-error">
+        {{ message }}
+      </p>
+    }
+  </div>
+
+  <fieldset class="flex flex-col gap-3">
+    <legend class="mb-3 text-sm font-medium text-gray-900">{{ copy.typesLabel }}</legend>
+    <lfx-checkbox
+      [form]="form()"
+      control="cclaEnabled"
+      inputId="project-cla-wizard-type-ccla"
+      [label]="copy.cclaLabel"
+      ariaDescribedBy="project-cla-wizard-type-status"
+      data-testid="project-cla-wizard-type-ccla" />
+    <lfx-checkbox
+      [form]="form()"
+      control="iclaEnabled"
+      inputId="project-cla-wizard-type-icla"
+      [label]="copy.iclaLabel"
+      ariaDescribedBy="project-cla-wizard-type-status"
+      data-testid="project-cla-wizard-type-icla" />
+    <div id="project-cla-wizard-type-status" class="min-h-5 text-xs" aria-live="polite">
+      @if (typeWarning(); as warning) {
+        <p [class.text-red-600]="warning === 'none'" [class.text-amber-700]="warning !== 'none'" data-testid="project-cla-wizard-type-warning">
+          {{ copy.typeWarnings[warning] }}
+        </p>
+      }
+    </div>
+  </fieldset>
+
+  <div class="flex items-center justify-between gap-3">
+    <lfx-button [label]="copy.goBack" severity="secondary" [outlined]="true" (onClick)="back.emit()" data-testid="project-cla-wizard-back" />
+    <lfx-button [label]="copy.next" [disabled]="!canContinue()" (onClick)="next.emit()" data-testid="project-cla-wizard-next" />
+  </div>
+</section>

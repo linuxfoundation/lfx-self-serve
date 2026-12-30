@@ -27,14 +27,14 @@ What the page shows and does, for the component specs and the end-to-end test. T
 
 ## Step 1, details
 
-| Element        | Behaviour                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLA Group Name | required; info tip; rule message under the field; "Valid CLA Group Name" when the name check answers `available`                                                     |
-| Name check     | starts 300 ms after the last keystroke for a name that passes the rules; "checking" state; `taken` shows EasyCLA's message; `unavailable` shows a message with Retry |
-| Description    | optional; info tip; rule message under the field                                                                                                                     |
-| CLA types      | two checkboxes, none ticked at start; warning for exactly one; error for none                                                                                        |
-| Go Back        | leaves the wizard (the leave guard asks)                                                                                                                             |
-| Next           | enabled when the name passes the rules and is `available`, the description passes, and at least one type is ticked                                                   |
+| Element        | Behaviour                                                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLA Group Name | required; info tip; rule message under the field; "Valid CLA Group Name" when the name check answers `available`                                                                                                                          |
+| Name check     | starts 300 ms after the last keystroke for a name that passes the rules; "checking" state; `taken` shows EasyCLA's message; `unavailable` shows a message with Retry; a `400` (EasyCLA refuses the name) shows a name error without Retry |
+| Description    | optional; info tip; rule message under the field                                                                                                                                                                                          |
+| CLA types      | two checkboxes, none ticked at start; warning for exactly one; error for none                                                                                                                                                             |
+| Go Back        | leaves the wizard (the leave guard asks)                                                                                                                                                                                                  |
+| Next           | enabled when the name passes the rules and is `available`, the description passes, and at least one type is ticked                                                                                                                        |
 
 A name refused on Finish as already used returns the user to this step with the message under the field; it clears on the next keystroke.
 

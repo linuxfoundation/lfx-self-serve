@@ -545,4 +545,40 @@ describe('ProjectEasyclaService', () => {
       expect(service.menuEntryVisible()).toBe(false);
     });
   });
+
+  describe('Create CLA Group wizard (#6716)', () => {
+    const WIZARD_URL = `/api/projects/${PROJECT_UID}/easycla/cla-group-wizard`;
+
+    it('reads the wizard context of the project', () => {
+      const service = setUp();
+      const answers: unknown[] = [];
+      service.getClaGroupWizard(PROJECT_UID).subscribe((context) => answers.push(context));
+
+      const request = http.expectOne(WIZARD_URL);
+      expect(request.request.method).toBe('GET');
+      request.flush({ projectUid: PROJECT_UID });
+      expect(answers).toEqual([{ projectUid: PROJECT_UID }]);
+    });
+
+    it('sends a plus sign and a space in a name so the server reads them back', () => {
+      const service = setUp();
+      service.checkClaGroupName(PROJECT_UID, 'Synthetic + CLA').subscribe();
+
+      const request = http.expectOne((candidate) => candidate.url === `${WIZARD_URL}/name-check`);
+      expect(request.request.urlWithParams).toBe(`${WIZARD_URL}/name-check?name=Synthetic%20%2B%20CLA`);
+      request.flush({ status: 'available', message: null });
+    });
+
+    it('asks for a preview with a POST, so the contact email is not in the address, and reads a blob', () => {
+      const service = setUp();
+      const body = { templateId: 'synthetic-template', contactEmail: 'cla@project.example' };
+      service.getClaGroupTemplatePreview(PROJECT_UID, 'ccla', body).subscribe();
+
+      const request = http.expectOne(`${WIZARD_URL}/previews/ccla`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.responseType).toBe('blob');
+      request.flush(new Blob(['%PDF-synthetic']));
+    });
+  });
 });

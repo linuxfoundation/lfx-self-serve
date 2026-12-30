@@ -11,6 +11,7 @@ import {
 } from '../constants/cla.constants';
 import type {
   ProjectClaGroupTextError,
+  ProjectClaTypeWarning,
   ProjectClaWizardBlockReason,
   ProjectClaWizardContext,
   ProjectClaWizardEntity,
@@ -49,6 +50,13 @@ export function claLegalEntityOf(chain: readonly Pick<Project, 'name' | 'legal_e
   if (!legalProject) return { status: 'not-found' };
   const name = (legalProject.legal_entity_name ?? '').trim();
   return name ? { status: 'ok', name } : { status: 'missing-name', legalProjectName: legalProject.name };
+}
+
+/** What to say about the ticked CLA types: `none` is an error, exactly one is PCC's warning, both is `null`. */
+export function claTypeWarning(iclaEnabled: boolean, cclaEnabled: boolean): ProjectClaTypeWarning | null {
+  if (!iclaEnabled && !cclaEnabled) return 'none';
+  if (iclaEnabled && cclaEnabled) return null;
+  return cclaEnabled ? 'ccla-only' : 'icla-only';
 }
 
 /** Why nothing can be created from this page, or `null` when a row is free. */

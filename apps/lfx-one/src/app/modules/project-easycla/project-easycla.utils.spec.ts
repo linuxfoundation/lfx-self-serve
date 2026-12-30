@@ -5,7 +5,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { githubOrgAddErrorCopy, gitlabGroupAddErrorCopy, projectClaFailureState, projectClaGroupDetailFailureState } from './project-easycla.utils';
+import {
+  githubOrgAddErrorCopy,
+  gitlabGroupAddErrorCopy,
+  projectClaFailureState,
+  projectClaGroupDetailFailureState,
+  projectClaWizardFailureState,
+} from './project-easycla.utils';
 
 function httpError(status: number, code?: string): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: code ? { code } : null });
@@ -74,5 +80,26 @@ describe('project EasyCLA failure states', () => {
     ])('maps %s', (_case, error, copy) => {
       expect(gitlabGroupAddErrorCopy(error)).toBe(copy);
     });
+  });
+});
+
+describe('projectClaWizardFailureState (#6716)', () => {
+  it.each([
+    ['a refusal', httpError(403, PROJECT_CLA_ERROR_CODES.forbidden), 'no-access'],
+    ['an outage', httpError(502, PROJECT_CLA_ERROR_CODES.unavailable), 'unavailable'],
+    ['a project with no Salesforce id', httpError(404, PROJECT_CLA_ERROR_CODES.projectUnavailable), 'unavailable'],
+    ['a non-HTTP error', new Error('bug'), 'unavailable'],
+  ])('maps %s to %s', (_case, error, kind) => {
+    expect(projectClaWizardFailureState(error)).toEqual({ kind });
+  });
+
+  it('keeps the reason of a project the server refuses for good', () => {
+    const refusal = new HttpErrorResponse({ status: 409, error: { code: PROJECT_CLA_ERROR_CODES.rejected, error: 'Synthetic reason.' } });
+
+    expect(projectClaWizardFailureState(refusal)).toEqual({ kind: 'refused', detail: 'Synthetic reason.' });
+  });
+
+  it('stays retryable when a 409 carries no reason to show', () => {
+    expect(projectClaWizardFailureState(httpError(409, PROJECT_CLA_ERROR_CODES.rejected))).toEqual({ kind: 'unavailable' });
   });
 });

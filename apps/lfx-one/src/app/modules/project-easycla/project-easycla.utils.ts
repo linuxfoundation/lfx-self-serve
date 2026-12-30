@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
-import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState, ProjectClaWizardPageState } from '@lfx-one/shared/interfaces';
 import { githubOrgRejectionCopy, gitlabGroupRejectionCopy } from '@lfx-one/shared/utils';
 
 export function projectNotActiveDetail(project: Project): string {
@@ -17,6 +17,20 @@ export function projectClaFailureState(error: unknown): ProjectClaFailureState {
     if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return { kind: 'unavailable' };
     if (code === PROJECT_CLA_ERROR_CODES.projectUnavailable) return { kind: 'not-available' };
     if (error.status === 403) return { kind: 'no-access' };
+  }
+  return { kind: 'unavailable' };
+}
+
+/**
+ * The wizard has no "not available" page: the guard let the user in, so anything but a refusal stays retryable.
+ * Two answers are refusals: a 403, and a 409 where the server says why this project cannot have the wizard.
+ */
+export function projectClaWizardFailureState(error: unknown): ProjectClaWizardPageState {
+  if (!(error instanceof HttpErrorResponse)) return { kind: 'unavailable' };
+  if (error.status === 403) return { kind: 'no-access' };
+  const body = error.error as { code?: unknown; error?: unknown } | null;
+  if (error.status === 409 && body?.code === PROJECT_CLA_ERROR_CODES.rejected && typeof body.error === 'string' && body.error) {
+    return { kind: 'refused', detail: body.error };
   }
   return { kind: 'unavailable' };
 }

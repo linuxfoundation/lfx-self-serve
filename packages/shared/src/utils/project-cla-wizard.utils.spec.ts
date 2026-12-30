@@ -8,6 +8,7 @@ import {
   claGroupDescriptionError,
   claGroupNameError,
   claLegalEntityOf,
+  claTypeWarning,
   claWizardBlockReason,
   claWizardFilingParent,
   claWizardSelectionError,
@@ -162,5 +163,16 @@ describe('claWizardFilingParent', () => {
     ['a project under it below the top', false, [CHILD_A], 'project'],
   ])('files %s under the right project', (_label, topLevel, projectUids, expected) => {
     expect(claWizardFilingParent(context(topLevel, rows), projectUids)).toBe(expected);
+  });
+});
+
+describe('claTypeWarning', () => {
+  it.each<[boolean, boolean, ReturnType<typeof claTypeWarning>]>([
+    [false, false, 'none'],
+    [false, true, 'ccla-only'],
+    [true, false, 'icla-only'],
+    [true, true, null],
+  ])('with the Individual CLA %s and the Corporate CLA %s answers %s', (iclaEnabled, cclaEnabled, expected) => {
+    expect(claTypeWarning(iclaEnabled, cclaEnabled)).toBe(expected);
   });
 });
