@@ -389,6 +389,22 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     expect(readItems).toHaveBeenCalledTimes(2);
   });
 
+  it('does not carry a send over to another committee’s brief', async () => {
+    read.mockReturnValue(of(writer()));
+    share.mockReturnValue(of({ total_recipients: 4 } as ShareWeeklyBriefResult));
+    await render();
+    button('formation-brief-email').click();
+    (fixture.componentInstance as unknown as { sendShare(): void }).sendShare();
+    await settle();
+
+    read.mockReturnValue(of(writer({ committee: { uid: 'c2', name: 'Other group' } })));
+    (fixture.componentInstance as unknown as { refresh(): void }).refresh();
+    await settle();
+
+    expect(text('formation-brief-committee')).toContain('Other group');
+    expect(text('formation-brief-shared')).not.toMatch(/^Emailed to the group on /);
+  });
+
   it('closes an open confirmation when the card is removed', async () => {
     const close = vi.fn();
     openDialog.mockReturnValueOnce({ close });
