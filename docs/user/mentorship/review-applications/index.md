@@ -3,7 +3,22 @@ title: Review Applications and Decide
 description: How a Program Admin accepts, declines, withdraws or graduates an LFX Mentorship application, ends a mentorship without graduating, and walks back a graduation, an ended mentorship, a decline or a withdrawal.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, program-admin, applications, accept, decline, graduate, end-without-graduating, undo-graduation, re-open, withdraw, mentees, contact]
+tags:
+  [
+    mentorship,
+    program-admin,
+    applications,
+    mentee-details,
+    accept,
+    decline,
+    graduate,
+    end-without-graduating,
+    undo-graduation,
+    re-open,
+    withdraw,
+    mentees,
+    contact,
+  ]
 last_generated: 2026-10-26
 last_updated: 2026-12-29
 intercom_collection: Mentorship
@@ -24,7 +39,7 @@ The **Current Mentees** tab is where a Program Admin decides on applications for
 2. Narrow the list with the **Search** box, the **Filter By Status** filter (**All statuses**, or one status) and the **Filter by Term** filter (**All open terms**, or one term). On **Past Mentees** the term filter offers **All closed terms**.
 3. Select **View Tasks** on the row to expand the applicant's prerequisite tasks. Next to a submitted file, the eye icon opens it in a new tab (a DOC or DOCX file downloads instead) and the download icon saves it. Use **Add note**, or the note already on the row, for reviewer notes.
 
-   On an approved program (**Accepting**, **In Progress**, **Upcoming** or **Completed**), the applicant's name links to their public mentee page, which opens in a new tab. On any other program the name is not a link. The row itself does not open anything.
+   Select the applicant's name to open [Mentee details](#mentee-details). It works whatever the status of the application or the program, on **Past Mentees** too. The row itself does not open anything.
 
 4. Use the row actions:
 
@@ -46,6 +61,21 @@ The **Current Mentees** tab is where a Program Admin decides on applications for
 5. Confirm in the dialog.
 
 The tab is paged ten mentees at a time, and the search waits briefly after your last keystroke before running.
+
+## Mentee details
+
+Mentee details is the page behind a mentee's name. It shows what you need to review an application without leaving LFX:
+
+- **At the top**: the mentee's name, picture, email address and country of residence, the application's status, the date they applied, the program and the term.
+- **Profile**: their **Introduction**, **Skills** and profile links, and two answers that are never shown on the public site: **Areas to Improve** and **Additional Notes**.
+- **Reviewer note**: the note on this application, which you can add or edit here. See [Leave a Reviewer Note](../reviewer-notes/).
+- **Applications in other programs**: every application the mentee made to another program, newest first, with its status and date. Declined and withdrawn ones are included. Select a program's name to open its public page in a new tab. You never see another program's reviewer notes.
+
+Select **View Tasks** to see the mentee's tasks for this program and open or download the files they submitted. **View Public Page** appears only when the mentee has a page on the public site: accepted and graduated mentees of an approved program.
+
+The link at the top left goes back to the tab you came from. The decisions, such as **Accept** and **Decline**, stay on the **Current Mentees** row.
+
+Only the program's admins and mentors, and people with **Manage** access on its project or foundation, can open the page.
 
 ## Applicant status
 

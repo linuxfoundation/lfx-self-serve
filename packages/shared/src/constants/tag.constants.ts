@@ -72,6 +72,9 @@ export const COMMITTEE_CATEGORY_SEVERITY: Record<string, TagSeverity> = {
   // Finance
   'Finance Committee': 'success',
 
+  // Formation
+  'Formation Group': 'success',
+
   // Security
   'Product Security': 'danger',
 

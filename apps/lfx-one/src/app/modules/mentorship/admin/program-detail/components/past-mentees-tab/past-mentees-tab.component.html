@@ -83,7 +83,8 @@
                 [initials]="row.initials"
                 [avatarStyleClass]="row.avatarStyleClass"
                 [avatarUrl]="row.avatarUrl"
-                [href]="programPublished() ? (row.userId | mentorshipPublicUrl: 'mentees') : null"
+                [link]="detailsPath() + '/' + row.id"
+                [linkQueryParams]="detailsQueryParams()"
                 [linkTestId]="'mentorship-past-mentee-link-' + row.id" />
             </td>
             <td class="px-4 py-3 max-w-[27%]">

@@ -24,6 +24,8 @@ The mentor pages under `/mentorship/mentor/*` read their data from the LFX One B
 | PUT    | `/api/mentorship/mentor/applications/:applicationId/note`  | `updateApplicationNote`   | Save in the note dialog on the program detail's Mentees and Applicants tabs                                    |
 | PATCH  | `/api/mentorship/mentor/tasks/:taskId/review`              | `reviewMenteeTask`        | Approve and Request Changes on the program detail's Tasks tab                                                  |
 
+A mentee's name on the Applicants and Mentees tabs opens Mentee details, which reads `GET /api/mentorship/applications/:applicationId/mentee-details`; see [Mentee details](./mentorship-admin.md#mentee-details).
+
 ## Flow
 
 ```text
@@ -115,7 +117,7 @@ GET /programs/:programId → isUuid(programId), else 400
 - **The tasks.** Upstream lists tasks per term only, so the BFF reads each term the applications are on (`mentorshipMentorProgramTermIds`), through `listMentorshipTermTasks` (`helpers/mentorship-api.helper.ts`, shared with the admin mentee export), at most `MENTORSHIP_TERM_TASK_READ_CONCURRENCY` at once. Those term ids come from upstream and go into paths, so one that is not a UUID fails with a 502 (`MENTORSHIP_INVALID_PROGRAM`). A term listing also returns tasks on mentor-role applications, which the applications route never lists, so `groupMentorshipMentorProgramTasks` keeps only tasks on a listed application (H3). `mapMentorshipProgramTask` (`helpers/mentorship-program-application.helper.ts`, placed there so the admin surface can reuse it) maps the upstream status through `MENTORSHIP_MENTOR_PROGRAM_TASK_STATUS_MAP` and the `prerequisite` category, file and due date onto the shared task row. The Tasks tab shows the submitted tasks of `accepted` mentees, matching the card's tasks to review, and the completed tasks of any mentee.
 - **The fallback.** When the gateway refuses a term task listing with 403, the BFF logs a warning and reads each mentee's tasks from `/applications/{id}/tasks` instead, at most `MENTORSHIP_MENTEE_TASK_READ_CONCURRENCY` at once. Applicants who are not mentees then carry no tasks and show no View Tasks; the counts still match, since only `accepted` mentees' submissions are counted. Any other failure fails the page.
 - **Other applications.** An applicant's other applications carry the program id, name and status (`MentorshipMentorOtherApplication`). The Applicants tab links each program name, in a new tab, to that program's public page on the mentorship site (`buildMentorshipProgramsUrl` with `environment.urls.mentorship`), never to an in-app page the mentor may not be able to open. A program id that is not a UUID is dropped, and that name shows as plain text.
-- **Mentee links.** Each Mentees and Applicants row carries the applicant's upstream `user_id` as `userId` when it is a UUID, and the name links, in a new tab, to the mentee's public page (`buildMentorshipPublicUrl(environment.urls.mentorship, 'mentees', userId)`, via the `mentorshipPublicUrl` pipe). Without one the name shows as plain text.
+- **Mentee links.** Each Mentees and Applicants name opens [Mentee details](./mentorship-admin.md#mentee-details) in the same tab, at `/mentorship/mentor/programs/:programId/applications/:applicationId`.
 
 ## Reviewer notes
 

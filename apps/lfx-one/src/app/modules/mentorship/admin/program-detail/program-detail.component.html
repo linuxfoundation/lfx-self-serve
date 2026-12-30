@@ -37,11 +37,16 @@
             <lfx-mentorship-current-mentees-tab
               [programId]="programPage.program.id"
               [terms]="terms()"
-              [programPublished]="programPublished()"
+              [detailsPath]="menteeDetailsPath()"
+              [detailsQueryParams]="menteeDetailsQueryParams()"
               [countsRefresh]="countsRefresh" />
           }
           @case ('past-mentees') {
-            <lfx-mentorship-past-mentees-tab [programId]="programPage.program.id" [terms]="terms()" [programPublished]="programPublished()" />
+            <lfx-mentorship-past-mentees-tab
+              [programId]="programPage.program.id"
+              [terms]="terms()"
+              [detailsPath]="menteeDetailsPath()"
+              [detailsQueryParams]="menteeDetailsQueryParams()" />
           }
           @case ('mentors') {
             <lfx-mentorship-mentors-tab

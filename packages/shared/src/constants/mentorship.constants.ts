@@ -88,6 +88,8 @@ export const MENTORSHIP_PROGRAMS_MAX_LIMIT = 50;
 
 /** The Me lens Admin program list; a program's page is `/{programId}` under it and the enroll wizard is `/enroll`. */
 export const MENTORSHIP_ADMIN_PATH = '/mentorship/admin';
+/** The mentor's My Programs list; one program's page is this plus its id. */
+export const MENTORSHIP_MENTOR_PROGRAMS_PATH = '/mentorship/mentor/programs';
 
 /** The Project lens Mentorship Programs list (lfx-mentorship#398), laid out like {@link MENTORSHIP_ADMIN_PATH}. */
 export const MENTORSHIP_PROJECT_PROGRAMS_PATH = '/project/mentorship';
