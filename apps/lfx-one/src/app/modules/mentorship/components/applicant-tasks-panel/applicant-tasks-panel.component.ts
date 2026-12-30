@@ -80,7 +80,7 @@ export class ApplicantTasksPanelComponent {
   protected readonly panelTitle = computed(() => `Tasks Assigned to ${this.applicantName()}`);
 
   public constructor() {
-    this.initStatusSelectLock();
+    this.initStatusSelects();
   }
 
   protected onDownloadTask(task: MentorshipApplicantTaskRow): void {
@@ -157,29 +157,35 @@ export class ApplicantTasksPanelComponent {
     return computed(() =>
       this.visibleTasks().map((task) => ({
         ...task,
+        // The form is made here, but never written: a select's value is a signal, which a computed may not set.
         statusForm: this.statusFormFor(task.id, task.status),
       }))
     );
   }
 
-  /** Kept apart from the rows: a save settling must not rebuild them, since that can move a select's value mid-computed. */
+  /** Kept apart from the rows, so a save starting or settling does not rebuild them. */
   private initBusyTaskIds() {
     return computed<Readonly<Record<string, boolean>>>(() => Object.fromEntries(this.visibleTasks().map((task) => [task.id, this.isBusy(task.id)])));
   }
 
   /**
    * Disables each visible select while its task is saving, here or by a panel collapsed mid-save, so a rebuilt panel
-   * offers no pick that `saveTask` would only drop. An effect rather than the rows computed, since disabling writes the
-   * select's state.
+   * offers no pick that `saveTask` would only drop. Otherwise the select follows the list, which moves on when a row is
+   * patched, as by the Edit dialog. An effect rather than the rows computed, since both write the select's state.
    */
-  private initStatusSelectLock(): void {
+  private initStatusSelects(): void {
     effect(() => {
       const busy = this.busyTaskIds();
       const rows = this.visibleTaskRows();
       untracked(() => {
         for (const row of rows) {
-          if (busy[row.id]) row.statusForm.disable({ emitEvent: false });
-          else row.statusForm.enable({ emitEvent: false });
+          if (busy[row.id]) {
+            row.statusForm.disable({ emitEvent: false });
+            continue;
+          }
+          row.statusForm.enable({ emitEvent: false });
+          const { status } = row.statusForm.controls;
+          if (status.value !== row.status) status.setValue(row.status, { emitEvent: false });
         }
       });
     });
@@ -190,9 +196,6 @@ export class ApplicantTasksPanelComponent {
     if (!form) {
       form = new FormGroup({ status: new FormControl(status, { nonNullable: true }) });
       this.statusFormCache.set(taskId, form);
-    } else if (!untracked(() => this.savingTaskIds().has(taskId)) && form.controls.status.value !== status) {
-      // The list moved on (a save landed after this panel was rebuilt, or the row was patched), so the select follows it.
-      form.controls.status.setValue(status, { emitEvent: false });
     }
     return form;
   }
