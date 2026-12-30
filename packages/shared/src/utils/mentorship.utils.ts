@@ -50,6 +50,7 @@ import {
   MENTORSHIP_MENTEE_PAST_OUTCOME_CLASSES,
   MENTORSHIP_MENTEE_PAST_OUTCOME_LABELS,
   MENTORSHIP_MENTEE_PROFILE_UPDATE_KEYS,
+  MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS,
   MENTORSHIP_MENTEE_TASK_FILE_EXTENSIONS,
   MENTORSHIP_MENTEE_TASK_HINT_FILE_REQUIRED,
   MENTORSHIP_MENTEE_TASK_HINT_LOCKED,
@@ -1907,13 +1908,29 @@ function isMentorshipMenteeAccepted(app: MentorshipMenteeApplication): boolean {
 }
 
 /**
- * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
- * stipend, or `null` when there is none and the tab stays hidden. A mentee is accepted onto one program only, but a few graduated
- * from two before that rule, so the newest one is shown.
+ * Whether the Stipend tab still shows for a term. A term runs through the last day of its end month (UTC), as on the admin
+ * Terms tab, and the tab stays for `MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS` calendar months after that month: a term that ends
+ * in June keeps it through December 31. A missing or unparseable end date never hides it.
  */
-export function findMentorshipMenteeStipendApplication(applications: readonly MentorshipMenteeApplication[]): MentorshipMenteeApplication | null {
+function isWithinMentorshipStipendWindow(termEndDate: string | undefined, nowMs: number): boolean {
+  if (!termEndDate) return true;
+  const end = new Date(termEndDate);
+  if (Number.isNaN(end.getTime())) return true;
+  return nowMs < Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1 + MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS, 1);
+}
+
+/**
+ * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
+ * stipend, whose term ended less than 6 months ago, has not ended or has no end date. `null` when there is none and the tab
+ * stays hidden. A mentee is accepted onto one program only, but a few graduated from two before that rule, so the newest one is
+ * shown.
+ */
+export function findMentorshipMenteeStipendApplication(
+  applications: readonly MentorshipMenteeApplication[],
+  nowMs: number = Date.now()
+): MentorshipMenteeApplication | null {
   return applications
-    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app))
+    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app) && isWithinMentorshipStipendWindow(app.term.endDate, nowMs))
     .reduce<MentorshipMenteeApplication | null>(
       (newest, app) => (!newest || isoInstantMs(app.createdOn) > isoInstantMs(newest.createdOn) ? app : newest),
       null

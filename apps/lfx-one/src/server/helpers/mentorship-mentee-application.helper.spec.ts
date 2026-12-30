@@ -138,6 +138,12 @@ describe('mapMentorshipMenteeApplication', () => {
     expect(mapMentorshipMenteeApplication({ ...baseApplication, program: undefined }, []).programIsPaid).toBe(false);
   });
 
+  it("carries the term's end date, and leaves it out when the term has none", () => {
+    const ended = { ...baseApplication, term: { id: 'term-1', name: 'Fall 2026', status: 'closed' as const, end_date: '2026-11-30T23:59:59.999Z' } };
+    expect(mapMentorshipMenteeApplication(ended, []).term.endDate).toBe('2026-11-30T23:59:59.999Z');
+    expect(mapMentorshipMenteeApplication(baseApplication, []).term.endDate).toBeUndefined();
+  });
+
   it('leaves the project out when the program has none', () => {
     const noProject = { ...baseApplication, program: { id: 'prog-1', name: 'Test Program', slug: 'test-program', project_name: '' } };
     expect(mapMentorshipMenteeApplication(noProject, []).projectName).toBeUndefined();

@@ -120,6 +120,12 @@ describe('MenteePageComponent', () => {
     expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
   });
 
+  it('hides the Stipend tab for a graduated mentee whose term ended long ago', async () => {
+    const term = { id: 'term-1', name: 'Spring 2020', endDate: '2020-05-31T23:59:59.999Z' };
+    await bootstrap({ applications: [menteeTestApplication({ upstreamStatus: 'graduated', programIsPaid: true, term })] });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+  });
+
   it('resolves the stipend tab when the URL ends in /stipend, and End reaches it', async () => {
     await bootstrap({ url: '/mentorship/mentee/stipend', applications: [menteeTestApplication({ upstreamStatus: 'accepted', programIsPaid: true })] });
     expect(selectedTab()?.textContent?.trim()).toBe('Stipend');

@@ -173,7 +173,7 @@ export const MENTORSHIP_ROUTES: Routes = [
         loadComponent: () => import('./mentee/mentee-profile/mentee-profile.component').then((m) => m.MenteeProfileComponent),
       },
       {
-        // Only for an accepted or graduated mentee of a paid program; anyone else lands on Overview.
+        // Only for an accepted or graduated mentee of a paid program, until 6 months after the term ends; anyone else lands on Overview.
         path: 'stipend',
         title: 'Stipend',
         canActivate: [menteeStipendGuard],
