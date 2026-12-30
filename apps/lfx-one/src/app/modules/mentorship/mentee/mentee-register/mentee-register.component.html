@@ -7,6 +7,13 @@
       <span pageHeaderDescription>{{ subtitlePrefix }}<span class="text-red-500">*</span>{{ subtitleSuffix }}</span>
     </lfx-page-header>
 
+    <div
+      class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700"
+      data-testid="mentorship-mentee-register-profile-notice">
+      <i class="fa-solid fa-circle-info shrink-0 mt-0.5" aria-hidden="true"></i>
+      <p>{{ profileNotice }}</p>
+    </div>
+
     <!--
       The profile card and the fields below are inert while the save is in flight, so an answer or
       an Edit LFX Profile save cannot change after the request was built and then be dropped by the

@@ -15,7 +15,7 @@ import {
 /**
  * Country card on the Become a Mentee form: one required, filterable dropdown bound to the form's
  * `country` control. The value is the ISO 3166-1 alpha-2 code, stored upstream as `address.country`,
- * which the HR acceptance notice reads for stipend verification. The error comes from the register
+ * which the HR acceptance notice reads to set the stipend amount. The error comes from the register
  * rules (`getMentorshipMenteeCountryError`) via the parent, so it stays hidden until a submit attempt.
  */
 @Component({
