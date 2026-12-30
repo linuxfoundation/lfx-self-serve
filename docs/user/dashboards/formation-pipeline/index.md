@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 intercom_collection: Dashboards
 ---
 
@@ -71,7 +71,7 @@ Select **Export CSV** to download the projects you are looking at, across all pa
 
 ## Formation status
 
-Where the group Weekly Brief is available, formation team members see a **Formation status** card in the **Project in formation** block, under the stage strip. It shows this week's brief from the project's formation committee and the action items found in it. The card is read-only: generating, editing and sharing a brief stay on the group's page.
+Where the group Weekly Brief is available, formation team members see a **Formation status** card in the **Project in formation** block, under the stage strip. It shows this week's brief from the project's formation committee under **Launch status summary**, with the action items found in it in a second card. You can generate and email the brief from here; editing it and sharing it to Slack stay on the group's page.
 
 Which group the card reads:
 
@@ -80,9 +80,22 @@ Which group the card reads:
 - With several groups and none picked, the card asks you to pick one in **Edit formation details**.
 - With no group yet, it says so, with a **Create group** link if you can edit the project.
 
-The card shows the brief's text, the week it covers, whether it has been edited or approved, and when it was last updated. The brief is written by AI, so check it before passing it on. It also says when the brief was emailed to the group, and whether it has changed since. A share to Slack is not recorded, so **No email share on record** does not rule one out. While a brief is being generated, select **Refresh** to read it again. Action items show a suggested owner role where the brief gives one; they have no due dates.
+The card shows the brief's text, the week it covers, whether it has been edited or approved, the sources it names and when it was last updated. Above the text, a status line reads the brief as **On track**, **At risk** or **Off track**, with a count of risks and a one-line headline. The brief and the status line are written by AI, so check them before passing them on. When the status line cannot be worked out, it is left out.
 
-**Open in group** takes you to the group's page. If you can edit the group, the link reads **Generate, edit or share in group**. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
+**Action items** are picked out of the brief by AI and split into **Linux Foundation** and **Community members**, by the role suggested to own each one. They are suggestions: there are no checkboxes, due dates or named owners.
+
+The card also says when the brief was emailed to the group, and whether it has changed since. A share to Slack is not recorded, so **No email share on record** does not rule one out.
+
+### Generate and email from the card
+
+If you can edit the group:
+
+- **Generate brief** writes this week's brief. Once there is one, the refresh icon next to the title regenerates it, replacing any edits. Weekly generation limits are the same as on the group's page. The card checks for the result for a short while; if it takes longer, select **Refresh**.
+- **Email to group** sends the brief to all members of the group after you confirm. You also need to be able to edit the group's project, and the group needs a mailing list; otherwise the button is disabled and the card says why.
+
+Both are disabled while you are viewing as someone else.
+
+**Edit in group** takes you to the group's page. If you cannot edit the group, the link reads **Open in group** and there are no Generate or Email buttons. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
 
 ## Companies involved in a project
 

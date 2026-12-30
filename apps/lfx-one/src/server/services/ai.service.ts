@@ -4,6 +4,7 @@
 import {
   AI_AGENDA_SYSTEM_PROMPT,
   AI_BRIEF_ACTION_ITEMS_SYSTEM_PROMPT,
+  AI_BRIEF_STATUS_SYSTEM_PROMPT,
   AI_NEWSLETTER_SYSTEM_PROMPT,
   AI_RECONCILIATION_SYSTEM_PROMPT,
   AI_REQUEST_CONFIG,
@@ -13,12 +14,15 @@ import {
   WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEMS_MAX,
+  WEEKLY_BRIEF_HEADLINE_MAX_LENGTH,
+  WEEKLY_BRIEF_STATUS_DISPLAY,
 } from '@lfx-one/shared/constants';
 import { MeetingType } from '@lfx-one/shared/enums';
 import {
   AttendanceReconciliationConfidence,
   ExtractActionItemsRequest,
   ExtractActionItemsResponse,
+  WeeklyBriefStatusLine,
   GenerateAgendaRequest,
   GenerateAgendaResponse,
   GenerateNewsletterRequest,
@@ -267,8 +271,9 @@ export class AiService {
                         description: 'Suggested owner role/persona for the item, when inferable (e.g. "chair", "maintainer"), or null if not inferable',
                         maxLength: WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
                       },
+                      owner_group: { type: 'string', enum: ['linux_foundation', 'community'], description: 'Which side the suggested owner is on' },
                     },
-                    required: ['text', 'suggested_owner_role'],
+                    required: ['text', 'suggested_owner_role', 'owner_group'],
                     additionalProperties: false,
                   },
                 },
@@ -378,6 +383,70 @@ export class AiService {
   }
 
   /**
+   * The status line of a weekly brief (#7927): a verdict, a risk count and a one-line headline read from the brief text.
+   * Throws on misconfiguration, failure or an answer that does not fit; the caller hides the line.
+   */
+  public async extractBriefStatus(req: Request, request: ExtractActionItemsRequest): Promise<WeeklyBriefStatusLine> {
+    this.assertConfigured();
+
+    const startTime = logger.startOperation(req, 'extract_brief_status', { briefTextLength: request.brief_text.length });
+
+    try {
+      const chatRequest: OpenAIChatRequest = {
+        model: this.model,
+        messages: [
+          { role: 'system', content: AI_BRIEF_STATUS_SYSTEM_PROMPT },
+          { role: 'user', content: `Weekly committee brief:\n"""\n${request.brief_text.trim()}\n"""` },
+        ],
+        max_tokens: AI_REQUEST_CONFIG.MAX_TOKENS,
+        ...getAiSamplingParams(),
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'brief_status',
+            description: 'Where the work described by a weekly committee brief stands',
+            schema: {
+              type: 'object',
+              properties: {
+                status: { type: 'string', enum: Object.keys(WEEKLY_BRIEF_STATUS_DISPLAY) },
+                risk_count: { type: 'integer', minimum: 0 },
+                headline: { type: 'string', maxLength: WEEKLY_BRIEF_HEADLINE_MAX_LENGTH },
+              },
+              required: ['status', 'risk_count', 'headline'],
+              additionalProperties: false,
+            },
+          },
+          strict: true,
+        },
+      };
+
+      const response = await this.makeAiRequest(chatRequest, AI_REQUEST_CONFIG.EXTRACTION_TIMEOUT_MS);
+      const result = this.extractBriefStatusFromResponse(response);
+      logger.success(req, 'extract_brief_status', startTime, { status: result.status });
+      return result;
+    } catch (error) {
+      // No logger.error: the caller degrades to no status line and logs the cause at WARN.
+      throw new Error(`Failed to extract brief status: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private extractBriefStatusFromResponse(response: OpenAIChatResponse): WeeklyBriefStatusLine {
+    const parsed = JSON.parse(response.choices?.[0]?.message.content?.trim() || 'null') as Partial<WeeklyBriefStatusLine> | null;
+    const headline = typeof parsed?.headline === 'string' ? parsed.headline.replace(/\s+/g, ' ').trim() : '';
+
+    if (!parsed?.status || !Object.hasOwn(WEEKLY_BRIEF_STATUS_DISPLAY, parsed.status) || !headline) {
+      throw new Error('Invalid brief status response');
+    }
+
+    const risks = Number(parsed.risk_count);
+    return {
+      status: parsed.status,
+      risk_count: Number.isInteger(risks) && risks > 0 ? risks : 0,
+      headline: headline.slice(0, WEEKLY_BRIEF_HEADLINE_MAX_LENGTH),
+    };
+  }
+
+  /**
    * Escapes double quotes and collapses newlines/control characters in attendee- or
    * candidate-controlled text before it's interpolated into a quoted prompt string. Zoom display
    * names and candidate names come from upstream data an attendee can influence — unescaped, a
@@ -473,11 +542,12 @@ export class AiService {
     // row with a live Dismiss control (PR #1362 review — Cursor Bugbot + Copilot + @dealako).
     const items = parsed.items
       .filter(
-        (item: unknown): item is { text: string; suggested_owner_role?: string } =>
+        (item: unknown): item is { text: string; suggested_owner_role?: string; owner_group?: unknown } =>
           !!item && typeof (item as { text?: unknown }).text === 'string' && (item as { text: string }).text.trim().length > 0
       )
-      .map((item: { text: string; suggested_owner_role?: string }) => ({
+      .map((item: { text: string; suggested_owner_role?: string; owner_group?: unknown }) => ({
         text: item.text.trim().slice(0, WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH),
+        owner_group: item.owner_group === 'linux_foundation' ? ('linux_foundation' as const) : ('community' as const),
         suggested_owner_role:
           typeof item.suggested_owner_role === 'string' ? item.suggested_owner_role.trim().slice(0, WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH) : undefined,
       }))

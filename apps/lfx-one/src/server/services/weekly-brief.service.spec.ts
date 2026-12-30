@@ -29,6 +29,7 @@ const {
   valkeyServiceMock,
   buildWeeklyBriefRatingCacheKeyMock,
   extractBriefActionItems,
+  extractBriefStatus,
   buildCacheKey,
   checkSingleAccessStrictMock,
   getCommitteeByIdMock,
@@ -76,6 +77,7 @@ const {
       username === 'unsafe' ? null : `${committeeUid}:${briefUid}:${revision}:${username}`
     ),
     extractBriefActionItems: vi.fn(),
+    extractBriefStatus: vi.fn(),
     buildCacheKey: vi.fn(
       (committeeId: string, briefUid: string, revision: number): string | null => `weekly-brief-action-items:${committeeId}:${briefUid}:${revision}`
     ),
@@ -198,6 +200,7 @@ vi.mock('./access-check.service', () => ({
 vi.mock('./ai.service', () => ({
   AiService: class {
     public extractBriefActionItems = extractBriefActionItems;
+    public extractBriefStatus = extractBriefStatus;
   },
 }));
 // Single mock for both weekly-brief.service.ts collaborators that live in valkey.service —
@@ -206,6 +209,7 @@ vi.mock('./ai.service', () => ({
 vi.mock('./valkey.service', () => ({
   buildWeeklyBriefRatingCacheKey: buildWeeklyBriefRatingCacheKeyMock,
   buildWeeklyBriefActionItemsCacheKey: buildCacheKey,
+  buildWeeklyBriefStatusCacheKey: (...parts: unknown[]) => `status:${parts.join(':')}`,
   valkeyService: valkeyServiceMock,
 }));
 
@@ -457,6 +461,35 @@ describe('WeeklyBriefService', () => {
         expect(error).toBeInstanceOf(MicroserviceError);
         expect((error as MicroserviceError).message).not.toMatch(/WEEKLY_BRIEF_BACKEND/);
       }
+    });
+  });
+
+  describe('getStatusLine (#7927)', () => {
+    const line = { status: 'on_track', risk_count: 0, headline: 'All on schedule' };
+
+    beforeEach(() => {
+      delete process.env['WEEKLY_BRIEF_BACKEND'];
+      delete process.env['NODE_ENV'];
+    });
+
+    it('extracts the status line once per brief revision', async () => {
+      extractBriefStatus.mockResolvedValue(line);
+
+      await expect(service.getStatusLine(req, 'committee-1')).resolves.toEqual({ status_line: line });
+      const [, cachedValue] = valkeyServiceMock.setJson.mock.calls[0];
+      valkeyServiceMock.getJson.mockResolvedValueOnce(cachedValue);
+      await expect(service.getStatusLine(req, 'committee-1')).resolves.toEqual({ status_line: line });
+
+      expect(extractBriefStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers no line when extraction fails, or without a cache', async () => {
+      extractBriefStatus.mockRejectedValue(new Error('down'));
+      await expect(service.getStatusLine(req, 'committee-1')).resolves.toEqual({ status_line: null });
+
+      valkeyServiceMock.isEnabled.mockReturnValue(false);
+      await expect(service.getStatusLine(req, 'committee-1')).resolves.toEqual({ status_line: null });
+      expect(extractBriefStatus).toHaveBeenCalledTimes(1);
     });
   });
 

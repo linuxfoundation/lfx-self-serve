@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { WeeklyBriefOwnerGroup } from './weekly-brief.interface';
 import { MeetingType } from '../enums';
 import { AttendanceReconciliationCandidate, AttendanceReconciliationConfidence } from './meeting.interface';
 
@@ -76,6 +77,8 @@ export interface ExtractActionItemsResponse {
     text: string;
     /** Suggested owner role/persona for the item, when the model can infer one */
     suggested_owner_role?: string;
+    /** Which side that owner is on; `community` when the model did not say */
+    owner_group: WeeklyBriefOwnerGroup;
   }[];
 }
 
