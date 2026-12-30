@@ -252,13 +252,14 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/api\/campaigns\/(?:google\/audiences|(?:meta|reddit)\/custom-audiences)\/?$/i, params: ['q'] },
   { path: /^\/api\/campaigns\/hubspot\/emails\/?$/i, params: ['q'] },
   { path: /^\/api\/orgs\/[^/]+\/lens\/audit-log\/?$/i, params: ['search'] },
+  { path: /^\/company\/(?:[^/]+\/)?audit-log\/?$/i, params: ['search'] },
 ];
 
 /** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
 function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(parsed.pathname))?.params ?? [];
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(routedPath(parsed.pathname)))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
       if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;

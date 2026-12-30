@@ -6,6 +6,7 @@ import type {
   ORG_AUDIT_LOG_CHANGE_KINDS,
   ORG_AUDIT_LOG_CHANGED_FIELDS,
   ORG_AUDIT_LOG_GROUP_TYPES,
+  ORG_AUDIT_LOG_LOAD_STATUSES,
   ORG_AUDIT_LOG_PAGE_SIZES,
   ORG_AUDIT_LOG_SORT_DIRECTIONS,
   ORG_AUDIT_LOG_SORT_FIELDS,
@@ -20,6 +21,7 @@ export type OrgAuditLogActorType = (typeof ORG_AUDIT_LOG_ACTOR_TYPES)[number];
 export type OrgAuditLogGroupType = (typeof ORG_AUDIT_LOG_GROUP_TYPES)[number];
 export type OrgAuditLogChangeKind = (typeof ORG_AUDIT_LOG_CHANGE_KINDS)[number];
 export type OrgAuditLogChangedField = (typeof ORG_AUDIT_LOG_CHANGED_FIELDS)[number];
+export type OrgAuditLogLoadStatus = (typeof ORG_AUDIT_LOG_LOAD_STATUSES)[number];
 
 export interface OrgAuditLogQuery {
   from: string;
@@ -144,4 +146,31 @@ export interface OrgAuditLogDisplayTime {
 export interface OrgAuditLogTimeFormatters {
   date: Intl.DateTimeFormat;
   time: Intl.DateTimeFormat;
+}
+
+export interface OrgAuditLogTableRow extends Record<string, unknown>, OrgAuditLogDisplayRow, OrgAuditLogDisplayTime {}
+
+export interface OrgAuditLogRequest {
+  orgUid: string;
+  query: OrgAuditLogQuery;
+  key: string;
+}
+
+export interface OrgAuditLogLoad {
+  orgUid: string;
+  status: OrgAuditLogLoadStatus;
+  response: OrgAuditLogResponse | null;
+}
+
+export interface OrgAuditLogSortChange {
+  sort: OrgAuditLogSortField;
+  direction: OrgAuditLogSortDirection;
+}
+
+export interface OrgAuditLogPageRange {
+  first: number;
+  last: number;
+  total: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
 }

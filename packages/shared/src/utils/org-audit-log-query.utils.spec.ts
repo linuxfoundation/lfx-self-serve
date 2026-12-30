@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OrgAuditLogQuery } from '../interfaces/org-audit-log.interface';
-import { orgAuditLogDefaultQuery, orgAuditLogQueryParams, parseOrgAuditLogQuery } from './org-audit-log-query.utils';
+import { orgAuditLogDefaultQuery, orgAuditLogLastPage, orgAuditLogPageRange, orgAuditLogQueryParams, parseOrgAuditLogQuery } from './org-audit-log-query.utils';
 
 const TODAY = new Date('2026-12-29T15:30:00Z');
 
@@ -142,5 +142,29 @@ describe('orgAuditLogQueryParams', () => {
       pageSize: 25,
     };
     expect(parse(orgAuditLogQueryParams(query)).query).toEqual(query);
+  });
+});
+
+describe('orgAuditLogPageRange', () => {
+  it.each([
+    ['one short page', 1, 50, 12, { first: 1, last: 12, total: 12, hasPrevious: false, hasNext: false }],
+    ['the first of several pages', 1, 25, 60, { first: 1, last: 25, total: 60, hasPrevious: false, hasNext: true }],
+    ['a middle page', 2, 25, 60, { first: 26, last: 50, total: 60, hasPrevious: true, hasNext: true }],
+    ['the last, partial page', 3, 25, 60, { first: 51, last: 60, total: 60, hasPrevious: true, hasNext: false }],
+    ['a page that ends exactly on the total', 2, 25, 50, { first: 26, last: 50, total: 50, hasPrevious: true, hasNext: false }],
+    ['an empty log', 1, 50, 0, { first: 0, last: 0, total: 0, hasPrevious: false, hasNext: false }],
+  ])('covers %s', (_label, page, pageSize, total, range) => {
+    expect(orgAuditLogPageRange(page, pageSize, total)).toEqual(range);
+  });
+});
+
+describe('orgAuditLogLastPage', () => {
+  it.each([
+    [50, 0, 1],
+    [50, 12, 1],
+    [25, 50, 2],
+    [25, 51, 3],
+  ])('with %i rows per page and %i rows is page %i', (pageSize, total, lastPage) => {
+    expect(orgAuditLogLastPage(pageSize, total)).toBe(lastPage);
   });
 });
