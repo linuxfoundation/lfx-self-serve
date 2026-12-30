@@ -37,6 +37,7 @@ import type {
 import {
   getLatestResetSequence,
   resolveRsvpFreshnessOccurrenceId,
+  getMeetingPreviousRsvpHint,
   selectMeetingPreviousRsvp,
   selectMeetingRsvp,
   buildCommitteeCadenceSummary,
@@ -2400,6 +2401,40 @@ describe('one-off meeting RSVP freshness', () => {
   it('keeps an answer to the updated invite', () => {
     expect(selectMeetingRsvp(oneOff, undefined, [answer(5)])?.id).toBe('a5');
     expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(5)])).toBeNull();
+  });
+});
+
+describe('getMeetingPreviousRsvpHint', () => {
+  const start = '2026-12-20T15:00:00Z';
+  const startMs = String(Date.parse(start));
+  const resets = [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5 }];
+  const answer = (response_type: MeetingRsvp['response_type'], ics_sequence: number): MeetingRsvp => ({
+    id: `a-${response_type}`,
+    meeting_id: 'm-1',
+    registrant_id: 'r-1',
+    username: 'alice',
+    email: 'alice@example.com',
+    response_type,
+    scope: 'all',
+    created_at: '2026-12-15T23:46:15Z',
+    ics_sequence,
+  });
+  const meeting = (overrides: Partial<Meeting>) => buildMeetingFixture({ id: 'm-1', start_time: start, response_resets: resets, ...overrides });
+
+  it.each([
+    ['a stale accepted answer', meeting({ my_rsvps: [answer('accepted', 4)] }), 'previously Accepted'],
+    ['a stale declined answer', meeting({ my_rsvps: [answer('declined', 4)] }), 'previously Declined'],
+    ['a stale maybe answer', meeting({ my_rsvps: [answer('maybe', 4)] }), 'previously Maybe'],
+    ['an answer to the updated invite', meeting({ my_rsvps: [answer('accepted', 5)] }), ''],
+    ['no answer at all', meeting({ my_rsvps: [] }), ''],
+    ['no reset recorded', meeting({ my_rsvps: [answer('accepted', 1)], response_resets: undefined }), ''],
+  ])('returns the right hint for %s', (_name, subject, expected) => {
+    expect(getMeetingPreviousRsvpHint(subject, undefined)).toBe(expected);
+  });
+
+  it('falls back to the single previous answer when the answer history is not loaded', () => {
+    expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: answer('declined', 4) }), undefined)).toBe('previously Declined');
+    expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: undefined }), undefined)).toBe('');
   });
 });
 

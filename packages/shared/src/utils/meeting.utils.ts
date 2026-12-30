@@ -23,7 +23,7 @@ import {
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
 import { PollStatus } from '../enums/poll.enum';
-import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
+import { filterStaleRsvps, getPreviousRsvpHint, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
   GuestWithoutGroup,
@@ -1322,6 +1322,15 @@ export function selectMeetingRsvp(meeting: Meeting, occurrenceId: string | null 
 /** {@link selectPreviousRsvp} for a meeting: the answer a schedule change made stale for the occurrence, if any. */
 export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
   return selectPreviousRsvp(occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), rsvps, meeting.response_resets);
+}
+
+/**
+ * "previously Accepted" style hint for the viewer's date, or '' when no schedule change made an answer stale for it.
+ * @description Uses the answer history when it is loaded, otherwise the single previous answer of the next date.
+ */
+export function getMeetingPreviousRsvpHint(meeting: Meeting, occurrenceId: string | null | undefined): string {
+  const previous = meeting.my_rsvps ? selectMeetingPreviousRsvp(meeting, occurrenceId, meeting.my_rsvps) : meeting.my_previous_rsvp;
+  return getPreviousRsvpHint(previous);
 }
 
 /**

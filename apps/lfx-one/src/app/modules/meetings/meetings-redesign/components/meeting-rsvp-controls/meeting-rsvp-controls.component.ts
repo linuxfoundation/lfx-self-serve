@@ -30,7 +30,7 @@ import {
   RsvpScope,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { getMeetingRsvpToastMessage, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import { getMeetingPreviousRsvpHint, getMeetingRsvpToastMessage, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -45,6 +45,8 @@ import { take } from 'rxjs';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingDetailsSource } from '../meeting-details-drawer/meeting-details.source';
 import { MeetingRsvpScopeModalComponent } from '../meeting-rsvp-scope-modal/meeting-rsvp-scope-modal.component';
+
+let nextCaptionId = 0;
 
 /**
  * The viewer's RSVP on one upcoming date: Yes / Maybe / No until answered, then a status badge whose menu changes it.
@@ -104,6 +106,16 @@ export class MeetingRsvpControlsComponent {
   protected readonly visible: Signal<boolean> = this.initVisible();
   protected readonly current: Signal<MeetingRsvpChoice | null> = computed(
     () => this.choices.find((choice) => choice.response === this.row().myRsvp?.response_type) ?? null
+  );
+  /** "previously Accepted" for a date a schedule change reset; empty while the viewer has a current answer. */
+  protected readonly previousHint: Signal<string> = computed(() => {
+    if (this.current()) return '';
+    const row = this.row();
+    return getMeetingPreviousRsvpHint(row.meeting, row.occurrenceId);
+  });
+  protected readonly captionId = `meeting-rsvp-previous-${nextCaptionId++}`;
+  protected readonly wrapperClass: Signal<string> = computed(() =>
+    this.fullWidth() ? 'flex w-full flex-col gap-[4px]' : 'inline-flex flex-none flex-col items-end gap-[2px]'
   );
   protected readonly layoutClass: Signal<string> = computed(() => {
     if (!this.fullWidth()) return 'inline-flex flex-none items-center gap-[6px]';
