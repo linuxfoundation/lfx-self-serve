@@ -4,7 +4,7 @@ description: How to join a project meeting from its LFX Self Serve link, respond
 audience: [all]
 product_area: Meetings
 tags: [meetings, join, attendee, rsvp, register, guest, zoom]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -58,6 +58,8 @@ The button doesn't appear if you aren't signed in, if you're already invited, or
 ## Respond to an invitation (RSVP)
 
 If you've been invited to a meeting that collects RSVPs, the meeting page, its details, and its row in your Meetings list show **Yes**, **Maybe**, and **No** buttons. You need to be signed in. After you answer, your response shows as **Going**, **Maybe**, or **Not going**. Select it to pick a different answer at any time.
+
+If the host changes a meeting's start time, length, or repeat pattern, your earlier answer no longer applies to the affected dates. The buttons come back with **Needs reconfirmation · previously Accepted** (or **Declined** or **Maybe**) under them, so you can answer again. Changing only the title, agenda, or description doesn't ask you to answer again.
 
 For a recurring meeting, **RSVP to recurring meeting** asks which dates your response applies to. Choose one and select **OK**:
 
