@@ -16,4 +16,4 @@ export const MAILING_LIST_ARTIFACT_IMPORT_END = '2026-04-22T00:00:00Z';
  * meeting type, so the title is what tells a board meeting from the other meetings a board committee is linked to.
  */
 export const BOARD_MEETING_TITLE_PATTERN = /\b(board|steering committee)\b/i;
-export const BOARD_MEETING_TITLE_EXCLUDE_PATTERN = /\b(planning|rehearsal|prep|check-?in|onboarding)\b/i;
+export const BOARD_MEETING_TITLE_EXCLUDE_PATTERN = /\b(planning|rehearsal|prep|check[- ]?ins?|onboarding)\b/i;

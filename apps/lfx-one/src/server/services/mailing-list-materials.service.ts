@@ -38,9 +38,8 @@ import {
   toHttpUrl,
   toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
-import { expandRecurrenceDates, RECURRENCE_EXPANSION_HORIZON_MS, resolveRecurrenceExpansionStart } from '@lfx-one/shared/utils/meeting-calendar.utils';
 import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
-import { isSameOccurrenceId, occurrenceIdToMs } from '@lfx-one/shared/utils/rsvp-calculator.util';
+import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
 
 import { getArtifactDisplayName } from '../helpers/groupsio-artifact.helper';
@@ -286,7 +285,7 @@ export class MailingListMaterialsService {
   private async otherBoardMeetings(
     req: Request,
     boardUids: string[],
-    { meetingId, startIso }: MailingListMaterialsMeeting
+    { meetingId }: MailingListMaterialsMeeting
   ): Promise<MailingListMaterialsBoardMeeting[] | null> {
     const read = async (type: 'v1_meeting' | 'v1_past_meeting'): Promise<(Meeting & Partial<PastMeeting>)[]> => {
       try {
@@ -317,7 +316,7 @@ export class MailingListMaterialsService {
       });
       const starts = meetings.flatMap((m) => {
         const boards = this.boardsAmong(m.committees, boardUids);
-        return this.meetingStarts(m, startIso).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null, boardUids: boards }));
+        return this.meetingStarts(m).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null, boardUids: boards }));
       });
       const dated = starts.flatMap((meeting) => (meeting.date ? [{ ...meeting, date: meeting.date }] : []));
       // A meeting left out for want of a date would let the window reach past it.
@@ -338,66 +337,18 @@ export class MailingListMaterialsService {
   }
 
   /**
-   * The starts a meeting record stands for; an empty string where it has none readable. The list of occurrences the query
-   * service gives for a recurring meeting can be empty or stop short, so the rule supplies the upcoming dates after it,
-   * up to `until`. Held dates are past meeting records of their own.
+   * The starts a meeting record stands for; an empty string where it has none readable. A past meeting record is one held
+   * date. A scheduled meeting gives the dates it lists, or its own start, and its next one, which the list can lack. Dates
+   * further ahead are not worked out from the recurrence: files have only been emailed up to now.
    */
-  private meetingStarts(meeting: Meeting & Partial<PastMeeting>, until: string): string[] {
+  private meetingStarts(meeting: Meeting & Partial<PastMeeting>): string[] {
     const listed = meeting.occurrences ?? [];
-    const starts = listed.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences)).map((o) => firstValidTimestamp(o.start_time));
-    const start = firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time);
-    // A past meeting record is one held date, even when it carries the series' rule.
-    if (!meeting.recurrence || meeting.meeting_and_occurrence_id) {
-      return listed.length ? starts : [start];
-    }
-    if (!listed.length && !start) {
-      return [start];
-    }
-
-    // An occurrence's id is its time under the rule, so one moved earlier does not bring that time back as another date.
-    const lastListed = Math.max(0, ...listed.map((o) => occurrenceIdToMs(o.occurrence_id) ?? Date.parse(o.start_time)));
-    // A cadence changed from one occurrence on is recorded on that occurrence and replaces the series' own.
-    const recurrence = [...listed].reverse().find((o) => o.recurrence)?.recurrence ?? meeting.recurrence;
-    const cancelledDays = this.cancelledDays(meeting);
+    const starts = listed.length
+      ? listed.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences)).map((o) => firstValidTimestamp(o.start_time))
+      : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
     const next = firstValidTimestamp(meeting.next_occurrence_start_time);
-    const extra = [
-      ...this.ruleStarts({ ...meeting, recurrence }, until).filter((iso) => Date.parse(iso) > lastListed),
-      ...(Date.parse(next) > Date.now() ? [next] : []),
-    ];
-    return [...starts, ...extra.filter((iso) => !cancelledDays.has(toMeetingDate(iso, meeting.timezone)))];
-  }
-
-  /** The upcoming dates of a recurring meeting's rule, one expansion after another until `until` is covered. */
-  private ruleStarts(meeting: Meeting, until: string): string[] {
-    const starts: string[] = [];
-    let from = Date.now();
-    // Ten expansions reach about five years ahead, and keep a meeting dated absurdly far off from running on.
-    for (let i = 0; i < 10; i++) {
-      const dates = expandRecurrenceDates(
-        resolveRecurrenceExpansionStart(meeting),
-        meeting.recurrence!,
-        meeting.duration,
-        meeting.cancelled_occurrences,
-        new Date(from),
-        meeting.timezone
-      );
-      starts.push(...dates.map((o) => o.start_time));
-      from += RECURRENCE_EXPANSION_HORIZON_MS;
-      if (from >= Date.parse(until)) {
-        break;
-      }
-    }
-    return starts;
-  }
-
-  /** The dates of the series' cancelled occurrences, for dates worked out from the rule, whose times can drift from them. */
-  private cancelledDays({ cancelled_occurrences: ids, timezone }: Meeting): Set<string | null> {
-    return new Set(
-      (ids ?? []).flatMap((id) => {
-        const at = new Date(Number(id) * 1000);
-        return Number.isNaN(at.getTime()) ? [] : [toMeetingDate(at.toISOString(), timezone)];
-      })
-    );
+    const isUpcoming = Date.parse(next) > Date.now() && !this.isCancelled({ occurrence_id: String(Date.parse(next)) }, meeting.cancelled_occurrences);
+    return isUpcoming ? [...starts, next] : starts;
   }
 
   /** The boards among a record's committees; all of them when it names none, which narrows rather than widens a window. */

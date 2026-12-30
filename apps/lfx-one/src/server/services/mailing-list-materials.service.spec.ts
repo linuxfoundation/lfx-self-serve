@@ -1,10 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// The recurrence helpers reach an Angular package, which needs the compiler outside an Angular build.
-import '@angular/compiler';
 import type { Request } from 'express';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   getCommitteeBaseMock,
@@ -449,29 +447,6 @@ describe('MailingListMaterialsService', () => {
       expect(boardMeetingsMock).not.toHaveBeenCalled();
     });
 
-    it('reads the upcoming dates of a recurring board meeting returned without occurrences', async () => {
-      const series = {
-        meeting_id: 'meeting-series',
-        title: 'Acme Governing Board Sync',
-        start_time: '2099-01-25T17:00:00Z',
-        duration: 60,
-        timezone: 'UTC',
-        recurrence: { type: 2, repeat_interval: 1, weekly_days: '1' },
-      };
-      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : [october]));
-      // Named for the second date of the series, which only the recurrence rule knows.
-      fetchArtifactsMock.mockResolvedValue([minutes('2099-02-01', '2099-01-28T09:00:00Z')]);
-      // The rule is only expanded a limited way past the current date, so the clock sits next to the fixtures.
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2099-01-15T00:00:00Z'));
-
-      try {
-        expect(await ids()).toEqual([]);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it('answers an empty list when another board meeting has no readable date', async () => {
       boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_past_meeting' ? [{ ...october, start_time: '' }] : []));
 
@@ -513,88 +488,36 @@ describe('MailingListMaterialsService', () => {
       expect(await ids()).toEqual(['deck']);
     });
 
-    it.each([
-      ['has no occurrences listed', [], '2099-01-30T17:00:00Z'],
-      ['lists only its earlier occurrences', [{ occurrence_id: '1', start_time: '2099-01-04T17:00:00Z' }], '2099-01-30T17:00:00Z'],
-      ['has to be expanded far past today', [], '2099-09-30T17:00:00Z'],
-    ])('works out the later dates of a board series that %s', async (_case, occurrences, viewed) => {
-      const series = {
-        meeting_id: 'meeting-series',
-        title: 'Acme Governing Board Sync',
-        start_time: '2099-01-04T17:00:00Z',
-        duration: 60,
-        timezone: 'UTC',
-        recurrence: { type: 2, repeat_interval: 1, weekly_days: '1' },
-        occurrences,
-      };
-      getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: viewed, occurrences: [] });
-      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : []));
-      // Sent before the last Sunday ahead of the meeting, so only that date leaves it out.
-      const lastSunday = new Date(Date.parse(viewed) - 7 * 24 * 60 * 60 * 1000).toISOString();
-      fetchArtifactsMock.mockResolvedValue([artifact('old', lastSunday)]);
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2099-01-02T00:00:00Z'));
-
-      try {
-        expect(await ids()).toEqual([]);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    describe('dates of a board series read from its rule', () => {
-      const weekly = { type: 2, repeat_interval: 1, weekly_days: '1' };
-      const seconds = (iso: string): string => String(Date.parse(iso) / 1000);
-      const series = (extra: Record<string, unknown>) => ({
-        meeting_id: 'meeting-series',
-        title: 'Acme Governing Board Sync',
-        start_time: '2099-01-04T17:00:00Z',
-        duration: 60,
-        timezone: 'UTC',
-        recurrence: weekly,
-        ...extra,
-      });
-      const shownFor = async (extra: Record<string, unknown>, sent: string, viewed = '2099-01-30T17:00:00Z'): Promise<string[]> => {
-        getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: viewed, occurrences: [] });
-        boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series(extra)] : []));
-        fetchArtifactsMock.mockResolvedValue([artifact('file', sent)]);
+    describe('the next date of a recurring board meeting', () => {
+      const next = '2099-01-25T17:00:00Z';
+      const shownFor = async (extra: Record<string, unknown>): Promise<string[]> => {
+        const series = {
+          meeting_id: 'meeting-series',
+          title: 'Acme Governing Board Sync',
+          start_time: '2098-01-05T17:00:00Z',
+          recurrence: { type: 2, repeat_interval: 1, weekly_days: '1' },
+          occurrences: [],
+          next_occurrence_start_time: next,
+          ...extra,
+        };
+        boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : []));
+        fetchArtifactsMock.mockResolvedValue([artifact('file', '2099-01-23T17:00:00Z')]);
         return ids();
       };
 
-      beforeEach(() => {
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(new Date('2099-01-02T00:00:00Z'));
+      it('ends the window of a later meeting, even when no occurrences are listed', async () => {
+        expect(await shownFor({})).toEqual([]);
       });
 
-      afterEach(() => {
-        vi.useRealTimers();
+      it('does not count when the series lists it as cancelled', async () => {
+        expect(await shownFor({ cancelled_occurrences: [String(Date.parse(next) / 1000)] })).toEqual(['file']);
       });
+    });
 
-      it('does not bring back the rule time of a last occurrence moved earlier', async () => {
-        const moved = { occurrence_id: seconds('2099-01-25T17:00:00Z'), start_time: '2099-01-24T17:00:00Z' };
+    it.each(['Acme Board Check In', 'Acme Board Check-ins'])('does not take "%s" for a board meeting', async (title) => {
+      boardMeetingsMock.mockResolvedValue([{ ...october, title, start_time: '2099-01-25T17:00:00Z' }]);
 
-        expect(await shownFor({ occurrences: [moved] }, '2099-01-24T20:00:00Z', '2099-01-27T17:00:00Z')).toEqual(['file']);
-      });
-
-      it('follows a cadence changed on a listed occurrence', async () => {
-        const anchor = {
-          occurrence_id: seconds('2099-01-04T17:00:00Z'),
-          start_time: '2099-01-04T17:00:00Z',
-          recurrence: { ...weekly, repeat_interval: 4 },
-        };
-
-        expect(await shownFor({ occurrences: [anchor] }, '2099-01-23T17:00:00Z')).toEqual(['file']);
-      });
-
-      it('does not count a cancelled day whose time differs from the rule time', async () => {
-        const cancelled = [seconds('2099-01-25T15:00:00Z')];
-
-        expect(await shownFor({ cancelled_occurrences: cancelled }, '2099-01-23T17:00:00Z')).toEqual(['file']);
-      });
-
-      it('counts the next occurrence when it is off the rule', async () => {
-        expect(await shownFor({ next_occurrence_start_time: '2099-01-28T17:00:00Z' }, '2099-01-23T17:00:00Z')).toEqual([]);
-      });
+      expect(await ids()).toEqual(['before', 'deck']);
     });
 
     it('places minutes naming a past date by email time when a past meeting series cannot be read', async () => {
