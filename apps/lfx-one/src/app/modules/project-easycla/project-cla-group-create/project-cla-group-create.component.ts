@@ -182,7 +182,12 @@ export class ProjectClaGroupCreateComponent {
         rejectLabel: this.copy.leaveNo,
         acceptButtonStyleClass: 'p-button-sm',
         rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-        accept: () => resolve(true),
+        accept: () => {
+          // "Yes" gives the entries up. If the page stays, for another project on this same route, it follows the lens from here on.
+          this.form.markAsPristine();
+          if (this.lensProject()?.uid !== this.project()?.uid) this.attempt.update((count) => count + 1);
+          resolve(true);
+        },
         reject: () => resolve(false),
       });
     });

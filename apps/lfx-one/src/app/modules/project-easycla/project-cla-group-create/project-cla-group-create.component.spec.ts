@@ -608,6 +608,23 @@ describe('ProjectClaGroupCreateComponent', () => {
       expect(component['form'].getRawValue()).toMatchObject({ name: ' Synthetic CLA ', templateId: TEMPLATE_ID, projects: { [PROJECT_UID]: true } });
     });
 
+    it('follows the lens once the user answers Yes to the question, with nothing carried over', async () => {
+      const component = await mount();
+      enter(component);
+      await pick(OTHER_UID, 'Other Project', 'other-project');
+      const asked = recordQuestions();
+
+      const answer = component.canLeave();
+      asked[0].accept?.();
+      await settle();
+
+      await expect(answer).resolves.toBe(true);
+      expect(getClaGroupWizard).toHaveBeenLastCalledWith(OTHER_UID);
+      expect(component['project']()?.uid).toBe(OTHER_UID);
+      expect(component['step']()).toBe('details');
+      expect(component['form'].getRawValue()).toMatchObject({ name: '', templateId: '' });
+    });
+
     it('reads its own project again, not the one the sidebar moved to, when a project was taken while it holds its project', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       getClaGroupWizard.mockReturnValue(of(WITH_CHILDREN));
