@@ -10,6 +10,7 @@ import type {
   OrgAuditLogGroupType,
   OrgAuditLogPageRange,
   OrgAuditLogPageSize,
+  OrgAuditLogSortChange,
   OrgAuditLogSortDirection,
   OrgAuditLogSortField,
   OrgAuditLogTableRow,
@@ -51,7 +52,7 @@ export class OrgAuditLogTableComponent {
   public readonly direction = input<OrgAuditLogSortDirection>('desc');
   public readonly refreshing = input<boolean>(false);
 
-  public readonly sortChange = output<{ sort: OrgAuditLogSortField; direction: OrgAuditLogSortDirection }>();
+  public readonly sortChange = output<OrgAuditLogSortChange>();
   public readonly pageChange = output<number>();
   public readonly pageSizeChange = output<OrgAuditLogPageSize>();
 

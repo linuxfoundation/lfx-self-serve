@@ -18,8 +18,7 @@ import type {
   OrgAuditLogPageSize,
   OrgAuditLogQuery,
   OrgAuditLogResponse,
-  OrgAuditLogSortDirection,
-  OrgAuditLogSortField,
+  OrgAuditLogSortChange,
   OrgAuditLogViewState,
 } from '@lfx-one/shared/interfaces';
 import { orgAuditLogDefaultQuery, orgAuditLogLastPage, parseOrgAuditLogQuery } from '@lfx-one/shared/utils';
@@ -58,7 +57,7 @@ export class OrgAuditLogComponent {
     this.reloads.update((count) => count + 1);
   }
 
-  protected onSortChange(change: { sort: OrgAuditLogSortField; direction: OrgAuditLogSortDirection }): void {
+  protected onSortChange(change: OrgAuditLogSortChange): void {
     const isDefault = change.sort === ORG_AUDIT_LOG_DEFAULT_SORT && change.direction === ORG_AUDIT_LOG_DEFAULT_SORT_DIRECTION;
     this.writeQueryParams({
       [ORG_AUDIT_LOG_QUERY_PARAMS.sort]: isDefault ? null : change.sort,

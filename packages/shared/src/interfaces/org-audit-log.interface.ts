@@ -156,6 +156,11 @@ export interface OrgAuditLogLoad {
   response: OrgAuditLogResponse | null;
 }
 
+export interface OrgAuditLogSortChange {
+  sort: OrgAuditLogSortField;
+  direction: OrgAuditLogSortDirection;
+}
+
 export interface OrgAuditLogPageRange {
   first: number;
   last: number;
