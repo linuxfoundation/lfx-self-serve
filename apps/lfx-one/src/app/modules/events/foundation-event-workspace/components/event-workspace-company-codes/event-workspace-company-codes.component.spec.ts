@@ -166,6 +166,9 @@ describe('EventWorkspaceCompanyCodesComponent with the code dialog', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    // The dialog judges the fixture's dates against today.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-03-02T12:00:00Z'));
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [EventWorkspaceCompanyCodesComponent],
@@ -180,6 +183,7 @@ describe('EventWorkspaceCompanyCodesComponent with the code dialog', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     TestBed.inject(DialogService).dialogComponentRefMap.forEach((_, ref) => ref.destroy());
     document.body.querySelectorAll('p-dynamicdialog').forEach((dialog) => dialog.remove());
   });
