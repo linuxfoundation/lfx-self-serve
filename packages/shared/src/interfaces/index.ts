@@ -515,4 +515,3 @@ export * from './meeting-export-document.interface';
 export * from './formation-sources.interface';
 export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
-export * from './mktg-os-embed.interface';

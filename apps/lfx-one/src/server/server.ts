@@ -6,7 +6,6 @@ import { REQUEST } from '@angular/core';
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
 import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthContext, RuntimeConfig, ServerRequestContext, User } from '@lfx-one/shared/interfaces';
-import { parseMktgOsEmbedInstances } from '@lfx-one/shared/utils';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import express, { NextFunction, Request, Response } from 'express';
 import { attemptSilentLogin, auth, ConfigParams } from 'express-openid-connect';
@@ -31,7 +30,6 @@ import { apiBodyParsers, publicApiBodyParsers } from './middleware/body-parser.m
 import { createBrowserAssetsMiddleware } from './middleware/browser-assets.middleware';
 import { clearIntercomCookies } from './middleware/clear-intercom-cookies.middleware';
 import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware';
-import { endMktgOsEmbedSessionsOnLogout } from './middleware/end-mktg-os-embed-sessions-on-logout.middleware';
 import { apiErrorHandler } from './middleware/error-handler.middleware';
 import { openprofileRedirect } from './middleware/openprofile-redirect.middleware';
 import { apiRateLimiter, authRateLimiter, publicApiRateLimiter } from './middleware/rate-limit.middleware';
@@ -94,7 +92,6 @@ import userRouter from './routes/user.route';
 import userNewslettersRouter from './routes/user-newsletters.route';
 import votesRouter from './routes/votes.route';
 import akritesRouter from './routes/akrites.route';
-import mktgOsEmbedRouter from './routes/mktg-os-embed.route';
 import mktgAgentsRouter from './routes/mktg-agents.route';
 import weeklyBriefRouter from './routes/weekly-brief.route';
 import { reqSerializer, resSerializer, serverLogger } from './server-logger';
@@ -262,9 +259,6 @@ if (valkeyUrl && process.env['NODE_ENV'] === 'production' && !valkeyUrl.startsWi
   throw new Error('VALKEY_URL requires a TLS-secured transport (rediss://) in production — refusing to start with an insecure transport.');
 }
 
-const mktgOsEmbedInstances = parseMktgOsEmbedInstances(process.env['MKTG_OS_EMBED_INSTANCES']);
-const mktgOsEmbedConfigured = Object.keys(mktgOsEmbedInstances).length > 0;
-
 const authConfig: ConfigParams = {
   // Global auth disabled; selective middleware handles it.
   authRequired: false,
@@ -281,7 +275,6 @@ const authConfig: ConfigParams = {
   clientSecret: process.env['PCC_AUTH0_CLIENT_SECRET'] || 'bar',
   routes: {
     login: false,
-    ...(mktgOsEmbedConfigured ? { logout: false as const } : {}),
   },
   // Each login gets a new mentorship login id, so its first mentorship request refreshes the user's mentorship record from
   // their current identity (see proxyMentorshipRequest). A same-user login would otherwise keep the session's custom keys.
@@ -339,13 +332,6 @@ app.use('/logout', clearIntercomCookies(authConfig.baseURL as string));
 app.use(openprofileRedirect);
 
 app.use(auth(authConfig));
-
-// Read the real session before ending it. A slow instance cannot block LFX logout.
-if (mktgOsEmbedConfigured) {
-  app.get('/logout', endMktgOsEmbedSessionsOnLogout, (_req: Request, res: Response) => {
-    res.oidc.logout();
-  });
-}
 
 // Public pages are optional-auth; silent login picks up any existing SSO session.
 app.use('/meetings/', attemptSilentLogin());
@@ -473,7 +459,6 @@ app.use('/api/ossprey', (req, res) => {
 });
 // Marketing OS Agents: Guild proxy, gated to authenticated users (LD flag controls UI visibility).
 app.use('/api/mktg-agents', mktgAgentsRouter);
-if (mktgOsEmbedConfigured) app.use('/api/mktg-os-embed', mktgOsEmbedRouter);
 
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
@@ -582,7 +567,6 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
   const flags = await resolveSsrFlags(req, auth.authenticated ? auth.user : null);
 
   const runtimeConfig: RuntimeConfig = {
-    mktgOsEmbedConfigured,
     launchDarklyClientId: process.env['LD_CLIENT_ID'] || '',
     dataDogRumClientId: process.env['DD_RUM_CLIENT_ID'] || '',
     dataDogRumApplicationId: process.env['DD_RUM_APPLICATION_ID'] || '',
