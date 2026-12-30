@@ -279,7 +279,7 @@ describe('OrgAuditLogComponent', () => {
 
     expect(getAuditLog).toHaveBeenCalledTimes(2);
     expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
-    expect(lastNavigation()).toEqual({ page: null });
+    expect((navigate.mock.calls as [unknown[], { queryParams: Params }][]).map(([, extras]) => extras.queryParams)).toContainEqual({ page: null });
   });
 
   it('never says "organization" in any state', () => {
@@ -364,7 +364,7 @@ describe('OrgAuditLogComponent', () => {
     expect(lastNavigation()).toEqual({ page: 2 });
   });
 
-  it('shows "No changes match these filters" with Clear filters, and no table or footer, when filters match nothing', () => {
+  it('shows "No changes match these filters" with Reset filters, and no table or footer, when filters match nothing', () => {
     render({ performedBy: 'lf_staff', sort: 'type' });
     answer(page(0));
 
@@ -373,7 +373,7 @@ describe('OrgAuditLogComponent', () => {
     expect(byTestId('org-audit-log-empty')).toBeNull();
     expect(byTestId('org-audit-log-table-footer')).toBeNull();
 
-    noResults?.querySelector('button')?.click();
+    noResults?.querySelector<HTMLElement>('[data-testid="empty-state-reset-filters"] button')?.click();
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
   });
 

@@ -57,9 +57,8 @@
             variant="compact"
             icon="fa-light fa-filter-slash"
             title="No changes match these filters"
-            ctaLabel="Clear filters"
-            ctaIcon="fa-light fa-xmark"
-            (ctaClick)="clearFilters()"
+            [resettable]="true"
+            (resetFilters)="clearFilters()"
             data-testid="org-audit-log-no-results" />
         } @else if (viewState() === 'empty') {
           <lfx-empty-state
