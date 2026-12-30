@@ -150,6 +150,12 @@ export interface OrgAuditLogTimeFormatters {
 
 export interface OrgAuditLogTableRow extends Record<string, unknown>, OrgAuditLogDisplayRow, OrgAuditLogDisplayTime {}
 
+export interface OrgAuditLogRequest {
+  orgUid: string;
+  query: OrgAuditLogQuery;
+  key: string;
+}
+
 export interface OrgAuditLogLoad {
   orgUid: string;
   status: OrgAuditLogLoadStatus;

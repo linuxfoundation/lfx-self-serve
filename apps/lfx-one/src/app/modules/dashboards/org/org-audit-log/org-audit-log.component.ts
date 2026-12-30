@@ -18,6 +18,7 @@ import type {
   OrgAuditLogPageSize,
   OrgAuditLogQuery,
   OrgAuditLogQueryParseResult,
+  OrgAuditLogRequest,
   OrgAuditLogResponse,
   OrgAuditLogSortChange,
   OrgAuditLogViewState,
@@ -137,16 +138,9 @@ export class OrgAuditLogComponent {
     const initial: OrgAuditLogLoad = { orgUid: '', status: 'loading', response: null };
     return toSignal(
       combineLatest([orgUid$, query$, toObservable(this.reloads)]).pipe(
-        switchMap(([orgUid, query]) => {
-          if (!orgUid) return of(initial);
-          const switched = this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid;
-          this.loadedOrgUid = orgUid;
-          if (switched && this.queryParamMap().has(ORG_AUDIT_LOG_QUERY_PARAMS.page)) {
-            this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null });
-            return of<OrgAuditLogLoad>({ orgUid, status: 'loading', response: null });
-          }
-          return this.fetch(orgUid, query);
-        }),
+        map(([orgUid, query, reload]) => this.request(orgUid, query, reload)),
+        distinctUntilChanged((a, b) => a.key === b.key),
+        switchMap((request) => (request.orgUid ? this.fetch(request.orgUid, request.query) : of(initial))),
         scan((previous, next) => (next.status === 'loading' && next.orgUid === previous.orgUid ? { ...next, response: previous.response } : next))
       ),
       { initialValue: initial }
@@ -160,6 +154,17 @@ export class OrgAuditLogComponent {
       if (!load.response) return 'loading';
       return load.response.total > 0 ? 'ready' : 'empty';
     });
+  }
+
+  private request(orgUid: string, query: OrgAuditLogQuery, reload: number): OrgAuditLogRequest {
+    if (!orgUid) return { orgUid, query, key: '' };
+    let requested = query;
+    if (this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid && this.queryParamMap().has(ORG_AUDIT_LOG_QUERY_PARAMS.page)) {
+      this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null });
+      requested = { ...query, page: 1 };
+    }
+    this.loadedOrgUid = orgUid;
+    return { orgUid, query: requested, key: `${orgUid}|${reload}|${JSON.stringify(requested)}` };
   }
 
   private fetch(orgUid: string, query: OrgAuditLogQuery): Observable<OrgAuditLogLoad> {

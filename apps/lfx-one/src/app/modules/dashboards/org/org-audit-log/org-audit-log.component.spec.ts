@@ -202,9 +202,26 @@ describe('OrgAuditLogComponent', () => {
     selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
     fixture.detectChanges();
 
-    expect(getAuditLog).toHaveBeenCalledTimes(1);
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
     expect(lastNavigation()).toEqual({ page: null });
     expect(byTestId('org-audit-log-loading')).not.toBeNull();
+
+    queryParamMap.next(convertToParamMap({}));
+    fixture.detectChanges();
+
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a newly selected company when the URL carries page=1', () => {
+    render({ page: '1' });
+    answer(page(10));
+
+    selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
+    fixture.detectChanges();
+
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
   });
 
   it('opens a newly selected company at its first page even when another URL value is invalid', () => {
@@ -214,7 +231,8 @@ describe('OrgAuditLogComponent', () => {
     selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
     fixture.detectChanges();
 
-    expect(getAuditLog).toHaveBeenCalledTimes(1);
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(getAuditLog).toHaveBeenLastCalledWith('0014100000GlobexAA', expect.objectContaining({ page: 1 }));
     expect(lastNavigation()).toEqual({ page: null });
   });
 
