@@ -109,7 +109,7 @@ export class ProgramDetailComponent {
    */
   protected readonly showActivity: Signal<boolean> = this.initShowActivity();
   protected readonly terms = computed(() => this.page()?.terms ?? []);
-  /** Upstream `published` programs are the only ones whose people have public pages. */
+  /** Upstream `published` programs are the only ones whose mentors have public pages. */
   protected readonly programPublished = computed(() => {
     const status = this.page()?.program.status;
     return status !== undefined && MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(status);
@@ -143,6 +143,10 @@ export class ProgramDetailComponent {
       return settled !== null && tabs.includes(settled) ? settled : tabs[0];
     },
   });
+  /** Where a mentee's name opens Mentee details: this path plus the application id. */
+  protected readonly menteeDetailsPath = computed(() => `${this.basePath}/${this.programId()}/applications`);
+  /** Names the tab to come back to, and the lens's project. */
+  protected readonly menteeDetailsQueryParams = computed((): Record<string, string> => ({ ...this.lensQueryParams(), tab: this.activeTab() }));
   /** Handed to Current Mentees, which may call it after it has been destroyed; once this page is gone it reads nothing. */
   protected readonly countsRefresh: () => void = this.refreshCounts.bind(this);
 

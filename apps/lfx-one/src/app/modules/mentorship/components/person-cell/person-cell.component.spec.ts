@@ -3,6 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { PersonCellComponent } from './person-cell.component';
@@ -17,7 +18,7 @@ describe('PersonCellComponent', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [PersonCellComponent],
-      providers: [provideNoopAnimations()],
+      providers: [provideNoopAnimations(), provideRouter([])],
     });
 
     fixture = TestBed.createComponent(PersonCellComponent);
@@ -35,19 +36,19 @@ describe('PersonCellComponent', () => {
     expect(name?.getAttribute('title')).toBe('Alex Rivera');
   });
 
-  it('links the name to the given page in a new tab, and shows plain text without one', () => {
+  it('links the name to the given route in the same tab, and shows plain text without one', () => {
     expect(element().querySelector('a')).toBeNull();
 
-    fixture.componentRef.setInput('href', 'https://mentorship.example.org/mentees/u-1');
-    fixture.componentRef.setInput('linkTestId', 'mentorship-mentee-link-mnt_1');
+    fixture.componentRef.setInput('link', '/mentorship/admin/prog_1/applications/app_1');
+    fixture.componentRef.setInput('linkQueryParams', { tab: 'past-mentees' });
+    fixture.componentRef.setInput('linkTestId', 'mentorship-mentee-link-app_1');
     fixture.detectChanges();
 
     const link = element().querySelector('a');
     expect(link?.textContent?.trim()).toBe('Alex Rivera');
-    expect(link?.getAttribute('href')).toBe('https://mentorship.example.org/mentees/u-1');
-    expect(link?.getAttribute('target')).toBe('_blank');
-    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(link?.getAttribute('data-testid')).toBe('mentorship-mentee-link-mnt_1');
+    expect(link?.getAttribute('href')).toBe('/mentorship/admin/prog_1/applications/app_1?tab=past-mentees');
+    expect(link?.getAttribute('target')).toBeNull();
+    expect(link?.getAttribute('data-testid')).toBe('mentorship-mentee-link-app_1');
   });
 
   it('omits the note line entirely for a read-only table', () => {
