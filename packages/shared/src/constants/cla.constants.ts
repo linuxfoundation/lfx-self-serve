@@ -1781,6 +1781,7 @@ export const PROJECT_CLA_WIZARD_COPY = {
   nameValid: 'Valid CLA Group Name',
   nameChecking: 'Checking the name',
   nameCheckFailed: 'The name could not be checked. EasyCLA is not responding right now.',
+  nameRefused: 'EasyCLA does not accept this CLA Group name. Use at least two letters or numbers.',
   typesLabel: 'Select CLA type applicable to contributors of projects',
   cclaLabel: 'Corporate CLA (Signed by Companies)',
   iclaLabel: 'Individual CLA (Signed by Individuals)',

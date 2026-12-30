@@ -97,6 +97,8 @@ export class ProjectClaWizardDetailsStepComponent {
             switchMap(() => this.projectEasycla.checkClaGroupName(this.projectUid(), name)),
             map((check): ProjectClaNameLookup => ({ status: check.status, name, message: check.message })),
             catchError((error: unknown) => {
+              // `400`: EasyCLA's own pattern refuses the name (`C++` has one letter, it wants two letters or numbers).
+              if (error instanceof HttpErrorResponse && error.status === 400) return of<ProjectClaNameLookup>({ status: 'refused', name, message: null });
               // The status only: the request address carries the name.
               console.error('Failed to check the CLA Group name:', error instanceof HttpErrorResponse ? error.status : 'unknown');
               return of<ProjectClaNameLookup>({ status: 'unavailable', name, message: null });
@@ -115,6 +117,7 @@ export class ProjectClaWizardDetailsStepComponent {
       if (error === 'required') return this.snapshot()?.nameDirty ? this.copy.nameErrors.required : null;
       if (error) return this.copy.nameErrors[error];
       const lookup = this.lookup();
+      if (lookup.status === 'refused') return this.copy.nameRefused;
       return lookup.status === 'taken' ? (lookup.message ?? PROJECT_CLA_WIZARD_ERRORS.nameTaken) : null;
     });
   }

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS, PROJECT_CLA_WIZARD_COPY } from '@lfx-one/shared/constants';
@@ -115,6 +116,19 @@ describe('ProjectClaWizardDetailsStepComponent', () => {
     waitForLookup();
 
     expect(text('project-cla-wizard-name-error')).toBe(TAKEN);
+    expect(button('project-cla-wizard-next').disabled).toBe(true);
+  });
+
+  it('shows a name error with no Try again when EasyCLA refuses the name (400)', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    checkClaGroupName.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+    enter('cclaEnabled', true);
+    enter('name', 'C++');
+    waitForLookup();
+
+    expect(text('project-cla-wizard-name-error')).toBe(COPY.nameRefused);
+    expect(query('project-cla-wizard-name-unavailable')).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
     expect(button('project-cla-wizard-next').disabled).toBe(true);
   });
 

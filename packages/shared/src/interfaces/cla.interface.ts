@@ -2123,7 +2123,8 @@ export interface ProjectClaWizardDetailsSnapshot {
   nameDirty: boolean;
 }
 
-export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'unavailable';
+/** `refused`: the name passes the lens's rules but not EasyCLA's own; asking again gets the same answer. */
+export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'refused' | 'unavailable';
 
 /** `name` is the name the answer is for, so an answer is never read for a newer name. `message` is EasyCLA's sentence for `taken`. */
 export interface ProjectClaNameLookup {
