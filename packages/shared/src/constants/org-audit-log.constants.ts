@@ -65,3 +65,14 @@ export const ORG_AUDIT_LOG_CHANGED_FIELD_LABELS = {
 export const ORG_AUDIT_LOG_FALLBACK_SUBJECT = 'a member';
 
 export const ORG_AUDIT_LOG_GROUP_ROUTE = '/groups';
+
+export const ORG_AUDIT_LOG_LOAD_STATUSES = ['loading', 'error', 'ready'] as const;
+
+export const ORG_AUDIT_LOG_FILTER_PARAMS = [
+  ORG_AUDIT_LOG_QUERY_PARAMS.from,
+  ORG_AUDIT_LOG_QUERY_PARAMS.to,
+  ORG_AUDIT_LOG_QUERY_PARAMS.performedBy,
+  ORG_AUDIT_LOG_QUERY_PARAMS.types,
+  ORG_AUDIT_LOG_QUERY_PARAMS.highImpact,
+  ORG_AUDIT_LOG_QUERY_PARAMS.search,
+] as const;

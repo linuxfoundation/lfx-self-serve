@@ -383,7 +383,7 @@ export class AiService {
   }
 
   /**
-   * The status line of a weekly brief (#7927): a verdict, a risk count and a one-line headline read from the brief text.
+   * The status line of a weekly brief (#7927): a verdict, risk and decision counts and a one-line headline read from the brief text.
    * Throws on misconfiguration, failure or an answer that does not fit; the caller hides the line.
    */
   public async extractBriefStatus(req: Request, request: ExtractActionItemsRequest): Promise<WeeklyBriefStatusLine> {
@@ -410,9 +410,10 @@ export class AiService {
               properties: {
                 status: { type: 'string', enum: Object.keys(WEEKLY_BRIEF_STATUS_DISPLAY) },
                 risk_count: { type: 'integer', minimum: 0 },
+                decision_count: { type: 'integer', minimum: 0 },
                 headline: { type: 'string', maxLength: WEEKLY_BRIEF_HEADLINE_MAX_LENGTH },
               },
-              required: ['status', 'risk_count', 'headline'],
+              required: ['status', 'risk_count', 'decision_count', 'headline'],
               additionalProperties: false,
             },
           },
@@ -438,10 +439,11 @@ export class AiService {
       throw new Error('Invalid brief status response');
     }
 
-    const risks = Number(parsed.risk_count);
+    const count = (value: unknown): number => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : 0);
     return {
       status: parsed.status,
-      risk_count: Number.isInteger(risks) && risks > 0 ? risks : 0,
+      risk_count: count(parsed.risk_count),
+      decision_count: count(parsed.decision_count),
       headline: headline.slice(0, WEEKLY_BRIEF_HEADLINE_MAX_LENGTH),
     };
   }

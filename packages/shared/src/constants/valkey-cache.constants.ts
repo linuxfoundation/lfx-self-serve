@@ -171,7 +171,7 @@ export const VALKEY_CACHE = {
   WEEKLY_BRIEF_ACTION_ITEMS_NAMESPACE: 'weekly-brief-action-items:v2',
 
   /** Per-brief-revision cache of the AI-read status line (#7927), keyed like the action items. */
-  WEEKLY_BRIEF_STATUS_NAMESPACE: 'weekly-brief-status:v1',
+  WEEKLY_BRIEF_STATUS_NAMESPACE: 'weekly-brief-status:v2',
 
   /** Domain + schema-version segment for the per-foundation Snowflake-backed Social Listening cache (filter options + analytics; shared across callers, since the data is foundation-scoped rather than per-user). `v2`: tag options folded to lowercase, author options guarded + newly cached, mentions-count resource added — stale `v1` entries must never be served as the new shapes. */
   SOCIAL_LISTENING_NAMESPACE: 'social-listening-sf:v2',

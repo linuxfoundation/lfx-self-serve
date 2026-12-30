@@ -45,6 +45,7 @@ export const ADMIN_PROGRAM_PAGE: MentorshipAdminProgramPage = {
     projectName: 'Test Project',
     status: 'accepting',
     stats: { mentors: 0, mentees: 1, graduated: 1 },
+    isPaid: true,
     createdOn: '2026-06-01',
     updatedOn: '2026-07-20',
   },

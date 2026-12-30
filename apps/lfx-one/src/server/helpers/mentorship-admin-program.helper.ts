@@ -152,6 +152,7 @@ export const mapMentorshipAdminHeaderProgram = (
       ...(item.logo_url ? { logoUrl: item.logo_url } : {}),
       acceptMentorRequests: item.accept_mentor_requests === true,
       mentorRequestsOpen: item.mentor_requests_open === true,
+      isPaid: item.is_paid === true,
       createdOn: item.created_on,
       updatedOn: item.updated_on,
     },

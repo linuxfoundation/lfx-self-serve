@@ -715,11 +715,11 @@ describe('AiService.extractBriefStatus (#7927)', () => {
   });
 
   it('returns the status, risk count and a clamped headline', async () => {
-    respond({ status: 'at_risk', risk_count: 2, headline: 'x'.repeat(400) });
+    respond({ status: 'at_risk', risk_count: 2, decision_count: -1, headline: 'x'.repeat(400) });
 
     const line = await service.extractBriefStatus(req, { brief_text: 'brief' });
 
-    expect(line).toMatchObject({ status: 'at_risk', risk_count: 2 });
+    expect(line).toMatchObject({ status: 'at_risk', risk_count: 2, decision_count: 0 });
     expect(line.headline).toHaveLength(160);
   });
 

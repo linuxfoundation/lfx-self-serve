@@ -86,6 +86,8 @@ export interface MentorshipProgram {
   acceptMentorRequests?: boolean;
   /** Whether a mentor can ask to join now, as upstream works it out: published, the setting on, and a term that has not ended. Detail header only. */
   mentorRequestsOpen?: boolean;
+  /** The Program Admin's "This program pays a stipend" answer. Detail header only. */
+  isPaid?: boolean;
   createdOn: string;
   updatedOn: string;
 }
@@ -537,6 +539,7 @@ export interface MentorshipUpstreamProgramHeader {
     logo_url?: string;
     accept_mentor_requests?: boolean;
     mentor_requests_open?: boolean;
+    is_paid?: boolean;
     created_on: string;
     updated_on: string;
   };

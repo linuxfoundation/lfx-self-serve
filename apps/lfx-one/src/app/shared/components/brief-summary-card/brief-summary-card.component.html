@@ -15,9 +15,11 @@
 
     @if (status(); as s) {
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="brief-summary-status">
-        <lfx-tag [value]="s.label" [severity]="s.severity" styleClass="uppercase" />
-        @if (s.risks) {
-          <span class="text-xs font-medium uppercase text-gray-600">{{ s.risks }}</span>
+        @if (s.tag) {
+          <lfx-tag [value]="s.tag.label" [severity]="s.tag.severity" styleClass="uppercase" />
+        }
+        @if (s.counts) {
+          <span class="text-xs font-medium uppercase text-gray-600">{{ s.counts }}</span>
         }
         <span class="break-words font-medium text-gray-900">{{ s.headline }}</span>
       </div>
@@ -26,7 +28,7 @@
     <ng-content select="[briefNotes]" />
 
     @if (text()) {
-      <div class="whitespace-pre-wrap break-words leading-relaxed text-gray-700" [textContent]="text()" data-testid="brief-summary-text"></div>
+      <div class="whitespace-pre-wrap break-words leading-relaxed text-gray-700" [textContent]="text()" [attr.data-testid]="textTestId()"></div>
     }
     @if (footer()) {
       <p class="m-0 break-words text-xs text-gray-500" data-testid="brief-summary-footer">{{ footer() }}</p>
