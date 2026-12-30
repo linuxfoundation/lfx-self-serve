@@ -360,6 +360,7 @@ export class CompanyCodeDialogComponent {
   private keep(row: EventCompanyCodeStaffRow): void {
     this.changed.set(row);
     this.codes.update((codes) => codes.map((code) => (code.uid === row.uid ? row : code)));
+    this.data.onChanged?.(row);
   }
 
   private finish(message: string): void {
