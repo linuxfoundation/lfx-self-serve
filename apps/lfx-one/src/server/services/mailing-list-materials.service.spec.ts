@@ -478,6 +478,78 @@ describe('MailingListMaterialsService', () => {
       expect(await service.getForMeeting(req, 'meeting-1')).toEqual(NONE);
     });
 
+    it('gives each board list the window of its own board on a joint meeting', async () => {
+      const second = 'committee-board-2';
+      getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }, { uid: second }], start_time: '2099-01-30T17:00:00Z', occurrences: [] });
+      getCommitteeBaseMock.mockImplementation(async (_req: Request, uid: string) => ({ uid, category: 'Board' }));
+      fetchListsMock.mockResolvedValue([
+        { uid: 'ml-1', group_id: 42, title: 'Acme Board', committees: [{ uid: BOARD }] },
+        { uid: 'ml-2', group_id: 43, title: 'Acme Fund Board', committees: [{ uid: second }] },
+      ]);
+      fetchArtifactsMock.mockResolvedValue([
+        artifact('first-board', '2099-01-20T09:00:00Z'),
+        artifact('second-board', '2099-01-20T09:00:00Z', { group_id: 43 }),
+      ]);
+      boardMeetingsMock.mockImplementation(async (type: string) =>
+        type === 'v1_past_meeting'
+          ? [
+              { ...october, start_time: '2099-01-10T17:00:00Z', committees: [{ uid: BOARD }] },
+              { ...october, meeting_id: 'meeting-fund', start_time: '2099-01-25T17:00:00Z', committees: [{ uid: second }] },
+            ]
+          : []
+      );
+
+      expect(await ids()).toEqual(['first-board']);
+    });
+
+    it('does not count a board date the series lists as cancelled', async () => {
+      const id = String(Date.parse('2099-01-25T17:00:00Z') / 1000);
+      boardMeetingsMock.mockImplementation(async (type: string) =>
+        type === 'v1_meeting'
+          ? [{ ...october, occurrences: [{ occurrence_id: id, start_time: '2099-01-25T17:00:00Z' }], cancelled_occurrences: [id] }]
+          : [october]
+      );
+
+      expect(await ids()).toEqual(['deck']);
+    });
+
+    it.each([
+      ['has no occurrences listed', [], '2099-01-30T17:00:00Z'],
+      ['lists only its earlier occurrences', [{ occurrence_id: '1', start_time: '2099-01-04T17:00:00Z' }], '2099-01-30T17:00:00Z'],
+      ['has to be expanded far past today', [], '2099-09-30T17:00:00Z'],
+    ])('works out the later dates of a board series that %s', async (_case, occurrences, viewed) => {
+      const series = {
+        meeting_id: 'meeting-series',
+        title: 'Acme Governing Board Sync',
+        start_time: '2099-01-04T17:00:00Z',
+        duration: 60,
+        timezone: 'UTC',
+        recurrence: { type: 2, repeat_interval: 1, weekly_days: '1' },
+        occurrences,
+      };
+      getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: viewed, occurrences: [] });
+      boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_meeting' ? [series] : []));
+      // Sent before the last Sunday ahead of the meeting, so only that date leaves it out.
+      const lastSunday = new Date(Date.parse(viewed) - 7 * 24 * 60 * 60 * 1000).toISOString();
+      fetchArtifactsMock.mockResolvedValue([artifact('old', lastSunday)]);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2099-01-02T00:00:00Z'));
+
+      try {
+        expect(await ids()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves out minutes naming another date when a past meeting series cannot be read', async () => {
+      getPastMeetingByIdMock.mockResolvedValue({ meeting_id: 'meeting-1', committees: [{ uid: BOARD }], scheduled_start_time: '2099-01-30T17:00:00Z' });
+      getMeetingByIdMock.mockRejectedValue(new Error('not readable'));
+      fetchArtifactsMock.mockResolvedValue([minutes('2099-03-14', '2099-01-20T09:00:00Z')]);
+
+      expect((await service.getForPastMeeting(req, 'meeting-1-occurrence')).materials).toEqual([]);
+    });
+
     it('shows minutes with the meeting they name, however late they were emailed', async () => {
       fetchArtifactsMock.mockResolvedValue([minutes('2099-01-30', '2099-03-01T09:00:00Z')]);
 

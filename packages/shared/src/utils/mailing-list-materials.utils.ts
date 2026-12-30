@@ -18,10 +18,10 @@ const MONTH_NAME =
   '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MINUTES_PATTERN = /(?<![a-z])minutes(?![a-z])/i;
-const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/;
-const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/;
-const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'i');
-const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'i');
+const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/g;
+const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
+const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
+const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -89,32 +89,26 @@ export function latestMailingListSend(artifact: Pick<GroupsIOArtifactQueryResult
 }
 
 /**
- * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes or
- * holds no full date. A numeric date with the year last is read month first unless only day first makes sense.
+ * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes, holds
+ * no full date, or holds different ones, as a revision stamp beside the meeting date gives no way to tell which is which.
+ * A numeric date with the year last is read month first unless only day first makes sense.
  */
 export function parseMinutesDate(name: string): string | null {
   const text = name.replace(/_/g, ' ');
   if (!MINUTES_PATTERN.test(text)) {
     return null;
   }
-  const yearFirst = YEAR_FIRST_PATTERN.exec(text);
-  if (yearFirst) {
-    return toDateString(Number(yearFirst[1]), Number(yearFirst[3]), Number(yearFirst[4]));
-  }
-  const monthDay = MONTH_DAY_YEAR_PATTERN.exec(text);
-  if (monthDay) {
-    return toDateString(Number(monthDay[3]), toMonth(monthDay[1]), Number(monthDay[2]));
-  }
-  const dayMonth = DAY_MONTH_YEAR_PATTERN.exec(text);
-  if (dayMonth) {
-    return toDateString(Number(dayMonth[3]), toMonth(dayMonth[2]), Number(dayMonth[1]));
-  }
-  const yearLast = YEAR_LAST_PATTERN.exec(text);
-  if (yearLast) {
-    const [first, second, year] = [Number(yearLast[1]), Number(yearLast[3]), Number(yearLast[4])];
-    return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
-  }
-  return null;
+  const found = [
+    ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
+    ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),
+    ...[...text.matchAll(DAY_MONTH_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[2]), Number(m[1]))),
+    ...[...text.matchAll(YEAR_LAST_PATTERN)].map((m) => {
+      const [first, second, year] = [Number(m[1]), Number(m[3]), Number(m[4])];
+      return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
+    }),
+  ];
+  const dates = new Set(found.filter((date): date is string => !!date));
+  return dates.size === 1 ? [...dates][0] : null;
 }
 
 /** The calendar date (`YYYY-MM-DD`) of an instant where the meeting is held, in UTC when its zone is missing or unknown. */

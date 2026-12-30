@@ -305,6 +305,24 @@ export interface MailingListMaterialsMeeting {
   committees: MeetingCommittee[] | undefined;
   startIso: string;
   timezone?: string;
+  /** Set when the meeting's series could not be read, so its scheduled dates are unknown. */
+  seriesUnread?: boolean;
+}
+
+/** A board mailing list the materials are read from. */
+export interface MailingListMaterialsList {
+  name: string | undefined;
+  /** The meeting's governing boards the list belongs to. */
+  boardUids: string[];
+}
+
+/** One date another meeting of the governing boards is held. */
+export interface MailingListMaterialsBoardMeeting {
+  start: string;
+  /** The calendar date (`YYYY-MM-DD`) where the meeting is held. */
+  date: string;
+  /** The meeting's governing boards that hold it. */
+  boardUids: string[];
 }
 
 /** What the mailing-list materials section reads: a past meeting, or one occurrence of a scheduled meeting. */

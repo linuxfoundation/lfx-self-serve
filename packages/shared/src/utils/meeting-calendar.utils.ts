@@ -658,7 +658,8 @@ function getLocalDayKey(date: Date, timezone?: string): string {
 // Recurrence Expansion
 // ============================================================================
 
-const RECURRENCE_EXPANSION_HORIZON_MS = 6 * 30 * 24 * 60 * 60 * 1000;
+/** How far past its `now` {@link expandRecurrenceDates} reaches. */
+export const RECURRENCE_EXPANSION_HORIZON_MS = 6 * 30 * 24 * 60 * 60 * 1000;
 
 const WEEKDAY_MAP: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 

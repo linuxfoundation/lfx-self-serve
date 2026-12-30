@@ -163,6 +163,17 @@ describe('parseMinutesDate', () => {
     expect(parseMinutesDate(name)).toBe(date);
   });
 
+  it('reads a date the name gives twice', () => {
+    expect(parseMinutesDate('Board Minutes 2026-11-18 (18 November 2026).pdf')).toBe('2026-11-18');
+  });
+
+  it.each(['Board Minutes November 18, 2026 revised 2026-12-16.pdf', 'Board Minutes 2026-11-18 and 2026-12-16.pdf'])(
+    'does not choose between the dates in %s',
+    (name) => {
+      expect(parseMinutesDate(name)).toBeNull();
+    }
+  );
+
   it.each(['Board Deck 2026-11-18.pdf', 'Board Minutes.pdf', 'Board Minutes February 2026.pdf', 'Board Minutes 2026-02-30.pdf'])(
     'finds no date in %s',
     (name) => {
