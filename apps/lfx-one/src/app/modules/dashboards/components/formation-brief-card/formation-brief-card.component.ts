@@ -163,9 +163,15 @@ export class FormationBriefCardComponent {
     const data = this.view()?.data;
     if (this.impersonating() || !data) return '';
     if (data.has_mailing_list === false) return 'No mailing list configured for this committee';
+    if (data.can_share === null) return 'Unable to verify your access to email this brief.';
     if (!data.can_share) return 'Only project writers can email the brief to group members. Ask a project administrator.';
-    if (data.has_mailing_list === null) return 'Unable to verify the mailing list. Reload to try again.';
+    if (data.has_mailing_list === null) return 'Unable to verify the mailing list.';
     return '';
+  });
+  /** Whether that reason is a check that failed, which reading again can settle. */
+  protected readonly emailCheckFailed = computed(() => {
+    const data = this.view()?.data;
+    return !!data?.can_edit_group && (data.can_share === null || (data.has_mailing_list === null && !!data.can_share));
   });
   protected readonly emailDisabled = computed(() => {
     const data = this.view()?.data;
@@ -289,9 +295,9 @@ export class FormationBriefCardComponent {
     this.pollTimedOut.set(false);
     let done = false;
     let ticks = 0;
-    // An error is always news; any other terminal state must not be the brief that was there before.
+    // A terminal state at the earlier revision is the brief that was there before, a failed one included.
     const isNewTerminal = (state: WeeklyBriefState | undefined, revision: number | undefined): boolean =>
-      !!state && WEEKLY_BRIEF_TERMINAL_STATES.has(state) && (state === 'error' || priorRevision === undefined || revision !== priorRevision);
+      !!state && WEEKLY_BRIEF_TERMINAL_STATES.has(state) && (priorRevision === undefined || revision !== priorRevision);
     timer(WEEKLY_BRIEF_POLL_INTERVAL_MS, WEEKLY_BRIEF_POLL_INTERVAL_MS)
       .pipe(
         take(WEEKLY_BRIEF_MAX_POLL_ATTEMPTS),
@@ -316,7 +322,7 @@ export class FormationBriefCardComponent {
         next: (terminal) => {
           if (!terminal) return;
           done = true;
-          this.generating.set(false);
+          // Still busy until the card has read the new brief: what is on screen is the old revision.
           this.refresh$.next();
         },
         complete: () => {
@@ -360,6 +366,7 @@ export class FormationBriefCardComponent {
   private readState(uid: string, isRefresh: boolean) {
     const read$ = this.formationService.getFormationStatusBrief(uid).pipe(
       tap((data) => {
+        this.generating.set(false);
         this.pollTimedOut.set(false);
         this.refreshFailed.set(false);
         // Someone else's generation, or one from before this page load.

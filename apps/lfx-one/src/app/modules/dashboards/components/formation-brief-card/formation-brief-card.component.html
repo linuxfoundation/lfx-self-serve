@@ -157,7 +157,19 @@
                     <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-generate-reason">{{ generateReason() }}</p>
                   }
                   @if (v.text && emailReason()) {
-                    <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-email-reason">{{ emailReason() }}</p>
+                    <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-email-reason">
+                      {{ emailReason() }}
+                      @if (emailCheckFailed()) {
+                        <button
+                          type="button"
+                          class="font-medium text-blue-600 hover:underline rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          (click)="refresh()"
+                          data-dd-action-name="Refresh formation brief"
+                          data-testid="formation-brief-email-retry">
+                          Retry
+                        </button>
+                      }
+                    </p>
                   }
                 }
               }

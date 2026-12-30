@@ -113,9 +113,15 @@ export class FormationStatusBriefService {
    * What the group page checks before offering Email: a writer of the committee's project, and a mailing list. Only a hint for
    * the button; the share endpoint checks both again.
    */
-  private async readShareAccess(req: Request, committee: Committee): Promise<{ can_share: boolean; has_mailing_list: boolean | null }> {
+  private async readShareAccess(req: Request, committee: Committee): Promise<{ can_share: boolean | null; has_mailing_list: boolean | null }> {
     const [canShare, hasMailingList] = await Promise.all([
-      this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: committee.project_uid, access: 'writer_guard' }),
+      // Strict, so a check that failed reads as unknown rather than as a refusal.
+      this.accessCheckService
+        .checkSingleAccessStrict(req, { resource: 'project', id: committee.project_uid, access: 'writer_guard' })
+        .catch((error: unknown) => {
+          logger.warning(req, 'get_formation_status_brief', 'Could not check project writer access', { committee_id: committee.uid, err: error });
+          return null;
+        }),
       this.committeeService.hasMailingListStrict(req, committee.uid).catch((error: unknown) => {
         logger.warning(req, 'get_formation_status_brief', 'Could not check for a mailing list', { committee_id: committee.uid, err: error });
         return null;

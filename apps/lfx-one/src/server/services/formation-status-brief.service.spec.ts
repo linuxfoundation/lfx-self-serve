@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const checkSingleAccess = vi.fn();
+const checkSingleAccessStrict = vi.fn();
 const assertCommitteeRead = vi.fn();
 const getCommittees = vi.fn();
 const proxyRequest = vi.fn();
@@ -23,6 +24,7 @@ const findCommitteeNewsletter = vi.fn();
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
     public checkSingleAccess = (...args: unknown[]) => checkSingleAccess(...args);
+    public checkSingleAccessStrict = (...args: unknown[]) => checkSingleAccessStrict(...args);
   },
 }));
 vi.mock('../helpers/committee-read-access.helper', () => ({ assertCommitteeRead: (...args: unknown[]) => assertCommitteeRead(...args) }));
@@ -90,6 +92,7 @@ describe('FormationStatusBriefService (#7896)', () => {
     getBrief.mockResolvedValue(brief);
     findCommitteeNewsletter.mockResolvedValue(null);
     hasMailingListStrict.mockResolvedValue(false);
+    checkSingleAccessStrict.mockResolvedValue(true);
     service = new FormationStatusBriefService();
   });
 
@@ -196,7 +199,14 @@ describe('FormationStatusBriefService (#7896)', () => {
 
     expect(result).toMatchObject({ throttle, can_share: true, has_mailing_list: true });
     expect(result.brief?.source_kinds).toEqual(['meeting', 'members']);
-    expect(checkSingleAccess).toHaveBeenCalledWith(req, { resource: 'project', id: 'p1', access: 'writer_guard' });
+    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'project', id: 'p1', access: 'writer_guard' });
+  });
+
+  it('leaves project writer access unknown, not refused, when the check fails', async () => {
+    checkSingleAccess.mockResolvedValue(true);
+    checkSingleAccessStrict.mockRejectedValue(new Error('down'));
+
+    await expect(service.getStatusBrief(req, 'p1')).resolves.toMatchObject({ can_share: null });
   });
 
   it('leaves the mailing list unknown when it cannot be checked', async () => {

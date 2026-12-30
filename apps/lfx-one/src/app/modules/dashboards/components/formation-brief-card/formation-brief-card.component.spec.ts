@@ -255,6 +255,40 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     }
   });
 
+  it('keeps polling past the earlier failed brief, and stays busy until the new one is read', async () => {
+    const failed = { ...response().brief!, state: 'error' as const, error_reason: 'ai_error', brief_text: '' };
+    read.mockReturnValue(of(writer({ brief: failed })));
+    generate.mockReturnValue(of({}));
+    poll
+      .mockReturnValueOnce(of({ ...polled('generated', 3), brief: failed } as unknown as WeeklyBriefCurrentResponse))
+      .mockReturnValue(of(polled('generated', 4)));
+    try {
+      await generateWithFakeTimers();
+      await tick(4000);
+      expect(q('formation-brief-generating')).not.toBeNull();
+
+      read.mockReturnValue(NEVER);
+      await tick(4000);
+
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(button('formation-brief-generate').disabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers a retry when access could not be checked', async () => {
+    read.mockReturnValue(of(writer({ can_share: null })));
+    await render();
+    expect(text('formation-brief-email-reason')).toContain('Unable to verify your access');
+
+    read.mockReturnValue(of(writer()));
+    q('formation-brief-email-retry')!.click();
+    await settle();
+
+    expect(button('formation-brief-email').disabled).toBe(false);
+  });
+
   it('stops polling after the group page’s bound and offers Refresh', async () => {
     read.mockReturnValue(of(writer()));
     generate.mockReturnValue(of({}));

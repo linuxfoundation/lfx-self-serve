@@ -29,7 +29,7 @@ export interface FormationStatusBriefResponse {
   /** This week's generate and regenerate quota; `null` when there is none to report. */
   throttle: WeeklyBriefThrottle | null;
   /** The caller may email the brief to the group: a committee writer who is also a writer of its project. */
-  can_share: boolean;
+  can_share: boolean | null;
   /** `null` when it was not or could not be checked. */
   has_mailing_list: boolean | null;
   /**
