@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { environment } from '@environments/environment';
+import { provideRouter } from '@angular/router';
 import {
   MentorshipTaskCreateRequest,
   MentorshipNoteRequest,
@@ -11,7 +11,6 @@ import {
   MentorshipTaskDialogAssignee,
   MentorshipTaskFormValue,
 } from '@lfx-one/shared/interfaces';
-import { buildMentorshipPublicUrl } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { Observable, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,6 +84,7 @@ describe('MentorMenteesTabComponent', () => {
       imports: [MentorMenteesTabComponent],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         MessageService,
         { provide: MentorshipTaskDialogService, useValue: { openCreate, openCreateGroup, openEdit } },
         { provide: MentorshipTaskUpdateService, useValue: { update, isUpdating: () => false } },
@@ -94,6 +94,7 @@ describe('MentorMenteesTabComponent', () => {
 
     fixture = TestBed.createComponent(MentorMenteesTabComponent);
     fixture.componentRef.setInput('mentees', mentees);
+    fixture.componentRef.setInput('detailsPath', '/mentorship/mentor/programs/prog_1/applications');
     fixture.componentRef.setInput('taskSaved', taskSaved);
     fixture.detectChanges();
   };
@@ -109,9 +110,9 @@ describe('MentorMenteesTabComponent', () => {
       (row.getAttribute('data-testid') ?? '').replace('mentorship-mentor-mentee-row-', '')
     );
 
-  it("links the mentee's name to the public mentee page", () => {
+  it("opens Mentee details from the mentee's name", () => {
     const link = element().querySelector('[data-testid="mentorship-mentor-mentee-link-mnt_1"]');
-    expect(link?.getAttribute('href')).toBe(buildMentorshipPublicUrl(environment.urls.mentorship, 'mentees', '6f1c2d3e-4a5b-4c6d-8e7f-901234567890'));
+    expect(link?.getAttribute('href')).toBe('/mentorship/mentor/programs/prog_1/applications/mnt_1');
   });
 
   it('renders the header card, group-create action, and mentee columns', () => {

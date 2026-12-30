@@ -264,6 +264,8 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
       await tick(4000 * 25);
 
       expect(poll).toHaveBeenCalledTimes(20);
+      expect(button('formation-brief-generate').disabled).toBe(true);
+      expect(button('formation-brief-email').disabled).toBe(true);
       expect(q('formation-brief-timed-out')).not.toBeNull();
       expect(q('formation-brief-refresh')).not.toBeNull();
     } finally {
@@ -369,6 +371,33 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     expect(text('formation-brief-notice-error')).not.toBe('');
     expect(q('brief-summary-text')).not.toBeNull();
     expect(button('formation-brief-email').disabled).toBe(false);
+  });
+
+  it('does not carry a send or the AI reads over to another week’s brief with the same revision', async () => {
+    read.mockReturnValue(of(writer()));
+    share.mockReturnValue(of({ total_recipients: 4 } as ShareWeeklyBriefResult));
+    await render();
+    button('formation-brief-email').click();
+    (fixture.componentInstance as unknown as { sendShare(): void }).sendShare();
+    await settle();
+
+    read.mockReturnValue(of(writer({ brief: { ...response().brief!, window_start: '2026-12-27T00:00:00Z' } })));
+    fixture.componentRef.setInput('reloadKey', 1);
+    await settle();
+
+    expect(text('formation-brief-shared')).not.toMatch(/^Emailed to the group on /);
+    expect(readItems).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes an open confirmation when the card is removed', async () => {
+    const close = vi.fn();
+    openDialog.mockReturnValueOnce({ close });
+    read.mockReturnValue(of(writer()));
+    await render();
+    button('formation-brief-email').click();
+    fixture.destroy();
+
+    expect(close).toHaveBeenCalled();
   });
 
   it('disables Email without a project writer or a mailing list, saying why', async () => {

@@ -76,6 +76,8 @@ import {
   MENTORSHIP_ADMIN_PATH,
   MENTORSHIP_APPLICANT_TASK_DUE_PREREQUISITE_LABEL,
   MENTORSHIP_APPLICANT_TASK_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_LABELS,
   MENTORSHIP_APPLICANT_TASK_STATUS_LABELS,
   MENTORSHIP_DEADLINE_GRACE_MS,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
@@ -168,6 +170,7 @@ import type {
   MentorshipMenteeTaskView,
   MentorshipMenteeUpdatableTaskStatus,
 } from '../interfaces/mentorship-mentee.interface';
+import type { MentorshipMenteeDetailsApplicationRow, MentorshipMenteeDetailsOtherApplication } from '../interfaces/mentorship-mentee-details.interface';
 import { formatIsoDateLabel, formatRelativeTime, monthYearToIsoDate, toLocalDateOnlyString } from './date-time.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { stripHtml } from './html-utils';
@@ -1443,6 +1446,25 @@ function mentorshipPrerequisitesComplete(person: MentorshipApplicationProgress):
 export function mentorshipApplicantDisplayStatus(application: MentorshipApplicationProgress): MentorshipApplicantDisplayStatus {
   if (application.status !== 'pending') return application.status;
   return mentorshipPrerequisitesComplete(application) ? 'tasks-completed' : 'applied';
+}
+
+/**
+ * One application on Mentee details with its status badge and date label. Upstream says there whether the prerequisites are
+ * done rather than how many tasks are, and that splits `pending` into Applied and Tasks Completed as on the applicant list.
+ */
+export function toMentorshipMenteeDetailsRow(application: MentorshipMenteeDetailsOtherApplication): MentorshipMenteeDetailsApplicationRow {
+  const pendingStatus: MentorshipApplicantDisplayStatus = application.prerequisitesDone ? 'tasks-completed' : 'applied';
+  const displayStatus = application.status === 'pending' ? pendingStatus : application.status;
+  return {
+    programId: application.programId,
+    programName: application.programName,
+    status: application.status,
+    prerequisitesDone: application.prerequisitesDone,
+    createdOn: application.createdOn,
+    statusLabel: MENTORSHIP_APPLICANT_STATUS_LABELS[displayStatus],
+    statusBadgeClass: MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES[displayStatus],
+    createdLabel: application.createdOn ? formatIsoDateLabel(application.createdOn) : '',
+  };
 }
 
 /**
