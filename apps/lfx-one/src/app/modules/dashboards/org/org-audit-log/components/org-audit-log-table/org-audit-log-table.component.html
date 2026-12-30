@@ -29,7 +29,8 @@
       <span class="break-words text-gray-700" data-testid="org-audit-log-table-change">
         {{ item.change }}
         @if (item.target; as target) {
-          <span aria-hidden="true"> · </span>
+          {{ ' ' }}
+          <span aria-hidden="true">· </span>
           @if (target.committeeUid; as uid) {
             <a [routerLink]="[groupRoute, uid]" class="font-medium text-blue-600 hover:underline" data-testid="org-audit-log-table-target-link">{{
               target.label

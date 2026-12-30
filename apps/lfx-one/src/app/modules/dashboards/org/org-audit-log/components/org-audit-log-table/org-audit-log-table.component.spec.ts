@@ -155,6 +155,7 @@ describe('OrgAuditLogTableComponent', () => {
     render({ total: 4 });
 
     expect(text(one('org-audit-log-table-range'))).toBe('Showing 1–4 of 4');
+    expect(one('org-audit-log-table-range')?.getAttribute('aria-live')).toBe('polite');
     expect(one('org-audit-log-table-page-size')).not.toBeNull();
     expect(one('org-audit-log-table-previous')?.querySelector('button')?.disabled).toBe(true);
     expect(one('org-audit-log-table-next')?.querySelector('button')?.disabled).toBe(true);

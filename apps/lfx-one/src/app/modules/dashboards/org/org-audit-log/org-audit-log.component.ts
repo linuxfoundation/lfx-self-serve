@@ -41,6 +41,7 @@ export class OrgAuditLogComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly today = new Date();
 
   protected readonly reloads = signal(0);
 
@@ -98,8 +99,7 @@ export class OrgAuditLogComponent {
         const value = params.get(key);
         if (value !== null) raw[key] = value;
       }
-      const today = new Date();
-      return parseOrgAuditLogQuery(raw, today).query ?? orgAuditLogDefaultQuery(today);
+      return parseOrgAuditLogQuery(raw, this.today).query ?? orgAuditLogDefaultQuery(this.today);
     });
   }
 
