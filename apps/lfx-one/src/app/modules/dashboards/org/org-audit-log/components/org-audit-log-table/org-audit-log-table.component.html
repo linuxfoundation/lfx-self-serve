@@ -10,6 +10,7 @@
     label="Audit log"
     rowKey="id"
     data-dd-privacy="mask"
+    data-dd-action-name="Audit log table"
     [columns]="columns"
     [rows]="rows()"
     [sort]="tableSort()"
@@ -32,7 +33,7 @@
           {{ ' ' }}
           <span aria-hidden="true">· </span>
           @if (target.committeeUid; as uid) {
-            <a [routerLink]="[groupRoute, uid]" class="font-medium text-blue-600 hover:underline" data-testid="org-audit-log-table-target-link">{{
+            <a [routerLink]="[groupRoute, uid]" class="font-medium text-blue-700 hover:underline" data-testid="org-audit-log-table-target-link">{{
               target.label
             }}</a>
           } @else {
@@ -62,7 +63,7 @@
         @for (value of item.valueChanges; track value) {
           @switch (value.kind) {
             @case ('add') {
-              <span class="break-words font-medium text-emerald-600" data-testid="org-audit-log-table-value-add"
+              <span class="break-words font-medium text-emerald-700" data-testid="org-audit-log-table-value-add"
                 ><span class="sr-only">Added </span><span aria-hidden="true">+ </span>{{ value.after }}</span
               >
             }

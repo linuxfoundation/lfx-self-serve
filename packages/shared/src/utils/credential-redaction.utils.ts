@@ -252,6 +252,7 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/api\/campaigns\/(?:google\/audiences|(?:meta|reddit)\/custom-audiences)\/?$/i, params: ['q'] },
   { path: /^\/api\/campaigns\/hubspot\/emails\/?$/i, params: ['q'] },
   { path: /^\/api\/orgs\/[^/]+\/lens\/audit-log\/?$/i, params: ['search'] },
+  { path: /^\/company\/(?:[^/]+\/)?audit-log\/?$/i, params: ['search'] },
 ];
 
 /** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */

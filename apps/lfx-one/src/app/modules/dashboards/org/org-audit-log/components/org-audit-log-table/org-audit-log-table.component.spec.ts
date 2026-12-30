@@ -116,6 +116,7 @@ describe('OrgAuditLogTableComponent', () => {
     const [replace, add, remove, role] = all('org-audit-log-table-change');
     expect(text(replace)).toBe('Replaced Voting Rep · Example Governing Board');
     expect(replace.querySelector('a')?.getAttribute('href')).toBe('/groups/committee-1');
+    expect(replace.querySelector('a')?.classList).toContain('text-blue-700');
     expect(text(add)).toBe('Added a member · Example Marketing Committee');
     expect(text(remove)).toBe('Removed Voting Rep · Example Governing Board');
     expect(remove.querySelector('a')).toBeNull();
@@ -135,7 +136,7 @@ describe('OrgAuditLogTableComponent', () => {
     expect(text(replace)).toBe('From Old Person to New Person');
     expect(replace.querySelector('.line-through')?.textContent).toContain('Old Person');
     expect(text(add)).toBe('Added + Sam Example');
-    expect(add.querySelector('.text-emerald-600')).not.toBeNull();
+    expect(add.querySelector('.text-emerald-700')).not.toBeNull();
     expect(text(remove)).toBe('Removed − Rob Example');
     expect(remove.querySelector('.text-red-600.line-through')).not.toBeNull();
     expect(text(role)).toBe('From Chair to Director');
@@ -197,6 +198,14 @@ describe('OrgAuditLogTableComponent', () => {
     const grid = one('org-audit-log-table-grid');
     expect(grid?.classList).toContain('opacity-60');
     expect(grid?.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('masks the rows in Session Replay and names every click inside the grid with a fixed label', () => {
+    render();
+
+    const grid = one('org-audit-log-table-grid');
+    expect(grid?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(grid?.getAttribute('data-dd-action-name')).toBe('Audit log table');
   });
 
   it('never says "organization"', () => {

@@ -73,8 +73,8 @@
             <lfx-org-audit-log-table
               [entries]="page.data"
               [total]="page.total"
-              [page]="page.page"
-              [pageSize]="page.pageSize"
+              [page]="query().page"
+              [pageSize]="query().pageSize"
               [sort]="query().sort"
               [direction]="query().direction"
               [refreshing]="refreshing()"

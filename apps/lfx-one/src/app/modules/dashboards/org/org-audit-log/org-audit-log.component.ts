@@ -17,6 +17,7 @@ import type {
   OrgAuditLogLoad,
   OrgAuditLogPageSize,
   OrgAuditLogQuery,
+  OrgAuditLogQueryParseResult,
   OrgAuditLogResponse,
   OrgAuditLogSortChange,
   OrgAuditLogViewState,
@@ -42,13 +43,16 @@ export class OrgAuditLogComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly today = new Date();
+  private readonly defaultQuery = orgAuditLogDefaultQuery(this.today);
+  private loadedOrgUid: string | null = null;
 
   protected readonly reloads = signal(0);
 
   protected readonly title: Signal<string> = this.initTitle();
   private readonly queryParamMap: Signal<ParamMap> = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
-  protected readonly query: Signal<OrgAuditLogQuery> = this.initQuery();
-  protected readonly filtersActive: Signal<boolean> = computed(() => ORG_AUDIT_LOG_FILTER_PARAMS.some((name) => this.queryParamMap().has(name)));
+  private readonly parsedQuery: Signal<OrgAuditLogQueryParseResult> = this.initParsedQuery();
+  protected readonly query: Signal<OrgAuditLogQuery> = computed(() => this.parsedQuery().query ?? this.defaultQuery);
+  protected readonly filtersActive: Signal<boolean> = this.initFiltersActive();
   protected readonly load: Signal<OrgAuditLogLoad> = this.initLoad();
   protected readonly response: Signal<OrgAuditLogResponse | null> = computed(() => this.load().response);
   protected readonly viewState: Signal<OrgAuditLogViewState> = this.initViewState();
@@ -91,7 +95,7 @@ export class OrgAuditLogComponent {
     });
   }
 
-  private initQuery(): Signal<OrgAuditLogQuery> {
+  private initParsedQuery(): Signal<OrgAuditLogQueryParseResult> {
     return computed(() => {
       const params = this.queryParamMap();
       const raw: Record<string, string> = {};
@@ -99,7 +103,22 @@ export class OrgAuditLogComponent {
         const value = params.get(key);
         if (value !== null) raw[key] = value;
       }
-      return parseOrgAuditLogQuery(raw, this.today).query ?? orgAuditLogDefaultQuery(this.today);
+      return parseOrgAuditLogQuery(raw, this.today);
+    });
+  }
+
+  private initFiltersActive(): Signal<boolean> {
+    return computed(() => {
+      const query = this.query();
+      const defaults = this.defaultQuery;
+      return (
+        query.from !== defaults.from ||
+        query.to !== defaults.to ||
+        query.performedBy !== null ||
+        query.types.length > 0 ||
+        query.highImpactOnly ||
+        query.search.trim() !== ''
+      );
     });
   }
 
@@ -108,11 +127,26 @@ export class OrgAuditLogComponent {
       map((account) => account.uid),
       distinctUntilChanged()
     );
-    const query$ = toObservable(this.query).pipe(distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)));
+    const query$ = toObservable(this.parsedQuery).pipe(
+      tap((parsed) => {
+        if (parsed.error) this.writeQueryParams({ [parsed.error.field]: null });
+      }),
+      map((parsed) => parsed.query ?? this.defaultQuery),
+      distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
+    );
     const initial: OrgAuditLogLoad = { orgUid: '', status: 'loading', response: null };
     return toSignal(
       combineLatest([orgUid$, query$, toObservable(this.reloads)]).pipe(
-        switchMap(([orgUid, query]) => (orgUid ? this.fetch(orgUid, query) : of(initial))),
+        switchMap(([orgUid, query]) => {
+          if (!orgUid) return of(initial);
+          const switched = this.loadedOrgUid !== null && this.loadedOrgUid !== orgUid;
+          this.loadedOrgUid = orgUid;
+          if (switched && query.page > 1) {
+            this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null });
+            return of<OrgAuditLogLoad>({ orgUid, status: 'loading', response: null });
+          }
+          return this.fetch(orgUid, query);
+        }),
         scan((previous, next) => (next.status === 'loading' && next.orgUid === previous.orgUid ? { ...next, response: previous.response } : next))
       ),
       { initialValue: initial }

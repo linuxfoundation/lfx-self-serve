@@ -195,6 +195,18 @@ describe('OrgAuditLogComponent', () => {
     expect(byTestId('org-audit-log-loading')).not.toBeNull();
   });
 
+  it('opens a newly selected company at its first page instead of the page in the URL', () => {
+    render({ page: '3' });
+    answer(page(200, 50, { page: 3 }));
+
+    selectedAccount.set({ ...ACME, accountName: 'Globex', uid: '0014100000GlobexAA' });
+    fixture.detectChanges();
+
+    expect(getAuditLog).toHaveBeenCalledTimes(1);
+    expect(lastNavigation()).toEqual({ page: null });
+    expect(byTestId('org-audit-log-loading')).not.toBeNull();
+  });
+
   it('never says "organization" in any state', () => {
     render();
     expect(element().textContent).not.toMatch(/organi[sz]ation/i);
@@ -210,10 +222,11 @@ describe('OrgAuditLogComponent', () => {
     expect(getAuditLog).toHaveBeenCalledWith(ACME.uid, expect.objectContaining({ sort: 'performedBy', direction: 'asc', page: 2, pageSize: 25 }));
   });
 
-  it('falls back to the default query when the URL carries a value the API would reject', () => {
-    render({ sort: 'nonsense' });
+  it('falls back to the default query when the URL carries a value the API would reject, and drops that value from the URL', () => {
+    render({ sort: 'nonsense', pageSize: '25' });
 
     expect(getAuditLog).toHaveBeenCalledWith(ACME.uid, expect.objectContaining({ sort: 'date', direction: 'desc', page: 1 }));
+    expect(lastNavigation()).toEqual({ sort: null });
   });
 
   it('keeps a new sort in the URL and goes back to the first page', () => {
@@ -257,6 +270,17 @@ describe('OrgAuditLogComponent', () => {
     expect(byTestId('org-audit-log-table-grid')?.getAttribute('aria-busy')).toBe('true');
   });
 
+  it('pages from the page the URL asks for while the previous page is still on screen', () => {
+    render({ page: '3' });
+    answer(page(200, 50, { page: 3 }));
+
+    queryParamMap.next(convertToParamMap({ sort: 'change', direction: 'asc' }));
+    fixture.detectChanges();
+    byTestId('org-audit-log-table-next')?.querySelector('button')?.click();
+
+    expect(lastNavigation()).toEqual({ page: 2 });
+  });
+
   it('moves to the last page that has rows when the URL asks for a page past the end', () => {
     render({ page: '9' });
     answer(page(60, 0, { page: 9 }));
@@ -275,5 +299,13 @@ describe('OrgAuditLogComponent', () => {
 
     noResults?.querySelector('button')?.click();
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+  });
+
+  it('shows "No changes in this period" when the URL only carries filters that narrow nothing', () => {
+    render({ highImpact: 'false' });
+    answer(page(0));
+
+    expect(byTestId('org-audit-log-empty')).not.toBeNull();
+    expect(byTestId('org-audit-log-no-results')).toBeNull();
   });
 });
