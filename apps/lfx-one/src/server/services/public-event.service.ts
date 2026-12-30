@@ -1,15 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_SERVICE_REGISTRATION_SERVICE, PUBLIC_EVENT_TEXT_FIELDS, PUBLIC_EVENT_URL_FIELDS } from '@lfx-one/shared/constants';
 import { PublicEvent, PublicEventHost } from '@lfx-one/shared/interfaces';
 import { toSafeHttpsUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
 
 import { MicroserviceProxyService } from './microservice-proxy.service';
-
-const TEXT_FIELDS = ['start', 'end', 'timezone', 'city', 'country', 'venue_name', 'venue_address', 'description', 'currency', 'registration_closes'] as const;
-const URL_FIELDS = ['cover_url', 'website_url'] as const;
 
 /** Reads an open event's public content from lfx-v2-event-service (#7936). */
 export class PublicEventService {
@@ -45,11 +42,11 @@ export function toPublicEvent(slug: string, body: unknown): PublicEvent | null {
   const name = text(source['name']);
   if (!name) return null;
   const event: PublicEvent = { slug, name };
-  for (const field of TEXT_FIELDS) {
+  for (const field of PUBLIC_EVENT_TEXT_FIELDS) {
     const value = text(source[field]);
     if (value) event[field] = value;
   }
-  for (const field of URL_FIELDS) {
+  for (const field of PUBLIC_EVENT_URL_FIELDS) {
     const value = httpsUrl(source[field]);
     if (value) event[field] = value;
   }

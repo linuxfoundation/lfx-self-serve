@@ -5,12 +5,12 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
 import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
 import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
-import { Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NotFoundComponent } from '../../../not-found/not-found.component';
@@ -43,24 +43,22 @@ describe('PublicEventPageComponent', () => {
   let fixture: ComponentFixture<PublicEventPageComponent>;
   let getPublicEvent: ReturnType<typeof vi.fn>;
   let replaceState: ReturnType<typeof vi.spyOn>;
+  let paramMap: BehaviorSubject<ParamMap>;
+  let queryParamMap: BehaviorSubject<ParamMap>;
 
   async function setup(
     options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean; transferred?: PublicEventPageState; server?: object } = {}
   ) {
     getPublicEvent = vi.fn(() => options.response ?? of(full));
+    paramMap = new BehaviorSubject(convertToParamMap({ slug: 'test-summit' }));
+    queryParamMap = new BehaviorSubject(convertToParamMap(options.code ? { code: options.code } : {}));
     await TestBed.configureTestingModule({
       imports: [PublicEventPageComponent],
       providers: [
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: {
-            paramMap: of(convertToParamMap({ slug: 'test-summit' })),
-            snapshot: {
-              paramMap: convertToParamMap({ slug: 'test-summit' }),
-              queryParamMap: convertToParamMap(options.code ? { code: options.code } : {}),
-            },
-          },
+          useValue: { paramMap, queryParamMap },
         },
         { provide: PublicEventService, useValue: { getPublicEvent } },
         ...(options.server
@@ -193,5 +191,15 @@ describe('PublicEventPageComponent', () => {
 
     fixture.destroy();
     expect(overlay.stickyBarVisible()).toBe(false);
+  });
+
+  it("drops one event's code when the router reuses the page for another", async () => {
+    await setup({ code: 'SAVE1' });
+
+    queryParamMap.next(convertToParamMap({}));
+    paramMap.next(convertToParamMap({ slug: 'other-summit' }));
+    await fixture.whenStable();
+
+    expect(registerHrefs()).toEqual(['/events/other-summit/register', '/events/other-summit/register']);
   });
 });

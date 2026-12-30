@@ -17,3 +17,20 @@ export const PUBLIC_EVENT_SLUG_MAX_LENGTH = 200;
 
 /** The public event read as `publicApiRateLimiter` sees it (mount-relative): the page's SSR fetch arrives over loopback. */
 export const PUBLIC_EVENT_READ_PATTERN = /^\/events\/[a-z0-9-]+\/?$/;
+
+/** The event service's text fields the public page copies; anything else it sends is dropped. */
+export const PUBLIC_EVENT_TEXT_FIELDS = [
+  'start',
+  'end',
+  'timezone',
+  'city',
+  'country',
+  'venue_name',
+  'venue_address',
+  'description',
+  'currency',
+  'registration_closes',
+] as const;
+
+/** The event service's URL fields, copied only when https. */
+export const PUBLIC_EVENT_URL_FIELDS = ['cover_url', 'website_url'] as const;

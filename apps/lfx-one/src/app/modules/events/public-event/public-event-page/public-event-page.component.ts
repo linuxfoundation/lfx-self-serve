@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT, isPlatformBrowser, isPlatformServer, Location } from '@angular/common';
-import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, Signal, TransferState } from '@angular/core';
+import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, Signal, TransferState } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
@@ -14,7 +14,7 @@ import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { takeRegisterLinkCode } from '@shared/utils/register-link-code.util';
-import { catchError, distinctUntilChanged, filter, map, of, startWith, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, filter, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { NotFoundComponent } from '../../../not-found/not-found.component';
 import { PublicEventService } from '../services/public-event.service';
@@ -43,7 +43,8 @@ export class PublicEventPageComponent {
   // SSR-resolved state handed to the client so its first paint matches the server DOM on every branch.
   private readonly stateKey = makeStateKey<PublicEventPageState>('publicEventState');
   /** A share link's `?code=`, kept only to hand on to the register and sign-in links; it is never shown. */
-  private readonly linkCode = this.takeLinkCode();
+  private readonly linkCode = signal<string | null>(null);
+  private linkCodeSlug: string | null = null;
 
   protected readonly authenticated = this.userService.authenticated;
   protected readonly state: Signal<PublicEventPageState> = this.initState();
@@ -61,6 +62,9 @@ export class PublicEventPageComponent {
   protected readonly signInUrl = computed(() => `/login?returnTo=${encodeURIComponent(`${this.pagePath()}${this.codeQuery()}`)}`);
 
   public constructor() {
+    combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap])
+      .pipe(takeUntilDestroyed())
+      .subscribe(([params, query]) => this.takeLinkCode(params.get('slug') ?? '', query.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM)));
     toObservable(this.state)
       .pipe(
         filter((state) => !state.loading),
@@ -79,24 +83,28 @@ export class PublicEventPageComponent {
   }
 
   private codeQuery(): string {
-    return this.linkCode ? `?${EVENT_REGISTER_DISCOUNT_CODE_PARAM}=${encodeURIComponent(this.linkCode)}` : '';
+    const code = this.linkCode();
+    return code ? `?${EVENT_REGISTER_DISCOUNT_CODE_PARAM}=${encodeURIComponent(code)}` : '';
   }
 
   /**
-   * The server reads `?code=` from the request. In the browser `main.ts` has already taken it out of the address bar and holds it; a
-   * client-side visit still carries it in the URL, so it is taken out here.
+   * The router reuses this page from one event to the next, so a code is kept for its own event only. The server reads `?code=` from
+   * the request. In the browser `main.ts` has already taken it out of the address bar and holds it; a client-side visit still
+   * carries it in the URL, so it is taken out here.
    */
-  private takeLinkCode(): string | null {
-    const slug = this.activatedRoute.snapshot.paramMap.get('slug') ?? '';
-    const code = this.activatedRoute.snapshot.queryParamMap.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
-    if (!this.isBrowser) return code;
-    if (code !== null) {
-      const [path, query = ''] = this.location.path().split('?');
-      const params = new URLSearchParams(query);
+  private takeLinkCode(slug: string, code: string | null): void {
+    if (slug !== this.linkCodeSlug) {
+      this.linkCodeSlug = slug;
+      this.linkCode.set(this.isBrowser ? takeRegisterLinkCode(slug) : null);
+    }
+    if (code === null) return;
+    this.linkCode.set(code);
+    if (this.isBrowser) {
+      const [path, search = ''] = this.location.path().split('?');
+      const params = new URLSearchParams(search);
       params.delete(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
       this.location.replaceState(path, params.toString(), this.location.getState());
     }
-    return code ?? takeRegisterLinkCode(slug);
   }
 
   private initState(): Signal<PublicEventPageState> {

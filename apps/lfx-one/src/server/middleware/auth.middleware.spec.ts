@@ -525,6 +525,16 @@ describe('authMiddleware route classification', () => {
     expect(res.oidc.login).not.toHaveBeenCalled();
   });
 
+  it('allows an anonymous GET to the public event page with matrix parameters, which the router drops', async () => {
+    const req = buildReq({ path: '/events/test-one-page-form-2027;source=mail' });
+    const res = buildRes();
+    const next = vi.fn();
+
+    await createAuthMiddleware()(req, res, next);
+
+    expect(next).toHaveBeenCalledWith();
+  });
+
   it('allows an anonymous GET to the public event page (/events/:slug)', async () => {
     const req = buildReq({ path: '/events/test-one-page-form-2027' });
     const res = buildRes();
