@@ -186,9 +186,14 @@ describe('OverviewEventDialogComponent', () => {
   it('downloads the header and the tab on show as a PNG named for the event and the tab, grown for the capture, then says so', async () => {
     let captured: string | null = null;
     let panelWidened = false;
+    let stripInert = false;
     downloadCardAsImage.mockImplementation(async (element: HTMLElement) => {
       captured = element.getAttribute('data-exporting');
       panelWidened = query('overview-event-dialog-panel-trend')?.hasAttribute('data-exporting') ?? false;
+      fixture.detectChanges();
+      stripInert = query('overview-event-dialog-tab-strip')?.hasAttribute('inert') ?? false;
+      // A tab switch while the image is taken leaves the toast about the tab it was taken on.
+      fixture.componentInstance['tab'].set('snapshot');
       return true;
     });
     await render();
@@ -198,12 +203,16 @@ describe('OverviewEventDialogComponent', () => {
 
     // The whole dialog, header included, as the design's toast says; the close button and tab strip stay out of it.
     expect(downloadCardAsImage).toHaveBeenCalledWith(query('overview-event-dialog'), 'acme-summit-registration-trend', expect.anything());
-    expect([captured, panelWidened]).toEqual(['trend', true]);
+    expect([captured, panelWidened, stripInert]).toEqual(['trend', true, true]);
+    fixture.detectChanges();
+    expect(query('overview-event-dialog-tab-strip')?.hasAttribute('inert')).toBe(false);
     expect(query('overview-event-dialog-close')?.className).toContain('ignore-download');
     expect(query('overview-event-dialog-tabs')?.parentElement?.className).toContain('ignore-download');
     // The dialog and the trend grow to their full height for the capture, so a short screen's scrolled-off part is in the image.
     expect(query('overview-event-dialog')?.className).toContain('min-[641px]:data-[exporting=trend]:h-max');
-    expect(query('overview-event-dialog')?.className).not.toContain('max-[640px]:data-[exporting');
+    // A phone's trend keeps the dialog's height for its plot, growing past it only as far as its content.
+    expect(query('overview-event-dialog')?.className).toContain('max-[640px]:data-[exporting=trend]:min-h-max');
+    expect(query('overview-event-dialog')?.className).not.toContain('max-[640px]:data-[exporting=trend]:h-max');
     expect(query('overview-event-dialog-panel-trend')?.className).toContain('data-[exporting]:min-h-max');
     expect(query('overview-event-dialog')?.hasAttribute('data-exporting')).toBe(false);
     expect(query('overview-event-dialog-panel-trend')?.hasAttribute('data-exporting')).toBe(false);

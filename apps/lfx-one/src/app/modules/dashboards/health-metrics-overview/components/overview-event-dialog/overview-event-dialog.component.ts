@@ -190,8 +190,9 @@ export class OverviewEventDialogComponent {
     capture.removeAttribute('data-exporting');
     this.exporting.set(false);
 
-    // The note says what the image holds: a past event's metrics head both tabs, an upcoming one's sit in its trend.
-    const note = this.isPast || this.tab() === 'trend' ? HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE : HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE;
+    // The note says what the image holds, of the tab it was taken on: a past event's metrics head both tabs, an upcoming
+    // one's sit in its trend.
+    const note = this.isPast || tab.value === 'trend' ? HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE : HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE;
     this.toast.show(
       exported
         ? { variant: 'dark', message: `${tab.label} downloaded as PNG`, description: note }
