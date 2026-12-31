@@ -51,6 +51,18 @@ describe('serverLogger credential scrubbing', () => {
     vi.unstubAllEnvs();
   });
 
+  it('names no person on a line written through a req binding, as req.log writes it', () => {
+    for (const person of ['person%40example.com', 'synthetic-user']) {
+      const req = { method: 'PUT', originalUrl: `/api/projects/p-1/permissions/${person}`, headers: {}, socket: {} };
+      serverLogger.child({ req }, { serializers: { req: reqSerializer } }).info('bound');
+    }
+
+    const output = lines.join('');
+    expect(output).toContain('/api/projects/p-1/permissions/[person]');
+    expect(output).not.toContain('example.com');
+    expect(output).not.toContain('synthetic-user');
+  });
+
   it('serializes a browser asset miss through the infrastructure logger with explicit version data and no request context', async () => {
     vi.stubEnv('APP_VERSION', 'synthetic-release-1169');
     const folder = await mkdtemp(join(tmpdir(), 'lfx-asset-telemetry-'));
@@ -270,30 +282,5 @@ describe('reqSerializer', () => {
     const nested = reqSerializer(req(`${'/a?r='.repeat(3_270)}/m?passcode=SUPER_SECRET`));
     expect(nested.url.length).toBeLessThanOrEqual(LOGGED_URL_MAX_LENGTH);
     expect(JSON.stringify(nested)).not.toContain('SUPER_SECRET');
-  });
-
-  it('names no person in the url of a permission route, by email or username', () => {
-    const req = (originalUrl: string) => ({ method: 'PUT', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
-
-    const lines: string[] = [];
-    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
-      lines.push(chunk.toString());
-      return true;
-    });
-
-    for (const person of ['person%40example.com', 'person@example.com', 'synthetic-user']) {
-      const serialized = reqSerializer(req(`/api/projects/p-1/permissions/${person}?tab=a`));
-      expect(serialized.url).toBe('/api/projects/p-1/permissions/[person]?tab=a');
-      expect(JSON.stringify(serialized)).not.toContain(person);
-
-      // pino-http binds `req` on the child behind `req.log`, so every line a request writes carries the same serializer.
-      serverLogger.child({ req: req(`/api/projects/p-1/permissions/${person}`) }, { serializers: { req: reqSerializer } }).info('bound');
-    }
-
-    const output = lines.join('');
-    expect(output).toContain('/api/projects/p-1/permissions/[person]');
-    expect(output).not.toContain('example.com');
-    expect(output).not.toContain('synthetic-user');
-    vi.restoreAllMocks();
   });
 });

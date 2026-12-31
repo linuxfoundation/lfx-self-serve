@@ -18,6 +18,9 @@ describe('redactPersonPath', () => {
     ['/public/api/profile/synthetic-user', '/public/api/profile/[person]'],
     ['/u/synthetic-user?tab=badges', '/u/[person]?tab=badges'],
     ['//u//synthetic-user', '//u//[person]'],
+    ['/profile/synthetic-user', '/profile/[person]'],
+    ['/profile/person%40example.com/?tab=a', '/profile/[person]/?tab=a'],
+    ['/profile/identities-user', '/profile/[person]'],
     ['/API/Search/Users/synthetic-user/work-experiences', '/API/Search/Users/[person]/work-experiences'],
     ['/api/profile/emails/person%40example.com/primary', '/api/profile/emails/[person]/primary'],
   ])('replaces the person in %s', (path, expected) => {
@@ -32,6 +35,10 @@ describe('redactPersonPath', () => {
     '/api/search/users?name=redacted',
     '/api/committees/c-1/members/m-1',
     '/projects/u/settings',
+    '/profile',
+    '/profile/identities',
+    '/profile/Developer-Settings/?tab=a',
+    '/api/profile/identities',
   ])('leaves %s readable', (path) => {
     expect(redactPersonPath(path)).toBe(path);
   });

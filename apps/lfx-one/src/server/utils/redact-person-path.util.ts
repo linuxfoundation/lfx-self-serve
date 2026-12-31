@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+// A deep import: the server logger loads this, and specs that mock the constants barrel load the logger.
+import { PROFILE_ROUTE_SEGMENTS } from '@lfx-one/shared/constants/openprofile-redirects.constants';
+
 // The routes whose path names a person, by username or email (#7869, #5473). A new route that does needs a pattern here.
 // `:personKey`, `:memberId` and `:userId` are opaque ids and stay readable. Case-insensitive, as Express routing is.
 // `\/+` between segments, since a doubled slash still reaches the logs. A pattern starts with a literal `/`, or is anchored with
@@ -14,6 +17,8 @@ const PERSON_PATH_PATTERNS = [
   /(\/public\/+api\/+profile\/+)[^/?#]+/gi,
   // The public profile page. Anchored, so only the page itself matches and not a `/u/` segment further along.
   /^(\/+u\/+)[^/?#]+/gi,
+  // The old public profile link, `/profile/<username>`: a single segment that Self Serve does not route itself.
+  new RegExp(`^(\\/+profile\\/+)(?!(?:${[...PROFILE_ROUTE_SEGMENTS].join('|')})\\/*(?:[?#]|$))[^/?#]+(?=\\/*(?:[?#]|$))`, 'gi'),
   // Matched only ahead of `/primary`, so `/emails/meeting-invite` stays readable.
   /(\/api\/+profile\/+emails\/+)[^/?#]+(?=\/+primary(?:[/?#]|$))/gi,
 ];

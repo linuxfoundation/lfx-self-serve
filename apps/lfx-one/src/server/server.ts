@@ -613,7 +613,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
       logger.error(req, 'ssr_render', ssrStartTime, error, {
         error_message: error.message,
         code: error.code,
-        url: redactPersonPath(redactLoggedUrl(req.url, 'http://localhost')).slice(0, LOGGED_URL_MAX_LENGTH),
+        url: redactPersonPath(redactLoggedUrl(req.originalUrl, 'http://localhost')).slice(0, LOGGED_URL_MAX_LENGTH),
         method: req.method,
         user_agent: req.get('User-Agent'),
       });
