@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { EventServiceDiscountCheckResult } from '../interfaces';
 import {
   buildPublicEventJsonLd,
   buildPublicEventOffer,
@@ -70,6 +71,16 @@ describe('public event company code', () => {
     route: 'cvent' as const,
   });
 
+  it('shows no price, and does not throw, when a valid answer carries none', () => {
+    const answer: EventServiceDiscountCheckResult = check(20000, 0);
+    // @ts-expect-error the service left out a required field
+    delete answer.price_before;
+    // @ts-expect-error the service left out a required field
+    delete answer.price_after;
+
+    expect(buildPublicEventOffer(code(), answer)).toEqual({ companyName: 'Example Co', discountLabel: '25% off', registerPath: code().registerPath });
+  });
+
   it('finds the code shared for this event only', () => {
     expect(findPublicEventCode([code()], event)?.companyName).toBe('Example Co');
     expect(findPublicEventCode([code({ registerPath: '/events/test-summit-2/register?code=HELD' })], event)).toBeNull();
@@ -106,7 +117,6 @@ describe('public event company code', () => {
     ['there was no check', null],
     ['the price is unknown', { ...check(20000, 0), reason: 'price_unknown' as const }],
     ['the ticket needs no code', { ...check(0, 0), reason: 'not_needed' as const }],
-    ['the answer carries no prices', { valid: true, route: 'native' } as unknown as ReturnType<typeof check>],
   ])('shows no price when %s', (_label, result) => {
     expect(buildPublicEventOffer(code(), result)).toEqual({ companyName: 'Example Co', discountLabel: '25% off', registerPath: code().registerPath });
   });
