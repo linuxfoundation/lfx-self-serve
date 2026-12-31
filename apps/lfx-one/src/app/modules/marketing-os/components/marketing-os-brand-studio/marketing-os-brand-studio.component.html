@@ -817,7 +817,9 @@
 <ng-template #magazine>
   <div class="magazine" (keydown.arrowLeft)="turn($event, -1)" (keydown.arrowRight)="turn($event, 1)">
     <div class="flex flex-wrap items-center gap-[12px] border-b border-ui-neutral-alpha-200 p-[12px]">
-      <h2 class="heading-16 min-w-[min(160px,100%)] flex-1 [overflow-wrap:anywhere]">{{ kit().name }} · Brand Book v{{ versionNumber() }}</h2>
+      <h2 class="heading-16 min-w-[min(160px,100%)] flex-1 [overflow-wrap:anywhere]">
+        {{ kit().name || foundationName() }} · Brand Book v{{ versionNumber() }}
+      </h2>
       <button type="button" [disabled]="spread() === 0" (click)="turn($event, -1)">← Prev</button>
       <span class="copy-14" role="status">Spread {{ spread() + 1 }} / 5</span>
       <button type="button" [disabled]="spread() === 4" (click)="turn($event, 1)">Next →</button>
@@ -845,7 +847,7 @@
                     <img class="max-h-[96px] max-w-[180px]" [src]="image" [alt]="logoCards()[0].label" />
                   }
                   <p class="copy-14 tracking-widest">BRAND BOOK · VERSION {{ versionNumber() }}</p>
-                  <h3 class="page-title cover-title">{{ kit().name }}</h3>
+                  <h3 class="page-title cover-title">{{ kit().name || foundationName() }}</h3>
                   <p class="page-title italic">{{ framework().tagline || draft().summary.text }}</p>
                   @if (approvedAt()) {
                     <p>{{ approvedAt() | date: 'longDate' }}</p>
@@ -869,7 +871,7 @@
             }
           </div>
           <footer class="copy-13 flex items-center justify-between border-t border-ui-neutral-alpha-100 pt-[12px]">
-            <span>{{ kit().shortName || kit().name }}</span
+            <span>{{ kit().shortName || kit().name || foundationName() }}</span
             ><span>{{ (spread() * 2 + $index + 1).toString().padStart(2, '0') }}</span>
           </footer>
         </article>

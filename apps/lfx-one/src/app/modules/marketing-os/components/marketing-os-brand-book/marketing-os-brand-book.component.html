@@ -68,6 +68,7 @@
         [draft]="draft"
         [logos]="logos()"
         [approved]="!!state.current"
+        [foundationName]="foundationName()"
         [versionNumber]="state.current?.version"
         [approvedAt]="state.current?.approvedAt"
         [botContext]="readerPreview() ? null : context()"

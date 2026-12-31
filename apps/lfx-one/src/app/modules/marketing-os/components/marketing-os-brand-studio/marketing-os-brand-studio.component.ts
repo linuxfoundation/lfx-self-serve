@@ -69,6 +69,7 @@ export class MarketingOsBrandStudioComponent {
   public readonly canEdit = input<boolean>(false);
 
   public readonly approved = input(false);
+  public readonly foundationName = input('Brand Book');
   public readonly versionNumber = input<number | null>();
   public readonly approvedAt = input<string | null>();
   public readonly botContext = input<string | null>();
