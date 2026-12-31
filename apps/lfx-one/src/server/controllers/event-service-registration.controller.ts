@@ -41,7 +41,7 @@ export class EventServiceRegistrationController {
 
   public constructor(
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
-    private readonly eventIds: Pick<EventUidResolver, 'lookUpEventId'> = new EventUidResolver()
+    private readonly eventIds: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'> = new EventUidResolver()
   ) {}
 
   /** GET /api/events/:slug/register/setup */
@@ -292,13 +292,16 @@ export class EventServiceRegistrationController {
     res.setHeader('Cache-Control', 'no-store');
   }
 
-  /** The page slug, or an LFX event ID, whose case is kept, unless the service says it is not one it serves (#7822). */
+  /**
+   * The page slug, lowercased, or a value the event service serves as written, whose case is kept: an LFX event ID (#7822) or another key the
+   * public event page accepts (#8001).
+   */
   private async slug(req: Request, operation: string): Promise<string> {
     if (!req.oidc?.user?.['sub'] && !req.bearerToken) {
       throw new AuthenticationError('User authentication required', { operation });
     }
     const requested = String(req.params['slug'] ?? '');
-    if ((await this.eventIds.lookUpEventId(req, requested)) !== 'not_id') {
+    if ((await this.eventIds.lookUpEventId(req, requested)) !== 'not_id' || (await this.eventIds.isServedKey(req, requested))) {
       return requested;
     }
     const slug = requested.toLowerCase();

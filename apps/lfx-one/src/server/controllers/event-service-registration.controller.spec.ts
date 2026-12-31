@@ -69,6 +69,7 @@ describe('EventServiceRegistrationController', () => {
     const ID = 'a0AMockEventId0001';
     const withIds = new EventServiceRegistrationController(undefined, {
       lookUpEventId: async (_req: unknown, value: string) => (value === ID ? 'served' : 'not_id'),
+      isServedKey: async () => false,
     });
 
     it.each([
@@ -84,13 +85,47 @@ describe('EventServiceRegistrationController', () => {
     });
 
     it('keeps the case of a value it could not check', async () => {
-      const unchecked = new EventServiceRegistrationController(undefined, { lookUpEventId: async () => 'unknown' as const });
+      const unchecked = new EventServiceRegistrationController(undefined, {
+        lookUpEventId: async () => 'unknown' as const,
+        isServedKey: async () => false,
+      });
       service.getPageState.mockResolvedValue({ kind: 'unavailable' });
       const { req, res, next } = call({ params: { slug: ID } });
 
       await unchecked.getSetup(req, res as never, next);
 
       expect(service.getPageState.mock.calls[0][1]).toBe(ID);
+    });
+  });
+
+  describe('the keys the public event page accepts (#8001)', () => {
+    const ID = 'a0AMockEventId0001';
+    const LINK_CODE_KEY = 'SczBp3';
+    const withKeys = new EventServiceRegistrationController(undefined, {
+      lookUpEventId: async (_req: unknown, value: string) => (value === ID ? 'served' : 'not_id'),
+      isServedKey: async (_req: unknown, value: string) => value === LINK_CODE_KEY,
+    });
+
+    it.each([
+      ['a lowercase slug', 'example-summit-2027'],
+      ['an LFX event ID', ID],
+      ['a link-code key', LINK_CODE_KEY],
+    ])('asks for %s as written', async (_name, requested) => {
+      service.getPageState.mockResolvedValue({ kind: 'unavailable' });
+      const { req, res, next } = call({ params: { slug: requested } });
+
+      await withKeys.getSetup(req, res as never, next);
+
+      expect(service.getPageState.mock.calls[0][1]).toBe(requested);
+    });
+
+    it('refuses a key that is neither served nor a slug', async () => {
+      const { req, res, next } = call({ params: { slug: 'Not_Served' } });
+
+      await withKeys.getSetup(req, res as never, next);
+
+      expect(service.getPageState).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
     });
   });
 
