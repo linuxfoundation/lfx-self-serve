@@ -249,6 +249,8 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly metaSystemAccountNote = computed(() =>
     this.metaView()?.emptyListNote ? null : this.systemAccountNote('meta', this.metaData()?.systemAccountRead)
   );
+  /** How many times Refresh was pressed on the Meta panel: the spending limit line reads again with it (#7967). */
+  protected readonly metaRefreshes = signal(0);
   protected readonly metaPulledAt = computed(() => {
     const pulledAt = this.metaData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -1027,6 +1029,11 @@ export class MonitoringTabComponent implements OnInit {
 
   protected onMetaAccountChange(event: Event): void {
     this.setMetaAccount((event.target as HTMLSelectElement).value);
+  }
+
+  protected refreshMeta(): void {
+    this.metaRefreshes.update((count) => count + 1);
+    this.fetchMetaData();
   }
 
   protected fetchMetaData(): void {

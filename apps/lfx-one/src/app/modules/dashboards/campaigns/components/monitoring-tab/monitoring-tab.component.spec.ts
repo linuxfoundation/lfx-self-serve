@@ -1679,13 +1679,17 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
     });
 
-    it("reads the project's Meta spending limit when the panel opens (#7967)", async () => {
+    it("reads the project's Meta spending limit when the panel opens, and again on Refresh (#7967)", async () => {
       await setup(allConnected);
       expect(service['getMetaSpendingLimit']).not.toHaveBeenCalled();
       select('meta');
 
       expect(service['getMetaSpendingLimit']).toHaveBeenCalledExactlyOnceWith('cncf');
       expect(text('meta-spending-limit')).toContain('has no spending limit');
+
+      el('meta-refresh')!.click();
+      fixture.detectChanges();
+      expect(service['getMetaSpendingLimit']).toHaveBeenCalledTimes(2);
     });
 
     it("prints a connection's amounts in the currency campaign-service names, and drops the note", async () => {

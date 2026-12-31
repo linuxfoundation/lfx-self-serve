@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, Signal } from '@angular/core';
+import { Component, computed, inject, input, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import type { MetaSpendingLimitTone, MetaSpendingLimitView } from '@lfx-one/shared/interfaces';
 import { metaSpendingLimitFailureView, metaSpendingLimitView } from '@lfx-one/shared/utils';
@@ -11,7 +11,8 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * The spending limit of the project's Meta ad account, on Monitor's Meta panel (#7967). At the limit Meta stops every
- * campaign on the account. Read once per project, for `global_marketing_ops` only; anyone else sees nothing.
+ * campaign on the account. Read when the panel opens, the project changes or `reloadToken` is bumped, and answered on
+ * `global_marketing_ops` only; anyone else sees nothing.
  */
 @Component({
   selector: 'lfx-meta-spending-limit',
@@ -21,6 +22,8 @@ export class MetaSpendingLimitComponent {
   private readonly campaignService = inject(CampaignService);
 
   public readonly projectSlug = input.required<string>();
+  /** Bumped by the panel's Refresh, to read the limit again. */
+  public readonly reloadToken = input(0);
 
   protected readonly toneClasses: Record<MetaSpendingLimitTone, string> = {
     info: 'text-xs text-gray-500',
@@ -30,13 +33,18 @@ export class MetaSpendingLimitComponent {
   protected readonly view: Signal<MetaSpendingLimitView | null> = this.initView();
 
   private initView(): Signal<MetaSpendingLimitView | null> {
+    const request = computed(() => ({ projectSlug: this.projectSlug(), reloadToken: this.reloadToken() }));
     return toSignal(
-      toObservable(this.projectSlug).pipe(
-        switchMap((projectSlug) => {
+      toObservable(request).pipe(
+        switchMap(({ projectSlug }) => {
           if (projectSlug === '') return of(null);
           return this.campaignService.getMetaSpendingLimit(projectSlug).pipe(
             map(metaSpendingLimitView),
-            catchError((error: unknown) => of(metaSpendingLimitFailureView(error instanceof HttpErrorResponse ? error.status : 0))),
+            catchError((error: unknown) =>
+              of(
+                error instanceof HttpErrorResponse ? metaSpendingLimitFailureView(error.status, error.error?.code) : metaSpendingLimitFailureView(0, undefined)
+              )
+            ),
             startWith(null)
           );
         })

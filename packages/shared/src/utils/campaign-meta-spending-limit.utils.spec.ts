@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { META_SPENDING_LIMIT_READ_FAILED_MESSAGE } from '../constants/campaign-meta-spending-limit.constants';
+import { META_SPENDING_LIMIT_ACCESS_ERRORS, META_SPENDING_LIMIT_READ_FAILED_MESSAGE } from '../constants/campaign-meta-spending-limit.constants';
 import { metaSpendingLimitFailureView, metaSpendingLimitFromPayload, metaSpendingLimitView } from './campaign-meta-spending-limit.utils';
 
 const PAYLOAD = { account_id: 'act_1', currency: 'USD', spending_limit: 50000, amount_spent: 41250.5, amount_remaining: 8749.5 };
@@ -66,8 +66,9 @@ describe('metaSpendingLimitView', () => {
 });
 
 describe('metaSpendingLimitFailureView', () => {
-  it('shows nothing for a refusal, and says so for a read that failed', () => {
-    expect([400, 403, 404].map(metaSpendingLimitFailureView)).toEqual([null, null, null]);
-    expect([0, 502, 503].map((status) => metaSpendingLimitFailureView(status)?.text)).toEqual(Array(3).fill(META_SPENDING_LIMIT_READ_FAILED_MESSAGE));
+  it('shows nothing for a refusal or access that could not be checked, and says so for a read that failed', () => {
+    expect([400, 403, 404].map((status) => metaSpendingLimitFailureView(status, undefined))).toEqual([null, null, null]);
+    expect(metaSpendingLimitFailureView(503, META_SPENDING_LIMIT_ACCESS_ERRORS.unavailable.code)).toBeNull();
+    expect([0, 502, 503].map((status) => metaSpendingLimitFailureView(status, 'OTHER')?.text)).toEqual(Array(3).fill(META_SPENDING_LIMIT_READ_FAILED_MESSAGE));
   });
 });

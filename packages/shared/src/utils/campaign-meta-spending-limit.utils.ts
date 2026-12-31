@@ -1,7 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_SPENDING_LIMIT_LOW_SHARE, META_SPENDING_LIMIT_READ_FAILED_MESSAGE } from '../constants/campaign-meta-spending-limit.constants';
+import {
+  META_SPENDING_LIMIT_ACCESS_ERRORS,
+  META_SPENDING_LIMIT_LOW_SHARE,
+  META_SPENDING_LIMIT_READ_FAILED_MESSAGE,
+} from '../constants/campaign-meta-spending-limit.constants';
 import type { MetaSpendingLimitResult, MetaSpendingLimitView } from '../interfaces/campaign-meta-spending-limit.interface';
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
@@ -45,9 +49,11 @@ export function metaSpendingLimitView(result: MetaSpendingLimitResult): MetaSpen
 }
 
 /**
- * The line for a failed read with this HTTP status (0 when there was none). `null`, so nothing shows, for a refusal the
- * viewer can do nothing about: no `global_marketing_ops` (403), no usable Meta connection (400), or not served (404).
+ * The line for a read that failed with this HTTP status (0 when there was none) and response code. `null`, so nothing
+ * shows, for a refusal the viewer can do nothing about: no `global_marketing_ops` (403), no usable Meta connection (400),
+ * or not served (404). Also when that access could not be checked: the viewer may be one the line is not for.
  */
-export function metaSpendingLimitFailureView(status: number): MetaSpendingLimitView | null {
-  return status >= 400 && status < 500 ? null : { tone: 'info', text: META_SPENDING_LIMIT_READ_FAILED_MESSAGE };
+export function metaSpendingLimitFailureView(status: number, code: unknown): MetaSpendingLimitView | null {
+  const refused = status >= 400 && status < 500;
+  return refused || code === META_SPENDING_LIMIT_ACCESS_ERRORS.unavailable.code ? null : { tone: 'info', text: META_SPENDING_LIMIT_READ_FAILED_MESSAGE };
 }
