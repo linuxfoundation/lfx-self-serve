@@ -141,12 +141,13 @@ export class MarketingOsAuditLogComponent {
   protected exportCsv(): void {
     if (this.exporting() || !this.isBrowser) return;
     const seq = this.requestSeq;
+    const query = this.events() ? this.activeFilters : this.buildFilters();
     this.exporting.set(true);
     this.failure.set(null);
     this.exportNotice.set('');
     this.exportSub?.unsubscribe();
     this.exportSub = this.marketingOs
-      .exportAuditCsv(this.activeFilters)
+      .exportAuditCsv(query)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ csv, filename, truncatedCount }) => {

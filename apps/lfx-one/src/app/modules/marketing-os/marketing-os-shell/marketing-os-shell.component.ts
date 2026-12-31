@@ -4,16 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import {
-  ActivatedRoute,
-  ActivatedRouteSnapshot,
-  NavigationCancel,
-  NavigationEnd,
-  NavigationError,
-  Router,
-  RouterOutlet,
-  RoutesRecognized,
-} from '@angular/router';
+import { ActivatedRoute, ActivatedRouteSnapshot, NavigationCancel, NavigationEnd, NavigationError, ResolveEnd, Router, RouterOutlet } from '@angular/router';
 import { MARKETING_OS_ADMIN_SECTIONS, MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
 import {
@@ -140,12 +131,13 @@ export class MarketingOsShellComponent {
     return toSignal(
       this.router.events.pipe(
         filter(
-          (event) =>
-            event instanceof RoutesRecognized || event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError
+          (event) => event instanceof ResolveEnd || event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError
         ),
         startWith(null),
         map((event) => {
-          if (event instanceof RoutesRecognized) {
+          // ResolveEnd runs AFTER canDeactivate/canActivate guards pass (preserving Brand Book leave prompts)
+          // and BEFORE the next child component is instantiated (blocking adminOnly constructor fetches).
+          if (event instanceof ResolveEnd) {
             const shell = findShellSnapshot(event.state.root);
             if (shell) return readFromSnapshot(shell);
           }

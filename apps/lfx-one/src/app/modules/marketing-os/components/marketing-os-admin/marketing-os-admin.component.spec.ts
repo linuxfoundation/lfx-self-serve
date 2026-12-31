@@ -398,4 +398,49 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(fixture.nativeElement.textContent).toContain('a2');
     expect(fixture.nativeElement.textContent).not.toContain('stale.evt');
   });
+
+  it('sends site-scoped roles from the Invite person drawer and uses selected filters on CSV export after a failed initial audit load', () => {
+    const postSpy = vi.fn(() => of({}));
+    const exportAuditCsv = vi.fn(() => of({ csv: 'id\n1\n', filename: 'audit.csv', truncatedCount: null }));
+    const service = mockMarketingOs({
+      post: postSpy,
+      getAuditEvents: vi.fn(() => throwError(() => new Error('unavailable'))),
+      exportAuditCsv,
+    });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminPeopleComponent, MarketingOsAuditLogComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+
+    const peopleFix = TestBed.createComponent(MarketingOsAdminPeopleComponent);
+    peopleFix.detectChanges();
+    const peopleCmp = peopleFix.componentInstance as unknown as {
+      openInvite: () => void;
+      inviteLfid: { set: (v: string) => void };
+      inviteName: { set: (v: string) => void };
+      inviteEmail: { set: (v: string) => void };
+      toggleSpecificSite: (target: 'invite', roleId: 'website_manager', siteId: string) => void;
+      submitInvite: () => void;
+    };
+    peopleCmp.openInvite();
+    peopleFix.detectChanges();
+    expect(peopleFix.nativeElement.textContent).toContain('Site-scoped roles');
+    peopleCmp.inviteLfid.set('alex-example');
+    peopleCmp.inviteName.set('Alex Example');
+    peopleCmp.inviteEmail.set('alex@example.org');
+    peopleCmp.toggleSpecificSite('invite', 'website_manager', 'site-example-main');
+    peopleCmp.submitInvite();
+    expect(postSpy).toHaveBeenCalledWith(
+      '/admin/org/invites',
+      expect.objectContaining({
+        lfid: 'alex-example',
+        assignments: expect.arrayContaining([{ roleId: 'website_manager', scope: { type: 'site', id: 'site-example-main' } }]),
+      })
+    );
+
+    const auditFix = TestBed.createComponent(MarketingOsAuditLogComponent);
+    auditFix.detectChanges();
+    (auditFix.componentInstance as unknown as { exportCsv: () => void }).exportCsv();
+    expect(exportAuditCsv).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(String) }));
+  });
 });
