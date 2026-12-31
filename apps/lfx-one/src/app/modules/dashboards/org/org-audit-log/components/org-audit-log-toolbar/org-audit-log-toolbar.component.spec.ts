@@ -243,14 +243,27 @@ describe('OrgAuditLogToolbarComponent', () => {
         field: 'Ada ',
       },
       {
-        name: 'sends the text being typed with another filter change, and keeps it',
+        name: 'keeps text being typed when the sort, page, page size or another filter changes, then applies it',
         run: async () => {
           await type('board');
-          await pick('org-audit-log-toolbar-performed-by', 'LF staff');
-          await setQuery({ performedBy: 'lf_staff', search: 'board' });
+          await setQuery({ sort: 'type', page: 2, pageSize: 25, performedBy: 'lf_staff' });
+          expect(searchField().value).toBe('board');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board' }));
         },
         field: 'board',
-        lastChange: { performedBy: 'lf_staff', search: 'board' },
+        lastChange: { search: 'board' },
+      },
+      {
+        name: 'ends on the latest text when an earlier search lands after a later one went out',
+        run: async () => {
+          await type('alpha');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
+          await type('alpha beta');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha beta' }));
+          await setQuery({ search: 'alpha' });
+          await setQuery({ search: 'alpha beta' });
+        },
+        field: 'alpha beta',
       },
       {
         name: 'replaces the text with a search restored from history',
@@ -267,6 +280,7 @@ describe('OrgAuditLogToolbarComponent', () => {
         run: async () => {
           await setQuery({ performedBy: 'lf_staff' });
           await type('board');
+          (host.toolbar() as unknown as { resetLocalState(): void }).resetLocalState();
           await setQuery({ performedBy: null });
           await new Promise((resolve) => setTimeout(resolve, 400));
         },
@@ -318,6 +332,26 @@ describe('OrgAuditLogToolbarComponent', () => {
         },
         range: 'Custom',
         pickers: true,
+      },
+      {
+        name: 'Custom stays open while a picked date is on its way to the URL',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 3));
+          await settle();
+        },
+        range: 'Custom',
+        pickers: true,
+      },
+      {
+        name: 'a page reset after choosing Custom shows the default',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          (host.toolbar() as unknown as { resetLocalState(): void }).resetLocalState();
+          await settle();
+        },
+        range: 'Past 30 days',
+        pickers: false,
       },
       {
         name: 'Custom stays chosen when a picked window matches a preset',

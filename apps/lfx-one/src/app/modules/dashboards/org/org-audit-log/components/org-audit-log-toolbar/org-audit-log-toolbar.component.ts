@@ -53,10 +53,11 @@ export class OrgAuditLogToolbarComponent {
   public readonly today = input.required<Date>();
   public readonly filtersActive = input<boolean>(false);
 
+  private readonly appliedSearch: Signal<string> = computed(() => this.query().search);
   private readonly dateWindowKey: Signal<string> = computed(() => `${this.query().from}|${this.query().to}`);
-  protected readonly searchText = linkedSignal<OrgAuditLogQuery, string>({
-    source: this.query,
-    computation: (query, previous) => (previous !== undefined && previous.value.trim() === query.search ? previous.value : query.search),
+  protected readonly searchText = linkedSignal<string, string>({
+    source: this.appliedSearch,
+    computation: (applied, previous) => (previous !== undefined && previous.value.trim() === applied ? previous.value : applied),
   });
   private readonly customWindow = linkedSignal<string, string | null>({
     source: this.dateWindowKey,
@@ -79,7 +80,7 @@ export class OrgAuditLogToolbarComponent {
 
   protected readonly todayDay: Signal<string> = computed(() => this.today().toISOString().slice(0, 10));
   protected readonly dateRange: Signal<OrgAuditLogDateRange> = computed(() =>
-    this.customWindow() === this.dateWindowKey() ? 'custom' : orgAuditLogDateRange({ from: this.query().from, to: this.query().to }, this.today())
+    this.customWindow() !== null ? 'custom' : orgAuditLogDateRange({ from: this.query().from, to: this.query().to }, this.today())
   );
   protected readonly fromDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.query().from));
   protected readonly toDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.query().to));
@@ -103,7 +104,7 @@ export class OrgAuditLogToolbarComponent {
     const preset = ORG_AUDIT_LOG_PRESET_DATE_RANGES.find((range) => range === value);
     if (!preset) return;
     this.customWindow.set(null);
-    this.emit(orgAuditLogDateRangeParams(preset, this.today()));
+    this.changes$.next(orgAuditLogDateRangeParams(preset, this.today()));
   }
 
   protected onFromDate(date: Date | null): void {
@@ -117,34 +118,34 @@ export class OrgAuditLogToolbarComponent {
   protected onPerformedBy(value: string | null): void {
     const next = !value || value === ORG_AUDIT_LOG_PERFORMED_BY_ANYONE ? null : value;
     if (next === this.query().performedBy) return;
-    this.emit({ [ORG_AUDIT_LOG_QUERY_PARAMS.performedBy]: next });
+    this.changes$.next({ [ORG_AUDIT_LOG_QUERY_PARAMS.performedBy]: next });
   }
 
   protected onTypes(values: string[]): void {
     const picked = ORG_AUDIT_LOG_GROUP_TYPES.filter((type) => values.includes(type));
-    this.emit({ [ORG_AUDIT_LOG_QUERY_PARAMS.types]: picked.length > 0 ? picked.join(',') : null });
+    this.changes$.next({ [ORG_AUDIT_LOG_QUERY_PARAMS.types]: picked.length > 0 ? picked.join(',') : null });
   }
 
   protected removeHighImpact(): void {
-    this.emit({ [ORG_AUDIT_LOG_QUERY_PARAMS.highImpact]: null });
+    this.changes$.next({ [ORG_AUDIT_LOG_QUERY_PARAMS.highImpact]: null });
     this.searchInput().focus();
   }
 
-  protected clearFilters(): void {
+  /** Drops what only the toolbar holds, typed text not yet in the URL and a Custom choice, for a reset the page writes itself. */
+  public resetLocalState(): void {
     this.customWindow.set(null);
     this.searchText.set('');
+  }
+
+  protected clearFilters(): void {
+    this.resetLocalState();
     this.changes$.next(orgAuditLogClearedFilterParams());
     this.searchInput().focus();
   }
 
   private pickWindow(from: string, to: string): void {
     this.customWindow.set(`${from}|${to}`);
-    this.emit(orgAuditLogDateWindowParams({ from, to }, this.today()));
-  }
-
-  private emit(patch: OrgAuditLogFilterPatch): void {
-    const search = this.searchText().trim();
-    this.changes$.next(search === this.query().search ? patch : { ...patch, [ORG_AUDIT_LOG_QUERY_PARAMS.search]: search || null });
+    this.changes$.next(orgAuditLogDateWindowParams({ from, to }, this.today()));
   }
 
   private initSearchChanges(): Observable<OrgAuditLogFilterPatch> {
