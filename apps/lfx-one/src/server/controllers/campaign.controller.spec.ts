@@ -3226,7 +3226,7 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
     });
 
-    it('sends a partner only for a caller with global_marketing_ops (#7985)', async () => {
+    it('sends a partner only on its own flag and for a caller with global_marketing_ops (#7985)', async () => {
       const meta = { partnerPageId: ' 111 ' };
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
       expect(await sendWith(meta)).toBeNull();
@@ -3236,7 +3236,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith(meta)).toBeNull();
       expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.unavailable.code });
 
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith({ partnerInstagramUserId: '222' })).toBeNull();
+      expect(vi.mocked(next).mock.calls[2]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.restricted.code });
+
       expect(await sendWith(meta)).toMatchObject({ partnerPageId: '111' });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaPartnerAds);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[3]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.partnerPageId');
     });
 
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
