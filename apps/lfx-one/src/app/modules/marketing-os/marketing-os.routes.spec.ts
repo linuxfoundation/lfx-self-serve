@@ -45,8 +45,15 @@ describe('MARKETING_OS_ROUTES', () => {
   });
 
   it('has a page for each address in the sidebar', async () => {
-    const paths = MARKETING_OS_ROUTES[0].children?.filter((route) => route.loadComponent).map((route) => route.path);
-    expect(paths?.sort()).toEqual(MARKETING_OS_PAGES.map(({ page }) => page).sort());
+    const paths = (MARKETING_OS_ROUTES[0].children ?? []).flatMap((route) => {
+      if (!route.loadComponent) return [];
+      const own = route.path ? [route.path] : [];
+      const nested = (route.children ?? [])
+        .filter((child) => child.loadComponent && child.path)
+        .map((child) => `${route.path}/${child.path}`);
+      return [...own, ...nested];
+    });
+    expect(paths.sort()).toEqual(MARKETING_OS_PAGES.map(({ page }) => page).sort());
     const load = async (path: string) => {
       const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
       return ((await route?.loadComponent?.()) as { name: string } | undefined)?.name;

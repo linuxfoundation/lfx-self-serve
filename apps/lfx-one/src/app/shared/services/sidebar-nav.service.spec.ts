@@ -204,7 +204,13 @@ describe('SidebarNavService', () => {
         },
         {
           provide: MarketingOsService,
-          useValue: { pendingCount: marketingOsPending, session: workspace, status: computed(() => (workspace() ? 'ready' : 'idle')), canConfigureModels },
+          useValue: {
+            pendingCount: marketingOsPending,
+            session: workspace,
+            status: computed(() => (workspace() ? 'ready' : 'idle')),
+            canConfigureModels,
+            canAccessAdmin: canConfigureModels,
+          },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
         {
@@ -380,6 +386,7 @@ describe('SidebarNavService', () => {
               ],
             },
             expect.objectContaining({ label: 'Files', icon: 'fa-light fa-folder-open', routerLink: `/${lens}/marketing-os/files` }),
+            expect.objectContaining({ label: 'Connections', icon: 'fa-light fa-plug', routerLink: `/${lens}/marketing-os/connections` }),
           ],
         }),
       ]);
@@ -390,7 +397,7 @@ describe('SidebarNavService', () => {
       expect(findByLink(service.sidebarItems(), `/${lens}/mktg-os-agents`)).toBeUndefined();
     });
 
-    it('shows the Admin group only for the selected project after a positive answer, with open sessions taking precedence', () => {
+    it('shows the Admin entry only for the selected project after a positive answer, with open sessions taking precedence', () => {
       activeLens.set('project');
       authenticated.set(true);
       marketingOsNativeEnabled.set(true);
@@ -398,21 +405,23 @@ describe('SidebarNavService', () => {
       const answer = new Subject<boolean>();
       canConfigureModels.mockReturnValueOnce(answer);
       const service = TestBed.inject(SidebarNavService);
-      const group = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
+      const adminItem = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
       TestBed.tick();
-      expect(group()).toBeUndefined();
+      expect(adminItem()).toBeUndefined();
       answer.next(true);
-      expect(group()?.items?.[0].routerLink).toBe('/project/marketing-os/admin/model-settings');
-      const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true } };
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true, usage: true } };
+      workspace.set({ ...session, role: 'viewer' });
+      expect(adminItem()).toBeUndefined();
       workspace.set({ ...session, role: 'marketing_admin' });
-      expect(group()).toBeUndefined();
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       workspace.set(session);
-      expect(group()).toBeDefined();
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       impersonating.set(true);
-      expect(group()).toBeUndefined();
+      expect(adminItem()).toBeUndefined();
       impersonating.set(false);
       selectedProject.set({ uid: 'other', slug: 'other' } as never);
-      expect(group()).toBeUndefined();
+      expect(adminItem()).toBeUndefined();
     });
 
     it('counts what waits in the Inbox, and shows no badge for nothing', () => {

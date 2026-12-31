@@ -518,3 +518,13 @@ export function marketingOsHasApprovals(session: Partial<MarketingOsSession> | n
 export function marketingOsHasModelSettings(session: Partial<MarketingOsSession> | null): boolean {
   return session?.role === 'admin' && session.features?.modelSettings === true;
 }
+
+/** Whether the caller can open foundation model usage and spend ceilings. */
+export function marketingOsHasModelUsage(session: Partial<MarketingOsSession> | null): boolean {
+  return session?.role === 'admin' && session.features?.usage === true;
+}
+
+/** Whether the caller holds an administrative Marketing OS role (`admin` or `marketing_admin`). */
+export function marketingOsCanAccessAdmin(session: Partial<MarketingOsSession> | null): boolean {
+  return session?.role === 'admin' || session?.role === 'marketing_admin';
+}

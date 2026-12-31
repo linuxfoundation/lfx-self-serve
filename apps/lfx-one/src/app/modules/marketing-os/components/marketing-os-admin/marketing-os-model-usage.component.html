@@ -1,0 +1,166 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full max-w-[960px] flex-col gap-[20px]" aria-labelledby="model-usage-title" data-testid="marketing-os-model-usage">
+  <header class="flex flex-col gap-[8px]">
+    <nav aria-label="Breadcrumb" class="copy-13 flex items-center gap-[6px] text-ui-neutral-600">
+      <a routerLink=".." queryParamsHandling="preserve" class="hover:text-ui-neutral-900 hover:underline">Admin</a>
+      <span aria-hidden="true">/</span>
+      <span class="text-ui-neutral-900">Model usage</span>
+    </nav>
+    <div class="flex flex-wrap items-center justify-between gap-[12px]">
+      <div class="flex flex-wrap items-center gap-[10px]">
+        <h1 id="model-usage-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Model usage</h1>
+        @if (usage()) {
+          <lfx-ui-badge [tone]="paidBadge().tone" data-testid="marketing-os-usage-paid-badge">{{ paidBadge().label }}</lfx-ui-badge>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Date presets">
+        @for (days of [7, 30, 90]; track days) {
+          <lfx-ui-button
+            size="small"
+            [variant]="preset() === days ? 'primary' : 'secondary'"
+            [disabled]="loading()"
+            (click)="choosePreset($any(days))"
+            [attr.data-testid]="'marketing-os-usage-preset-' + days"
+            >{{ days }} days</lfx-ui-button
+          >
+        }
+      </div>
+    </div>
+    <p class="copy-14 text-ui-neutral-600">Review calls, tokens, spend limits, and reported provider cost for this foundation.</p>
+  </header>
+
+  <form
+    class="flex flex-wrap items-end gap-[12px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50/70 p-[14px]"
+    (submit)="$event.preventDefault(); applyRange()"
+    data-testid="marketing-os-usage-filters">
+    <lfx-ui-input
+      label="From"
+      type="text"
+      placeholder="YYYY-MM-DD"
+      [maxlength]="10"
+      [value]="fromDate()"
+      (valueChange)="onDateInput('from', $event)"
+      [disabled]="loading()"
+      data-testid="marketing-os-usage-from" />
+    <lfx-ui-input
+      label="To"
+      type="text"
+      placeholder="YYYY-MM-DD"
+      [maxlength]="10"
+      [value]="toDate()"
+      (valueChange)="onDateInput('to', $event)"
+      [disabled]="loading()"
+      data-testid="marketing-os-usage-to" />
+    <lfx-ui-button type="submit" variant="secondary" [loading]="loading()" data-testid="marketing-os-usage-apply">Update</lfx-ui-button>
+  </form>
+
+  @if (validationError()) {
+    <lfx-ui-note variant="warning" data-testid="marketing-os-usage-validation">{{ validationError() }}</lfx-ui-note>
+  }
+
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning" [label]="usage() ? 'Out of date.' : 'Couldn’t load usage.'" data-testid="marketing-os-usage-error">
+      {{ err.message }}
+      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  @if (loading() && !usage()) {
+    <div class="flex justify-center py-16"><lfx-ui-spinner [size]="24" label="Loading model usage" /></div>
+  } @else if (usage(); as data) {
+    @if (data.spending; as spend) {
+      <div class="flex flex-col gap-[8px] rounded-[10px] border border-ui-neutral-200 bg-white p-[16px]" data-testid="marketing-os-usage-spending">
+        <div class="flex flex-wrap items-center justify-between gap-[8px]">
+          <span class="label-14 font-medium text-ui-neutral-900">Foundation spend limit</span>
+          <span class="copy-13 text-ui-neutral-700">
+            {{ formatUsd(spend.used) }} used
+            @if (spend.held > 0) {
+              · {{ formatUsd(spend.held) }} held
+            }
+            · {{ formatUsd(spend.left) }} left of {{ formatUsd(spend.limit) }}
+          </span>
+        </div>
+        <div class="h-[8px] w-full overflow-hidden rounded-full bg-ui-neutral-100">
+          <div
+            class="h-full rounded-full transition-all"
+            [class.bg-red-600]="spend.next === 'refused'"
+            [class.bg-amber-500]="spend.next === 'tight' || spend.close"
+            [class.bg-blue-600]="spend.next === 'sent' && !spend.close"
+            [style.width.%]="spendingPercent()"></div>
+        </div>
+        @if (spend.shared) {
+          <p class="copy-12 text-ui-neutral-600">A shared server spending ceiling currently limits paid calls across foundations.</p>
+        }
+      </div>
+    }
+
+    <div class="grid grid-cols-2 gap-[12px] md:grid-cols-5" data-testid="marketing-os-usage-kpis">
+      <div class="rounded-[10px] border border-ui-neutral-200 bg-white p-[14px]">
+        <p class="copy-12 text-ui-neutral-600">Calls</p>
+        <p class="mt-[4px] font-inter text-[22px] font-semibold text-ui-neutral-900">{{ data.total.calls | number }}</p>
+      </div>
+      <div class="rounded-[10px] border border-ui-neutral-200 bg-white p-[14px]">
+        <p class="copy-12 text-ui-neutral-600">Input tokens</p>
+        <p class="mt-[4px] font-inter text-[22px] font-semibold text-ui-neutral-900">{{ data.total.inputTokens | number }}</p>
+      </div>
+      <div class="rounded-[10px] border border-ui-neutral-200 bg-white p-[14px]">
+        <p class="copy-12 text-ui-neutral-600">Output tokens</p>
+        <p class="mt-[4px] font-inter text-[22px] font-semibold text-ui-neutral-900">{{ data.total.outputTokens | number }}</p>
+      </div>
+      <div class="rounded-[10px] border border-ui-neutral-200 bg-white p-[14px]">
+        <p class="copy-12 text-ui-neutral-600">Reported cost</p>
+        <p class="mt-[4px] font-inter text-[22px] font-semibold text-ui-neutral-900">{{ formatUsd(data.total.cost) }}</p>
+        @if (data.total.unreported > 0) {
+          <p class="copy-12 mt-[2px] text-ui-neutral-500">+ up to {{ formatUsd(data.total.unreported) }} unreported</p>
+        }
+      </div>
+      <div class="rounded-[10px] border border-ui-neutral-200 bg-white p-[14px]">
+        <p class="copy-12 text-ui-neutral-600">Failed calls</p>
+        <p class="mt-[4px] font-inter text-[22px] font-semibold text-ui-neutral-900">{{ data.total.failed | number }}</p>
+      </div>
+    </div>
+
+    @if (hasGaps()) {
+      <lfx-ui-note variant="secondary" label="Some figures are partial.">{{ gapSummary() }}</lfx-ui-note>
+    }
+
+    <lfx-ui-tabs ariaLabel="Model usage breakdown" idPrefix="marketing-os-usage" [tabs]="tabs" [(value)]="activeTab" data-testid="marketing-os-usage-tabs" />
+
+    @if (breakdownRows().length === 0) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-chart-line"
+        heading="No model calls in this window"
+        description="Calls made in this foundation between {{ data.from }} and {{ data.to }} will appear here."
+        data-testid="marketing-os-usage-empty" />
+    } @else {
+      <div class="overflow-x-auto rounded-[10px] border border-ui-neutral-200 bg-white" data-testid="marketing-os-usage-table">
+        <table class="w-full min-w-[600px] border-collapse text-left">
+          <thead class="border-b border-ui-neutral-200 bg-ui-neutral-50">
+            <tr>
+              <th scope="col" class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">{{ breakdownLabel() }}</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] text-right font-medium text-ui-neutral-600">Calls</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] text-right font-medium text-ui-neutral-600">Input tokens</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] text-right font-medium text-ui-neutral-600">Output tokens</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] text-right font-medium text-ui-neutral-600">Cost</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] text-right font-medium text-ui-neutral-600">Failed</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-ui-neutral-200">
+            @for (row of breakdownRows(); track row.key) {
+              <tr class="hover:bg-ui-neutral-50/70" data-testid="marketing-os-usage-row">
+                <td class="copy-13 px-[16px] py-[10px] font-medium text-ui-neutral-900">{{ row.name || row.key }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-right text-ui-neutral-700">{{ row.calls | number }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-right text-ui-neutral-700">{{ row.inputTokens | number }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-right text-ui-neutral-700">{{ row.outputTokens | number }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-right text-ui-neutral-700">{{ formatUsd(row.cost) }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-right text-ui-neutral-700">{{ row.failed | number }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>

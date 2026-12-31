@@ -7,7 +7,29 @@ import type { UiBadgeTone } from './uikit.interface';
 export type MarketingOsRole = 'admin' | 'marketing_admin' | 'website_manager' | 'viewer';
 
 /** Pages of the native Marketing OS; also each page's address below the section's own. */
-export type MarketingOsPage = 'chat' | 'approvals' | 'spaces/brand-manager' | 'spaces/agntcon-event' | 'files' | 'admin/model-settings';
+export type MarketingOsPage =
+  | 'chat'
+  | 'approvals'
+  | 'spaces/brand-manager'
+  | 'spaces/agntcon-event'
+  | 'files'
+  | 'connections'
+  | 'admin'
+  | 'admin/credentials'
+  | 'admin/boundaries'
+  | 'admin/approvals'
+  | 'admin/email'
+  | 'admin/computers'
+  | 'admin/models'
+  | 'admin/model-settings'
+  | 'admin/plugins'
+  | 'admin/skills'
+  | 'admin/people'
+  | 'admin/invites'
+  | 'admin/roles'
+  | 'admin/model-usage'
+  | 'admin/audit'
+  | 'admin/access-log';
 
 /** One page in the Marketing OS section of the sidebar. */
 export interface MarketingOsNavPage {
@@ -35,6 +57,7 @@ export interface MarketingOsPlaybookStep {
 /** Parts of Marketing OS turned on for a project. The service may send more names than are listed here. */
 export interface MarketingOsSessionFeatures {
   modelSettings?: boolean;
+  usage?: boolean;
   approvals?: boolean;
   brand?: boolean;
   brandChat?: boolean;
@@ -87,6 +110,277 @@ export interface MarketingOsModelTestResult {
 
 export interface MarketingOsModelSaveResult {
   saved: MarketingOsSavedModel | null;
+}
+
+// ── Admin: Model usage, Audit log, People & Bot summary ─────────────────────────
+
+export interface MarketingOsUsageTotals {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cost: number;
+  unreported: number;
+  failed: number;
+  cachedTokens: number | null;
+}
+
+export interface MarketingOsUsageGaps {
+  tokens: number;
+  cached: number;
+  outcome: number;
+}
+
+export interface MarketingOsUsageGroup extends MarketingOsUsageTotals {
+  key: string;
+  name?: string;
+}
+
+export interface MarketingOsUsageSpending {
+  limit: number;
+  used: number;
+  held: number;
+  left: number;
+  next: 'sent' | 'tight' | 'refused';
+  close: boolean;
+  shared: boolean;
+  holds: { least: number; long: number };
+}
+
+export interface MarketingOsModelUsageResponse {
+  from: string;
+  to: string;
+  total: MarketingOsUsageTotals;
+  gaps: MarketingOsUsageGaps;
+  days: MarketingOsUsageGroup[];
+  people: MarketingOsUsageGroup[];
+  bots: MarketingOsUsageGroup[];
+  models: MarketingOsUsageGroup[];
+  activity: { event: string; count: number }[];
+  paidCalls: 'off' | 'available' | 'reached';
+  spending: MarketingOsUsageSpending | null;
+}
+
+export type MarketingOsUsageBreakdown = 'models' | 'bots' | 'people' | 'days';
+
+export interface MarketingOsAuditEvent {
+  id: string;
+  actorUserId: string | null;
+  initiatorKind: string;
+  initiatorId: string | null;
+  eventType: string;
+  targetType: string;
+  targetId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface MarketingOsAuditQuery {
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
+  search?: string;
+  eventType?: string;
+}
+
+export interface MarketingOsAuditResponse {
+  scope: 'personal' | 'foundation';
+  auditEvents: MarketingOsAuditEvent[];
+  nextCursor: string | null;
+}
+
+export interface MarketingOsAuditExportResult extends MarketingOsFileHeaders {
+  csv: string;
+  truncatedCount: number | null;
+}
+
+export interface MarketingOsAdminPerson {
+  id: string;
+  role: MarketingOsRole;
+}
+
+export interface MarketingOsAdminPeopleQuery {
+  search?: string;
+  cursor?: string;
+}
+
+export interface MarketingOsAdminPeopleResponse {
+  scope: 'foundation';
+  people: MarketingOsAdminPerson[];
+  nextCursor: string | null;
+}
+
+export interface MarketingOsBotAdminEntry {
+  botId: string;
+  conversations: number;
+  previousConversations: number;
+  status: 'active' | 'new' | 'quiet';
+}
+
+export interface MarketingOsBotAdminSummary {
+  from: string;
+  to: string;
+  days: 7 | 30 | 90;
+  totals: {
+    bots: number;
+    activeBots: number;
+    conversations: number;
+    previousConversations: number;
+  };
+  bots: MarketingOsBotAdminEntry[];
+}
+
+// ── Admin controls, Connections & Org People (v2 parity) ────────────────────────
+
+export interface MarketingOsCredential {
+  id: string;
+  provider: string;
+  kind: 'api_key' | 'oauth_client' | 'smtp_password' | 'webhook_secret' | 'token';
+  keyId: string;
+  createdBy: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+export interface MarketingOsBoundaryRule {
+  id: string;
+  label: string;
+  category: 'websites' | 'email' | 'files' | 'network' | 'custom';
+  expression: string;
+  createdAt: string;
+}
+
+export interface MarketingOsBoundariesPolicy {
+  mode: 'enforce' | 'dry-run';
+  rules: MarketingOsBoundaryRule[];
+  updatedAt: string | null;
+}
+
+export interface MarketingOsApprovalRule {
+  id: string;
+  title: string;
+  description: string;
+  scope: string;
+  enabled: boolean;
+  approverRole: 'org_super_admin' | 'marketing_admin' | 'website_manager';
+  createdAt: string;
+}
+
+export interface MarketingOsEmailSettings {
+  enabled: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  fromAddress: string;
+  credentialKeyId: string | null;
+  notifyApprovals: boolean;
+  notifyDigest: boolean;
+  updatedAt: string | null;
+}
+
+export interface MarketingOsComputer {
+  id: string;
+  name: string;
+  endpoint: string;
+  status: 'online' | 'paused' | 'offline';
+  egressMode: 'restricted' | 'allowlist' | 'offline';
+  lastSeenAt: string;
+  createdAt: string;
+}
+
+export interface MarketingOsPlugin {
+  key: string;
+  name: string;
+  description: string;
+  authKind: 'user-oidc' | 'user-oauth' | 'foundation-key' | 'url-mcp';
+  endpointUrl: string | null;
+  enabled: boolean;
+  tools: string[];
+  grantedBots: string[];
+  youConnected?: boolean;
+  updatedAt?: string;
+}
+
+export interface MarketingOsUserConnection {
+  key: string;
+  name: string;
+  description: string;
+  authKind: 'user-oidc' | 'user-oauth' | 'foundation-key' | 'url-mcp';
+  enabled: boolean;
+  connected: boolean;
+  accountLabel: string;
+  tools: string[];
+  grantedBots: string[];
+}
+
+export interface MarketingOsSkill {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  instructions: string;
+  enabled: boolean;
+  botIds: string[];
+  updatedAt: string;
+}
+
+export type MarketingOsOrgScope = { type: 'org' } | { type: 'site'; id: string };
+
+export interface MarketingOsOrgAssignment {
+  roleId: 'org_super_admin' | 'marketing_admin' | 'viewer' | 'website_manager';
+  scope: MarketingOsOrgScope;
+}
+
+export interface MarketingOsOrgRole {
+  id: 'org_super_admin' | 'marketing_admin' | 'viewer' | 'website_manager';
+  name: string;
+  scopeType: 'org' | 'site';
+  technical: boolean;
+  badge: string | null;
+  description: string;
+  permissions: string[];
+  assignable: { allowed: boolean; reason: string | null };
+}
+
+export interface MarketingOsOrgSite {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export interface MarketingOsOrgPerson {
+  id: string;
+  displayName: string;
+  email: string;
+  status: 'active' | 'none' | 'removed';
+  assignments: MarketingOsOrgAssignment[];
+  lastActiveAt: string;
+  isSelf: boolean;
+  lockLastOrgSuperAdmin: boolean;
+  actions: {
+    editRoles: { allowed: boolean; reason: string | null };
+    remove: { allowed: boolean; reason: string | null };
+  };
+}
+
+export interface MarketingOsOrgInvite {
+  id: string;
+  lfid: string;
+  displayName: string;
+  email: string;
+  assignments: MarketingOsOrgAssignment[];
+  invitedBy: string;
+  createdAt: string;
+  expiresAt: string;
+  status: 'pending' | 'accepted' | 'revoked';
+}
+
+export interface MarketingOsOrgAccessLogEntry {
+  id: string;
+  actorId: string;
+  action: string;
+  target: string;
+  summary: string;
+  createdAt: string;
 }
 
 /** `GET /session`. Every other call must send the `MOS-Account` header this response carried. */
@@ -708,7 +1002,7 @@ export interface MarketingOsUpstreamRequest {
   projectUid: string;
   /** Below `/projects/{uid}/marketing-os`, starting with `/`. */
   path: string;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   search?: Record<string, string | undefined>;
   body?: unknown;
   headers?: Record<string, string>;

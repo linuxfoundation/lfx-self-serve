@@ -7,7 +7,13 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
-import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import {
+  marketingOsCanAccessAdmin,
+  marketingOsHasApprovals,
+  marketingOsHasBrandBook,
+  marketingOsHasModelSettings,
+  marketingOsHasModelUsage,
+} from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -38,13 +44,16 @@ export class MarketingOsShellComponent {
   );
   protected readonly projectUid = this.projectContext.activeContextUid;
   private readonly page: Signal<MarketingOsPage> = this.initPage();
-  protected readonly pageIsAdmin = computed(() => this.page() === 'admin/model-settings');
+  protected readonly pageIsAdmin = computed(() => this.page() === 'admin' || this.page().startsWith('admin/'));
   /** The sidebar lists every page, so one this project has not turned on says so here. */
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
-    if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
-    if (this.page() === 'approvals') return marketingOsHasApprovals(session);
-    return this.page() !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
+    const current = this.page();
+    if (current === 'admin/model-settings' || current === 'admin/models') return marketingOsHasModelSettings(session);
+    if (current === 'admin/model-usage') return marketingOsHasModelUsage(session);
+    if (this.pageIsAdmin()) return marketingOsCanAccessAdmin(session);
+    if (current === 'approvals') return marketingOsHasApprovals(session);
+    return current !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
   });
 
   public constructor() {
@@ -101,7 +110,13 @@ export class MarketingOsShellComponent {
         filter((event) => event instanceof NavigationEnd),
         startWith(null),
         map(() => {
-          const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
+          const segments: string[] = [];
+          let current = this.route.snapshot.firstChild;
+          while (current) {
+            segments.push(...current.url.map((segment) => segment.path));
+            current = current.firstChild;
+          }
+          const path = segments.join('/');
           return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
         })
       ),

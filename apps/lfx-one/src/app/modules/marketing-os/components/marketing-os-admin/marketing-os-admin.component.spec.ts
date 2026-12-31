@@ -1,0 +1,236 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { MarketingOsService } from '@services/marketing-os.service';
+import { of, Subject, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { MarketingOsAdminHubComponent } from './marketing-os-admin-hub.component';
+import { MarketingOsAdminPeopleComponent } from './marketing-os-admin-people.component';
+import { MarketingOsAuditLogComponent } from './marketing-os-audit-log.component';
+import { MarketingOsConnectionsComponent } from './marketing-os-connections.component';
+import { MarketingOsModelUsageComponent } from './marketing-os-model-usage.component';
+
+function mockMarketingOs(overrides: Record<string, unknown> = {}) {
+  const session = signal({
+    project: { uid: 'p-1', name: 'The Linux Foundation' },
+    role: 'admin',
+    features: { modelSettings: true, usage: true, approvals: true, brand: true },
+  });
+  return {
+    session: session.asReadonly(),
+    pendingCount: signal(2).asReadonly(),
+    ended$: new Subject<void>().asObservable(),
+    failure: (_error: unknown, fallback: string) => ({ code: 'ERROR', message: fallback, status: 500 }),
+    get: vi.fn((path: string) => {
+      if (path === '/admin/org/roles') {
+        return of({
+          roles: [
+            {
+              id: 'org_super_admin',
+              name: 'Org Super Admin',
+              scopeType: 'org',
+              technical: true,
+              badge: 'Technical',
+              description: 'Full technical and marketing control.',
+              permissions: ['models.manage'],
+              assignable: { allowed: true, reason: null },
+            },
+            {
+              id: 'marketing_admin',
+              name: 'Marketing Admin',
+              scopeType: 'org',
+              technical: false,
+              badge: null,
+              description: 'Full marketing ownership.',
+              permissions: ['brand.manage'],
+              assignable: { allowed: true, reason: null },
+            },
+            {
+              id: 'website_manager',
+              name: 'Website Manager',
+              scopeType: 'site',
+              technical: false,
+              badge: 'Per site',
+              description: 'Full site admin on assigned sites.',
+              permissions: ['sites.edit'],
+              assignable: { allowed: true, reason: null },
+            },
+          ],
+          sites: [{ id: 'site-tlf-main', name: 'The Linux Foundation', url: 'https://linuxfoundation.org' }],
+        });
+      }
+      if (path === '/admin/org/people') {
+        return of({
+          people: [
+            {
+              id: 'madhukar2026',
+              displayName: 'Madhukar Kumar',
+              email: 'mkumar@linuxfoundation.org',
+              status: 'active',
+              assignments: [{ roleId: 'org_super_admin', scope: { type: 'org' } }],
+              lastActiveAt: '2026-12-30T18:00:00Z',
+              isSelf: true,
+              lockLastOrgSuperAdmin: true,
+              actions: { editRoles: { allowed: true, reason: null }, remove: { allowed: false, reason: 'last-org-super-admin' } },
+            },
+          ],
+        });
+      }
+      if (path === '/connections') {
+        return of({
+          connections: [
+            {
+              key: 'lfx-mcp',
+              name: 'LFX Data (MCP)',
+              description: 'Read-only LFX membership data.',
+              authKind: 'user-oidc',
+              enabled: true,
+              connected: true,
+              accountLabel: 'madhukar2026 (LFX One sign-in)',
+              tools: ['lfx_member_counts'],
+              grantedBots: ['general-assistant'],
+            },
+          ],
+        });
+      }
+      return of({});
+    }),
+    post: vi.fn(() => of({})),
+    put: vi.fn(() => of({})),
+    patch: vi.fn(() => of({})),
+    getBotAdminSummary: vi.fn(() =>
+      of({
+        from: '2026-12-01T00:00:00Z',
+        to: '2026-12-30T00:00:00Z',
+        days: 30,
+        totals: { bots: 2, activeBots: 1, conversations: 14, previousConversations: 9 },
+        bots: [{ botId: 'general-assistant', conversations: 14, previousConversations: 9, status: 'active' }],
+      })
+    ),
+    getModelUsage: vi.fn(() =>
+      of({
+        from: '2026-12-01',
+        to: '2026-12-30',
+        total: { calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null },
+        gaps: { tokens: 0, cached: 0, outcome: 0 },
+        models: [{ key: 'google/gemini-4-neon', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
+        bots: [
+          {
+            key: 'general-assistant',
+            name: 'CMO Agent',
+            calls: 42,
+            inputTokens: 12000,
+            outputTokens: 4500,
+            cost: 0.18,
+            unreported: 0,
+            failed: 1,
+            cachedTokens: null,
+          },
+        ],
+        people: [{ key: 'madhukar', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
+        days: [{ key: '2026-12-30', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
+        activity: [],
+        paidCalls: 'available',
+        spending: { limit: 0.5, used: 0.18, held: 0, left: 0.32, next: 'sent', close: false, shared: false, holds: { least: 0.01, long: 0.05 } },
+      })
+    ),
+    getAuditEvents: vi.fn(() =>
+      of({
+        scope: 'personal',
+        auditEvents: [
+          {
+            id: 'evt_1234567890abcdef',
+            actorUserId: null,
+            initiatorKind: 'unknown',
+            initiatorId: null,
+            eventType: 'model.settings.saved',
+            targetType: 'model',
+            targetId: null,
+            payload: {},
+            createdAt: '2026-12-30T18:00:00Z',
+          },
+        ],
+        nextCursor: null,
+      })
+    ),
+    exportAuditCsv: vi.fn(() => of({ csv: 'id,event\n1,model.settings.saved\n', filename: 'audit-events-2026-12-30.csv', truncatedCount: null })),
+    ...overrides,
+  };
+}
+
+describe('Packet 02 Full Admin & Connections components', () => {
+  it('renders v2 Admin Hub sections without Brand, Events, Playground, or Websites', () => {
+    const service = mockMarketingOs();
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminHubComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminHubComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-credentials"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-boundaries"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-plugins"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-people"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-brand"]')).toBeNull();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-events"]')).toBeNull();
+    expect(el.querySelector('[data-testid="marketing-os-admin-card-playground"]')).toBeNull();
+    expect(el.textContent).toContain('CMO Agent');
+  });
+
+  it('renders People screen with v2 Edit Roles slide-over drawer and last Org Super Admin lock', () => {
+    const service = mockMarketingOs();
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminPeopleComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).toContain('Madhukar Kumar');
+    expect(el.textContent).toContain('last Org Super Admin');
+    (el.querySelector('[data-testid="marketing-os-people-edit-madhukar2026"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const drawer = el.querySelector('[data-testid="marketing-os-edit-roles-drawer"]');
+    expect(drawer?.textContent).toContain('Org-wide roles');
+    expect(drawer?.textContent).toContain('Site-scoped roles');
+    expect(drawer?.textContent).toContain('Website Manager');
+    expect(drawer?.textContent).toContain('Locked');
+  });
+
+  it('renders Model Usage KPIs and preserves data on refresh error', () => {
+    const service = mockMarketingOs();
+    TestBed.configureTestingModule({
+      imports: [MarketingOsModelUsageComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsModelUsageComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).toContain('google/gemini-4-neon');
+    service.getModelUsage.mockReturnValueOnce(throwError(() => new Error('down')));
+    (el.querySelector('[data-testid="marketing-os-usage-preset-7"] button') as HTMLButtonElement)?.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="marketing-os-usage-error"]')?.textContent).toContain('Out of date');
+  });
+
+  it('renders Audit Log and Connections screens cleanly', () => {
+    const service = mockMarketingOs();
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAuditLogComponent, MarketingOsConnectionsComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const auditFix = TestBed.createComponent(MarketingOsAuditLogComponent);
+    auditFix.detectChanges();
+    expect(auditFix.nativeElement.textContent).toContain('model.settings.saved');
+
+    const connFix = TestBed.createComponent(MarketingOsConnectionsComponent);
+    connFix.detectChanges();
+    expect(connFix.nativeElement.textContent).toContain('LFX Data (MCP)');
+    expect(connFix.nativeElement.textContent).toContain('Uses your LFX permissions');
+  });
+});

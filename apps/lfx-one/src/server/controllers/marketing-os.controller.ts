@@ -16,7 +16,9 @@ import {
   MARKETING_OS_PROJECT_UID_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
+  MarketingOsAdminPeopleQuery,
   MarketingOsApprovalDecisionRequest,
+  MarketingOsAuditQuery,
   MarketingOsBrandBookAction,
   MarketingOsBrandLogoRequest,
   MarketingOsChatRunRequest,
@@ -48,6 +50,164 @@ export class MarketingOsController {
 
   public readonly saveModelSettings = this.jsonHandler('save_marketing_os_model_settings', (req, projectUid) =>
     this.service.saveModelSettings(req, projectUid, modelSave(modelBody(req)))
+  );
+
+  public readonly getModelUsage = this.jsonHandler('get_marketing_os_model_usage', (req, projectUid) =>
+    this.service.getModelUsage(req, projectUid, usageRangeQuery(req.query))
+  );
+
+  public readonly getAuditEvents = this.jsonHandler('get_marketing_os_audit_events', (req, projectUid) =>
+    this.service.getAuditEvents(req, projectUid, auditQuery(req.query))
+  );
+
+  public readonly getAdminPeople = this.jsonHandler('get_marketing_os_admin_people', (req, projectUid) =>
+    this.service.getAdminPeople(req, projectUid, adminPeopleQuery(req.query))
+  );
+
+  public readonly getBotAdminSummary = this.jsonHandler('get_marketing_os_bot_admin_summary', (req, projectUid) =>
+    this.service.getBotAdminSummary(req, projectUid, botSummaryDays(req.query['days']))
+  );
+
+  // ── Admin Controls, Connections & Org People (v2 parity) ────────────────────
+
+  public readonly getCredentials = this.jsonHandler('get_marketing_os_credentials', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/credentials', 'GET')
+  );
+  public readonly addCredential = this.jsonHandler('add_marketing_os_credential', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/credentials', 'POST', { body: jsonObject(req.body, 8_192) })
+  );
+  public readonly revokeCredential = this.jsonHandler('revoke_marketing_os_credential', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/credentials/${uuid(req.params['id'], 'id')}/revoke`, 'POST', { body: {} })
+  );
+
+  public readonly getBoundaries = this.jsonHandler('get_marketing_os_boundaries', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/boundaries', 'GET')
+  );
+  public readonly setBoundariesMode = this.jsonHandler('set_marketing_os_boundaries_mode', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/boundaries/mode', 'PUT', { body: jsonObject(req.body, 1_024) })
+  );
+  public readonly addBoundaryRule = this.jsonHandler('add_marketing_os_boundary_rule', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/boundaries/rules', 'POST', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly removeBoundaryRule = this.jsonHandler('remove_marketing_os_boundary_rule', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/boundaries/rules/${uuid(req.params['id'], 'id')}/remove`, 'POST', { body: {} })
+  );
+  public readonly testBoundary = this.jsonHandler('test_marketing_os_boundary', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/boundaries/test', 'POST', { body: jsonObject(req.body, 2_048) })
+  );
+
+  public readonly getApprovalRules = this.jsonHandler('get_marketing_os_approval_rules', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/approvals', 'GET')
+  );
+  public readonly addApprovalRule = this.jsonHandler('add_marketing_os_approval_rule', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/approvals', 'POST', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly patchApprovalRule = this.jsonHandler('patch_marketing_os_approval_rule', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/approvals/${uuid(req.params['id'], 'id')}`, 'PATCH', { body: jsonObject(req.body, 1_024) })
+  );
+
+  public readonly getEmailSettings = this.jsonHandler('get_marketing_os_email_settings', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/email', 'GET')
+  );
+  public readonly saveEmailSettings = this.jsonHandler('save_marketing_os_email_settings', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/email', 'PUT', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly testEmailSettings = this.jsonHandler('test_marketing_os_email_settings', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/email/test', 'POST', { body: jsonObject(req.body ?? {}, 1_024) })
+  );
+
+  public readonly getComputers = this.jsonHandler('get_marketing_os_computers', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/computers', 'GET')
+  );
+  public readonly addComputer = this.jsonHandler('add_marketing_os_computer', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/computers', 'POST', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly patchComputer = this.jsonHandler('patch_marketing_os_computer', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/computers/${uuid(req.params['id'], 'id')}`, 'PATCH', { body: jsonObject(req.body, 2_048) })
+  );
+  public readonly removeComputer = this.jsonHandler('remove_marketing_os_computer', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/computers/${uuid(req.params['id'], 'id')}/remove`, 'POST', { body: {} })
+  );
+  public readonly probeComputer = this.jsonHandler('probe_marketing_os_computer', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/computers/${uuid(req.params['id'], 'id')}/probe`, 'POST', { body: {} })
+  );
+
+  public readonly getPlugins = this.jsonHandler('get_marketing_os_plugins', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/plugins', 'GET')
+  );
+  public readonly addPlugin = this.jsonHandler('add_marketing_os_plugin', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/plugins', 'POST', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly patchPlugin = this.jsonHandler('patch_marketing_os_plugin', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/plugins/${id(req.params['key'], 'key')}`, 'PATCH', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly probePlugin = this.jsonHandler('probe_marketing_os_plugin', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/plugins/${id(req.params['key'], 'key')}/probe`, 'POST', { body: {} })
+  );
+
+  public readonly getSkills = this.jsonHandler('get_marketing_os_skills', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/skills', 'GET')
+  );
+  public readonly addSkill = this.jsonHandler('add_marketing_os_skill', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/controls/skills', 'POST', { body: jsonObject(req.body, 32_768) })
+  );
+  public readonly patchSkill = this.jsonHandler('patch_marketing_os_skill', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/skills/${uuid(req.params['id'], 'id')}`, 'PATCH', { body: jsonObject(req.body, 32_768) })
+  );
+  public readonly removeSkill = this.jsonHandler('remove_marketing_os_skill', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/controls/skills/${uuid(req.params['id'], 'id')}/remove`, 'POST', { body: {} })
+  );
+
+  public readonly getOrgRoles = this.jsonHandler('get_marketing_os_org_roles', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/org/roles', 'GET')
+  );
+  public readonly getOrgPeople = this.jsonHandler('get_marketing_os_org_people', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/org/people', 'GET', {
+      search: {
+        search: optionalText(req.query['search'], 'search'),
+        status: optionalText(req.query['status'], 'status'),
+      },
+    })
+  );
+  public readonly saveOrgAssignments = this.jsonHandler('save_marketing_os_org_assignments', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/assignments`, 'PUT', {
+      body: jsonObject(req.body, 8_192),
+    })
+  );
+  public readonly removeOrgPerson = this.jsonHandler('remove_marketing_os_org_person', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/remove`, 'POST', { body: {} })
+  );
+  public readonly reactivateOrgPerson = this.jsonHandler('reactivate_marketing_os_org_person', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/reactivate`, 'POST', {
+      body: jsonObject(req.body, 8_192),
+    })
+  );
+  public readonly getOrgInvites = this.jsonHandler('get_marketing_os_org_invites', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/org/invites', 'GET')
+  );
+  public readonly createOrgInvite = this.jsonHandler('create_marketing_os_org_invite', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/org/invites', 'POST', { body: jsonObject(req.body, 8_192) })
+  );
+  public readonly revokeOrgInvite = this.jsonHandler('revoke_marketing_os_org_invite', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/org/invites/${uuid(req.params['id'], 'id')}/revoke`, 'POST', { body: {} })
+  );
+  public readonly acceptOrgInvite = this.jsonHandler('accept_marketing_os_org_invite', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/org/invites/${uuid(req.params['id'], 'id')}/accept`, 'POST', { body: {} })
+  );
+  public readonly getOrgAccessLog = this.jsonHandler('get_marketing_os_org_access_log', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/org/access-log', 'GET', {
+      search: { search: optionalText(req.query['search'], 'search') },
+    })
+  );
+
+  public readonly getConnections = this.jsonHandler('get_marketing_os_connections', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/connections', 'GET')
+  );
+  public readonly toggleConnection = this.jsonHandler('toggle_marketing_os_connection', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/connections/${id(req.params['key'], 'key')}/toggle`, 'POST', { body: jsonObject(req.body, 4_096) })
+  );
+  public readonly testConnection = this.jsonHandler('test_marketing_os_connection', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/connections/${id(req.params['key'], 'key')}/test`, 'POST', { body: {} })
   );
 
   public readonly getChatInfo = this.jsonHandler('get_marketing_os_chat_info', (req, projectUid) => this.service.getChatInfo(req, projectUid));
@@ -149,6 +309,23 @@ export class MarketingOsController {
       setFileHeaders(res, 'text/markdown; charset=utf-8', brief, 'attachment; filename="brand-book.md"');
       logger.success(req, operation, startTime, { project_uid: projectUid });
       res.send(brief.markdown);
+    } catch (error) {
+      refuse(res, error, next);
+    }
+  };
+
+  public readonly exportAuditCsv: RequestHandler = async (req, res, next) => {
+    const operation = 'export_marketing_os_audit_csv';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const projectUid = projectId(req.params['projectUid']);
+      const exported = await this.service.exportAuditCsv(req, projectUid, auditExportQuery(req.query));
+      setFileHeaders(res, 'text/csv; charset=utf-8', exported, `attachment; filename="audit-events-${new Date().toISOString().slice(0, 10)}.csv"`);
+      if (exported.truncatedCount !== null) {
+        res.setHeader('OpenBot-Export-Truncated', String(exported.truncatedCount));
+      }
+      logger.success(req, operation, startTime, { project_uid: projectUid });
+      res.send(exported.csv);
     } catch (error) {
       refuse(res, error, next);
     }
@@ -360,4 +537,99 @@ function decision(value: unknown): MarketingOsApprovalDecisionRequest {
   if (answer !== 'decline') throw invalid('decision', 'decision must be approve or decline');
   if (note !== undefined && (typeof note !== 'string' || note.length > MARKETING_OS_MAX_NOTE_LENGTH)) throw invalid('note', 'note is not valid');
   return { decision: 'decline', digest, ...(typeof note === 'string' && note.trim() && { note: note.trim() }) };
+}
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+const AUDIT_CURSOR_PATTERN = /^[A-Za-z0-9_-]{86}$/;
+const LFID_SEARCH_PATTERN = /^[a-zA-Z0-9_.-]{0,255}$/;
+const LFID_CURSOR_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/;
+
+function optionalQueryString(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw invalid(field, `${field} is not valid`);
+  return value;
+}
+
+function usageRangeQuery(query: Request['query']): { from?: string; to?: string } {
+  const from = optionalQueryString(query['from'], 'from');
+  const to = optionalQueryString(query['to'], 'to');
+  if (from !== undefined && (!ISO_DATE_PATTERN.test(from) || !Number.isFinite(Date.parse(from)))) {
+    throw invalid('from', 'from must be a YYYY-MM-DD date');
+  }
+  if (to !== undefined && (!ISO_DATE_PATTERN.test(to) || !Number.isFinite(Date.parse(to)))) {
+    throw invalid('to', 'to must be a YYYY-MM-DD date');
+  }
+  if (from && to) {
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (days < 0 || days > 366) throw invalid('to', 'Choose a date range of up to 366 days');
+  }
+  return { ...(from && { from }), ...(to && { to }) };
+}
+
+function auditBaseQuery(query: Request['query']): Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> {
+  const from = optionalQueryString(query['from'], 'from');
+  const to = optionalQueryString(query['to'], 'to');
+  const search = optionalQueryString(query['search'], 'search');
+  const eventType = optionalQueryString(query['eventType'], 'eventType');
+  if (from !== undefined && (!ISO_INSTANT_PATTERN.test(from) || !Number.isFinite(Date.parse(from)))) {
+    throw invalid('from', 'from must be an ISO timestamp');
+  }
+  if (to !== undefined && (!ISO_INSTANT_PATTERN.test(to) || !Number.isFinite(Date.parse(to)))) {
+    throw invalid('to', 'to must be an ISO timestamp');
+  }
+  if (search !== undefined && (search.length > 200 || search.includes('\0'))) {
+    throw invalid('search', 'search is not valid');
+  }
+  if (eventType !== undefined && (eventType.length > 4096 || eventType.includes('\0'))) {
+    throw invalid('eventType', 'eventType is not valid');
+  }
+  return {
+    ...(from && { from }),
+    ...(to && { to }),
+    ...(search && { search }),
+    ...(eventType && { eventType }),
+  };
+}
+
+function auditQuery(query: Request['query']): MarketingOsAuditQuery {
+  const base = auditBaseQuery(query);
+  const limitRaw = optionalQueryString(query['limit'], 'limit');
+  const cursor = optionalQueryString(query['cursor'], 'cursor');
+  let limit: number | undefined;
+  if (limitRaw !== undefined) {
+    if (!/^(?:[1-9]\d?|100)$/.test(limitRaw)) throw invalid('limit', 'limit must be between 1 and 100');
+    limit = Number(limitRaw);
+  }
+  if (cursor !== undefined && !AUDIT_CURSOR_PATTERN.test(cursor)) {
+    throw invalid('cursor', 'cursor is not valid');
+  }
+  return { ...base, ...(limit !== undefined && { limit }), ...(cursor && { cursor }) };
+}
+
+function auditExportQuery(query: Request['query']): Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> {
+  if (query['limit'] !== undefined || query['cursor'] !== undefined) {
+    throw invalid('limit', 'CSV export does not accept limit or cursor');
+  }
+  return auditBaseQuery(query);
+}
+
+function adminPeopleQuery(query: Request['query']): MarketingOsAdminPeopleQuery {
+  const search = optionalQueryString(query['search'], 'search');
+  const cursor = optionalQueryString(query['cursor'], 'cursor');
+  if (search !== undefined && !LFID_SEARCH_PATTERN.test(search)) {
+    throw invalid('search', 'Use letters, numbers, dots, underscores, or hyphens to search LFIDs');
+  }
+  if (cursor !== undefined && cursor !== '' && !LFID_CURSOR_PATTERN.test(cursor)) {
+    throw invalid('cursor', 'cursor is not valid');
+  }
+  return { ...(search && { search }), ...(cursor && { cursor }) };
+}
+
+function botSummaryDays(value: unknown): 7 | 30 | 90 {
+  if (value === undefined) return 30;
+  if (value === '7' || value === 7) return 7;
+  if (value === '30' || value === 30) return 30;
+  if (value === '90' || value === 90) return 90;
+  throw invalid('days', 'days must be 7, 30, or 90');
 }

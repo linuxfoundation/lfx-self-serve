@@ -1,0 +1,33 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[840px] flex-col gap-[20px]" data-testid="marketing-os-admin-approvals">
+  <header class="flex flex-col gap-[6px]">
+    <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Approvals</h1>
+    <p class="copy-14 text-ui-neutral-600">What members’ Bots must ask before they act. Pending requests arrive in Inbox.</p>
+  </header>
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+  @if (rules(); as rows) {
+    <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+      @for (rule of rows; track rule.id) {
+        <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-approval-rule-row">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-[8px]">
+              <span class="label-14 font-semibold text-ui-neutral-900">{{ rule.title }}</span>
+              <lfx-ui-badge [tone]="rule.enabled ? 'success' : 'neutral'">{{ rule.enabled ? 'Required' : 'Off' }}</lfx-ui-badge>
+              <lfx-ui-badge tone="neutral" variant="outline">{{ rule.approverRole }}</lfx-ui-badge>
+            </div>
+            <p class="copy-13 mt-[2px] text-ui-neutral-600">{{ rule.description }}</p>
+          </div>
+          <lfx-ui-button size="small" variant="secondary" [disabled]="busyId() === rule.id" (click)="toggle(rule)">{{
+            rule.enabled ? 'Turn off' : 'Require approval'
+          }}</lfx-ui-button>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading approval policies" /></div>
+  }
+</section>

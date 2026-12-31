@@ -1,0 +1,355 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[920px] flex-col gap-[20px]" aria-labelledby="admin-people-title" data-testid="marketing-os-admin-people">
+  <header class="flex flex-wrap items-start justify-between gap-[12px]">
+    <div class="flex flex-col gap-[6px]">
+      <h1 id="admin-people-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">People</h1>
+      <p class="copy-14 text-ui-neutral-600">Manage members of this org, their roles and website scopes, and access status.</p>
+    </div>
+    <lfx-ui-button icon="fa-light fa-user-plus" (click)="openInvite()" data-testid="marketing-os-people-invite">Invite person</lfx-ui-button>
+  </header>
+
+  <nav aria-label="People and access sections" class="flex flex-wrap items-center gap-[20px] border-b border-ui-neutral-200">
+    <a
+      routerLink="../people"
+      queryParamsHandling="preserve"
+      aria-current="page"
+      class="copy-14 -mb-px border-b-2 border-blue-600 pb-[10px] font-medium text-ui-neutral-900"
+      data-testid="marketing-os-people-tab-people"
+      >People</a
+    >
+    <a
+      routerLink="../invites"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 border-transparent pb-[10px] text-ui-neutral-600 hover:text-ui-neutral-900"
+      data-testid="marketing-os-people-tab-invites"
+      >Pending invites</a
+    >
+    <a
+      routerLink="../roles"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 border-transparent pb-[10px] text-ui-neutral-600 hover:text-ui-neutral-900"
+      data-testid="marketing-os-people-tab-roles"
+      >Roles</a
+    >
+    <a
+      routerLink="../access-log"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 border-transparent pb-[10px] text-ui-neutral-600 hover:text-ui-neutral-900"
+      data-testid="marketing-os-people-tab-access-log"
+      >Roles & access log</a
+    >
+  </nav>
+
+  @if (notice()) {
+    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-people-notice">{{ notice() }}</lfx-ui-note>
+  }
+
+  <form class="flex flex-wrap items-center justify-between gap-[12px]" (submit)="$event.preventDefault(); load()" data-testid="marketing-os-people-filters">
+    <div class="min-w-[260px] flex-1 max-w-[440px]">
+      <lfx-ui-search-input
+        ariaLabel="Search by name, LFID username, or email"
+        placeholder="Search by name, LFID username, or email"
+        [maxlength]="255"
+        [(value)]="search"
+        (cleared)="load()"
+        [disabled]="loading()"
+        data-testid="marketing-os-people-search" />
+    </div>
+    <div class="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Filter by status">
+      @for (
+        option of [
+          { value: 'all', label: 'All' },
+          { value: 'active', label: 'Active' },
+          { value: 'none', label: 'No role' },
+          { value: 'removed', label: 'Removed' },
+        ];
+        track option.value
+      ) {
+        <lfx-ui-button
+          type="button"
+          size="small"
+          [variant]="statusFilter() === option.value ? 'primary' : 'secondary'"
+          (click)="setStatus($any(option.value))"
+          [attr.data-testid]="'marketing-os-people-status-' + option.value"
+          >{{ option.label }}</lfx-ui-button
+        >
+      }
+    </div>
+  </form>
+
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning" [label]="people() ? 'Out of date.' : 'Couldn’t load people.'" data-testid="marketing-os-people-error">
+      {{ err.message }}
+      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  @if (loading() && !people()) {
+    <div class="flex justify-center py-16"><lfx-ui-spinner [size]="24" label="Loading people" /></div>
+  } @else if (people(); as list) {
+    @if (list.length === 0) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-users"
+        heading="No matching people"
+        description="Try clearing your search or choosing another status filter."
+        data-testid="marketing-os-people-empty" />
+    } @else {
+      <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200" data-testid="marketing-os-people-list">
+        @for (person of list; track person.id) {
+          <div class="flex flex-wrap items-start justify-between gap-[14px] px-[18px] py-[16px]" data-testid="marketing-os-people-row">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-[8px]">
+                <span class="label-14 font-semibold text-ui-neutral-900">{{ person.displayName }}</span>
+                @if (person.isSelf) {
+                  <lfx-ui-badge tone="neutral" variant="outline">You</lfx-ui-badge>
+                }
+                <lfx-ui-badge [tone]="statusTone(person.status)">{{
+                  person.status === 'active' ? 'Active' : person.status === 'removed' ? 'Removed' : 'No role'
+                }}</lfx-ui-badge>
+              </div>
+              <p class="copy-13 mt-[3px] text-ui-neutral-600">
+                LFID: <span class="font-mono text-ui-neutral-800">{{ person.id }}</span>
+                @if (person.email) {
+                  · {{ person.email }}
+                }
+                · Last active {{ person.lastActiveAt | date: 'mediumDate' }}
+              </p>
+              <div class="mt-[8px] flex flex-wrap gap-[6px]">
+                @for (assignment of person.assignments; track assignment.roleId + (assignment.scope.type === 'site' ? assignment.scope.id : 'org')) {
+                  <lfx-ui-badge [tone]="assignment.roleId === 'org_super_admin' ? 'accent' : 'neutral'">{{ roleBadgeLabel(assignment) }}</lfx-ui-badge>
+                }
+              </div>
+              @if (person.lockLastOrgSuperAdmin) {
+                <p class="copy-12 mt-[8px] flex items-center gap-[6px] text-ui-neutral-500">
+                  <i class="ui-icon fa-light fa-lock text-[11px]" aria-hidden="true"></i>
+                  <span>This is the org’s last Org Super Admin. Give the role to someone else first.</span>
+                </p>
+              }
+            </div>
+
+            <div class="flex shrink-0 flex-wrap items-center gap-[8px]">
+              @if (person.status !== 'removed') {
+                <lfx-ui-button
+                  size="small"
+                  variant="secondary"
+                  [disabled]="!person.actions.editRoles.allowed"
+                  (click)="openEditRoles(person)"
+                  [attr.data-testid]="'marketing-os-people-edit-' + person.id"
+                  >Edit roles</lfx-ui-button
+                >
+                @if (person.actions.remove.allowed) {
+                  <lfx-ui-button size="small" variant="secondary" [disabled]="saving()" (click)="removePerson(person)">Remove</lfx-ui-button>
+                }
+              } @else {
+                <lfx-ui-button size="small" variant="secondary" [disabled]="saving()" (click)="reactivatePerson(person)">Reactivate</lfx-ui-button>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  }
+</section>
+
+<!-- Edit Roles Right Slide-Over Drawer (matching v2 identically) -->
+@if (editingPerson(); as person) {
+  <div
+    class="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="edit-roles-title"
+    data-testid="marketing-os-edit-roles-drawer">
+    <div class="flex h-full w-full max-w-[440px] flex-col border-l border-ui-neutral-200 bg-white shadow-xl">
+      <div class="flex items-start justify-between border-b border-ui-neutral-200 px-[24px] py-[20px]">
+        <div class="min-w-0">
+          <h2 id="edit-roles-title" class="font-inter text-[18px] font-semibold text-ui-neutral-900">Edit roles</h2>
+          <p class="copy-13 mt-[2px] break-words text-ui-neutral-600">
+            {{ person.displayName }} · {{ person.id }}
+            @if (person.email) {
+              · {{ person.email }}
+            }
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Close"
+          class="rounded-[6px] p-[6px] text-ui-neutral-500 hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
+          (click)="closeEditRoles()"
+          data-testid="marketing-os-edit-roles-close">
+          <i class="ui-icon fa-light fa-xmark text-[16px]" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="flex flex-1 flex-col gap-[20px] overflow-y-auto px-[24px] py-[20px]">
+        @if (drawerError()) {
+          <lfx-ui-note variant="warning" data-testid="marketing-os-edit-roles-error">{{ drawerError() }}</lfx-ui-note>
+        }
+
+        <div class="flex flex-col gap-[10px]">
+          <h3 class="label-14 font-semibold text-ui-neutral-900">Org-wide roles</h3>
+          @for (role of orgRoles(); track role.id) {
+            <label
+              class="flex cursor-pointer items-start gap-[12px] rounded-[12px] border border-ui-neutral-200 p-[14px] transition-colors"
+              [class.bg-ui-neutral-50]="hasOrgRole(draftAssignments(), role.id)"
+              [class.opacity-80]="isRoleLocked(role, person)"
+              [attr.data-testid]="'marketing-os-role-option-' + role.id">
+              <input
+                type="checkbox"
+                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                [checked]="hasOrgRole(draftAssignments(), role.id)"
+                [disabled]="isRoleLocked(role, person) || saving()"
+                (change)="toggleOrgRole('edit', role)" />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <span class="label-14 font-medium text-ui-neutral-900">{{ role.name }}</span>
+                  @if (role.badge) {
+                    <span class="copy-12 text-ui-neutral-500">{{ role.badge }}</span>
+                  }
+                  @if (isRoleLocked(role, person)) {
+                    <span class="copy-12 inline-flex items-center gap-[4px] text-ui-neutral-500">
+                      <i class="ui-icon fa-light fa-lock text-[11px]" aria-hidden="true"></i>
+                      Locked
+                    </span>
+                  }
+                </div>
+                <p class="copy-13 mt-[4px] leading-[19px] text-ui-neutral-600">{{ role.description }}</p>
+                @if (role.id === 'org_super_admin' && person.lockLastOrgSuperAdmin) {
+                  <p class="copy-12 mt-[6px] text-ui-neutral-600">This is the org’s last Org Super Admin. Give the role to someone else first.</p>
+                }
+              </div>
+            </label>
+          }
+        </div>
+
+        <div class="flex flex-col gap-[10px]">
+          <h3 class="label-14 font-semibold text-ui-neutral-900">Site-scoped roles</h3>
+          @for (role of siteRoles(); track role.id) {
+            <div class="flex flex-col gap-[12px] rounded-[12px] border border-ui-neutral-200 p-[14px]">
+              <div>
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <span class="label-14 font-medium text-ui-neutral-900">{{ role.name }}</span>
+                  @if (role.badge) {
+                    <span class="copy-12 text-ui-neutral-500">{{ role.badge }}</span>
+                  }
+                </div>
+                <p class="copy-13 mt-[4px] leading-[19px] text-ui-neutral-600">{{ role.description }}</p>
+              </div>
+
+              <div class="flex flex-col gap-[8px] border-t border-ui-neutral-100 pt-[10px]">
+                <label class="flex cursor-pointer items-start gap-[10px]" data-testid="marketing-os-role-all-sites">
+                  <input
+                    type="checkbox"
+                    class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                    [checked]="hasAllSites(draftAssignments(), role.id)"
+                    [disabled]="saving()"
+                    (change)="toggleAllSites('edit', role.id)" />
+                  <div class="flex flex-1 flex-wrap items-baseline justify-between gap-[6px]">
+                    <span class="label-13 font-medium text-ui-neutral-900">All sites</span>
+                    <span class="copy-12 text-ui-neutral-500">Every site in the org, present and future</span>
+                  </div>
+                </label>
+
+                @for (site of sites(); track site.id) {
+                  <label class="flex cursor-pointer items-start gap-[10px]" [class.opacity-50]="hasAllSites(draftAssignments(), role.id)">
+                    <input
+                      type="checkbox"
+                      class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                      [checked]="hasAllSites(draftAssignments(), role.id) || hasSpecificSite(draftAssignments(), role.id, site.id)"
+                      [disabled]="hasAllSites(draftAssignments(), role.id) || saving()"
+                      (change)="toggleSpecificSite('edit', role.id, site.id)" />
+                    <div class="flex min-w-0 flex-1 items-baseline justify-between gap-[8px]">
+                      <span class="label-13 font-medium text-ui-neutral-900">{{ site.name }}</span>
+                      <span class="copy-12 truncate text-ui-neutral-500">{{ site.url }}</span>
+                    </div>
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-[8px] border-t border-ui-neutral-200 px-[24px] py-[14px]">
+        <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="closeEditRoles()" data-testid="marketing-os-edit-roles-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button [disabled]="!draftDirty()" [loading]="saving()" (click)="saveRoles()" data-testid="marketing-os-edit-roles-save"
+          >Save roles</lfx-ui-button
+        >
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Invite Person Right Slide-Over Drawer -->
+@if (inviteOpen()) {
+  <div
+    class="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="invite-person-title"
+    data-testid="marketing-os-invite-drawer">
+    <div class="flex h-full w-full max-w-[440px] flex-col border-l border-ui-neutral-200 bg-white shadow-xl">
+      <div class="flex items-start justify-between border-b border-ui-neutral-200 px-[24px] py-[20px]">
+        <div>
+          <h2 id="invite-person-title" class="font-inter text-[18px] font-semibold text-ui-neutral-900">Invite person</h2>
+          <p class="copy-13 mt-[2px] text-ui-neutral-600">Invite a teammate by LFID and choose their initial roles.</p>
+        </div>
+        <button
+          type="button"
+          aria-label="Close"
+          class="rounded-[6px] p-[6px] text-ui-neutral-500 hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
+          (click)="inviteOpen.set(false)">
+          <i class="ui-icon fa-light fa-xmark text-[16px]" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="flex flex-1 flex-col gap-[14px] overflow-y-auto px-[24px] py-[20px]">
+        @if (drawerError()) {
+          <lfx-ui-note variant="warning">{{ drawerError() }}</lfx-ui-note>
+        }
+        <lfx-ui-input
+          label="LFID username"
+          placeholder="jdoe"
+          [value]="inviteLfid()"
+          (valueChange)="inviteLfid.set($event)"
+          data-testid="marketing-os-invite-lfid" />
+        <lfx-ui-input
+          label="Full name"
+          placeholder="Jane Doe"
+          [value]="inviteName()"
+          (valueChange)="inviteName.set($event)"
+          data-testid="marketing-os-invite-name" />
+        <lfx-ui-input
+          label="Email"
+          placeholder="jdoe@example.org"
+          [value]="inviteEmail()"
+          (valueChange)="inviteEmail.set($event)"
+          data-testid="marketing-os-invite-email" />
+
+        <div class="flex flex-col gap-[8px] pt-[6px]">
+          <h3 class="label-14 font-semibold text-ui-neutral-900">Initial roles</h3>
+          @for (role of orgRoles(); track role.id) {
+            <label class="flex cursor-pointer items-start gap-[10px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
+              <input
+                type="checkbox"
+                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                [checked]="hasOrgRole(inviteAssignments(), role.id)"
+                [disabled]="!role.assignable.allowed || saving()"
+                (change)="toggleOrgRole('invite', role)" />
+              <div class="min-w-0 flex-1">
+                <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
+                <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
+              </div>
+            </label>
+          }
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-[8px] border-t border-ui-neutral-200 px-[24px] py-[14px]">
+        <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="inviteOpen.set(false)">Cancel</lfx-ui-button>
+        <lfx-ui-button [loading]="saving()" (click)="submitInvite()" data-testid="marketing-os-invite-submit">Send invite</lfx-ui-button>
+      </div>
+    </div>
+  </div>
+}
