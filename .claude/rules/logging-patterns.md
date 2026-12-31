@@ -328,6 +328,7 @@ private async fetchFromNats(req: Request, slug: string): Promise<Project> {
 - [ ] Appropriate log level (INFO/WARN/DEBUG/ERROR)?
 - [ ] Operation name in snake_case?
 - [ ] Sensitive data sanitized?
+- [ ] No username or email in a logged URL? A new route that names a person in its path needs a pattern in `utils/redact-person-path.util.ts`.
 
 **For Controllers:**
 
