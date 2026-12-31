@@ -867,18 +867,30 @@ export class AudienceBuilderProxyService {
       }
       throw error;
     }
-    const list = toSearchResult(required(wire?.list, 'list'));
-    if (!list || !list.listId.trim()) {
-      // Upstream answered 2xx, so the list EXISTS; only its reply is unusable, and a retry would
-      // create a second one. Reported like an unconfirmed create, by the planned name.
-      throw new AudienceComposePartialError(
-        'HubSpot created the master list but its reply was unusable. Search the portal for it before trying again.',
-        undefined,
-        undefined,
-        wire?.plan?.name?.trim() || undefined
-      );
+    // Upstream answered 2xx, so the list EXISTS. Whatever is wrong with the reply -- a missing or
+    // blank list id, a missing or malformed plan -- a retry would create a second one, so every
+    // mapping failure is reported like an unconfirmed create, by name, never as a plain error the
+    // client would offer to retry (the same shape `createCustom` uses).
+    let result: AudienceBrandMasterResult | null = null;
+    let reason = 'list id blank';
+    try {
+      const list = toSearchResult(required(wire?.list, 'list'));
+      if (list && list.listId.trim()) {
+        result = { list, created: wire.created === true, plan: toBrandMasterPlan(required(wire.plan, 'plan')) };
+      }
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
     }
-    return { list, created: wire.created === true, plan: toBrandMasterPlan(required(wire.plan, 'plan')) };
+    if (result) {
+      return result;
+    }
+    logger.warning(req, 'audience_create_brand_master', 'Create reply unusable; reporting it as a do-not-retry partial', { reason });
+    throw new AudienceComposePartialError(
+      'HubSpot created the master list but its reply was unusable. Search the portal for it before trying again.',
+      undefined,
+      undefined,
+      (typeof wire?.list?.name === 'string' && wire.list.name.trim()) || wire?.plan?.name?.trim() || undefined
+    );
   }
 
   public async getSuppressionLists(

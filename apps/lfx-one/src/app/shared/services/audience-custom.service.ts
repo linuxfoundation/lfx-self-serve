@@ -4,7 +4,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES } from '@lfx-one/shared/constants';
-import { defer, finalize, Observable, tap } from 'rxjs';
+import { catchError, defer, finalize, Observable, tap, throwError } from 'rxjs';
 
 import type {
   AudienceBrandMasterPlan,
@@ -68,15 +68,29 @@ export class AudienceCustomService {
 
   /** The portal's standing brand master lists: the gate choices when the brand's own was not found. */
   public masterLists(projectSlug: string): Observable<AudienceListSearchResult[]> {
-    return this.http.get<AudienceListSearchResult[]>('/api/campaigns/audience-builder/master-lists', { params: { project: projectSlug } });
+    return this.http.get<AudienceListSearchResult[]>('/api/campaigns/audience-builder/master-lists', { params: { project: projectSlug } }).pipe(
+      catchError((error: unknown) => {
+        console.error("Failed to read the portal's master lists:", error);
+        return throwError(() => error);
+      })
+    );
   }
 
   /** What a brand's master list would be built from. Creates nothing. */
   public planBrandMaster(projectSlug: string, brand: string): Observable<AudienceBrandMasterPlan> {
-    return this.http.get<AudienceBrandMasterPlan>('/api/campaigns/audience-builder/master-lists/plan', { params: { project: projectSlug, brand } });
+    return this.http.get<AudienceBrandMasterPlan>('/api/campaigns/audience-builder/master-lists/plan', { params: { project: projectSlug, brand } }).pipe(
+      catchError((error: unknown) => {
+        console.error("Failed to plan the brand's master list:", error);
+        return throwError(() => error);
+      })
+    );
   }
 
-  /** Creates the brand's master list in HubSpot, or returns the one it already has. A 502 is an unconfirmed create: search by name, never retry. */
+  /**
+   * Creates the brand's master list in HubSpot, or returns the one it already has. Not idempotent:
+   * only a refused request (4xx, `AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES`) is safe to retry; a 502
+   * partial, a timeout, a lost connection or any 5xx may mean the list was made -- search by name.
+   */
   public createBrandMaster(projectSlug: string, brand: string): Observable<AudienceBrandMasterResult> {
     return this.http.post<AudienceBrandMasterResult>('/api/campaigns/audience-builder/master-lists', { brand }, { params: { project: projectSlug } });
   }

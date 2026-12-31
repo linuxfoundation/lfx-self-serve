@@ -12,8 +12,6 @@ import { Component, input } from '@angular/core';
   templateUrl: './audience-step-card.component.html',
 })
 export class AudienceStepCardComponent {
-  /** The number bubble; null hides it, for a section inside a step the rail already numbers. */
-  public readonly step = input<number | null>(null);
   public readonly heading = input.required<string>();
   public readonly subheading = input('');
   public readonly icon = input('fa-light fa-list');

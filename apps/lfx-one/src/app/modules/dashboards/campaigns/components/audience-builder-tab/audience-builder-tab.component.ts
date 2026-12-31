@@ -461,6 +461,8 @@ export class AudienceBuilderTabComponent {
   protected readonly customPreset = signal<AudienceCustomPreset | null>(null);
   /** True while the custom builder is creating a list: a preset would reset it mid-create. */
   protected readonly customCreating = signal(false);
+  /** Whether the custom builder's criteria form is open: work the tab cannot otherwise see. */
+  protected readonly customEditing = signal(false);
   /** Bumped by every run reset so the custom builder starts over with it. */
   protected readonly customResetKey = signal(0);
   /**
@@ -760,7 +762,12 @@ export class AudienceBuilderTabComponent {
    * attached directly. Offering only the composed master left the field empty after the common
    * path, "Use these lists for this email", which composes nothing.
    */
-  protected readonly qaListRef = computed(() => this.attachedListId() ?? this.composedMasterListId());
+  protected readonly qaListRef = computed(() => this.attachedListId() ?? this.composedMasterListId() ?? this.restoredMasterListId());
+  /** The master of an audience restored with the brief, when it is built and this panel wrote nothing newer. */
+  protected readonly restoredMasterListId = computed(() => {
+    const existing = this.existingAudience();
+    return existing !== null && existing.status === 'built' && existing.platformMasterListId ? existing.platformMasterListId : null;
+  });
   protected readonly composePartial = signal<AudienceComposeMasterPartial | null>(null);
   /** What the last compose expected to create, so its result can say what it actually created. */
   private readonly composeDispatch = signal<AudienceWriteDispatchContext | null>(null);
@@ -1876,16 +1883,22 @@ export class AudienceBuilderTabComponent {
   /** Whether each guided step has what the next one needs. */
   protected readonly stepDone = computed<Record<AudienceGuidedStep, boolean>>(() => {
     const chosen = this.inclusion().size > 0;
-    // An audience the brief already has (restored, or attached earlier) counts as chosen: the
-    // operator may change it, but nothing is missing.
-    const reach = chosen || this.attachedListId() !== null;
+    // An audience the brief already has counts as chosen: this panel's own attach or compose
+    // (`attachedListId`), or one restored with the brief, which `attachedListId` deliberately does
+    // not read (it is shown as a banner to replace, not as this panel's write). The operator may
+    // change either, but nothing is missing, so the steps after stay open and the quality check
+    // reachable for a restored audience.
+    const recorded = this.attachedListId() !== null || this.restoredMasterListId() !== null;
+    const reach = chosen || recorded;
     const exclude = reach && (!chosen || (this.suppressionSeeded() && !this.suppressionLoading() && !this.suppressionFailed() && !this.suppressionMissing()));
     return {
       // A page drafted or discovered from counts too: the operator chose it by using it.
       event: this.newsletterBrand() !== '' || this.showEventSummary() || this.discoveredEventUrl() !== '' || this.draftedEventUrl() !== '',
       reach,
       exclude,
-      review: this.selectionAttached() || (!chosen && this.attachedListId() !== null),
+      // A compose that could not be recorded (no saved brief) still made the lists, and its result
+      // asks for the quality check: that step must be reachable then too.
+      review: this.selectionAttached() || (!chosen && recorded) || this.composeResult() !== null,
       // The quality check is the last step and optional: it is never "done", only reached.
       qa: false,
     };
@@ -1925,9 +1938,14 @@ export class AudienceBuilderTabComponent {
           hint: done.event ? '' : 'Without an event nothing is drafted from its page; you can still build the audience by hand or reuse lists.',
         };
       case 'reach':
-        return { kind: 'next', label: 'Next: exclusions', disabled: !done.reach, hint: 'Create a list, or pick at least one existing list, to continue.' };
+        return {
+          kind: 'next',
+          label: 'Next: exclusions',
+          disabled: !done.reach,
+          hint: done.reach ? '' : 'Create a list, or pick at least one existing list, to continue.',
+        };
       case 'exclude':
-        return { kind: 'next', label: 'Next: review and attach', disabled: !done.exclude, hint: this.excludeHint() };
+        return { kind: 'next', label: 'Next: review and attach', disabled: !done.exclude, hint: done.exclude ? '' : this.excludeHint() };
       case 'review':
         if (done.review) {
           return { kind: 'continue', label: 'Continue to Implement', disabled: false, hint: '' };
@@ -1941,7 +1959,7 @@ export class AudienceBuilderTabComponent {
           kind: 'attach',
           label: 'Use these lists for this email',
           disabled: !this.canUseSelectionDirectly(),
-          hint: this.attachUnavailableMessage() || this.directUseLimitMessage() || 'Choose at least one list first.',
+          hint: this.canUseSelectionDirectly() ? '' : this.attachUnavailableMessage() || this.directUseLimitMessage() || 'Choose at least one list first.',
         };
       default:
         return { kind: 'continue', label: 'Continue to Implement', disabled: false, hint: '' };
@@ -2441,13 +2459,17 @@ export class AudienceBuilderTabComponent {
         if (!active || url === '' || project === '' || !ready || !known || skip) {
           return;
         }
+        // Never over criteria filled in by hand: the draft applies a preset, which starts the
+        // builder over. A plan the pick itself recorded is not hand work, or a picked event would
+        // never be drafted (`hasHandWork`).
         if (
           this.existingAudience() !== null ||
           this.hasDiscovered() ||
           this.discovering() ||
           this.eventDraftActive() ||
           this.draftedEventUrl() !== '' ||
-          this.hasHandWork()
+          this.customEditing() ||
+          this.hasHandWork(true)
         ) {
           return;
         }
@@ -4571,7 +4593,11 @@ export class AudienceBuilderTabComponent {
         if (names.length === 0) {
           return '';
         }
-        return names.length === 1 ? names[0] : `${names.length} lists: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ', …' : ''}`;
+        if (names.length === 1) {
+          return names[0];
+        }
+        const more = names.length > 2 ? ', …' : '';
+        return `${names.length} lists: ${names.slice(0, 2).join(', ')}${more}`;
       }
       case 'exclude':
         if (!this.stepDone().reach || this.suppressionLoading()) {
@@ -4600,8 +4626,16 @@ export class AudienceBuilderTabComponent {
    * Work a reset would lose that discovery cannot rebuild: a created, reused or searched list, an
    * exclusion, a planned event, or a create in flight.
    */
-  private hasHandWork(): boolean {
-    return this.inclusion().size > 0 || this.exclusion().size > 0 || this.plannedEvent() !== null || this.customCreating();
+  /**
+   * Whether a reset would lose work the operator did here. `onEventPicked` records the picked
+   * event as the planned one (its registrants can be suppressed without a draft); for the draft
+   * that pick is meant to start, `forDraft` leaves that record out, since nothing was built on it.
+   */
+  private hasHandWork(forDraft = false): boolean {
+    const planned = this.plannedEvent();
+    const picked = this.pickedEvent();
+    const plannedByPick = forDraft && planned !== null && picked !== null && planned.eventName === picked.name && planned.brandShort === '';
+    return this.inclusion().size > 0 || this.exclusion().size > 0 || (planned !== null && !plannedByPick) || this.customCreating();
   }
 
   /**
@@ -4698,6 +4732,14 @@ export class AudienceBuilderTabComponent {
     if (wasComposing) {
       this.composeStranded.set(true);
       this.strandedProject.set(strandedIn);
+    }
+    // The guided flow opens afresh for the new context: now when the tab is on screen with its
+    // audience known, otherwise when it next is (see the placement in the constructor). Only
+    // here, not in `resetRunState`: a reset the operator starts from within a step (discovery,
+    // a pick, a new draft) must not throw them back to the Event step while it runs.
+    this.stepPlaced = false;
+    if (this.active() && !this.audienceReadPending()) {
+      this.placeStep();
     }
   }
 
@@ -4824,12 +4866,6 @@ export class AudienceBuilderTabComponent {
     this.suppressionScope = '';
     this.loadedSuppressionKeys.clear();
     this.invalidatePreview();
-    // The guided flow opens afresh for the new context: now when the tab is on screen with its
-    // audience known, otherwise when it next is (see the placement in the constructor).
-    this.stepPlaced = false;
-    if (this.active() && !this.audienceReadPending()) {
-      this.placeStep();
-    }
   }
 
   /**

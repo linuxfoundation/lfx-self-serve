@@ -14266,9 +14266,10 @@ export type CampaignSendStage = CampaignEmailStage | CampaignSurveyStage | Campa
 export type CampaignNewsletterStage = (typeof CAMPAIGN_NEWSLETTER_STAGES)[number];
 
 /**
- * Requests a differently-styled draft of the same stage's copy from `generate-email-copy` --
- * currently just `'urgency-fomo'`, an urgency/FOMO-forward structure instead of the stage's normal
- * copy. Free text upstream, same lenient-fallback shape as `CampaignEmailStage`: an unrecognised
+ * Requests a differently-styled draft of the same stage's copy from `generate-email-copy`:
+ * `'urgency-fomo'`, an urgency/FOMO-forward structure instead of the stage's normal copy, or
+ * `'alternate-angle'`, a draft leading with a different reason to read (newsletter variant B).
+ * Free text upstream, same lenient-fallback shape as `CampaignEmailStage`: an unrecognised
  * or absent value produces the normal stage-based copy under a 200 rather than an error.
  *
  * Derived from `CAMPAIGN_EMAIL_VARIANTS` rather than restated, so the UI's selector and this type
@@ -15358,7 +15359,10 @@ export interface AudienceStandardSuppressionToggle {
 /** How the Audience tab sets the send audience: build a new list, or use existing lists. */
 export type AudienceBuildMode = 'build' | 'reuse';
 
-/** The Audience tab's numbered steps, in page order. Numbers are assigned to the visible ones only. */
+/**
+ * The Audience tab's sections, as `onGoToStep` and the scroll targets name them. They are no longer
+ * numbered: `AUDIENCE_STEP_TO_GUIDED` maps each to the guided step (`AudienceGuidedStep`) it sits in.
+ */
 export type AudienceStepKey = 'discover' | 'include' | 'exclude' | 'reuse' | 'gaps' | 'compose' | 'qa';
 
 /** The Audience tab's guided steps, in page order. A newsletter has no event, so it skips `event`. */
@@ -15387,8 +15391,17 @@ export interface AudienceGuidedFooterAction {
   kind: 'next' | 'attach' | 'continue';
   label: string;
   disabled: boolean;
-  /** Why the action is disabled, shown beside it; '' when it is enabled. */
+  /**
+   * Shown beside the action: why it is disabled, or what going on without an optional step means
+   * (the Event step's Next is never disabled). '' when there is nothing to say.
+   */
   hint: string;
+}
+
+/** What became of the A/B test an email draft was staged with, shown under the staged-draft message. */
+export interface CampaignAbTestStagingNote {
+  kind: 'created' | 'missing';
+  text: string;
 }
 
 /** The two opt-in signals an event draft adds as existing lists rather than as new filters. */

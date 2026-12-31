@@ -9,6 +9,7 @@ import { AudienceCustomService } from '@services/audience-custom.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 
 import {
+  AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH,
   AUDIENCE_BRAND_MASTER_ROLE_LABELS,
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES,
@@ -20,7 +21,6 @@ import { filter, skip } from 'rxjs';
 import type {
   AudienceBrandMasterPlan,
   AudienceBrandMasterResult,
-  AudienceBrandMasterRole,
   AudienceComposedList,
   AudienceCustomAnswer,
   AudienceCustomCriteria,
@@ -88,6 +88,8 @@ export class AudienceCustomBuilderComponent {
   public readonly eventPlanned = output<AudienceDiscoveredEvent>();
   /** True while a create is in flight, so the container can hold back anything that would reset the builder. */
   public readonly creatingChange = output<boolean>();
+  /** Whether the criteria form is open with work in it, so the host does not draft over it unasked. */
+  public readonly editingChange = output<boolean>();
   /** The operator pressed Start over (or Build another): whatever preset was loaded is abandoned. */
   public readonly startedOver = output<void>();
 
@@ -95,9 +97,12 @@ export class AudienceCustomBuilderComponent {
   protected readonly operators = AUDIENCE_CUSTOM_OPERATORS;
   protected readonly speakerScopes = AUDIENCE_SPEAKER_SCOPES;
   protected readonly brandMasterRoleLabels = AUDIENCE_BRAND_MASTER_ROLE_LABELS;
+  protected readonly brandMaxLength = AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH;
 
   // === Forms ===
   protected readonly requestControl = new FormControl('', { nonNullable: true });
+  /** The brand a master list would be built for; its own control, since it is not a criterion. */
+  protected readonly masterBrandControl = new FormControl('', { nonNullable: true });
   /** At most 200 characters: HubSpot's list-search limit, which upstream refuses past rather than cuts. */
   protected readonly nameControl = new FormControl('', { nonNullable: true, validators: [Validators.maxLength(AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH)] });
   protected readonly nameMaxLength = AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH;
@@ -151,14 +156,15 @@ export class AudienceCustomBuilderComponent {
   /** The event page an event-audience preset plans from; kept across answers. */
   protected readonly eventUrl = signal('');
   protected readonly gate = signal<AudienceListSearchResult | null>(null);
-  /** The brand the draft named, prefilled as the brand to build a master list for. */
-  protected readonly brandShort = signal('');
-  /** The portal's standing master lists, read when no gate was found; null until read. */
+  /**
+   * A gate the operator chose (picked, created or found), kept across the model's replies: a draft
+   * that found no master must not clear a choice made because it found none.
+   */
+  protected readonly operatorGate = signal<AudienceListSearchResult | null>(null);
+  /** The portal's standing master lists, read when no gate was found; null until read for this project. */
   protected readonly masterLists = signal<AudienceListSearchResult[] | null>(null);
   protected readonly masterListsLoading = signal(false);
   protected readonly masterListsError = signal<string | null>(null);
-  /** The brand a master list would be built for; its own control, since it is not a criterion. */
-  protected readonly masterBrandControl = new FormControl('', { nonNullable: true });
   protected readonly masterPlan = signal<AudienceBrandMasterPlan | null>(null);
   protected readonly masterPlanning = signal(false);
   protected readonly masterPlanError = signal<string | null>(null);
@@ -183,7 +189,21 @@ export class AudienceCustomBuilderComponent {
   // === Computed Signals ===
   private readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
   protected readonly speakersOn = computed(() => this.formValue().speakersOn === true);
-  protected readonly busy = computed(() => this.interpreting() || this.previewing() || this.creating());
+  protected readonly busy = computed(() => this.interpreting() || this.previewing() || this.creating() || this.masterPlanning() || this.masterCreating());
+  /** Whether the gate field holds an id, typed or chosen. */
+  protected readonly gateFieldFilled = computed(() => (this.formValue().gateListId ?? '').trim() !== '');
+  /**
+   * The gate list to name, only while the field still holds ITS id: the field is editable, and
+   * naming list A beside an id the operator changed to B would describe a gate that is not sent.
+   */
+  protected readonly gateShown = computed(() => {
+    const gate = this.gate();
+    return gate !== null && gate.listId === (this.formValue().gateListId ?? '').trim() ? gate : null;
+  });
+  /** The planned master's member lists with their role labels resolved, for the template. */
+  protected readonly masterPlanRows = computed(() =>
+    (this.masterPlan()?.components ?? []).map((component) => ({ ...component, label: this.brandMasterRoleLabels[component.role] }))
+  );
   protected readonly locked = computed(() => this.disabled() || this.busy());
   /** The unclaimed outcome of this project's last create, held by the service. */
   private readonly strandedOutcome = computed(() => this.customService.createOutcome(this.projectSlug()));
@@ -212,6 +232,14 @@ export class AudienceCustomBuilderComponent {
   // === Private state ===
   /** Guards replies: a reply to a superseded request must not overwrite newer state. */
   private seq = 0;
+  /**
+   * The master-list flow's own sequence: a plan or create must not be dropped because the operator
+   * previewed or drafted meanwhile (which bump `seq`), since a dropped create reply hides a list
+   * HubSpot made. Bumped only by Start over and a context reset.
+   */
+  private masterSeq = 0;
+  /** The project the master lists were read for; another project's portal has its own. */
+  private masterListsProject = '';
   /** Set on destroy: a create is deliberately not cancelled then, but its reply must not emit. */
   private destroyed = false;
 
@@ -250,6 +278,9 @@ export class AudienceCustomBuilderComponent {
     toObservable(this.resetKey)
       .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.onContextReset());
+    toObservable(this.editing)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((editing) => this.editingChange.emit(editing));
     this.destroyRef.onDestroy(() => (this.destroyed = true));
   }
 
@@ -299,8 +330,8 @@ export class AudienceCustomBuilderComponent {
   /** What the brand's master list would be built from. Creates nothing. */
   protected onPlanBrandMaster(): void {
     const brand = this.masterBrandControl.value.trim();
-    if (!brand) return;
-    const seq = ++this.seq;
+    if (!brand || this.locked()) return;
+    const seq = ++this.masterSeq;
     this.masterPlanning.set(true);
     this.masterPlanError.set(null);
     this.masterPlan.set(null);
@@ -310,56 +341,59 @@ export class AudienceCustomBuilderComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (plan) => {
-          if (seq !== this.seq) return;
+          if (seq !== this.masterSeq) return;
           this.masterPlanning.set(false);
           this.masterPlan.set(plan);
         },
         error: (err: HttpErrorResponse) => {
-          if (seq !== this.seq) return;
+          if (seq !== this.masterSeq) return;
           this.masterPlanning.set(false);
           this.masterPlanError.set(serverAuthoredMessage(err, "Could not check the portal for the brand's lists. Try again."));
         },
       });
   }
 
-  /** Creates the planned master list in HubSpot and gates on it. A master the brand already has is used as it is. */
+  /**
+   * Creates the planned master list in HubSpot and gates on it. A master the brand already has is
+   * used as it is. Like `onCreate`, the request is not bound to this component's lifetime and the
+   * host is told it is in flight: a non-idempotent create cancelled on navigation would not stop
+   * HubSpot creating the list, only hide that it did.
+   */
   protected onCreateBrandMaster(): void {
     const plan = this.masterPlan();
-    if (!plan?.ready || this.masterCreating()) return;
-    const seq = this.seq;
+    if (!plan?.ready || this.locked()) return;
+    const seq = this.masterSeq;
     this.masterCreating.set(true);
+    this.creatingChange.emit(true);
     this.masterCreateError.set(null);
     this.masterUnconfirmedName.set(null);
-    this.customService
-      .createBrandMaster(this.projectSlug(), plan.brand)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          if (seq !== this.seq) return;
-          this.masterCreating.set(false);
+    const settle = (): void => {
+      this.masterCreating.set(false);
+      this.creatingChange.emit(this.creating());
+    };
+    this.customService.createBrandMaster(this.projectSlug(), plan.brand).subscribe({
+      next: (result) => {
+        if (this.destroyed || seq !== this.masterSeq) return;
+        settle();
+        this.masterPlan.set(null);
+        this.masterCreated.set(result);
+        this.masterLists.update((lists) => (lists && !lists.some((l) => l.listId === result.list.listId) ? [result.list, ...lists] : lists));
+        this.useMasterList(result.list);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.destroyed || seq !== this.masterSeq) return;
+        settle();
+        if (!AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES.includes(err.status)) {
+          // Not retryable: a 502 partial, a timeout, a lost connection or any 5xx may each mean
+          // HubSpot created the list. The name to search for, and no retry offered.
+          const body = err.status === 502 ? (err.error as { masterName?: string } | null) : null;
           this.masterPlan.set(null);
-          this.masterCreated.set(result);
-          this.masterLists.update((lists) => (lists && !lists.some((l) => l.listId === result.list.listId) ? [result.list, ...lists] : lists));
-          this.useMasterList(result.list);
-        },
-        error: (err: HttpErrorResponse) => {
-          if (seq !== this.seq) return;
-          this.masterCreating.set(false);
-          if (err.status === 502) {
-            // The list may exist: the name to search for, and no retry offered.
-            const body = err.error as { masterName?: string } | null;
-            this.masterPlan.set(null);
-            this.masterUnconfirmedName.set(body?.masterName || plan.name);
-            return;
-          }
-          this.masterCreateError.set(serverAuthoredMessage(err, 'Could not create the master list. Check HubSpot and try again.'));
-        },
-      });
-  }
-
-  /** The label of a member list's role. */
-  protected roleLabel(role: AudienceBrandMasterRole): string {
-    return this.brandMasterRoleLabels[role];
+          this.masterUnconfirmedName.set(body?.masterName || plan.name);
+          return;
+        }
+        this.masterCreateError.set(serverAuthoredMessage(err, 'Could not create the master list. Check HubSpot and try again.'));
+      },
+    });
   }
 
   /** Adds an existing list to Include instead of creating a new one. */
@@ -390,7 +424,7 @@ export class AudienceCustomBuilderComponent {
     if (!this.form.controls.label.value && this.eventName()) {
       this.form.controls.label.setValue(this.eventName());
     }
-    if (!this.gate()) {
+    if (!this.gateShown()) {
       this.loadMasterLists();
     }
   }
@@ -504,8 +538,9 @@ export class AudienceCustomBuilderComponent {
     this.topicCandidates.set([]);
     this.answers.set([]);
     this.eventUrl.set('');
+    this.masterSeq++;
     this.gate.set(null);
-    this.brandShort.set('');
+    this.operatorGate.set(null);
     this.masterBrandControl.setValue('');
     this.masterPlan.set(null);
     this.masterPlanError.set(null);
@@ -543,16 +578,21 @@ export class AudienceCustomBuilderComponent {
           if (result.event) {
             this.eventPlanned.emit(result.event);
           }
-          this.gate.set(result.gate ?? null);
-          this.brandShort.set(result.brandShort ?? '');
+          // A gate the operator chose outlives a reply that found none (an answered question
+          // re-interprets the same request), so answering never clears a picked or created master.
+          const gate = result.gate ?? this.operatorGate();
+          this.gate.set(gate);
           if (!this.masterBrandControl.value.trim()) {
             this.masterBrandControl.setValue(result.brandShort ?? '');
           }
-          if (!result.gate) {
+          if (!gate) {
             // No master for the brand: the portal's are offered instead, and the brand's own can be built.
             this.loadMasterLists();
           }
           this.resetCriteria(result.criteria);
+          if (!result.gate && gate) {
+            this.form.controls.gateListId.setValue(gate.listId);
+          }
           if (!this.form.controls.label.value && this.eventName()) {
             this.form.controls.label.setValue(this.eventName());
           }
@@ -574,30 +614,39 @@ export class AudienceCustomBuilderComponent {
       });
   }
 
-  /** The portal's standing master lists, read once per project unless asked again. */
+  /**
+   * The portal's standing master lists, read once per project unless asked again. List ids are
+   * portal-scoped, so another project's lists are never offered here: a context reset clears them,
+   * and a reply that lands after the project changed is dropped.
+   */
   private loadMasterLists(again = false): void {
-    if (this.masterListsLoading() || (!again && this.masterLists() !== null)) return;
+    const project = this.projectSlug();
+    if (this.masterListsLoading() || (!again && this.masterLists() !== null && this.masterListsProject === project)) return;
+    this.masterListsProject = project;
     this.masterListsLoading.set(true);
     this.masterListsError.set(null);
     this.customService
-      .masterLists(this.projectSlug())
+      .masterLists(project)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (lists) => {
+          if (project !== this.projectSlug()) return;
           this.masterListsLoading.set(false);
           this.masterLists.set(lists);
         },
         error: (err: HttpErrorResponse) => {
+          if (project !== this.projectSlug()) return;
           this.masterListsLoading.set(false);
           this.masterListsError.set(serverAuthoredMessage(err, "Could not read the portal's master lists."));
         },
       });
   }
 
-  /** Sets the gate to a master list, by id in the criteria and by name for the operator. */
+  /** Sets the gate to a master list the operator chose, by id in the criteria and by name for them. */
   private useMasterList(list: AudienceListSearchResult): void {
     this.form.controls.gateListId.setValue(list.listId);
     this.gate.set(list);
+    this.operatorGate.set(list);
   }
 
   /** Picks up the outcome of a create whose builder was destroyed before it settled. */
@@ -627,16 +676,26 @@ export class AudienceCustomBuilderComponent {
    */
   private onContextReset(): void {
     const stranded = this.creating() ? this.nameControl.value.trim() || this.preview()?.name || 'the custom list' : null;
+    // A master create caught by the reset is as unconfirmed as a custom one: HubSpot may still make it.
+    const strandedMaster = this.masterCreating() ? this.masterPlan()?.name || 'the master list' : null;
     this.onStartOver();
+    // Another project's portal has its own master lists.
+    this.masterLists.set(null);
+    this.masterListsError.set(null);
+    this.masterListsLoading.set(false);
+    this.masterListsProject = '';
     if (stranded) {
       this.unconfirmedName.set(stranded);
+    }
+    if (strandedMaster) {
+      this.masterUnconfirmedName.set(strandedMaster);
     }
   }
 
   private applyPreset(preset: AudienceCustomPreset): void {
     // A preset resets the builder, which would drop an in-flight create's reply: the list would
     // exist in HubSpot with nothing here to say so. The container holds presets back meanwhile.
-    if (this.creating()) {
+    if (this.creating() || this.masterCreating()) {
       return;
     }
     this.onStartOver();
@@ -644,6 +703,10 @@ export class AudienceCustomBuilderComponent {
     if (preset.criteria) {
       this.resetCriteria(preset.criteria);
       this.editing.set(true);
+      if (!this.gateShown()) {
+        // A criteria preset names no gate, so the portal's are offered as they are after a draft.
+        this.loadMasterLists();
+      }
     }
     if (preset.request) {
       this.requestControl.setValue(preset.request);

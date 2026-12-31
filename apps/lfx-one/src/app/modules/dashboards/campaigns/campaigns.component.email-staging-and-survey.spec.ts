@@ -1215,7 +1215,7 @@ describe('CampaignsComponent — email delivery channel', () => {
 
     it.each([
       ['names the variant B HubSpot created', { platform: 'hubspot', ok: true, campaignId: 'em-1', abTestVariantId: 'em-2' }, 'created', 'id em-2'],
-      ['says HubSpot reported no variant B', { platform: 'hubspot', ok: true, campaignId: 'em-1' }, 'missing', 'no variant B'],
+      ['says HubSpot did not confirm variant B', { platform: 'hubspot', ok: true, campaignId: 'em-1' }, 'missing', 'did not confirm variant B'],
     ])('%s when the draft was staged with an A/B test', STATE_ONLY, async (_label, hubspotResult, kind, text) => {
       selectEmail();
       internals().emailBriefOutput.set(emailBrief);

@@ -35,7 +35,7 @@ export class AudienceSummaryBarComponent {
   /** The primary action's label. */
   public readonly nextLabel = input.required<string>();
   public readonly nextDisabled = input(false);
-  /** Why the primary action is disabled, shown beside it. */
+  /** Shown beside the primary action: why it is disabled, or what going on without an optional step means. */
   public readonly nextHint = input('');
   public readonly back = output<void>();
   public readonly next = output<void>();

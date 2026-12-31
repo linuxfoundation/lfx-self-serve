@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 
 import type { AudienceGuidedStep, AudienceGuidedStepState, AudienceGuidedStepStatus } from '@lfx-one/shared/interfaces';
 
@@ -17,9 +17,18 @@ import type { AudienceGuidedStep, AudienceGuidedStepState, AudienceGuidedStepSta
 export class AudienceStepRailComponent {
   public readonly steps = input.required<readonly AudienceGuidedStepState[]>();
   public readonly select = output<AudienceGuidedStep>();
+  /** The steps with their number and classes resolved, so the template binds values rather than calling methods. */
+  protected readonly rows = computed(() =>
+    this.steps().map((step, index) => ({
+      ...step,
+      number: index + 1,
+      buttonClass: this.buttonClass(step.status, step.reachable),
+      bubbleClass: this.bubbleClass(step.status),
+    }))
+  );
 
   /** The button's look per status; a helper so the template holds no nested conditions. */
-  protected buttonClass(status: AudienceGuidedStepStatus, reachable: boolean): string {
+  private buttonClass(status: AudienceGuidedStepStatus, reachable: boolean): string {
     const base = 'flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left transition-colors';
     if (status === 'current') {
       return `${base} border-blue-600 bg-blue-50`;
@@ -31,7 +40,7 @@ export class AudienceStepRailComponent {
   }
 
   /** The number bubble's look per status. */
-  protected bubbleClass(status: AudienceGuidedStepStatus): string {
+  private bubbleClass(status: AudienceGuidedStepStatus): string {
     const base = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold';
     if (status === 'current') {
       return `${base} bg-blue-600 text-white`;

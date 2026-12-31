@@ -682,7 +682,9 @@ describe('AudienceBuilderProxyService custom audiences', () => {
     expect(result.list.listId).toBe('7777');
     expect(result.plan.name).toBe(plan.name);
 
-    proxyRequest.mockRejectedValueOnce(new MicroserviceError('unconfirmed', 500, 'UPSTREAM', { errorBody: { code: '500', message: 'do not retry', master_name: plan.name } }));
+    proxyRequest.mockRejectedValueOnce(
+      new MicroserviceError('unconfirmed', 500, 'UPSTREAM', { errorBody: { code: '500', message: 'do not retry', master_name: plan.name } })
+    );
     const error = await service.createBrandMaster(req, 'tlf', 'PyTorch').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AudienceComposePartialError);
     expect((error as AudienceComposePartialError).masterName).toBe(plan.name);
@@ -691,6 +693,11 @@ describe('AudienceBuilderProxyService custom audiences', () => {
     const blank = await service.createBrandMaster(req, 'tlf', 'PyTorch').catch((e: unknown) => e);
     expect(blank, 'a 2xx with no usable id is a list that exists: never a retry').toBeInstanceOf(AudienceComposePartialError);
     expect((blank as AudienceComposePartialError).masterName).toBe(plan.name);
+
+    proxyRequest.mockResolvedValueOnce({ list: { list_id: '7777', name: plan.name, hubspot_url: '' }, created: true });
+    const noPlan = await service.createBrandMaster(req, 'tlf', 'PyTorch').catch((e: unknown) => e);
+    expect(noPlan, 'a 2xx missing its plan is still a list that exists: never a plain error').toBeInstanceOf(AudienceComposePartialError);
+    expect((noPlan as AudienceComposePartialError).masterName).toBe(plan.name);
   });
 
   it('reports a created custom list with a non-http link as created, without the link', async () => {

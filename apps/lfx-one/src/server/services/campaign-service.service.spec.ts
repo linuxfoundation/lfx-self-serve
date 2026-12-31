@@ -2493,13 +2493,45 @@ describe('CampaignServiceClient.createCampaigns', () => {
     const message =
       "A/B testing is not available for emails sent based on recipients' time zones; choose a source email that is not set to send by time zone, or turn the A/B test off";
     bothFlagsOn();
-    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(message, 400, 'campaign_service'));
+    // campaign-service answers it as a 409 with a reason (design/brief.go), not as a 400 like the config refusals.
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError(message, 409, 'campaign_service', { errorBody: { code: '409', reason: 'ab_test_unsupported_send_type', message } })
+    );
 
     const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['hubspot'], {
       hubspotConfig: { sourceEmailId: 'email-123', abTestEnabled: true },
     });
 
     expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
+  });
+
+  it('names the A/B refusal by its reason when the 409 message was rewritten on the way', async () => {
+    const message = "A/B testing is not available for emails sent based on recipients' time zones; turn the A/B test off";
+    bothFlagsOn();
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('Conflict', 409, 'campaign_service', { errorBody: { code: '409', reason: 'ab_test_unsupported_send_type', message } })
+    );
+
+    const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['hubspot'], {
+      hubspotConfig: { sourceEmailId: 'email-123', abTestEnabled: true },
+    });
+
+    expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
+  });
+
+  it('keeps the generic rejection for a 409 that is not the A/B refusal', async () => {
+    bothFlagsOn();
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('brief is full', 409, 'campaign_service', {
+        errorBody: { code: '409', reason: 'creative_asset_quota_exceeded', message: 'brief is full' },
+      })
+    );
+
+    const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['hubspot'], {
+      hubspotConfig: { sourceEmailId: 'email-123', abTestEnabled: true },
+    });
+
+    expect(res.error).toBe('Campaign creation was rejected and nothing was created. Please try again.');
   });
 
   it.each([

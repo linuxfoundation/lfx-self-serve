@@ -2300,6 +2300,12 @@ export const CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN = /invalid c
 export const CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN = /A\/B testing is not available for emails sent based on recipients' time zones.*/;
 
 /**
+ * The `reason` campaign-service puts on the 409 it answers that refusal with (`design/brief.go`), so the BFF
+ * can still name it when the message was rewritten on the way.
+ */
+export const CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_REASON = 'ab_test_unsupported_send_type';
+
+/**
  * campaign-service's two refusals of a create whose brief is no longer the approved version this page
  * read (#4983). Both mean the stored brief moved since this tab loaded it, most often because it was
  * edited and saved in another tab: a replace resets it to `draft` and bumps its version.
@@ -7181,11 +7187,12 @@ export const AUDIENCE_UNION_EXACT_CAP = 25_000;
 export const AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS = 300;
 
 /**
- * Recognised `variant` values for `generate-email-copy`. Currently just the one: a differently
- * styled draft of the same stage's copy (urgency/FOMO-forward structure) instead of the stage's
- * normal copy. Like `stage`, campaign-service treats an unrecognised or absent value as "no
- * variant requested" rather than an error, so this list is for the UI's own selector rather than
- * wire validation.
+ * Recognised `variant` values for `generate-email-copy`: `urgency-fomo`, a differently styled draft
+ * of the same stage's copy (urgency/FOMO-forward structure), and `alternate-angle`, a draft that
+ * leads with a different reason to read (newsletter variant B, whose issues have no stage to vary
+ * on). Like `stage`, campaign-service treats an unrecognised or absent value as "no variant
+ * requested" rather than an error, so this list is for the UI's own selector rather than wire
+ * validation.
  */
 export const CAMPAIGN_EMAIL_VARIANTS = ['urgency-fomo', 'alternate-angle'] as const;
 

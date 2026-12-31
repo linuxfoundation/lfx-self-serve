@@ -9,6 +9,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  AudienceBrandMasterResult,
   AudienceComposedList,
   AudienceCustomCreateOutcome,
   AudienceCustomCriteria,
@@ -239,6 +240,89 @@ describe('AudienceCustomBuilderComponent', () => {
       expect(el('audience-custom-builder-master-unconfirmed').textContent).toContain(plan.name);
       expect(host().querySelector('[data-testid="audience-custom-builder-master-create"]'), 'a retry could duplicate the list').toBeNull();
       expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('');
+    });
+
+    it('holds Preview and ignores a preset while the master is created, and tells the host it is in flight', () => {
+      const reply = new Subject<AudienceBrandMasterResult>();
+      const creating: boolean[] = [];
+      fixture.componentInstance.creatingChange.subscribe((v) => creating.push(v));
+      service.interpret.mockReturnValue(of(noGate));
+      service.planBrandMaster.mockReturnValue(of(plan));
+      service.createBrandMaster.mockReturnValue(reply);
+      interpretSeoul();
+      click('audience-custom-builder-master-plan');
+      click('audience-custom-builder-master-create');
+
+      expect(el<HTMLButtonElement>('audience-custom-builder-preview').disabled, 'a preview ran against a gate still being made').toBe(true);
+      // A preset resets the builder, which would drop the reply: the list would exist with nothing here to say so.
+      fixture.componentRef.setInput('preset', { version: 9, criteria: { label: 'Other', registeredFor: ['Other 2026'] } });
+      fixture.detectChanges();
+      expect(el<HTMLInputElement>('audience-custom-builder-cities').value, 'the preset was applied over the create').toBe('Seoul');
+
+      reply.next({ list: { listId: '7777', name: plan.name, hubspotUrl: 'https://app.hubspot.com/x/7777' }, created: true, plan });
+      reply.complete();
+      fixture.detectChanges();
+
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('7777');
+      expect(el<HTMLButtonElement>('audience-custom-builder-preview').disabled).toBe(false);
+      expect(creating).toEqual([true, false]);
+    });
+
+    it('treats a master create whose reply never arrived as unconfirmed, not as a failure to retry', () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.planBrandMaster.mockReturnValue(of(plan));
+      service.createBrandMaster.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+      interpretSeoul();
+      click('audience-custom-builder-master-plan');
+      click('audience-custom-builder-master-create');
+
+      expect(el('audience-custom-builder-master-unconfirmed').textContent).toContain(plan.name);
+      expect(host().querySelector('[data-testid="audience-custom-builder-master-create"]')).toBeNull();
+      expect(host().querySelector('[data-testid="audience-custom-builder-master-create-error"]')).toBeNull();
+    });
+
+    it('keeps the master the operator picked when answering a question re-drafts without one', () => {
+      const asking: AudienceCustomInterpretResult = { ...interpretation, brandShort: 'PyTorch', gate: undefined, criteria: criteria({ gateListId: '' }) };
+      service.interpret.mockReturnValue(of(asking));
+      service.masterLists.mockReturnValue(of([lfMaster]));
+      interpretSeoul();
+      const pick = el<HTMLSelectElement>('audience-custom-builder-gate-pick');
+      pick.value = '26716';
+      pick.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      click('audience-custom-builder-option-mailability-0');
+
+      expect(service.interpret).toHaveBeenCalledTimes(2);
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value, 'the answer cleared the chosen gate').toBe('26716');
+      expect(el('audience-custom-builder-gate-found').textContent).toContain('The Linux Foundation');
+    });
+
+    it("reads the next project's master lists afresh after a context reset", () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.masterLists.mockReturnValue(of([lfMaster]));
+      interpretSeoul();
+      expect(service.masterLists).toHaveBeenCalledWith('tlf');
+
+      fixture.componentRef.setInput('projectSlug', 'tlf2');
+      fixture.componentRef.setInput('resetKey', 1);
+      fixture.detectChanges();
+      service.masterLists.mockReturnValue(of([]));
+      interpretSeoul();
+
+      expect(service.masterLists).toHaveBeenLastCalledWith('tlf2');
+      expect(el('audience-custom-builder-gate-none').textContent).toContain('no master list yet');
+      expect(host().querySelector('[data-testid="audience-custom-builder-gate-pick"]'), "the first project's lists were offered").toBeNull();
+    });
+
+    it('offers the portal master lists to a criteria preset that names no gate', () => {
+      service.masterLists.mockReturnValue(of([lfMaster]));
+      fixture.componentRef.setInput('preset', { version: 1, criteria: { label: 'Synthetic Summit', registeredFor: ['Synthetic Summit 2026'] } });
+      fixture.detectChanges();
+
+      expect(service.masterLists).toHaveBeenCalledWith('tlf');
+      expect(el('audience-custom-builder-gate-missing')).toBeTruthy();
+      expect(el<HTMLSelectElement>('audience-custom-builder-gate-pick').options.length).toBe(2);
     });
   });
 

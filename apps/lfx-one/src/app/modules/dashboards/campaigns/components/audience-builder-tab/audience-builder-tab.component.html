@@ -359,7 +359,8 @@
         (reuse)="onCustomReuse($event)"
         (startedOver)="onCustomStartedOver()"
         (eventPlanned)="onEventPlanned($event)"
-        (creatingChange)="customCreating.set($event)" />
+        (creatingChange)="customCreating.set($event)"
+        (editingChange)="customEditing.set($event)" />
     </div>
 
     <!-- Or use an existing list: Build tab only. Use existing lists has the same search under Fill the gaps. Hidden, not
@@ -829,8 +830,13 @@
         }
       </lfx-audience-step-card>
     } @else {
+      <!-- An audience restored with the brief has its exclusions already: the panel above describes them. -->
       <p class="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600" data-testid="campaigns-audience-step-exclude-empty">
-        Choose who to reach first. The exclusions are ticked for you once a list is chosen.
+        @if (restoredMasterListId() !== null) {
+          This email already has its audience, with the exclusions it was attached with. Choose lists in Who to reach only to replace it.
+        } @else {
+          Choose who to reach first. The exclusions are ticked for you once a list is chosen.
+        }
       </p>
     }
   </div>
@@ -1481,7 +1487,11 @@
       </lfx-audience-step-card>
     } @else if (currentStep() === 'review') {
       <p class="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600" data-testid="campaigns-audience-step-review-empty">
-        Choose who to reach first. The lists you choose are reviewed here and attached to this email.
+        @if (restoredMasterListId() !== null) {
+          This email already has its audience attached, described above. Continue to Implement, or choose lists in Who to reach to replace it.
+        } @else {
+          Choose who to reach first. The lists you choose are reviewed here and attached to this email.
+        }
       </p>
     }
   </div>

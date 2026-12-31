@@ -14,6 +14,7 @@ import {
   CAMPAIGN_SERVICE_MULTI_CAMPAIGN_CAPABLE_PLATFORMS,
   CAMPAIGN_TACTIC_OPTIONS,
   CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN,
+  CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_REASON,
   CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN,
   CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN,
   CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN,
@@ -490,6 +491,40 @@ function hasPlatformConfig(platform: string, envelope: Record<string, unknown>):
  * counts as definite, and a wrong guess in that direction is the dangerous one.
  */
 const NEVER_SENT_ERROR_CODES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
+/**
+ * The create refusal worth naming to the operator, or null for every other failure. The bidding and
+ * Reddit refusals are 400s matched on the service's own wording (`CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN`,
+ * `CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN`, `CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN`).
+ * The A/B send-type refusal is a 409 carrying `reason=ab_test_unsupported_send_type` (campaign-service's
+ * `design/brief.go`), so it is matched at that status: on its wording (`CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN`)
+ * first, and on the reason when the message was rewritten on the way. Matching it at 400 only, as the
+ * first cut did, named it never.
+ */
+function namedCreateRefusal(error: unknown): string | null {
+  if (!(error instanceof MicroserviceError)) {
+    return null;
+  }
+  if (error.statusCode === 400) {
+    const match =
+      CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN.exec(error.message) ??
+      CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN.exec(error.message) ??
+      CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN.exec(error.message) ??
+      CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN.exec(error.message);
+    return match?.[0] ?? null;
+  }
+  if (error.statusCode === 409) {
+    const worded = CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN.exec(error.message)?.[0];
+    if (worded) {
+      return worded;
+    }
+    const body = error.errorBody as { reason?: unknown; message?: unknown } | undefined;
+    if (body?.reason === CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_REASON && typeof body.message === 'string' && body.message.trim() !== '') {
+      return body.message.trim();
+    }
+  }
+  return null;
+}
 
 function requestNeverLeft(error: unknown): boolean {
   // A MicroserviceError is NOT automatically a response. `ApiClientService.executeRequest`
@@ -3367,19 +3402,11 @@ export class CampaignServiceClient {
         }
         // The refusals worth naming: an invalid bid (#3299), a Reddit community or interest Reddit does not know
         // (#6108 row 4), a Reddit region, city or DMA Reddit cannot target (row 7), and an A/B test on a source
-        // email HubSpot sends by recipients' time zones. Matched on the service's own wording, so nothing else
-        // upstream sends is rendered — see `CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN`,
-        // `CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN`, `CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN`
-        // and `CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN`.
-        const namedRefusal =
-          error instanceof MicroserviceError && error.statusCode === 400
-            ? (CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN.exec(error.message) ??
-              CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN.exec(error.message) ??
-              CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN.exec(error.message) ??
-              CAMPAIGN_SERVICE_AB_TEST_SEND_TYPE_REFUSAL_PATTERN.exec(error.message))
-            : null;
+        // email HubSpot sends by recipients' time zones (campaign-service's one 409 among them). Matched on the
+        // service's own wording, so nothing else upstream sends is rendered — see `namedCreateRefusal`.
+        const namedRefusal = namedCreateRefusal(error);
         if (namedRefusal !== null) {
-          return { enabled: true, jobId: null, error: `Campaign creation was rejected and nothing was created: ${namedRefusal[0]}` };
+          return { enabled: true, jobId: null, error: `Campaign creation was rejected and nothing was created: ${namedRefusal}` };
         }
         return { enabled: true, jobId: null, error: 'Campaign creation was rejected and nothing was created. Please try again.' };
       }

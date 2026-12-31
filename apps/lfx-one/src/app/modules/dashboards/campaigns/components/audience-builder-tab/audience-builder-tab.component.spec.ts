@@ -125,6 +125,9 @@ describe('AudienceBuilderTabComponent', () => {
             interpret: vi.fn(() => NEVER),
             preview: vi.fn(() => NEVER),
             create: vi.fn(() => NEVER),
+            masterLists: vi.fn(() => NEVER),
+            planBrandMaster: vi.fn(() => NEVER),
+            createBrandMaster: vi.fn(() => NEVER),
             inFlightCreate: vi.fn(() => null),
             createOutcome: vi.fn(() => null),
             takeCreateOutcome: vi.fn(() => null),
@@ -4281,6 +4284,75 @@ describe('AudienceBuilderTabComponent', () => {
 
       expect(railSteps().map((step) => step.key)).toEqual(['reach', 'exclude', 'review', 'qa']);
       expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-back"]'), 'a Back button on the first step').toBeNull();
+    });
+
+    it('opens every step for an audience restored with the brief, and asks nothing more of Who to reach', async () => {
+      await render({ briefId: 'brief-1', initialEventUrl: 'https://events.example.org/synthetic-summit' });
+      fixture.componentRef.setInput('existingAudience', {
+        id: 'aud-1',
+        briefId: 'brief-1',
+        platform: 'hubspot',
+        platformMasterListId: '900',
+        status: 'built',
+        version: 1,
+      });
+      fixture.detectChanges();
+
+      // The brief's audience is recorded, so nothing after Who to reach is missing: the quality
+      // check must be reachable without re-attaching a list this panel never chose.
+      expect(
+        railSteps().map((step) => step.disabled),
+        'the restored audience locked the later steps'
+      ).toEqual([false, false, false, false, false]);
+      click('campaigns-audience-step-rail-reach');
+      expect(host().querySelector<HTMLButtonElement>('[data-testid="campaigns-audience-summary-bar-next"]')?.disabled).toBe(false);
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-hint"]'), 'a hint asked for a list the brief already has').toBeNull();
+    });
+
+    it('drafts from the event page as soon as an event is picked', async () => {
+      await render();
+      (fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void }).onEventPicked({
+        id: '31',
+        name: 'PyTorch Day Japan',
+        url: 'https://events.example.org/pytorch-day-japan/',
+        startDate: '2026-12-07',
+        endDate: '2026-12-09',
+        virtual: false,
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // The pick records the event as planned; that plan is the pick's own, not hand work, so the
+      // draft the tab makes on arrival still runs.
+      expect(
+        (fixture.debugElement.query(By.directive(AudienceCustomBuilderComponent)).componentInstance as AudienceCustomBuilderComponent).preset()
+      ).toMatchObject({ eventUrl: 'https://events.example.org/pytorch-day-japan/' });
+      expect(railSteps().find((step) => step.key === 'reach')?.current).toBe(true);
+    });
+
+    it('says what the Exclusions and Review steps are waiting for, and that a restored audience already has both', async () => {
+      await render();
+      expect(host().querySelector('[data-testid="campaigns-audience-step-exclude-empty"]')?.textContent).toContain('Choose who to reach first');
+
+      fixture.componentRef.setInput('briefId', 'brief-1');
+      fixture.componentRef.setInput('existingAudience', {
+        id: 'aud-1',
+        briefId: 'brief-1',
+        platform: 'hubspot',
+        platformMasterListId: '900',
+        status: 'built',
+        version: 1,
+      });
+      fixture.detectChanges();
+
+      // Nothing is chosen here, but the email's audience is attached: asking to choose first would
+      // contradict the footer, which already offers Implement.
+      click('campaigns-audience-step-rail-exclude');
+      expect(host().querySelector('[data-testid="campaigns-audience-step-exclude-empty"]')?.textContent).toContain('already has its audience');
+      click('campaigns-audience-step-rail-review');
+      expect(host().querySelector('[data-testid="campaigns-audience-step-review-empty"]')?.textContent).toContain('already has its audience');
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-next"]')?.textContent?.trim()).toBe('Continue to Implement');
     });
 
     it('walks Back and Next between the steps from the footer', async () => {

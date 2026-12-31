@@ -3,26 +3,29 @@
 
 <nav aria-label="Audience steps" data-testid="campaigns-audience-step-rail">
   <ol class="flex flex-wrap gap-2">
-    @for (step of steps(); track step.key; let i = $index) {
+    @for (step of rows(); track step.key) {
       <li class="flex min-w-0 flex-1 basis-40">
+        <!-- The summary (an event title, HubSpot list names) wraps to two lines rather than being
+             cut to one, and the button's title carries the whole of it. -->
         <button
           type="button"
-          [class]="buttonClass(step.status, step.reachable)"
+          [class]="step.buttonClass"
           [disabled]="!step.reachable"
           [attr.aria-current]="step.status === 'current' ? 'step' : null"
+          [attr.title]="step.summary || null"
           (click)="select.emit(step.key)"
           [attr.data-testid]="'campaigns-audience-step-rail-' + step.key">
-          <span [class]="bubbleClass(step.status)" aria-hidden="true" [attr.data-testid]="'campaigns-audience-step-rail-' + step.key + '-bubble'">
+          <span [class]="step.bubbleClass" aria-hidden="true" [attr.data-testid]="'campaigns-audience-step-rail-' + step.key + '-bubble'">
             @if (step.status === 'done') {
               <i class="fa-light fa-check"></i>
             } @else {
-              {{ i + 1 }}
+              {{ step.number }}
             }
           </span>
           <span class="flex min-w-0 flex-col">
             <span class="text-sm font-medium text-gray-900">{{ step.label }}</span>
             @if (step.summary) {
-              <span class="truncate text-xs text-gray-600" [attr.data-testid]="'campaigns-audience-step-rail-' + step.key + '-summary'">{{
+              <span class="line-clamp-2 break-words text-xs text-gray-600" [attr.data-testid]="'campaigns-audience-step-rail-' + step.key + '-summary'">{{
                 step.summary
               }}</span>
             } @else if (step.status === 'done') {

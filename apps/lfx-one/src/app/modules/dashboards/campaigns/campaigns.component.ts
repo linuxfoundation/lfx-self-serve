@@ -106,6 +106,7 @@ import type {
   CampaignIndexDoc,
   CampaignJobOutcome,
   CampaignListResult,
+  CampaignAbTestStagingNote,
   CampaignPlatformResult,
   CampaignPaidTab,
   CampaignProgramType,
@@ -2789,7 +2790,7 @@ export class CampaignsComponent {
    * `null` when no test was asked for. Shown under the staged-draft message, so a draft that lost its test on the way
    * is not taken for a test (the newsletter A/B gap, G13 of the email handover).
    */
-  protected readonly emailStagingAbTestNote = signal<{ kind: 'created' | 'missing'; text: string } | null>(null);
+  protected readonly emailStagingAbTestNote = signal<CampaignAbTestStagingNote | null>(null);
   /** Whether the staging request in flight asked for an A/B test; read when its job settles, for `emailStagingAbTestNote`. */
   private stagingAskedForAbTest = false;
 
@@ -5435,8 +5436,9 @@ export class CampaignsComponent {
    * NOT persist the result, so a second call is safe and cheap.
    *
    * This is variant A of the A/B test: it always requests the `urgency-fomo` variant, so its draft
-   * differs from variant B's ordinary stage-based copy (`onGenerateAbTestCopy`) in structure, not
-   * just wording.
+   * differs from variant B (`onGenerateAbTestCopy`) in structure, not just wording: B is the
+   * stage's ordinary copy for an event email, and the `alternate-angle` draft for a newsletter,
+   * whose issues have no stage to vary on.
    */
   protected async onGenerateEmailCopy(): Promise<void> {
     const brief = this.emailBriefOutput();
@@ -5472,7 +5474,8 @@ export class CampaignsComponent {
       }
 
       // Variant A always requests the urgency-fomo draft -- variant B (`onGenerateAbTestCopy`
-      // below) stays on ordinary stage-based copy so the two drafts differ in more than wording.
+      // below) takes the stage's ordinary copy, or a newsletter's alternate-angle draft, so the
+      // two drafts differ in more than wording.
       const result = await firstValueFrom(
         // Not for a survey or report: campaign-service writes that variant as an event invite.
         this.campaignService.generateEmailCopy(
@@ -11062,10 +11065,11 @@ export class CampaignsComponent {
   /**
    * What became of the A/B test the draft was staged with: `null` when none was asked for, or when the draft was reused
    * (its test was settled when it was first staged). A created variant is named by id so the operator can find it in
-   * HubSpot's A/B panel; a missing one is said plainly, because the draft then sends as one email and only a warning
-   * above, when there is one, says why.
+   * HubSpot's A/B panel. A missing id means HubSpot did not CONFIRM the variant, not that it does not exist: the
+   * dispatch reports a refused variant as a warning above, and an older campaign-service sends no id at all, so the
+   * note sends the operator to the A/B panel rather than declaring the test absent and inviting a second draft.
    */
-  private stagedAbTestNote(result: CampaignPlatformResult | undefined): { kind: 'created' | 'missing'; text: string } | null {
+  private stagedAbTestNote(result: CampaignPlatformResult | undefined): CampaignAbTestStagingNote | null {
     if (!this.stagingAskedForAbTest || result?.reused === true) {
       return null;
     }
@@ -11073,7 +11077,7 @@ export class CampaignsComponent {
     return variantId === ''
       ? {
           kind: 'missing',
-          text: 'HubSpot reported no variant B for this draft, so it has no A/B test. Check its A/B panel before sending, or stage again with the test on.',
+          text: 'HubSpot did not confirm variant B for this draft. Check its A/B panel before sending; if the test is missing there, stage again with it on.',
         }
       : { kind: 'created', text: `Variant B was created beside it (id ${variantId}). HubSpot's A/B panel shows both subjects.` };
   }

@@ -314,12 +314,12 @@
           property filters are for audiences no other field describes. Closed, the fields stay in
           the form and keep their values.
         -->
-        <details class="rounded-md border border-gray-200 p-3" [open]="!gate()" data-testid="audience-custom-builder-advanced">
+        <details class="rounded-md border border-gray-200 p-3" [open]="!gateFieldFilled()" data-testid="audience-custom-builder-advanced">
           <summary class="cursor-pointer text-xs font-semibold text-gray-700">
             Advanced: mailability gate and extra filters
-            @if (gate(); as g) {
+            @if (gateShown(); as g) {
               <span class="font-normal text-gray-500">(gate: {{ g.name }})</span>
-            } @else {
+            } @else if (!gateFieldFilled()) {
               <span class="font-normal text-amber-700">(no master list chosen yet)</span>
             }
           </summary>
@@ -334,13 +334,13 @@
                   class="rounded-md border border-gray-300 px-2 py-1 text-sm"
                   data-testid="audience-custom-builder-gate" />
               </label>
-              @if (gate(); as g) {
+              @if (gateShown(); as g) {
                 <p class="text-xs text-gray-500" data-testid="audience-custom-builder-gate-found">Gate list: {{ g.name }}</p>
-              } @else {
+              } @else if (!gateFieldFilled()) {
                 <!--
-                  No master list was found for the brand. Rather than an empty id field, the
-                  portal's standing masters are offered, and the brand's own can be built from the
-                  same member lists every master in the portal is the union of.
+                  No master list was found for the brand and none was typed. Rather than an empty id
+                  field, the portal's standing masters are offered, and the brand's own can be built
+                  from the same member lists every master in the portal is the union of.
                 -->
                 <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2" data-testid="audience-custom-builder-gate-missing">
                   <p class="text-xs text-gray-700">No master list was found for this brand. Pick one of the portal's, or build the brand's own.</p>
@@ -383,7 +383,7 @@
                         type="text"
                         [formControl]="masterBrandControl"
                         placeholder="CNCF"
-                        maxlength="64"
+                        [attr.maxlength]="brandMaxLength"
                         class="rounded-md border border-gray-300 px-2 py-1 text-sm"
                         data-testid="audience-custom-builder-master-brand" />
                     </label>
@@ -414,9 +414,9 @@
                       } @else {
                         <p class="text-xs font-medium text-gray-900">{{ plan.name }} would hold every contact in any of:</p>
                         <ul class="flex flex-col gap-0.5 text-xs text-gray-700" data-testid="audience-custom-builder-master-components">
-                          @for (c of plan.components; track c.role) {
+                          @for (c of masterPlanRows(); track c.role) {
                             <li [attr.data-testid]="'audience-custom-builder-master-component-' + c.role" [attr.data-found]="c.list ? 'true' : 'false'">
-                              {{ roleLabel(c.role) }}:
+                              {{ c.label }}:
                               @if (c.list; as list) {
                                 {{ list.name }}
                               } @else if (c.required) {
