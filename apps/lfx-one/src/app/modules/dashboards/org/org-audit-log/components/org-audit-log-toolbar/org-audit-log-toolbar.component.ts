@@ -48,7 +48,8 @@ import { debounceTime, filter, map, merge, Observable, Subject, tap } from 'rxjs
 export class OrgAuditLogToolbarComponent {
   private readonly changes$ = new Subject<OrgAuditLogFilterPatch>();
   private readonly searchInput = viewChild.required(UiSearchInputComponent);
-  private lastSentSearch: string | null = null;
+  private readonly sentSearches: string[] = [];
+  private readonly sentWindows: string[] = [];
 
   public readonly query = input.required<OrgAuditLogQuery>();
   public readonly today = input.required<Date>();
@@ -62,7 +63,7 @@ export class OrgAuditLogToolbarComponent {
   });
   private readonly customWindow = linkedSignal<string, string | null>({
     source: this.dateWindowKey,
-    computation: (key, previous) => (previous?.value === key ? key : null),
+    computation: (key, previous) => (previous?.value != null && this.isOwnEcho(this.sentWindows, key) ? previous.value : null),
   });
 
   protected readonly searchMaxLength = ORG_AUDIT_LOG_SEARCH_MAX_LENGTH;
@@ -83,10 +84,12 @@ export class OrgAuditLogToolbarComponent {
   protected readonly dateRange: Signal<OrgAuditLogDateRange> = computed(() =>
     this.customWindow() !== null ? 'custom' : orgAuditLogDateRange({ from: this.query().from, to: this.query().to }, this.today())
   );
-  protected readonly fromDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.query().from));
-  protected readonly toDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.query().to));
-  protected readonly fromLabel: Signal<string> = computed(() => `From ${formatOrgAuditLogDay(this.query().from)}`);
-  protected readonly toLabel: Signal<string> = computed(() => `To ${formatOrgAuditLogDay(this.query().to)}`);
+  private readonly shownFrom: Signal<string> = computed(() => (this.customWindow() ?? this.dateWindowKey()).split('|')[0]);
+  private readonly shownTo: Signal<string> = computed(() => (this.customWindow() ?? this.dateWindowKey()).split('|')[1]);
+  protected readonly fromDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.shownFrom()));
+  protected readonly toDate: Signal<Date | null> = computed(() => orgAuditLogDayToDate(this.shownTo()));
+  protected readonly fromLabel: Signal<string> = computed(() => `From ${formatOrgAuditLogDay(this.shownFrom())}`);
+  protected readonly toLabel: Signal<string> = computed(() => `To ${formatOrgAuditLogDay(this.shownTo())}`);
   protected readonly isFromDisabled: Signal<(date: Date) => boolean> = this.initIsFromDisabled();
   protected readonly isToDisabled: Signal<(date: Date) => boolean> = this.initIsToDisabled();
   protected readonly performedBy: Signal<string> = computed(() => this.query().performedBy ?? ORG_AUDIT_LOG_PERFORMED_BY_ANYONE);
@@ -109,11 +112,11 @@ export class OrgAuditLogToolbarComponent {
   }
 
   protected onFromDate(date: Date | null): void {
-    if (date) this.pickWindow(orgAuditLogDateToDay(date), this.shownWindow()[1]);
+    if (date) this.pickWindow(orgAuditLogDateToDay(date), this.shownTo());
   }
 
   protected onToDate(date: Date | null): void {
-    if (date) this.pickWindow(this.shownWindow()[0], orgAuditLogDateToDay(date));
+    if (date) this.pickWindow(this.shownFrom(), orgAuditLogDateToDay(date));
   }
 
   protected onPerformedBy(value: string | null): void {
@@ -134,7 +137,8 @@ export class OrgAuditLogToolbarComponent {
 
   /** Drops what only the toolbar holds, typed text not yet in the URL and a Custom choice, for a reset the page writes itself. */
   public resetLocalState(): void {
-    this.lastSentSearch = null;
+    this.sentSearches.length = 0;
+    this.sentWindows.length = 0;
     this.customWindow.set(null);
     this.searchText.set('');
   }
@@ -146,18 +150,23 @@ export class OrgAuditLogToolbarComponent {
   }
 
   private pickWindow(from: string, to: string): void {
-    this.customWindow.set(`${from}|${to}`);
+    if (from > to) return;
+    const key = `${from}|${to}`;
+    this.customWindow.set(key);
+    if (key === this.dateWindowKey()) return;
+    this.sentWindows.push(key);
     this.changes$.next(orgAuditLogDateWindowParams({ from, to }, this.today()));
   }
 
-  private shownWindow(): string[] {
-    return (this.customWindow() ?? this.dateWindowKey()).split('|');
+  private followAppliedSearch(applied: string, draft: string | undefined): string {
+    const ownEcho = this.isOwnEcho(this.sentSearches, applied);
+    return draft !== undefined && (ownEcho || draft.trim() === applied) ? draft : applied;
   }
 
-  private followAppliedSearch(applied: string, draft: string | undefined): string {
-    const ownEcho = applied === this.lastSentSearch;
-    this.lastSentSearch = null;
-    return draft !== undefined && (ownEcho || draft.trim() === applied) ? draft : applied;
+  private isOwnEcho(sent: string[], value: string): boolean {
+    const index = sent.indexOf(value);
+    sent.splice(0, index === -1 ? sent.length : index + 1);
+    return index !== -1;
   }
 
   private initSearchChanges(): Observable<OrgAuditLogFilterPatch> {
@@ -165,21 +174,21 @@ export class OrgAuditLogToolbarComponent {
       debounceTime(ORG_AUDIT_LOG_SEARCH_DEBOUNCE_MS),
       map((text) => text.trim()),
       filter((text) => text !== this.query().search),
-      tap((text) => (this.lastSentSearch = text)),
+      tap((text) => this.sentSearches.push(text)),
       map((text): OrgAuditLogFilterPatch => ({ [ORG_AUDIT_LOG_QUERY_PARAMS.search]: text || null }))
     );
   }
 
   private initIsFromDisabled(): Signal<(date: Date) => boolean> {
     return computed(() => {
-      const to = this.query().to;
+      const to = this.shownTo();
       return (date: Date) => orgAuditLogDateToDay(date) > to;
     });
   }
 
   private initIsToDisabled(): Signal<(date: Date) => boolean> {
     return computed(() => {
-      const from = this.query().from;
+      const from = this.shownFrom();
       const today = this.todayDay();
       return (date: Date) => {
         const day = orgAuditLogDateToDay(date);

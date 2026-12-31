@@ -280,6 +280,20 @@ describe('OrgAuditLogToolbarComponent', () => {
         field: 'alpha beta',
       },
       {
+        name: 'keeps newer text when an earlier search lands after a later one went out',
+        run: async () => {
+          await type('alpha');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
+          await type('alpha beta');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha beta' }));
+          await type('alpha beta gamma');
+          await setQuery({ search: 'alpha' });
+          expect(searchField().value).toBe('alpha beta gamma');
+          await setQuery({ search: 'alpha beta' });
+        },
+        field: 'alpha beta gamma',
+      },
+      {
         name: 'replaces the text with a search restored from history',
         run: async () => {
           await type('beta');
@@ -375,6 +389,37 @@ describe('OrgAuditLogToolbarComponent', () => {
           (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 20));
           expect(host.changes.at(-1)).toEqual({ from: '2026-12-03', to: '2026-12-20' });
           await settle();
+        },
+        range: 'Custom',
+        pickers: true,
+      },
+      {
+        name: 'a second pick cannot invert the range while the first is pending',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 20));
+          await settle();
+          const before = host.changes.length;
+          const disabled = (host.toolbar() as unknown as { isToDisabled(): (date: Date) => boolean }).isToDisabled();
+          expect(disabled(new Date(2026, 11, 10))).toBe(true);
+          (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 10));
+          expect(host.changes.length).toBe(before);
+        },
+        range: 'Custom',
+        pickers: true,
+      },
+      {
+        name: 'both ends picked before either lands keeps Custom, even when the final window is a preset',
+        run: async () => {
+          await setQuery({ from: '2026-12-01', to: '2026-12-15' });
+          (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 29));
+          toolbar().onFromDate(new Date(2026, 11, 22));
+          expect(host.changes.slice(-2)).toEqual([
+            { from: '2026-12-01', to: '2026-12-29' },
+            { from: '2026-12-22', to: '2026-12-29' },
+          ]);
+          await setQuery({ from: '2026-12-01', to: '2026-12-29' });
+          await setQuery({ from: '2026-12-22', to: '2026-12-29' });
         },
         range: 'Custom',
         pickers: true,
