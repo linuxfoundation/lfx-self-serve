@@ -190,14 +190,14 @@ describe('reqSerializer', () => {
     const url = (originalUrl: string) =>
       reqSerializer({ method: 'DELETE', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0]).url;
 
-    expect(url('/api/projects/p-1/permissions/synthetic-user')).toBe('/api/projects/p-1/permissions/[redacted]');
-    expect(url('/api/Projects/p-1/Permissions/person%40example.com/?x=1')).toBe('/api/Projects/p-1/Permissions/[redacted]/?x=1');
-    expect(url('/api/orgs/o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs/o-1/lens/cla-groups/s-1/managers/[redacted]');
-    expect(url('/api/profile/emails/person%40example.com/primary')).toBe('/api/profile/emails/[redacted]/primary');
+    expect(url('/api/projects/p-1/permissions/synthetic-user')).toBe('/api/projects/p-1/permissions/[person]');
+    expect(url('/api/Projects/p-1/Permissions/person%40example.com/?x=1')).toBe('/api/Projects/p-1/Permissions/[person]/?x=1');
+    expect(url('/api/orgs/o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs/o-1/lens/cla-groups/s-1/managers/[person]');
+    expect(url('/api/profile/emails/person%40example.com/primary')).toBe('/api/profile/emails/[person]/primary');
     expect(url('/api/profile/emails/meeting-invite')).toBe('/api/profile/emails/meeting-invite');
-    expect(url('/api/projects//p-1/permissions//synthetic-user')).toBe('/api/projects//p-1/permissions//[redacted]');
-    expect(url('/api/orgs//o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs//o-1/lens/cla-groups/s-1/managers/[redacted]');
-    expect(url('/api/profile//emails/person%40example.com/primary')).toBe('/api/profile//emails/[redacted]/primary');
+    expect(url('/api/projects//p-1/permissions//synthetic-user')).toBe('/api/projects//p-1/permissions//[person]');
+    expect(url('/api/orgs//o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs//o-1/lens/cla-groups/s-1/managers/[person]');
+    expect(url('/api/profile//emails/person%40example.com/primary')).toBe('/api/profile//emails/[person]/primary');
     expect(url('/api/projects/p-1/permissions')).toBe('/api/projects/p-1/permissions');
   });
 
@@ -270,5 +270,30 @@ describe('reqSerializer', () => {
     const nested = reqSerializer(req(`${'/a?r='.repeat(3_270)}/m?passcode=SUPER_SECRET`));
     expect(nested.url.length).toBeLessThanOrEqual(LOGGED_URL_MAX_LENGTH);
     expect(JSON.stringify(nested)).not.toContain('SUPER_SECRET');
+  });
+
+  it('names no person in the url of a permission route, by email or username', () => {
+    const req = (originalUrl: string) => ({ method: 'PUT', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const lines: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(chunk.toString());
+      return true;
+    });
+
+    for (const person of ['person%40example.com', 'person@example.com', 'synthetic-user']) {
+      const serialized = reqSerializer(req(`/api/projects/p-1/permissions/${person}?tab=a`));
+      expect(serialized.url).toBe('/api/projects/p-1/permissions/[person]?tab=a');
+      expect(JSON.stringify(serialized)).not.toContain(person);
+
+      // pino-http binds `req` on the child behind `req.log`, so every line a request writes carries the same serializer.
+      serverLogger.child({ req: req(`/api/projects/p-1/permissions/${person}`) }, { serializers: { req: reqSerializer } }).info('bound');
+    }
+
+    const output = lines.join('');
+    expect(output).toContain('/api/projects/p-1/permissions/[person]');
+    expect(output).not.toContain('example.com');
+    expect(output).not.toContain('synthetic-user');
+    vi.restoreAllMocks();
   });
 });
