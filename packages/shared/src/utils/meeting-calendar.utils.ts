@@ -393,6 +393,21 @@ export function toPublicCalendarItems(meetings: readonly PublicCalendarMeeting[]
 }
 
 /**
+ * FullCalendar event inputs for an entire public feed, deduped the same way as `toPublicCalendarItems`: a date just
+ * ended can come both from its live series and as an archived row, so only the archived row's event survives.
+ */
+export function toPublicCalendarEvents(meetings: readonly PublicCalendarMeeting[], context?: PublicCalendarCommitteeContext): MeetingCalendarEventInput[] {
+  const events = new Map<string, MeetingCalendarEventInput>();
+  for (const meeting of meetings) {
+    for (const event of publicMeetingToCalendarEvents(meeting, context)) {
+      const date = `${meeting.id}|${Date.parse(event.start)}`;
+      if (!events.has(date) || meeting.meeting_and_occurrence_id) events.set(date, event);
+    }
+  }
+  return [...events.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
+/**
  * An .ics file with every date of a public meeting's series, cancelled ones left out, keyed like the project calendar feed.
  * shortcut: a browser copy of the server ics.helper events, folding by characters, not octets. revisit: when ics.helper moves to shared.
  */

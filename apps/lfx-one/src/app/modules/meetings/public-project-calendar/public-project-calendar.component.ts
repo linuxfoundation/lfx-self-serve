@@ -21,13 +21,7 @@ import {
   PublicGroupSummary,
   PublicProjectMeetingsResponse,
 } from '@lfx-one/shared/interfaces';
-import {
-  getGroupBehavioralClass,
-  isUuid,
-  publicMeetingToCalendarEvents,
-  resolveMeetingCalendarClickRoute,
-  resolvePublicCalendarLegend,
-} from '@lfx-one/shared/utils';
+import { getGroupBehavioralClass, isUuid, resolveMeetingCalendarClickRoute, resolvePublicCalendarLegend, toPublicCalendarEvents } from '@lfx-one/shared/utils';
 import { GroupService } from '@services/group.service';
 import { MeetingService } from '@services/meeting.service';
 import { SelectChangeEvent } from 'primeng/select';
@@ -91,11 +85,11 @@ export class PublicProjectCalendarComponent {
 
   protected readonly unknownCommittee: Signal<boolean> = this.initUnknownCommittee();
 
-  // publicMeetingToCalendarEvents (not meetingToCalendarEvents) — the public mapper never places a
-  // meeting password in extendedProps, so a click can't forward one into the join URL, history, or referrer.
+  // toPublicCalendarEvents (not meetingToCalendarEvents) — the public mapper never places a meeting
+  // password in extendedProps, so a click can't forward one into the join URL, history, or referrer.
   protected readonly calendarEvents: Signal<EventInput[]> = computed(() => {
     const context = this.committeeContext();
-    return (this.calendarData()?.meetings ?? []).flatMap((meeting) => publicMeetingToCalendarEvents(meeting, context) as EventInput[]);
+    return toPublicCalendarEvents(this.calendarData()?.meetings ?? [], context) as EventInput[];
   });
 
   protected readonly legendItems: Signal<CalendarLegendItem[]> = this.initLegendItems();
