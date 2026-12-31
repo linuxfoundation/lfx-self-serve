@@ -7,6 +7,7 @@ import {
   META_ATTRIBUTION_SETTING_CHOICES,
   META_EVENT_CONVERSION_EVENT,
   META_MORE_PLACEMENTS,
+  META_REMOVED_PLACEMENT,
 } from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
@@ -98,6 +99,7 @@ const META_PLACEMENT_KEYS = [
   'audienceNetwork',
   'messengerInbox',
   ...META_MORE_PLACEMENTS.map((more) => more.value),
+  META_REMOVED_PLACEMENT,
 ] as const;
 /**
  * Every `metaConfig.targeting` key, audience and detailed, which the targeting gates and rules read by their exact

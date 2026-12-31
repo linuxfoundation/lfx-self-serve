@@ -5689,8 +5689,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacementsInForce()));
 
   /**
-   * Whether the ad set runs on Instagram — Instagram Feed, Stories or Reels, the three placements
-   * campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
+   * Whether the ad set runs on Instagram: Instagram Feed, Stories, Reels, or one of More placements on Instagram (#7990),
+   * the placements campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
    * account id sent, and only then does Meta need it to publish.
    */
   protected readonly metaUsesInstagram = computed(

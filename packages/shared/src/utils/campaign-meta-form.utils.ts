@@ -139,7 +139,7 @@ export function metaInstagramUserIdError(available: boolean, usesInstagram: bool
   if (!available || !usesInstagram) return null;
   const id = instagramUserId.trim();
   if (id === '' && metaChooses) return 'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.';
-  if (id === '') return 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off Instagram Feed, Stories and Reels.';
+  if (id === '') return 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off every Instagram placement.';
   if (!META_NUMERIC_ID_PATTERN.test(id)) return 'The Instagram account ID must be numeric.';
   return null;
 }

@@ -2000,7 +2000,7 @@ export const META_COST_CAP_MAX = 1_000_000;
 
 /**
  * The Meta placements offered beyond `META_SELECTABLE_PLACEMENTS` (#7990), as campaign-service's `MorePlacements` has them. Its
- * `InstagramExplore` is left out: Meta removed that placement.
+ * `InstagramExplore` is left out ({@link META_REMOVED_PLACEMENT}).
  */
 export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
   { value: 'facebookMarketplace', label: 'Facebook Marketplace', needs: 'facebookFeed' },
@@ -2017,6 +2017,9 @@ export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
   { value: 'instagramProfileReels', label: 'Instagram profile Reels' },
   { value: 'threadsFeed', label: 'Threads feed', needs: 'instagramFeed' },
 ];
+
+/** The placement Meta removed that campaign-service still reads in `metaConfig.placements`: never offered, and refused when sent (#7990). */
+export const META_REMOVED_PLACEMENT = 'instagramExplore';
 
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;

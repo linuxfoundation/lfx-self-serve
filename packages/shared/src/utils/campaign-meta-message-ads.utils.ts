@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_DEFAULT_PLACEMENTS, META_MESSAGE_APPS } from '../constants/campaign.constants';
-import type { MetaConfigRefusal, MetaMessageApp, MetaPlacement } from '../interfaces/campaign.interface';
+import { META_MESSAGE_APPS } from '../constants/campaign.constants';
+import type { MetaConfigRefusal, MetaMessageApp } from '../interfaces/campaign.interface';
 import { metaConfigRecord, metaValueHeld as held } from './campaign-meta-ad-options.utils';
 import { metaUsesInstagram } from './campaign-meta-form.utils';
-import { metaMorePlacementsUseInstagram } from './campaign-meta-more-placements.utils';
+import { metaMainPlacements, metaMorePlacementsUseInstagram } from './campaign-meta-more-placements.utils';
 
 /**
  * Meta ads whose button opens a chat (#7982), as campaign-service's `NormalizeMessageAd` and `CheckMessageCreatives` have it
@@ -33,7 +33,7 @@ export function metaMessageAppChoices(chosen: MetaMessageApp | '', instagramAcco
  * comes first because the Implement tab leaves the account out while no placement is on Instagram.
  */
 export function metaInstagramNeed(meta: Record<string, unknown>): string | null {
-  const placements = { ...META_DEFAULT_PLACEMENTS, ...metaConfigRecord(meta['placements']) } as MetaPlacement;
+  const placements = metaMainPlacements(meta['placements']);
   if (!metaUsesInstagram(placements) && !metaMorePlacementsUseInstagram(meta['morePlacements'])) return 'a placement on Instagram';
   return held(meta['instagramUserId']) ? null : "the campaign's Instagram account ID";
 }
