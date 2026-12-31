@@ -272,6 +272,7 @@ describe('ProjectClaGroupCreateComponent', () => {
 
     it.each([
       ['project-in-cla-group', COPY.blocked['project-in-cla-group']],
+      ['projects-in-cla-groups', COPY.blocked['projects-in-cla-groups']],
       ['no-active-projects', COPY.blocked['no-active-projects']],
     ] as const)('shows why nothing can be created instead of the steps (%s)', async (blocked, reason) => {
       getClaGroupWizard.mockReturnValue(of(wizardContext({ blocked })));

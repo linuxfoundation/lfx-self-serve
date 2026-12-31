@@ -51,7 +51,7 @@ Salesforce ids never leave the server.
 
 ### `ProjectClaWizardBlockReason`
 
-`'project-in-cla-group'` (the project is itself taken and no row under it is free) or `'no-active-projects'` (no row is free and the project itself is not taken).
+`'project-in-cla-group'` (the project is itself taken and no row under it is free), `'projects-in-cla-groups'` (no row is free and the project itself is `children-covered`) or `'no-active-projects'` (no row is free for another reason).
 
 ### `ProjectClaNameCheck` (answer of the name check)
 

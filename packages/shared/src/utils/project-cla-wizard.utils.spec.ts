@@ -124,7 +124,8 @@ describe('claWizardBlockReason', () => {
     ['a covered project with a free project under it', [row(OWN, 0, 'children-covered'), row(CHILD_A, 1, 'taken'), row(CHILD_B, 1)], null],
     ['a taken project with nothing under it', [row(OWN, 0, 'taken')], 'project-in-cla-group'],
     ['a taken project with only taken projects under it', [row(OWN, 0, 'taken'), row(CHILD_A, 1, 'taken')], 'project-in-cla-group'],
-    ['a covered project with only taken projects under it', [row(OWN, 0, 'children-covered'), row(CHILD_A, 1, 'taken')], 'no-active-projects'],
+    ['a covered project with only taken projects under it', [row(OWN, 0, 'children-covered'), row(CHILD_A, 1, 'taken')], 'projects-in-cla-groups'],
+    ['a covered project with no Active project under it', [row(OWN, 0, 'children-covered')], 'projects-in-cla-groups'],
     ['a project EasyCLA does not know', [row(OWN, 0, 'unavailable')], 'no-active-projects'],
   ])('for %s', (_label, rows, expected) => {
     expect(claWizardBlockReason(rows)).toBe(expected);

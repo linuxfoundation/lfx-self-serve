@@ -63,7 +63,8 @@ export function claTypeWarning(iclaEnabled: boolean, cclaEnabled: boolean): Proj
 /** Why nothing can be created from this page, or `null` when a row is free. */
 export function claWizardBlockReason(rows: readonly ProjectClaWizardProjectRow[]): ProjectClaWizardBlockReason | null {
   if (rows.some((row) => row.state === 'free')) return null;
-  return rows.some((row) => row.level === 0 && row.state === 'taken') ? 'project-in-cla-group' : 'no-active-projects';
+  if (rows.some((row) => row.level === 0 && row.state === 'taken')) return 'project-in-cla-group';
+  return rows.some((row) => row.state === 'children-covered') ? 'projects-in-cla-groups' : 'no-active-projects';
 }
 
 /**
