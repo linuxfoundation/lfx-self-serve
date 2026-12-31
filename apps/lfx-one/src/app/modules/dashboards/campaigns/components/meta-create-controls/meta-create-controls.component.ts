@@ -28,7 +28,7 @@ import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-p
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
  * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976),
- * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981), ads that open a chat (#7982), ads that call a phone number (#7984) and a partner named on the ads (#7985) on the Implement tab. Each shows only where the parent
+ * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) or Instagram post (#7988), ads that open a chat (#7982), ads that call a phone number (#7984) and a partner named on the ads (#7985) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -100,6 +100,10 @@ export class MetaCreateControlsComponent {
 
   protected onBoostPost(value: string): void {
     this.update({ boostPost: value });
+  }
+
+  protected onBoostInstagram(value: string): void {
+    this.update({ boostInstagramMedia: value });
   }
 
   protected onMessageApp(value: string | null): void {

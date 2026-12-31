@@ -42,6 +42,18 @@
       data-testid="meta-create-controls-boost-post" />
   }
 
+  @if (shown().boostInstagramMedia) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Promote an existing Instagram post (optional)"
+      size="small"
+      placeholder="e.g. 17900000000000000"
+      hint="The post's id, a number, not its link. The campaign's Instagram account must have published it, and stories can't be promoted. The campaign then has one ad, that post as it is, and needs the Awareness, Engagement or Traffic objective and a placement on Instagram."
+      [value]="controls().boostInstagramMedia"
+      (valueChange)="onBoostInstagram($event)"
+      data-testid="meta-create-controls-boost-instagram" />
+  }
+
   @if (shown().messageApp) {
     <lfx-ui-select
       class="md:w-96"

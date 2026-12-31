@@ -3,14 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { metaBoostPostChosen, metaBoostPostRefusal } from './campaign-meta-boost.utils';
+import { metaBoostInstagramRefusal, metaBoostPostChosen, metaBoostPostRefusal } from './campaign-meta-boost.utils';
 
-describe('metaBoostPostChosen (#7981)', () => {
+describe('metaBoostPostChosen (#7981, #7988)', () => {
   it.each([
-    ['11_22', true],
-    [' ', false],
-  ])('%j: %j', (boostPost, expected) => {
-    expect(metaBoostPostChosen({ boostPost })).toBe(expected);
+    ['11_22', '', true],
+    ['', '33', true],
+    [' ', ' ', false],
+  ])('%j and %j: %j', (boostPost, boostInstagramMedia, expected) => {
+    expect(metaBoostPostChosen({ boostPost, boostInstagramMedia })).toBe(expected);
   });
 });
 
@@ -38,6 +39,7 @@ describe('metaBoostPostRefusal (#7981)', () => {
     ['a leading zero', '011_22', TRAFFIC, SHAPE],
     ['21 digits', `${'1'.repeat(21)}_22`, TRAFFIC, SHAPE],
     ['a carousel', '11_22', { ...TRAFFIC, format: 'carousel' }, "can't use a carousel"],
+    ['an Instagram post', '11_22', { ...TRAFFIC, boostInstagramMedia: '33' }, "can't use an existing Instagram post"],
     ['ads beside it', '11_22', { ...TRAFFIC, variants: [{ primaryText: 'P' }] }, "can't use ads of its own"],
     ['a lead form', '11_22', { objective: 'leads', leadFormId: '222' }, "can't use a lead form"],
     ['a call to action', '11_22', { ...TRAFFIC, callToAction: 'SIGN_UP' }, "can't use a call to action"],
@@ -54,6 +56,37 @@ describe('metaBoostPostRefusal (#7981)', () => {
   ])('refuses %s', (_name, value, meta, message) => {
     const refusal = metaBoostPostRefusal(value, meta);
     expect(refusal?.field).toBe('metaConfig.boostPost');
+    expect(refusal?.message).toContain(message);
+  });
+});
+
+describe('metaBoostInstagramRefusal (#7988)', () => {
+  const POST = { objective: 'traffic', instagramUserId: '17841400000000000' };
+  const SHAPE = 'a number of up to 20 digits';
+  const NO_INSTAGRAM = { instagramFeed: false, stories: false, reels: false };
+
+  it.each<[string, unknown, Record<string, unknown>]>([
+    ['a padded id on the default placements', ' 33 ', POST],
+    ['an id of 20 digits', '3'.repeat(20), POST],
+    ['a blank one beside anything', ' ', { objective: 'conversions', variants: [{}], boostPost: '11_22' }],
+    ['a blank Facebook post beside it', '33', { ...POST, boostPost: ' ' }],
+  ])('takes %s', (_name, value, meta) => {
+    expect(metaBoostInstagramRefusal(value, meta)).toBeNull();
+  });
+
+  it.each<[string, unknown, Record<string, unknown>, string]>([
+    ['a number', 33, POST, 'must be text'],
+    ['a link', 'https://www.instagram.com/p/abc/', POST, SHAPE],
+    ['a Page post id', '11_22', POST, SHAPE],
+    ['21 digits', '3'.repeat(21), POST, SHAPE],
+    ['a Facebook post beside it', '33', { ...POST, boostPost: '11_22' }, "existing Instagram post can't use an existing Facebook post"],
+    ['ads beside it', '33', { ...POST, variants: [{ primaryText: 'P' }] }, "can't use ads of its own"],
+    ['conversions', '33', { ...POST, objective: 'conversions' }, 'needs the Awareness, Engagement or Traffic objective'],
+    ['no placement on Instagram, before the account', '33', { objective: 'traffic', placements: NO_INSTAGRAM }, 'needs a placement on Instagram'],
+    ['no Instagram account', '33', { objective: 'traffic', instagramUserId: ' ' }, "needs the campaign's Instagram account ID"],
+  ])('refuses %s', (_name, value, meta, message) => {
+    const refusal = metaBoostInstagramRefusal(value, meta);
+    expect(refusal?.field).toBe('metaConfig.boostInstagramMedia');
     expect(refusal?.message).toContain(message);
   });
 });

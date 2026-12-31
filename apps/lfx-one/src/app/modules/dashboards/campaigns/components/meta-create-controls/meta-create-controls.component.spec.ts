@@ -39,6 +39,7 @@ describe('MetaCreateControlsComponent', () => {
     customConversionId: boolean;
     dynamicCreative: boolean;
     boostPost: boolean;
+    boostInstagramMedia: boolean;
     messageApp: boolean;
     callPhoneNumber: boolean;
     partnerPageId: boolean;
@@ -73,6 +74,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: true,
       dynamicCreative: true,
       boostPost: true,
+      boostInstagramMedia: true,
       messageApp: true,
       callPhoneNumber: true,
       partnerPageId: true,
@@ -94,6 +96,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-custom-conversion', 'customConversionIdChange', '11');
     emit('meta-create-controls-dynamic-creative-toggle', 'checkedChange', true);
     emit('meta-create-controls-boost-post', 'valueChange', '11_22');
+    emit('meta-create-controls-boost-instagram', 'valueChange', '33');
     emit('meta-create-controls-message-app', 'valueChange', 'messenger');
     // The select itself lists its options: a closed one renders none.
     const chatApps = (): number => fixture.debugElement.query(By.css('[data-testid="meta-create-controls-message-app"]')).componentInstance.options().length;
@@ -118,6 +121,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: '11',
       dynamicCreative: true,
       boostPost: '11_22',
+      boostInstagramMedia: '33',
       messageApp: 'messenger',
       callPhoneNumber: '+14155550100',
       partnerPageId: '111',
@@ -140,6 +144,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: false,
       dynamicCreative: false,
       boostPost: false,
+      boostInstagramMedia: false,
       messageApp: false,
       callPhoneNumber: false,
       partnerPageId: false,
@@ -158,6 +163,7 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-custom-conversion')).toBeNull();
     expect(query('meta-create-controls-dynamic-creative')).toBeNull();
     expect(query('meta-create-controls-boost-post')).toBeNull();
+    expect(query('meta-create-controls-boost-instagram')).toBeNull();
     expect(query('meta-create-controls-message-app')).toBeNull();
     expect(query('meta-create-controls-call-phone-number')).toBeNull();
     expect(query('meta-create-controls-partner')).toBeNull();

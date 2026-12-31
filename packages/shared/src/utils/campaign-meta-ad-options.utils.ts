@@ -73,6 +73,7 @@ const META_CONFIG_EXACT_KEYS = [
   'customConversionId',
   'dynamicCreative',
   'boostPost',
+  'boostInstagramMedia',
   'messageApp',
   'callPhoneNumber',
   'partnerPageId',

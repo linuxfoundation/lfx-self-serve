@@ -39,6 +39,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     customConversionId: true,
     dynamicCreative: true,
     boostPost: true,
+    boostInstagramMedia: true,
     messageApp: true,
     callPhoneNumber: true,
     partnerPageId: true,
@@ -123,6 +124,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      boostInstagramMedia: null,
       messageApp: null,
       callPhoneNumber: null,
       partnerPageId: null,
@@ -319,6 +321,23 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ boostPost: '11_22', variants: [] });
+  });
+
+  it('promotes an Instagram post in place of the ads once its account is there, and clears it on a foundation switch (#7988)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), boostInstagramMedia: '33' });
+    expect(c(f)['createBlockedReason']()).toContain('Instagram account ID');
+    c(f)['metaInstagramDsaForm'].patchValue({ instagramUserId: '444' });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ boostInstagramMedia: '33', instagramUserId: '444', variants: [] });
+
+    TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
+    TestBed.tick();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
   });
 
   it('holds Create for an Instagram chat until the account, a placement and an image are there, then sends it (#7982)', STATE_ONLY, async () => {

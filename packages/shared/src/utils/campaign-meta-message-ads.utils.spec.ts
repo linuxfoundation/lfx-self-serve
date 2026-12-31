@@ -52,6 +52,7 @@ describe('metaMessageAppRefusal (#7982)', () => {
     ['an unknown app', 'whatsapp', ENGAGEMENT, 'must be messenger or instagram'],
     ['a number', 7, ENGAGEMENT, 'must be messenger or instagram'],
     ['a promoted post', 'messenger', { ...ENGAGEMENT, boostPost: '11_22' }, "can't use an existing Facebook post"],
+    ['a promoted Instagram post', 'messenger', { ...ENGAGEMENT, boostInstagramMedia: '33' }, "can't use an existing Instagram post"],
     ['a carousel', 'messenger', { ...ENGAGEMENT, format: 'carousel' }, "can't use a carousel"],
     ['a call to action', 'messenger', { ...ENGAGEMENT, callToAction: 'SIGN_UP' }, "can't use a call to action"],
     ['a lead form', 'messenger', { objective: 'leads', leadFormId: '222' }, "can't use a lead form"],

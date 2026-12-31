@@ -2795,7 +2795,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaLeadFormReplaced = computed<boolean>(
     () => this.metaCustomConversion() || metaCallAdChosen(this.metaCreateControls(), this.metaObjective())
   );
-  /** Whether the campaign promotes an existing Page post (#7981), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
+  /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
   protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
@@ -7868,11 +7868,12 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979), the promoted post (#7981), the phone number (#7984) and the partner (#7985), which belong to the previous foundation.
+        // And the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984) and the partner (#7985), which belong to the previous foundation.
         this.metaCreateControls.update((controls) => ({
           ...controls,
           customConversionId: '',
           boostPost: '',
+          boostInstagramMedia: '',
           callPhoneNumber: '',
           partnerPageId: '',
           partnerInstagramUserId: '',

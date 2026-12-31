@@ -1306,6 +1306,15 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaBoostPost = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST',
 
   /**
+   * Offer promoting an existing Instagram post on the Implement tab (#7988), sent as `metaConfig.format: "boost"` with
+   * `boostInstagramMedia`, to a caller with `global_marketing_ops`. A capability flag like the ones above: REQUIRES a
+   * campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1202) with its `META_BOOST_INSTAGRAM_ENABLED` on, and
+   * `CampaignServiceMetaInstagramDsa` on here, which shows the account ID it needs. It does not need `CampaignServiceMetaBoostPost`.
+   * Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaBoostInstagram = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_INSTAGRAM',
+
+  /**
    * Offer Meta ads whose button opens a Messenger or Instagram chat on the Implement tab (#7982), `metaConfig.messageApp`. A
    * capability flag like the ones above: REQUIRES a campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1228)
    * with its `META_MESSAGE_ADS_ENABLED` on. The Instagram choice also needs `CampaignServiceMetaInstagramDsa` on, which shows the

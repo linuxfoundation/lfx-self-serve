@@ -28,13 +28,19 @@ export function metaMessageAppChoices(chosen: MetaMessageApp | '', instagramAcco
 }
 
 /**
- * Why an Instagram chat cannot be opened by these ads, or `null`: a placement on Instagram, the account, and media in every ad.
- * The placement comes first because the Implement tab leaves the account out while no placement is on Instagram.
+ * What `meta` lacks to run as the campaign's Instagram account, or `null`: a placement on Instagram, then the account. The placement
+ * comes first because the Implement tab leaves the account out while no placement is on Instagram.
  */
-function instagramChatNeed(meta: Record<string, unknown>): string | null {
+export function metaInstagramNeed(meta: Record<string, unknown>): string | null {
   const placements = { ...META_DEFAULT_PLACEMENTS, ...metaConfigRecord(meta['placements']) } as MetaPlacement;
   if (!metaUsesInstagram(placements)) return 'a placement on Instagram';
-  if (!held(meta['instagramUserId'])) return "the campaign's Instagram account ID";
+  return held(meta['instagramUserId']) ? null : "the campaign's Instagram account ID";
+}
+
+/** Why an Instagram chat cannot be opened by these ads, or `null`: {@link metaInstagramNeed}, then media in every ad. */
+function instagramChatNeed(meta: Record<string, unknown>): string | null {
+  const need = metaInstagramNeed(meta);
+  if (need !== null) return need;
   const variants = Array.isArray(meta['variants']) ? (meta['variants'] as unknown[]) : [];
   const hasMedia = (entry: unknown): boolean => {
     const variant = metaConfigRecord(entry);
@@ -56,6 +62,7 @@ export function metaMessageAppRefusal(value: unknown, meta: Record<string, unkno
   const format = typeof meta['format'] === 'string' ? meta['format'].trim().toLowerCase() : '';
   const rules: readonly [boolean, string][] = [
     [held(meta['boostPost']), 'an existing Facebook post'],
+    [held(meta['boostInstagramMedia']), 'an existing Instagram post'],
     [format !== '' && format !== 'single', 'a carousel'],
     [held(meta['callToAction']), 'a call to action'],
     [held(meta['leadFormId']), 'a lead form'],

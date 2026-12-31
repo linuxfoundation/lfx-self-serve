@@ -41,7 +41,7 @@ import type {
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
 import { metaConfigText } from './campaign-meta-ad-options.utils';
-import { metaBoostPostRefusal } from './campaign-meta-boost.utils';
+import { metaBoostInstagramRefusal, metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
@@ -51,7 +51,7 @@ import { metaPartnerRefusal } from './campaign-meta-partner.utils';
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -127,6 +127,7 @@ export function metaCreateCapabilities(
     | 'metaCustomConversionEnabled'
     | 'metaDynamicCreativeEnabled'
     | 'metaBoostPostEnabled'
+    | 'metaBoostInstagramEnabled'
     | 'metaMessageAppEnabled'
     | 'metaCallAdsEnabled'
     | 'metaPartnerAdsEnabled'
@@ -146,6 +147,7 @@ export function metaCreateCapabilities(
     customConversionId: result?.metaCustomConversionEnabled ?? null,
     dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
     boostPost: result?.metaBoostPostEnabled ?? null,
+    boostInstagramMedia: result?.metaBoostInstagramEnabled ?? null,
     messageApp: result?.metaMessageAppEnabled ?? null,
     callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
     partnerPageId: result?.metaPartnerAdsEnabled ?? null,
@@ -169,6 +171,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     customConversionId: '',
     dynamicCreative: false,
     boostPost: '',
+    boostInstagramMedia: '',
     messageApp: '',
     callPhoneNumber: '',
     partnerPageId: '',
@@ -340,6 +343,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaBoostPostRefusal(meta['boostPost'], meta);
     if (refusal !== null) return refusal;
   }
+  if (meta['boostInstagramMedia'] !== undefined && meta['boostInstagramMedia'] !== null) {
+    const refusal = metaBoostInstagramRefusal(meta['boostInstagramMedia'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['messageApp'] !== undefined && meta['messageApp'] !== null) {
     const refusal = metaMessageAppRefusal(meta['messageApp'], meta);
     if (refusal !== null) return refusal;
@@ -417,6 +424,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (customConversionId !== '') out.customConversionId = customConversionId;
   const boostPost = typeof meta['boostPost'] === 'string' ? meta['boostPost'].trim() : '';
   if (boostPost !== '') out.boostPost = boostPost;
+  const boostInstagramMedia = typeof meta['boostInstagramMedia'] === 'string' ? meta['boostInstagramMedia'].trim() : '';
+  if (boostInstagramMedia !== '') out.boostInstagramMedia = boostInstagramMedia;
   const messageApp = metaMessageAppToSend(meta['messageApp']);
   if (messageApp !== null) out.messageApp = messageApp;
   const callPhoneNumber = typeof meta['callPhoneNumber'] === 'string' ? meta['callPhoneNumber'].trim() : '';
@@ -439,7 +448,7 @@ export function metaCreateControlsToSend(controls: MetaCreateControls): Record<s
   return {
     ...rest,
     ...(valueBidding === undefined ? {} : { optimizationGoal: 'VALUE', ...valueBidding }),
-    ...(rest.boostPost === undefined ? {} : { format: 'boost' }),
+    ...(rest.boostPost === undefined && rest.boostInstagramMedia === undefined ? {} : { format: 'boost' }),
   };
 }
 
@@ -476,6 +485,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.valueBidding) out.valueBidding = draftValueBidding(draft.minRoas);
   if (draft.customConversionId.trim() !== '') out.customConversionId = draft.customConversionId.trim();
   if (draft.boostPost.trim() !== '') out.boostPost = draft.boostPost.trim();
+  if (draft.boostInstagramMedia.trim() !== '') out.boostInstagramMedia = draft.boostInstagramMedia.trim();
   if (draft.messageApp !== '') out.messageApp = draft.messageApp;
   if (draft.callPhoneNumber.trim() !== '') out.callPhoneNumber = draft.callPhoneNumber.trim();
   if (draft.partnerPageId.trim() !== '') out.partnerPageId = draft.partnerPageId.trim();
@@ -494,6 +504,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.valueBidding !== undefined && enabled.valueBidding === true) out.valueBidding = requested.valueBidding;
   if (requested.customConversionId !== undefined && enabled.customConversionId === true) out.customConversionId = requested.customConversionId;
   if (requested.boostPost !== undefined && enabled.boostPost === true) out.boostPost = requested.boostPost;
+  if (requested.boostInstagramMedia !== undefined && enabled.boostInstagramMedia === true) out.boostInstagramMedia = requested.boostInstagramMedia;
   if (requested.messageApp !== undefined && enabled.messageApp === true) out.messageApp = requested.messageApp;
   if (requested.callPhoneNumber !== undefined && enabled.callPhoneNumber === true) out.callPhoneNumber = requested.callPhoneNumber;
   if (requested.partnerPageId !== undefined && enabled.partnerPageId === true) out.partnerPageId = requested.partnerPageId;
@@ -540,6 +551,7 @@ export function metaCreateControlsDraftRefusal(
     customConversionId: enabled.customConversionId === true,
     dynamicCreative: enabled.dynamicCreative === true,
     boostPost: enabled.boostPost === true,
+    boostInstagramMedia: enabled.boostInstagramMedia === true,
     messageApp: enabled.messageApp === true,
     callPhoneNumber: enabled.callPhoneNumber === true,
     partnerPageId: enabled.partnerPageId === true,
@@ -563,6 +575,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
     dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
     boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
+    boostInstagramMedia: enabled.boostInstagramMedia === true || requested.boostInstagramMedia !== undefined,
     messageApp: enabled.messageApp === true || requested.messageApp !== undefined,
     callPhoneNumber: enabled.callPhoneNumber === true || requested.callPhoneNumber !== undefined,
     partnerPageId: enabled.partnerPageId === true || requested.partnerPageId !== undefined,

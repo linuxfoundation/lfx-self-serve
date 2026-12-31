@@ -23,6 +23,7 @@ describe('metaPartnerRefusal (#7985)', () => {
     ['an id of 21 digits', { partnerPageId: '1'.repeat(21) }, 'partnerPageId', 'a number of up to 20 digits'],
     ['the own Instagram account', { partnerInstagramUserId: '333', instagramUserId: ' 333 ' }, 'partnerInstagramUserId', "can't be the campaign's own"],
     ['a promoted post', { partnerPageId: '111', boostPost: '11_22' }, 'partnerPageId', "can't name a partner"],
+    ['a promoted Instagram post', { partnerPageId: '111', boostInstagramMedia: '33' }, 'partnerPageId', "Instagram post can't name a partner"],
   ])('refuses %s', (_name, meta, key, message) => {
     const refusal = metaPartnerRefusal(meta);
     expect(refusal?.field).toBe(`metaConfig.${key}`);
