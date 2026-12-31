@@ -12040,6 +12040,11 @@ export interface CampaignListResult {
    */
   googleKeywordAddEnabled?: boolean;
   /**
+   * Whether one ad can be added to a live Meta campaign (#7959): `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD`, which
+   * follows campaign-service's own `META_AD_ADD_ENABLED` (cs#1105). Optional, so a BFF that predates it reads as off.
+   */
+  metaAdAddEnabled?: boolean;
+  /**
    * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
    * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.

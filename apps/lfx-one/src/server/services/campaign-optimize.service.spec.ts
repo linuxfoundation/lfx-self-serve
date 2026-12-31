@@ -37,6 +37,9 @@ import {
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_TIMEOUT_MS,
+  META_AD_ADD_UNCONFIRMED_CODE,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_STATUS_OUTCOME_UNCONFIRMED,
@@ -500,6 +503,53 @@ describe('CampaignOptimizeService.updateMetaAdStatus', () => {
     });
     const record = await failureFor(upstreamError(503, 'the ad WAS paused on Meta, but whether that was recorded on the campaign could not be confirmed'));
     expect(record.toResponse()).toMatchObject({ code: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE, error: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED });
+  });
+});
+
+describe('CampaignOptimizeService.addMetaAd (#7959)', () => {
+  const args = { ...ref, etag: '"3"', ad: { primaryText: 'Join us', headline: 'Open source summit', activate: false } };
+
+  it('POSTs the ad once with the etag as If-Match and time for the upload, and returns the ETag header', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ ad_id: '12', status: 'PAUSED' }, { etag: '"4"' }));
+
+    const result = await new CampaignOptimizeService().addMetaAd(req, args);
+
+    expect(proxyRequestWithResponse.mock.calls).toEqual([
+      [
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        '/projects/tlf/briefs/b-1/campaigns/c-1/meta-ads',
+        'POST',
+        undefined,
+        { primary_text: 'Join us', headline: 'Open source summit', activate: false },
+        { 'If-Match': '"3"' },
+        { timeoutMs: META_AD_ADD_TIMEOUT_MS },
+      ],
+    ]);
+    expect(result.etag).toBe('"4"');
+  });
+
+  it.each<[string, MicroserviceError, number, string]>([
+    [
+      'an ad left paused',
+      upstreamError(503, 'the new ad 12 (creative 13) was added but is still PAUSED: activating it failed'),
+      503,
+      META_AD_ADD_INCOMPLETE_CODE,
+    ],
+    [
+      'a row changed after the add',
+      upstreamError(409, 'the new ad 12 WAS added on Meta (paused), but this campaign was modified'),
+      409,
+      META_AD_ADD_INCOMPLETE_CODE,
+    ],
+    ['an unsure add', upstreamError(503, 'the creative 13 was created, but whether its ad was created is UNCONFIRMED'), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['no answer', transportError(), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['a stale row', upstreamError(412, 'the supplied ETag does not match the current version'), 412, CAMPAIGN_ETAG_STALE_CODE],
+    ['a definite failure', upstreamError(503, "the new ad's creative was not created, so no ad was created"), 503, 'UPSTREAM'],
+  ])('reports %s', async (_label, error, status, code) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(error);
+
+    await expect(new CampaignOptimizeService().addMetaAd(req, args)).rejects.toMatchObject({ statusCode: status, code });
   });
 });
 

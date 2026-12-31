@@ -1611,6 +1611,15 @@ export function canAddGoogleKeywords(): boolean {
 }
 
 /**
+ * Whether one ad can be added to a live Meta campaign (#7959): `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD`, which follows
+ * campaign-service's own `META_AD_ADD_ENABLED` (cs#1105). No create-path condition: the lever addresses a campaign-service
+ * row by UUID.
+ */
+export function canAddMetaAd(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdAdd);
+}
+
+/**
  * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
  * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957).
@@ -2024,6 +2033,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        metaAdAddEnabled: canAddMetaAd(),
         googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
         googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -2180,6 +2190,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      metaAdAddEnabled: canAddMetaAd(),
       googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
       googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),

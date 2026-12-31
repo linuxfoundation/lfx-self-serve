@@ -1372,6 +1372,16 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD:
     value:
 
+  # Adding one ad to a live Meta campaign (#7959): `POST /api/campaigns/:campaignId/meta-ads`, proxied to campaign-service's
+  # `add-meta-ad` (linuxfoundation/lfx-v2-campaign-service#1105, #1125).
+  #
+  # REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on: otherwise every add is
+  # answered with campaign-service's 400 naming that flag. Replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off
+  # (the default), the route answers 404. A write lever only, so turning it off strands nothing. Order: set
+  # campaign-service's flags and pass a paused probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD:
+    value:
+
   # Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
   # proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957), and the
   # **Bid strategy** card on Google Ads rows of the Optimize tab.

@@ -25,6 +25,11 @@ import {
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
+  META_AD_ADD_EXISTS_MARKER,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_INCOMPLETE_MESSAGE,
+  META_AD_ADD_TIMEOUT_MS,
+  META_AD_ADD_UNCONFIRMED_OUTCOME,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -79,6 +84,7 @@ import type {
   CampaignServiceMetaAdPreview,
   CampaignServiceDailyPerformance,
   DailyPerformanceRange,
+  CampaignServiceMetaAdAdd,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -88,6 +94,7 @@ import type {
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalItem,
   MetaAdPreviewFormat,
+  MetaAdAddContent,
   MetaAdSetStatus,
   QueryServiceResponse,
   RedditKeywordsWindow,
@@ -111,6 +118,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { googleBidStrategyRequestBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { googleNegativeRemovalAnswerReadable, googleSharedListChangeAnswerReadable } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
+import { toCampaignServiceMetaAdAddBody } from '@lfx-one/shared/utils/campaign-meta-ad-add.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -396,6 +404,40 @@ export class CampaignOptimizeService {
       recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
       recordMessage: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
     });
+  }
+
+  /**
+   * Add ONE ad to an ad set of a live Meta campaign (`add-meta-ad`, #7959). Sent once with the row's ETag as `If-Match`,
+   * and never retried, because a repeat adds another ad. The answer's ETag is new when the add also paused a replaced ad.
+   *
+   * An answered failure that says the new ad exists (it could not be turned on, the replaced ad could not be paused, the
+   * row changed meanwhile) becomes `META_AD_ADD_INCOMPLETE` whatever its status, so nobody adds it again. Every other one
+   * is classified by `asLeverFailure`, a write that may have reached Meta as `META_AD_ADD_UNCONFIRMED`.
+   */
+  public async addMetaAd(req: Request, params: CampaignServiceCampaignTarget & { etag: string; ad: MetaAdAddContent }): Promise<CampaignServiceMetaAdAdd> {
+    const operation = 'add_meta_ad';
+    logger.debug(req, operation, 'Sending a new Meta ad to campaign-service', { campaign_id: params.campaignId, activate: params.ad.activate });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceMetaAdAdd>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        `${campaignPath(params)}/meta-ads`,
+        'POST',
+        undefined,
+        toCampaignServiceMetaAdAddBody(params.ad),
+        { 'If-Match': params.etag },
+        { timeoutMs: META_AD_ADD_TIMEOUT_MS }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      if (error instanceof MicroserviceError && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_ADD_EXISTS_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, operation, META_AD_ADD_INCOMPLETE_CODE, META_AD_ADD_INCOMPLETE_MESSAGE);
+        }
+      }
+      throw asLeverFailure(error, operation, META_AD_ADD_UNCONFIRMED_OUTCOME);
+    }
   }
 
   /**

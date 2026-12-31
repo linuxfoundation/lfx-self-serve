@@ -37,6 +37,7 @@ const {
   changeRedditAdCreative,
   listAdoptableBriefs,
   listEventBriefs,
+  addMetaAd,
   isServerFeatureEnabled,
   logger,
 } = vi.hoisted(() => ({
@@ -66,6 +67,7 @@ const {
   changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   listEventBriefs: vi.fn(),
+  addMetaAd: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -83,6 +85,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
     public updateMetaAdStatus = updateMetaAdStatus;
+    public addMetaAd = addMetaAd;
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
@@ -773,6 +776,44 @@ describe('CampaignOptimizeController.updateMetaAdStatus', () => {
 
     expectFieldError(next, field);
     expect(updateMetaAdStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.addMetaAd (#7959)', () => {
+  const params = { campaignId: CAMPAIGN };
+  const body = { briefId: BRIEF, etag: '"4"', primaryText: ' Join us ', headline: 'Open source summit' };
+
+  it('sends the ad with the row etag behind its own flag, and answers the upstream result', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceMetaAdAdd);
+    addMetaAd.mockResolvedValue({ ad_id: '12', status: 'PAUSED', etag: '"4"' });
+
+    await controller.addMetaAd(buildReq({ params, body }), res, next);
+
+    const ad = { primaryText: 'Join us', headline: 'Open source summit', activate: false };
+    expect(addMetaAd).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN, etag: '"4"', ad });
+    expect(res.json).toHaveBeenCalledWith({ ad_id: '12', status: 'PAUSED', etag: '"4"' });
+  });
+
+  it('is not found while its flag is off, whatever other flags say', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceMetaAdAdd);
+
+    await controller.addMetaAd(buildReq({ params, body }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addMetaAd).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['campaignId', { campaignId: 'c-1' }, body],
+    ['etag', params, { ...body, etag: '' }],
+    ['headline', params, { ...body, headline: '' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    isServerFeatureEnabled.mockReturnValue(true);
+
+    await controller.addMetaAd(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(addMetaAd).not.toHaveBeenCalled();
   });
 });
 
