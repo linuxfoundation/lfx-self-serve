@@ -34,6 +34,7 @@ import type {
   MetaCreateControls,
   MetaCreateControlsDraft,
   MetaCreateControlsEnabled,
+  MetaMorePlacement,
   MetaPublisherBlockListOption,
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
@@ -47,12 +48,13 @@ import { metaCostCapFromText, metaCostCapRefusal } from './campaign-meta-cost-ca
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
+import { metaMorePlacementsRefusal, metaMorePlacementsToSend, metaPlacementsKeyRefusal } from './campaign-meta-more-placements.utils';
 import { metaPartnerRefusal } from './campaign-meta-partner.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989); more placements (#7990). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -133,6 +135,7 @@ export function metaCreateCapabilities(
     | 'metaCallAdsEnabled'
     | 'metaPartnerAdsEnabled'
     | 'metaCostCapEnabled'
+    | 'metaMorePlacementsEnabled'
     | 'metaLeadFormsEnabled'
   > | null
 ): MetaCreateCapabilities {
@@ -155,10 +158,11 @@ export function metaCreateCapabilities(
     partnerPageId: result?.metaPartnerAdsEnabled ?? null,
     partnerInstagramUserId: result?.metaPartnerAdsEnabled ?? null,
     costCap: result?.metaCostCapEnabled ?? null,
+    morePlacements: result?.metaMorePlacementsEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, no cost per result goal, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, no cost per result goal, no more placements, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -180,6 +184,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     partnerPageId: '',
     partnerInstagramUserId: '',
     costCap: '',
+    morePlacements: [],
   };
 }
 
@@ -331,6 +336,12 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   if (meta['minRoas'] !== undefined && meta['minRoas'] !== null) {
     return { field: 'metaConfig.minRoas', message: 'Send the minimum ROAS as valueBidding.minRoas.' };
   }
+  const placementKey = metaPlacementsKeyRefusal(meta['placements']);
+  if (placementKey !== null) return placementKey;
+  if (meta['morePlacements'] !== undefined && meta['morePlacements'] !== null) {
+    const refusal = metaMorePlacementsRefusal(meta['morePlacements'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
     const message = spendCapRefusal(meta['spendCap']);
     if (message !== null) return { field: 'metaConfig.spendCap', message };
@@ -407,7 +418,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
 /**
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap and the cost per result goal as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
- * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
+ * left out; the special ad categories upper-cased and de-duplicated, and more placements each once, an empty list left out; value bidding with its minimum
  * ROAS only when it is a number; the custom conversion, the promoted post, the phone number and the partner's ids trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
@@ -427,6 +438,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   }
   const categories = Array.isArray(meta['specialAdCategories']) ? (meta['specialAdCategories'] as string[]).map((c) => c.trim().toUpperCase()) : [];
   if (categories.length > 0) out.specialAdCategories = [...new Set(categories)];
+  const morePlacements = metaMorePlacementsToSend(meta['morePlacements']);
+  if (morePlacements.length > 0) out.morePlacements = morePlacements;
   const valueBidding = plainRecord(meta['valueBidding']);
   if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
   const customConversionId = typeof meta['customConversionId'] === 'string' ? meta['customConversionId'].trim() : '';
@@ -449,11 +462,12 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
 
 /**
  * The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a
- * minimum ROAS; dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`); and a
+ * minimum ROAS; dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`); more placements,
+ * which it turns on in `placements` (`metaPlacementsWithMore`); and a
  * promoted post, which also takes the `boost` format.
  */
 export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
-  const { valueBidding, dynamicCreative: _fromVariants, ...rest } = controls;
+  const { valueBidding, dynamicCreative: _fromVariants, morePlacements: _inPlacements, ...rest } = controls;
   return {
     ...rest,
     ...(valueBidding === undefined ? {} : { optimizationGoal: 'VALUE', ...valueBidding }),
@@ -501,6 +515,8 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.partnerInstagramUserId.trim() !== '') out.partnerInstagramUserId = draft.partnerInstagramUserId.trim();
   const costCap = metaCostCapFromText(draft.costCap);
   if (costCap !== undefined) out.costCap = costCap;
+  // A pick the list no longer knows is kept, so the rule refuses it rather than dropping it.
+  if (draft.morePlacements.length > 0) out.morePlacements = [...draft.morePlacements] as MetaMorePlacement[];
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -523,6 +539,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
     out.partnerInstagramUserId = requested.partnerInstagramUserId;
   }
   if (requested.costCap !== undefined && enabled.costCap === true) out.costCap = requested.costCap;
+  if (requested.morePlacements !== undefined && enabled.morePlacements === true) out.morePlacements = requested.morePlacements;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -569,6 +586,7 @@ export function metaCreateControlsDraftRefusal(
     partnerPageId: enabled.partnerPageId === true,
     partnerInstagramUserId: enabled.partnerInstagramUserId === true,
     costCap: enabled.costCap === true,
+    morePlacements: enabled.morePlacements === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -601,6 +619,7 @@ export function metaCreateControlsShown(
     partnerPageId: enabled.partnerPageId === true || requested.partnerPageId !== undefined,
     partnerInstagramUserId: enabled.partnerInstagramUserId === true || requested.partnerInstagramUserId !== undefined,
     costCap: enabled.costCap === true || requested.costCap !== undefined,
+    morePlacements: enabled.morePlacements === true || requested.morePlacements !== undefined,
   };
 }
 

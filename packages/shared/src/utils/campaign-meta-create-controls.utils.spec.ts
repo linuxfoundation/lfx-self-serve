@@ -57,6 +57,7 @@ const ON = {
   partnerPageId: true,
   partnerInstagramUserId: true,
   costCap: true,
+  morePlacements: true,
 };
 const OFF = {
   spendCap: false,
@@ -76,6 +77,7 @@ const OFF = {
   partnerPageId: false,
   partnerInstagramUserId: false,
   costCap: false,
+  morePlacements: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -95,6 +97,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   partnerPageId: true,
   partnerInstagramUserId: true,
   costCap: true,
+  morePlacements: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -114,6 +117,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   partnerPageId: null,
   partnerInstagramUserId: null,
   costCap: null,
+  morePlacements: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -539,6 +543,23 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateCapabilities({ metaCostCapEnabled: true }).costCap).toBe(true);
   });
 
+  it('sends more placements on its explicit yes, and only as its own field (#7990)', () => {
+    const held = draft({ morePlacements: ['threadsFeed'] });
+    expect(metaCreateControlsRefusal({ morePlacements: ['threadsFeed'] }, { ...ON, morePlacements: false })?.message).toBe(
+      META_CREATE_CONTROL_OFF_MESSAGES.morePlacements
+    );
+    expect(metaCreateControlsRefusal({ placements: { threadsFeed: true } }, ON)?.field).toBe('metaConfig.placements.threadsFeed');
+    expect(metaConfigKeyVariant({ placements: { ThreadsFeed: true } })).toBe('metaConfig.placements.threadsFeed');
+    expect(metaConfigKeyVariant({ moreplacements: [] })).toBe('metaConfig.morePlacements');
+    expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', { placements: { instagramFeed: false } })).toContain('only together with Instagram Feed');
+    expect(metaCreateControlsDraftRefusal(draft({ morePlacements: ['gone'] }), ALL_YES)).toContain('must be from this list');
+    expect(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES))).toEqual({ morePlacements: ['threadsFeed'] });
+    expect(metaCreateControlsToSend({ morePlacements: ['threadsFeed'] })).toEqual({});
+    expect(metaCreateControlsForCreate(held, { ...ALL_YES, morePlacements: null })).toEqual({});
+    expect(metaCreateControlsShown(held, ALL_UNANSWERED).morePlacements).toBe(true);
+    expect(metaCreateCapabilities({ metaMorePlacementsEnabled: true }).morePlacements).toBe(true);
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -608,6 +629,7 @@ describe('the Implement tab draft', () => {
         partnerPageId: null,
         partnerInstagramUserId: null,
         costCap: null,
+        morePlacements: null,
       },
       { spendCap: 500 },
     ],
@@ -688,6 +710,7 @@ describe('the Implement tab draft', () => {
         partnerPageId: false,
         partnerInstagramUserId: false,
         costCap: false,
+        morePlacements: false,
       },
     ],
     [
@@ -712,6 +735,7 @@ describe('the Implement tab draft', () => {
         partnerPageId: true,
         partnerInstagramUserId: true,
         costCap: true,
+        morePlacements: true,
       },
     ],
     [
@@ -736,6 +760,7 @@ describe('the Implement tab draft', () => {
         partnerPageId: false,
         partnerInstagramUserId: false,
         costCap: false,
+        morePlacements: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -762,6 +787,7 @@ describe('the Implement tab draft', () => {
       partnerPageId: null,
       partnerInstagramUserId: null,
       costCap: null,
+      morePlacements: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -782,6 +808,7 @@ describe('the Implement tab draft', () => {
       partnerPageId: null,
       partnerInstagramUserId: null,
       costCap: null,
+      morePlacements: null,
     });
   });
 });

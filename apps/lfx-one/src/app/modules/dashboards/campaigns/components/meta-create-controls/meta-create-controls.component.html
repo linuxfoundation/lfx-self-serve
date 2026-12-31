@@ -226,6 +226,26 @@
     </div>
   }
 
+  @if (shown().morePlacements) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-more-placements">
+      <lfx-ui-multi-select
+        class="md:w-96"
+        label="More placements (optional)"
+        size="small"
+        [values]="controls().morePlacements"
+        (valuesChange)="onMorePlacements($event)"
+        data-testid="meta-create-controls-more-placements-select">
+        @for (placement of morePlacements; track placement.value) {
+          <lfx-ui-option [value]="placement.value" [label]="placement.label" />
+        }
+      </lfx-ui-multi-select>
+      <p class="text-xs text-gray-500">
+        Places the ads also run, besides the placements ticked above. Some need Facebook Feed or Instagram Feed ticked too. They can't be used with Advantage+
+        placements.
+      </p>
+    </div>
+  }
+
   @if (shown().advantagePlacements) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
       <lfx-ui-toggle

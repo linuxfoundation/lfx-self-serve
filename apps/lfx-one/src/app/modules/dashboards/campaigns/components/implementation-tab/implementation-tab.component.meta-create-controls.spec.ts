@@ -45,6 +45,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     partnerPageId: true,
     partnerInstagramUserId: true,
     costCap: true,
+    morePlacements: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -131,6 +132,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       partnerPageId: null,
       partnerInstagramUserId: null,
       costCap: null,
+      morePlacements: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -413,6 +415,21 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ costCap: 25, budgetUsd: 500 });
+  });
+
+  it('sends the Instagram account when only one of the more placements is on Instagram (#7990)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['metaInstagramDsaForm'].patchValue({ instagramUserId: '444' });
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), instagramFeed: false });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), morePlacements: ['threadsFeed', 'instagramSearch'] });
+    expect(c(f)['createBlockedReason']()).toContain('only together with Instagram Feed');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), morePlacements: ['instagramSearch'] });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ morePlacements: ['instagramSearch'], instagramUserId: '444' });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

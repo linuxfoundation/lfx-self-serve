@@ -90,6 +90,7 @@ import type {
   MetaFrequencyCap,
   MetaObjective,
   MetaObjectiveParams,
+  MetaMorePlacementView,
   MetaPlacement,
   MetaTargetingBox,
   MetaTargetingPickKey,
@@ -1997,6 +1998,26 @@ export const META_PARTNER_ADS_ACCESS_ERRORS = {
 /** The largest cost per result goal campaign-service takes on a Meta create (#7989), its `metaMaxBid`. */
 export const META_COST_CAP_MAX = 1_000_000;
 
+/**
+ * The Meta placements offered beyond `META_SELECTABLE_PLACEMENTS` (#7990), as campaign-service's `MorePlacements` has them. Its
+ * `InstagramExplore` is left out: Meta removed that placement.
+ */
+export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
+  { value: 'facebookMarketplace', label: 'Facebook Marketplace', needs: 'facebookFeed' },
+  { value: 'facebookVideoFeeds', label: 'Facebook video feeds' },
+  { value: 'facebookRightColumn', label: 'Facebook right column' },
+  { value: 'facebookSearch', label: 'Facebook search results', needs: 'facebookFeed' },
+  { value: 'facebookInstreamVideo', label: 'Facebook in-stream videos', needs: 'facebookFeed' },
+  { value: 'facebookReelsOverlay', label: 'Ads on Facebook Reels' },
+  { value: 'facebookProfileFeed', label: 'Facebook profile feed', needs: 'facebookFeed' },
+  { value: 'facebookNotification', label: 'Facebook notifications', needs: 'facebookFeed' },
+  { value: 'instagramExploreHome', label: 'Instagram Explore home' },
+  { value: 'instagramProfileFeed', label: 'Instagram profile feed' },
+  { value: 'instagramSearch', label: 'Instagram search results' },
+  { value: 'instagramProfileReels', label: 'Instagram profile Reels' },
+  { value: 'threadsFeed', label: 'Threads feed', needs: 'instagramFeed' },
+];
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -2026,6 +2047,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   partnerPageId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
   partnerInstagramUserId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
   costCap: 'A Meta cost per result goal is not available on this deployment. Clear it to create the campaign.',
+  morePlacements: 'More Meta placements are not available on this deployment. Clear them to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2046,6 +2068,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   partnerPageId: 'Checking whether Meta ads can name a partner.',
   partnerInstagramUserId: 'Checking whether Meta ads can name a partner.',
   costCap: 'Checking whether a Meta cost per result goal can be sent.',
+  morePlacements: 'Checking whether more Meta placements can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2066,6 +2089,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   partnerPageId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
   partnerInstagramUserId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
   costCap: "A Meta cost per result goal can't be checked until this brief is saved. Save the brief, or clear it.",
+  morePlacements: "More Meta placements can't be checked until this brief is saved. Save the brief, or clear them.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2086,6 +2110,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   partnerPageId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
   partnerInstagramUserId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
   costCap: 'Could not confirm that a Meta cost per result goal can be sent. Retry the check, or clear it.',
+  morePlacements: 'Could not confirm that more Meta placements can be sent. Retry the check, or clear them.',
 };
 
 /**

@@ -4,7 +4,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { META_BRAND_SAFETY_LEVELS, META_BRAND_SAFETY_TIERS, META_PUBLISHER_BLOCK_LISTS_LOADING, META_SPECIAL_AD_CATEGORIES } from '@lfx-one/shared/constants';
+import {
+  META_BRAND_SAFETY_LEVELS,
+  META_BRAND_SAFETY_TIERS,
+  META_PUBLISHER_BLOCK_LISTS_LOADING,
+  META_MORE_PLACEMENTS,
+  META_SPECIAL_AD_CATEGORIES,
+} from '@lfx-one/shared/constants';
 import type {
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -28,7 +34,7 @@ import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-p
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
  * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976),
- * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) or Instagram post (#7988), ads that open a chat (#7982), ads that call a phone number (#7984), a partner named on the ads (#7985) and a cost per result goal (#7989) on the Implement tab. Each shows only where the parent
+ * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) or Instagram post (#7988), ads that open a chat (#7982), ads that call a phone number (#7984), a partner named on the ads (#7985) a cost per result goal (#7989) and more placements (#7990) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -52,6 +58,7 @@ export class MetaCreateControlsComponent {
   protected readonly tiers = META_BRAND_SAFETY_TIERS;
   protected readonly levels = META_BRAND_SAFETY_LEVELS;
   protected readonly specialAdCategories = META_SPECIAL_AD_CATEGORIES;
+  protected readonly morePlacements = META_MORE_PLACEMENTS;
   protected readonly blockListsLoading = META_PUBLISHER_BLOCK_LISTS_LOADING;
 
   private readonly blockListPicker: Signal<MetaPublisherBlockListPickerState> = this.initBlockListPicker();
@@ -124,6 +131,10 @@ export class MetaCreateControlsComponent {
 
   protected onCostCap(value: string): void {
     this.update({ costCap: value });
+  }
+
+  protected onMorePlacements(values: string[]): void {
+    this.update({ morePlacements: [...values] });
   }
 
   protected onDynamicCreative(on: boolean): void {

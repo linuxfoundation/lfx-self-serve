@@ -1311,6 +1311,10 @@ export function canSetMetaPartner(): boolean {
 export function canSetMetaCostCap(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCostCap);
 }
+/** The same for `metaConfig.morePlacements` (#7990). */
+export function canSetMetaMorePlacements(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMorePlacements);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2121,6 +2125,7 @@ export class CampaignServiceClient {
         metaMessageAppEnabled: canSetMetaMessageApp(),
         metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
         metaCostCapEnabled: canSetMetaCostCap(),
+        metaMorePlacementsEnabled: canSetMetaMorePlacements(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2288,6 +2293,7 @@ export class CampaignServiceClient {
       metaMessageAppEnabled: canSetMetaMessageApp(),
       metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
       metaCostCapEnabled: canSetMetaCostCap(),
+      metaMorePlacementsEnabled: canSetMetaMorePlacements(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

@@ -1347,6 +1347,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCostCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP',
 
   /**
+   * Offer more placements on the Implement tab (#7990), `metaConfig.morePlacements`, sent inside `placements`. A capability flag like
+   * the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1145) with its
+   * `META_MORE_PLACEMENTS_ENABLED` on. Off (the default), the list is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaMorePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

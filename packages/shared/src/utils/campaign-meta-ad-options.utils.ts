@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS, META_ATTRIBUTION_SETTING_CHOICES, META_EVENT_CONVERSION_EVENT } from '../constants/campaign.constants';
+import {
+  DEFAULT_META_OBJECTIVE,
+  META_AD_OPTION_FIELDS,
+  META_ATTRIBUTION_SETTING_CHOICES,
+  META_EVENT_CONVERSION_EVENT,
+  META_MORE_PLACEMENTS,
+} from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
   CampaignCapabilityReadState,
@@ -79,11 +85,20 @@ const META_CONFIG_EXACT_KEYS = [
   'partnerPageId',
   'partnerInstagramUserId',
   'costCap',
+  'morePlacements',
   'geoTargets',
   'instagramUserId',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */
-const META_PLACEMENT_KEYS = ['facebookFeed', 'instagramFeed', 'stories', 'reels', 'audienceNetwork', 'messengerInbox'] as const;
+const META_PLACEMENT_KEYS = [
+  'facebookFeed',
+  'instagramFeed',
+  'stories',
+  'reels',
+  'audienceNetwork',
+  'messengerInbox',
+  ...META_MORE_PLACEMENTS.map((more) => more.value),
+] as const;
 /**
  * Every `metaConfig.targeting` key, audience and detailed, which the targeting gates and rules read by their exact
  * spelling. A record over `keyof MetaTargeting`, so a key added to the interface fails the type-check until it is listed.
