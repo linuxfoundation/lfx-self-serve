@@ -1,0 +1,227 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Component, signal, viewChild } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import type { OrgAuditLogFilterPatch, OrgAuditLogQuery } from '@lfx-one/shared/interfaces';
+import { orgAuditLogDefaultQuery } from '@lfx-one/shared/utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { OrgAuditLogToolbarComponent } from './org-audit-log-toolbar.component';
+
+const TODAY = new Date('2026-12-29T15:30:00Z');
+
+@Component({
+  selector: 'lfx-org-audit-log-toolbar-test-host',
+  imports: [OrgAuditLogToolbarComponent],
+  template: `<lfx-org-audit-log-toolbar [query]="query()" [today]="today" [filtersActive]="filtersActive()" (filterChange)="changes.push($event)" />`,
+})
+class ToolbarHostComponent {
+  public readonly toolbar = viewChild.required(OrgAuditLogToolbarComponent);
+  public readonly query = signal<OrgAuditLogQuery>(orgAuditLogDefaultQuery(TODAY));
+  public readonly filtersActive = signal(false);
+  public readonly today = TODAY;
+  public readonly changes: OrgAuditLogFilterPatch[] = [];
+}
+
+describe('OrgAuditLogToolbarComponent', () => {
+  let fixture: ComponentFixture<ToolbarHostComponent>;
+  let host: ToolbarHostComponent;
+
+  const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const byTestId = (id: string): HTMLElement | null => element().querySelector(`[data-testid="${id}"]`);
+  const selectValue = (id: string): string => byTestId(id)?.querySelector('[data-testid="ui-select-value"]')?.textContent?.trim() ?? '';
+  const settle = async (): Promise<void> => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+  const setQuery = async (patch: Partial<OrgAuditLogQuery>): Promise<void> => {
+    host.query.update((query) => ({ ...query, ...patch }));
+    await settle();
+  };
+  const pick = async (id: string, label: string): Promise<void> => {
+    byTestId(id)?.querySelector<HTMLElement>('[data-testid="ui-select-trigger"]')?.click();
+    await settle();
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-select-listbox"] [data-testid="ui-option"]')).find(
+      (row) => row.textContent?.trim() === label
+    );
+    option?.click();
+    await settle();
+  };
+  const openTypes = async (): Promise<HTMLElement[]> => {
+    byTestId('org-audit-log-toolbar-type')?.querySelector<HTMLElement>('[data-testid="ui-multi-select-trigger"]')?.click();
+    await settle();
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-multi-select-group"] [data-testid="ui-option"]'));
+  };
+  const descriptionOf = (el: HTMLElement): string =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [ToolbarHostComponent] }).compileComponents();
+    fixture = TestBed.createComponent(ToolbarHostComponent);
+    host = fixture.componentInstance;
+    await settle();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the default view: empty search, past 30 days, anyone, all types, no chip and no clear control', () => {
+    const search = byTestId('org-audit-log-toolbar-search')?.querySelector('input');
+    expect(search?.value).toBe('');
+    expect(search?.getAttribute('placeholder')).toBe('Search changes…');
+    expect(search?.getAttribute('maxlength')).toBe('200');
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Past 30 days');
+    expect(selectValue('org-audit-log-toolbar-performed-by')).toBe('Anyone');
+    expect(byTestId('org-audit-log-toolbar-type')?.querySelector('[data-testid="ui-multi-select-name"]')?.textContent?.trim()).toBe('All types');
+    expect(byTestId('org-audit-log-toolbar-high-impact')).toBeNull();
+    expect(byTestId('org-audit-log-toolbar-clear')).toBeNull();
+    expect(byTestId('org-audit-log-toolbar-custom-range')).toBeNull();
+    expect(element().textContent).not.toMatch(/export/i);
+  });
+
+  it('writes the search to the URL once typing pauses, trimmed, and drops it when emptied', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const search = byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement;
+
+    search.value = '  voting rep ';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    vi.advanceTimersByTime(299);
+    expect(host.changes).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(host.changes).toEqual([{ search: 'voting rep' }]);
+
+    await setQuery({ search: 'voting rep' });
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    vi.advanceTimersByTime(300);
+    expect(host.changes.at(-1)).toEqual({ search: null });
+  });
+
+  it('masks the search field from session replay, since it can hold a person name', () => {
+    expect(byTestId('org-audit-log-toolbar-search')?.getAttribute('data-dd-privacy')).toBe('mask');
+  });
+
+  it('shows a search that arrives from the URL', async () => {
+    await setQuery({ search: 'governing board' });
+    expect((byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement).value).toBe('governing board');
+  });
+
+  it('writes a preset as dates ending today, and drops the dates for the default 30 days', async () => {
+    await pick('org-audit-log-toolbar-date-range', 'Past 7 days');
+    expect(host.changes.at(-1)).toEqual({ from: '2026-12-22', to: '2026-12-29' });
+
+    await setQuery({ from: '2026-12-22' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Past 7 days');
+
+    await pick('org-audit-log-toolbar-date-range', 'Past 30 days');
+    expect(host.changes.at(-1)).toEqual({ from: null, to: null });
+  });
+
+  it('opens From and To pickers on Custom without changing the URL', async () => {
+    await pick('org-audit-log-toolbar-date-range', 'Custom');
+
+    expect(host.changes).toEqual([]);
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
+    expect(byTestId('org-audit-log-toolbar-from')?.textContent?.trim()).toBe('From Nov 29, 2026');
+    expect(byTestId('org-audit-log-toolbar-to')?.textContent?.trim()).toBe('To Dec 29, 2026');
+  });
+
+  it('reads a window that matches no preset as Custom, and writes a picked date with the other end kept', async () => {
+    await setQuery({ from: '2026-12-01', to: '2026-12-15' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
+
+    (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 3));
+    expect(host.changes.at(-1)).toEqual({ from: '2026-12-03', to: '2026-12-15' });
+
+    (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 29));
+    expect(host.changes.at(-1)).toEqual({ from: '2026-12-01', to: '2026-12-29' });
+  });
+
+  it('writes Performed by, and drops it for Anyone', async () => {
+    await pick('org-audit-log-toolbar-performed-by', 'LF staff');
+    expect(host.changes.at(-1)).toEqual({ performedBy: 'lf_staff' });
+
+    await setQuery({ performedBy: 'lf_staff' });
+    expect(selectValue('org-audit-log-toolbar-performed-by')).toBe('LF staff');
+
+    await pick('org-audit-log-toolbar-performed-by', 'Anyone');
+    expect(host.changes.at(-1)).toEqual({ performedBy: null });
+  });
+
+  it('offers the performers in order: anyone, company employees, LF staff, automated', async () => {
+    byTestId('org-audit-log-toolbar-performed-by')?.querySelector<HTMLElement>('[data-testid="ui-select-trigger"]')?.click();
+    await settle();
+    const labels = Array.from(document.querySelectorAll('[data-testid="ui-select-listbox"] [data-testid="ui-option"]')).map((row) => row.textContent?.trim());
+    expect(labels).toEqual(['Anyone', 'Company employees', 'LF staff', 'Automated']);
+  });
+
+  it('lists Boards and Committees first, then the coming-soon categories dimmed and unavailable with a reason', async () => {
+    const rows = await openTypes();
+
+    expect(rows.map((row) => row.textContent?.replace('Only', '').trim())).toEqual(['Boards', 'Committees', 'Key Contacts', 'Profile', 'Access & Admins']);
+    for (const row of rows.slice(0, 2)) {
+      expect(row.getAttribute('aria-disabled')).toBeNull();
+      expect(row.querySelector('[data-testid="ui-option-icon"]')).not.toBeNull();
+    }
+    for (const row of rows.slice(2)) {
+      const box = row.querySelector('input[type="checkbox"]') as HTMLInputElement;
+      expect(row.getAttribute('aria-disabled')).toBe('true');
+      expect(row.querySelector('[data-testid="ui-option-icon"]')).not.toBeNull();
+      expect(box.disabled).toBe(false);
+      expect(box.getAttribute('aria-disabled')).toBe('true');
+      expect(descriptionOf(box)).toBe('Coming soon');
+    }
+  });
+
+  it('writes picked types in a stable order and never a coming-soon category', async () => {
+    const rows = await openTypes();
+    (rows[4].querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+    await settle();
+    expect(host.changes).toEqual([]);
+
+    (rows[1].querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+    await settle();
+    expect(host.changes.at(-1)).toEqual({ types: 'committee' });
+
+    (host.toolbar() as unknown as { onTypes(values: string[]): void }).onTypes(['committee', 'profile', 'board']);
+    expect(host.changes.at(-1)).toEqual({ types: 'board,committee' });
+
+    (host.toolbar() as unknown as { onTypes(values: string[]): void }).onTypes([]);
+    expect(host.changes.at(-1)).toEqual({ types: null });
+  });
+
+  it('names the type field by whether any type is picked', async () => {
+    await setQuery({ types: ['board'] });
+    expect(byTestId('org-audit-log-toolbar-type')?.querySelector('[data-testid="ui-multi-select-name"]')?.textContent?.trim()).toBe('Types');
+  });
+
+  it('shows a removable High impact chip while that filter is on, and drops the filter when removed', async () => {
+    await setQuery({ highImpactOnly: true });
+
+    const chip = byTestId('org-audit-log-toolbar-high-impact');
+    expect(chip?.querySelector('[data-testid="ui-chip-label"]')?.textContent?.trim()).toBe('High impact');
+    const remove = chip?.querySelector<HTMLButtonElement>('[data-testid="ui-chip-dismiss"]');
+    expect(remove?.getAttribute('aria-label')).toBe('Remove High impact');
+
+    remove?.click();
+    await settle();
+    expect(host.changes.at(-1)).toEqual({ highImpact: null });
+  });
+
+  it('shows Clear filters only while a filter is on, and drops every filter', async () => {
+    host.filtersActive.set(true);
+    await settle();
+
+    byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
+    await settle();
+    expect(host.changes.at(-1)).toEqual({ from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+  });
+});

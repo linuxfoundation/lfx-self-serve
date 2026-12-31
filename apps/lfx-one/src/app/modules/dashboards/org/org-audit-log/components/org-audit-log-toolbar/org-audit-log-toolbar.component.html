@@ -1,0 +1,103 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex w-full min-w-0 flex-wrap items-center gap-3" data-testid="org-audit-log-toolbar">
+  <lfx-ui-search-input
+    class="min-w-0 flex-1 basis-64"
+    placeholder="Search changes…"
+    ariaLabel="Search changes"
+    [maxlength]="searchMaxLength"
+    [(value)]="searchText"
+    data-dd-privacy="mask"
+    data-testid="org-audit-log-toolbar-search" />
+
+  <lfx-ui-select
+    class="w-40"
+    size="small"
+    ariaLabel="Date range"
+    [value]="dateRange()"
+    (valueChange)="onDateRange($event)"
+    data-testid="org-audit-log-toolbar-date-range">
+    @for (option of dateRangeOptions; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" />
+    }
+  </lfx-ui-select>
+
+  @if (dateRange() === 'custom') {
+    <div class="flex items-center gap-2" role="group" aria-label="Custom date range" data-testid="org-audit-log-toolbar-custom-range">
+      <lfx-ui-button
+        variant="secondary"
+        size="small"
+        icon="fa-light fa-calendar"
+        [popover]="fromPicker"
+        popoverLabel="From date"
+        data-testid="org-audit-log-toolbar-from">
+        {{ fromLabel() }}
+      </lfx-ui-button>
+      <lfx-ui-button
+        variant="secondary"
+        size="small"
+        icon="fa-light fa-calendar"
+        [popover]="toPicker"
+        popoverLabel="To date"
+        data-testid="org-audit-log-toolbar-to">
+        {{ toLabel() }}
+      </lfx-ui-button>
+    </div>
+    <ng-template #fromPicker let-close="close">
+      <lfx-ui-calendar
+        ariaLabel="From date"
+        [today]="todayDay()"
+        [value]="fromDate()"
+        [isDateDisabled]="isFromDisabled()"
+        (valueChange)="onFromDate($event); close()"
+        data-testid="org-audit-log-toolbar-from-calendar" />
+    </ng-template>
+    <ng-template #toPicker let-close="close">
+      <lfx-ui-calendar
+        ariaLabel="To date"
+        [today]="todayDay()"
+        [value]="toDate()"
+        [isDateDisabled]="isToDisabled()"
+        (valueChange)="onToDate($event); close()"
+        data-testid="org-audit-log-toolbar-to-calendar" />
+    </ng-template>
+  }
+
+  <lfx-ui-select
+    class="w-44"
+    size="small"
+    ariaLabel="Performed by"
+    [value]="performedBy()"
+    (valueChange)="onPerformedBy($event)"
+    data-testid="org-audit-log-toolbar-performed-by">
+    @for (option of performedByOptions; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" />
+    }
+  </lfx-ui-select>
+
+  <lfx-ui-multi-select
+    class="w-44"
+    size="small"
+    [label]="typeLabel()"
+    [values]="types()"
+    (valuesChange)="onTypes($event)"
+    data-testid="org-audit-log-toolbar-type">
+    @for (option of typeOptions; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" [icon]="option.icon ?? ''" />
+    }
+    @for (option of comingSoonTypes; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" [icon]="option.icon ?? ''" disabled [disabledReason]="comingSoonReason" />
+    }
+  </lfx-ui-multi-select>
+
+  @if (query().highImpactOnly) {
+    <lfx-ui-chip [label]="highImpactLabel" tone="danger" data-testid="org-audit-log-toolbar-high-impact" (dismissed)="removeHighImpact()" />
+  }
+
+  @if (filtersActive()) {
+    <lfx-ui-button variant="tertiary" size="small" icon="fa-light fa-filter-slash" (click)="clearFilters()" data-testid="org-audit-log-toolbar-clear">
+      Clear filters
+    </lfx-ui-button>
+  }
+</div>
