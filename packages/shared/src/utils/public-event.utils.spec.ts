@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatPublicEventDate, formatPublicEventPrice } from './public-event.utils';
+import { buildPublicEventJsonLd, buildPublicEventSummary, formatPublicEventDate, formatPublicEventPrice } from './public-event.utils';
 
 describe('formatPublicEventDate', () => {
   it('formats one day with its hours in the event time zone', () => {
@@ -40,5 +40,63 @@ describe('formatPublicEventPrice', () => {
     [{ price_from: 10, currency: 'nope!' }, ''],
   ])('formats %o as %o', (event, expected) => {
     expect(formatPublicEventPrice(event)).toBe(expected);
+  });
+});
+
+describe('buildPublicEventSummary', () => {
+  it('joins the date and the city', () => {
+    expect(buildPublicEventSummary({ start: '2027-02-02T09:00:00Z', timezone: 'UTC', city: 'Oslo', country: 'Norway' })).toBe(
+      'Tuesday, February 2, 2027 · Oslo, Norway'
+    );
+  });
+
+  it('keeps what it has, and says nothing made up', () => {
+    expect(buildPublicEventSummary({ city: 'Oslo' })).toBe('Oslo');
+    expect(buildPublicEventSummary({})).toBe('');
+  });
+});
+
+describe('buildPublicEventJsonLd', () => {
+  const url = 'https://app.lfx.dev/events/test-summit';
+
+  it('describes the name, dates, location and URL, and nothing else', () => {
+    const json = buildPublicEventJsonLd(
+      {
+        slug: 'test-summit',
+        name: 'Test Summit',
+        start: '2027-02-02T09:00:00Z',
+        end: '2027-02-03T17:00:00Z',
+        venue_name: 'Test Hall',
+        city: 'Oslo',
+        country: 'Norway',
+        description: 'About the summit.',
+        price_from: 10,
+        currency: 'USD',
+        host: { name: 'Test Project' },
+        registration_url: 'https://register.example.org/d/abc',
+      },
+      url
+    );
+
+    expect(JSON.parse(json)).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'Event',
+      name: 'Test Summit',
+      startDate: '2027-02-02T09:00:00Z',
+      endDate: '2027-02-03T17:00:00Z',
+      location: { '@type': 'Place', name: 'Test Hall', address: { '@type': 'PostalAddress', addressLocality: 'Oslo', addressCountry: 'Norway' } },
+      url,
+    });
+  });
+
+  it('leaves out what the event does not have', () => {
+    expect(JSON.parse(buildPublicEventJsonLd({ slug: 's', name: 'S' }, url))).toEqual({ '@context': 'https://schema.org', '@type': 'Event', name: 'S', url });
+  });
+
+  it('cannot close its script element from the event name', () => {
+    const json = buildPublicEventJsonLd({ slug: 's', name: '</script><script>alert(1)</script>' }, url);
+
+    expect(json).not.toContain('<');
+    expect(JSON.parse(json).name).toBe('</script><script>alert(1)</script>');
   });
 });
