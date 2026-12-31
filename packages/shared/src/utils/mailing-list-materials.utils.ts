@@ -136,15 +136,19 @@ function isImported({ created_at: createdAt, last_posted_at: lastPosted }: Pick<
   );
 }
 
-/** The name with URL escapes decoded, or as spaces when one is malformed, and underscores as spaces, so neither runs into the digits of a date. */
+/**
+ * The name with URL escapes decoded, and underscores and every kind of space as plain spaces, so none runs into the digits
+ * of a date. Each run of escapes is decoded on its own, so a malformed one becomes a space without affecting the rest.
+ */
 function toReadableName(name: string): string {
-  let text: string;
-  try {
-    text = decodeURIComponent(name);
-  } catch {
-    text = name.replace(/%[0-9a-f]{2}/gi, ' ');
-  }
-  return text.replace(/_/g, ' ');
+  const decoded = name.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return ' ';
+    }
+  });
+  return decoded.replace(/[_\s]/g, ' ');
 }
 
 /** Every full date (`YYYY-MM-DD`) written in the text. */
