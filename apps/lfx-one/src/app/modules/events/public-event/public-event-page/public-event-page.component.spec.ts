@@ -428,6 +428,24 @@ describe('PublicEventPageComponent', () => {
       expect(meta('name="twitter:card"')).toBe('summary_large_image');
     });
 
+    it("previews with the website's social image before its banner", async () => {
+      await setup({ response: of({ ...full, share_image_url: 'https://events.linuxfoundation.org/social.png' }) });
+
+      expect(meta('property="og:image"')).toBe('https://events.linuxfoundation.org/social.png');
+      expect(meta('name="twitter:image"')).toBe('https://events.linuxfoundation.org/social.png');
+      expect(fixture.nativeElement.querySelector('[data-testid="public-event-cover"]')?.getAttribute('src')).toBe(full.cover_url);
+    });
+
+    it("names the event's website slug as canonical, and keeps the visited address for Register", async () => {
+      await setup({ response: of({ ...full, preferred_slug: 'test-summit-europe' }) });
+      const preferred = `${environment.urls.home}/events/test-summit-europe`;
+
+      expect(canonical()).toBe(preferred);
+      expect(meta('property="og:url"')).toBe(preferred);
+      expect(JSON.parse(jsonLd()!).url).toBe(preferred);
+      expect(registerHrefs()).toEqual(['/events/test-summit/register', '/events/test-summit/register']);
+    });
+
     it('emits none of it for an event that is not served', async () => {
       await setup({ response: throwError(() => new HttpErrorResponse({ status: 404 })) });
 
@@ -463,7 +481,7 @@ describe('PublicEventPageComponent', () => {
     // A server render leaves its meta tags behind, and these land in the test's own document.
     afterEach(() => document.head.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]').forEach((tag) => tag.remove()));
 
-    it('writes the canonical link and event data, and keeps them when the render is torn down', async () => {
+    it("writes an unmatched event's canonical link and event data, and keeps them when the render is torn down", async () => {
       const server = serverDocument();
       await setup({ server: {}, serverDocument: server });
       fixture.destroy();
@@ -471,6 +489,15 @@ describe('PublicEventPageComponent', () => {
       expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit`);
       expect(JSON.parse(server.head.querySelector('script[type="application/ld+json"]')!.textContent!).name).toBe('Test Summit');
       expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe('Test Summit');
+    });
+
+    it("writes a matched event's website slug and social image into the server's head", async () => {
+      const server = serverDocument();
+      const social = 'https://events.linuxfoundation.org/social.png';
+      await setup({ server: {}, serverDocument: server, response: of({ ...full, preferred_slug: 'test-summit-europe', share_image_url: social }) });
+
+      expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit-europe`);
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe(social);
     });
 
     it('writes none for an event that is not served', async () => {

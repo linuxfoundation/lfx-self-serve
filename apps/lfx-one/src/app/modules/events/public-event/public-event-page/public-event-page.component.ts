@@ -151,9 +151,10 @@ export class PublicEventPageComponent {
     if (path && this.isBrowser) this.navigate(path);
   }
 
-  /** The address of this event without any query, on the environment's own site. */
+  /** The address of this event without any query, on the environment's own site: its website slug when it has one. */
   private canonicalUrl(): string {
-    return `${environment.urls.home}${this.eventPagePath()}`;
+    const preferred = this.event()?.preferred_slug;
+    return `${environment.urls.home}${preferred ? `/events/${encodeURIComponent(preferred)}` : this.eventPagePath()}`;
   }
 
   private navigate(path: string): void {
@@ -254,7 +255,7 @@ export class PublicEventPageComponent {
     this.removePreviewTags();
     const url = this.canonicalUrl();
     const description = buildPublicEventSummary(event);
-    const image = event.cover_url ?? `${environment.urls.home}${PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH}`;
+    const image = event.share_image_url ?? event.cover_url ?? `${environment.urls.home}${PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH}`;
 
     this.meta.addTags([
       { property: 'og:title', content: event.name },

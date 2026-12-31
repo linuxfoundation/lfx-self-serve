@@ -20,7 +20,12 @@ export interface PublicEvent {
   country?: string;
   venue_name?: string;
   venue_address?: string;
+  /** The event's banner on the events website. */
   cover_url?: string;
+  /** The events website's image for link previews. */
+  share_image_url?: string;
+  /** The event's slug on the events website, which the page names as its canonical address (#8000). */
+  preferred_slug?: string;
   /** Plain text, lines separated by newlines. */
   description?: string;
   host?: PublicEventHost;
