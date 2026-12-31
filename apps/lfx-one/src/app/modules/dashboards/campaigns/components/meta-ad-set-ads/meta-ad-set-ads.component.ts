@@ -54,7 +54,8 @@ import { MetaAdPreviewComponent } from '../meta-ad-preview/meta-ad-preview.compo
 })
 export class MetaAdSetAdsComponent {
   private readonly campaignService = inject(CampaignService);
-  private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly addForm = viewChild(MetaAdAddFormComponent, { read: ElementRef<HTMLElement> });
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -76,6 +77,9 @@ export class MetaAdSetAdsComponent {
   public readonly adAdd = input<MetaAdAddAccess>(NO_META_AD_ADD_ACCESS);
   /** How the campaign's last ad-set or ad change ended: an add that took, or may have, closes the form. */
   public readonly outcome = input<MetaAdSetToggleOutcome | null>(null);
+
+  /** The campaign's last refused ad: Add ad starts from it when it was for this ad set. */
+  public readonly refusedAd = input<MetaAdAddContent | null>(null);
 
   public readonly toggleAd = output<MetaAdToggleChange>();
   public readonly addAd = output<MetaAdAddContent>();
@@ -121,6 +125,7 @@ export class MetaAdSetAdsComponent {
       return previous?.value === true && !mayExist;
     },
   });
+  protected readonly formStart: Signal<MetaAdAddContent | null> = computed(() => (this.refusedAd()?.adSetId === this.adSetId() ? this.refusedAd() : null));
   protected readonly loadingAnnouncement: Signal<string> = computed(() => (this.liveRegionMounted() && this.state() === 'loading' ? 'Loading ads' : ''));
 
   public constructor() {
@@ -130,6 +135,7 @@ export class MetaAdSetAdsComponent {
       destroyRef.onDestroy(() => clearTimeout(handle));
     });
     this.initLoad();
+    this.initAddFormFocus();
   }
 
   protected toggle(row: MetaAdListRow): void {
@@ -148,12 +154,6 @@ export class MetaAdSetAdsComponent {
     if (!this.addLocked()) {
       this.addAd.emit(ad);
     }
-  }
-
-  /** The form takes its Cancel button with it, so focus goes back to the button that opened it. */
-  protected cancelAdd(): void {
-    this.addFormOpen.set(false);
-    this.addButton()?.nativeElement.focus();
   }
 
   protected retry(): void {
@@ -193,6 +193,21 @@ export class MetaAdSetAdsComponent {
         this.data.set(data);
         this.errorMessage.set(error);
         this.state.set(data !== null ? 'loaded' : 'error');
+      });
+  }
+
+  /**
+   * Focus inside a closing form would fall to the page, so it moves to the section's heading. Not to **Add ad**, which is
+   * disabled while the ads are re-read. Runs before the template drops the form.
+   */
+  private initAddFormFocus(): void {
+    toObservable(this.addFormOpen)
+      .pipe(takeUntilDestroyed())
+      .subscribe((open) => {
+        const form = this.addForm()?.nativeElement;
+        if (!open && form?.contains(form.ownerDocument.activeElement)) {
+          this.heading()?.nativeElement.focus();
+        }
       });
   }
 

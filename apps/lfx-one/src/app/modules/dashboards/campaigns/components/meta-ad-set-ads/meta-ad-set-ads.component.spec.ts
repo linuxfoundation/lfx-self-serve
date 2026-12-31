@@ -70,6 +70,28 @@ describe('MetaAdSetAdsComponent', () => {
 
   const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
+  it('offers Add ad only while it is on, for the ad set created here, and disables it when the campaign state refuses (#7961)', () => {
+    listMetaAds.mockReturnValue(of(ads([ad()])));
+    const on = { adAdd: { enabled: true, video: false }, adSetRecorded: true, locked: false, eligibility: metaAdSetCampaignEligibility('paused') };
+    const add = (inputs: Record<string, unknown>): HTMLButtonElement | null => {
+      render({ ...on, ...inputs });
+      return q('meta-ad-add-open-111') as HTMLButtonElement | null;
+    };
+    expect(add({ adAdd: { enabled: false, video: false } })).toBeNull();
+    expect(add({ adSetRecorded: false })).toBeNull();
+    expect(add({ eligibility: metaAdSetCampaignEligibility('created_degraded') })!.disabled).toBe(true);
+
+    const button = add({})!;
+    expect(button.disabled).toBe(false);
+    button.click();
+    fixture.detectChanges();
+    (q('meta-ad-add-cancel')!.querySelector('button') as HTMLButtonElement).focus();
+    (q('meta-ad-add-cancel')!.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(q('meta-ad-add-cancel')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Ads');
+  });
+
   it("reads the ad set's ads on creation and renders each ad with its window", () => {
     listMetaAds.mockReturnValue(of(ads([ad(), ad({ id: '998', name: undefined, creative_name: undefined, status: 'PAUSED' })])));
     render();

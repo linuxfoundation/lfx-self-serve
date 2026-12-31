@@ -86,6 +86,9 @@ export class MetaAdSetsPanelComponent {
   /** Whether the created ad set offers **Add ad**, and whether it may carry a video. */
   public readonly adAdd = input<MetaAdAddAccess>(NO_META_AD_ADD_ACCESS);
 
+  /** The campaign's last refused ad, kept by the parent so its text survives a refresh. */
+  public readonly refusedAd = input<MetaAdAddContent | null>(null);
+
   public readonly toggleAdSet = output<MetaAdSetToggleRequest>();
   public readonly addAd = output<MetaAdAddPanelRequest>();
   public readonly closePanel = output<void>();

@@ -5176,6 +5176,10 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       render([doc()]);
       fixture.componentRef.setInput('metaAdAdd', { enabled: true, video: false });
       openPanel();
+      showForm();
+    }
+
+    function showForm(): void {
       (q('meta-ad-set-ads-toggle-120210000000000888') as HTMLButtonElement).click();
       fixture.detectChanges();
       (q('meta-ad-add-open-120210000000000888') as HTMLButtonElement).click();
@@ -5201,6 +5205,14 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       fixture.detectChanges();
       expect(q('meta-ad-sets-outcome-failed')).not.toBeNull();
       expect(form()).not.toBeNull();
+
+      // The refresh a refusal can ask for removes the panel; the form then starts from the refused ad.
+      fixture.componentRef.setInput('briefCampaigns', null);
+      fixture.detectChanges();
+      expect(form()).toBeNull();
+      render([doc()]);
+      showForm();
+      expect(form().componentInstance['form'].getRawValue()).toMatchObject({ primaryText: 'Text', headline: 'Headline' });
 
       addMetaAd.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
       form().componentInstance.submitted.emit(ad);

@@ -608,6 +608,7 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly adSetPending = this.writeState.adSetPending;
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
   protected readonly adSetOutcome = this.writeState.adSetOutcome;
+  protected readonly refusedMetaAd = this.writeState.refusedMetaAd;
   /** Bumped per campaign after every ad-set change, confirmed or not, so its panel re-reads the ad sets. */
   protected readonly adSetsReload = this.writeState.adSetsReload;
 
@@ -2100,8 +2101,9 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * Add one ad to an ad set of a Meta campaign (#7961), on the same row state, lock, validator and re-read as
-   * `changeMetaAdSetStatus`. NEVER retried: a repeat adds another ad. An ad that exists or may exist holds the row until its
-   * validator is read again, since a replace changes the row.
+   * `changeMetaAdSetStatus`. NEVER retried: a repeat adds another ad. A confirmed add adopts the answer's etag.
+   * An add that did not finish, may have happened or answered without an etag holds the row until its validator is read
+   * again. A refused ad is kept, so the form can start from it after a refresh.
    */
   protected addMetaAd(row: CampaignRow, { adSetId, adSetName, ad }: MetaAdAddPanelRequest): void {
     const { id, campaign_name: campaignName, etag: indexedEtag } = row.campaign;
@@ -2139,6 +2141,7 @@ export class OptimizationTabComponent implements OnInit {
       this.adSetPending.update((p) => this.omitKeys(p, [id]));
       this.afterRowWriteSettled(id);
       setOutcome(state, message);
+      this.refusedMetaAd.update((r) => (state === 'failed' || state === 'conflict' ? { ...r, [id]: { ...ad, adSetId } } : this.omitKeys(r, [id])));
       this.bumpAdSetsReload(id);
       return true;
     };
@@ -3772,6 +3775,7 @@ export class OptimizationTabComponent implements OnInit {
         this.redditEntityOutcome.set({});
         this.redditEntitiesReload.set({});
         this.adSetOutcome.set({});
+        this.refusedMetaAd.set({});
         this.adSetsReload.set({});
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});

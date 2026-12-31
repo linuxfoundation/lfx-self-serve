@@ -58,6 +58,23 @@ export function metaAdAddContentFromDraft(
   };
 }
 
+/** The form's values for an ad that was refused, so its text survives the list refresh a refusal can ask for (#7961). */
+export function metaAdAddDraftFromContent(ad: MetaAdAddContent): MetaAdAddDraft {
+  let media: MetaAdAddDraft['media'] = 'none';
+  if (ad.imageAssetId !== undefined) media = 'image';
+  if (ad.videoAssetId !== undefined) media = 'video';
+  return {
+    primaryText: ad.primaryText,
+    headline: ad.headline,
+    description: ad.description ?? '',
+    media,
+    imageAssetId: ad.imageAssetId ?? '',
+    videoAssetId: ad.videoAssetId ?? '',
+    activate: ad.activate,
+    replacesAdId: ad.replacesAdId ?? '',
+  };
+}
+
 /** The brief's stored PNG and JPEG images and MP4 videos, as the form's lists offer them. */
 export function metaAdAddFileOptions(library: Pick<CreativeAssetLibrary, 'assets' | 'videos'>): { images: MetaAdAddOption[]; videos: MetaAdAddOption[] } {
   return {

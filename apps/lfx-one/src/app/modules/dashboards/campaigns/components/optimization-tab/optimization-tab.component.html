@@ -883,6 +883,7 @@
                   [reloadToken]="adSetsReload()[row.campaign.id] ?? 0"
                   [eligibility]="row.adSetEligibility"
                   [adAdd]="metaAdAdd()"
+                  [refusedAd]="refusedMetaAd()[row.campaign.id] ?? null"
                   (toggleAdSet)="changeMetaAdSetStatus(row, $event)"
                   (addAd)="addMetaAd(row, $event)"
                   (closePanel)="cancelAdSetsPanel(row.campaign.id)" />

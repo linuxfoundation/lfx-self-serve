@@ -11,6 +11,7 @@ import {
   metaAdAddConfirmation,
   metaAdAddContentFromDraft,
   metaAdAddDraftErrors,
+  metaAdAddDraftFromContent,
   metaAdAddErrorSummary,
   metaAdAddFileOptions,
   metaAdAddReplaceOptions,
@@ -71,6 +72,8 @@ describe('metaAdAddContentFromDraft (#7960)', () => {
     const ad = metaAdAddContentFromDraft({ ...VALID, ...change }, '12', ADS);
     expect(ad).toEqual({ primaryText: 'Join us', headline: 'Open source summit', adSetId: '12', ...expected });
     expect(readMetaAdAddContent({ ...ad })).toEqual(ad);
+    // A refused ad goes back into the form and sends the same again (#7961).
+    expect(ad && metaAdAddContentFromDraft(metaAdAddDraftFromContent(ad), '12', ADS)).toEqual(ad);
   });
 
   it('sends nothing while a field is refused', () => {
