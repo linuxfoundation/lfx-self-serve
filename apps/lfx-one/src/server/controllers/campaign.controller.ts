@@ -1928,7 +1928,7 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      // The Meta create controls (`MetaCreateControlKey`), such as the spend cap. See `metaCreateControlsToForward`.
       const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
@@ -12566,7 +12566,7 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
+   * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418).
    */
   private buildMetaConfig(

@@ -68,6 +68,12 @@ describe('metaCreateControlsRefusal', () => {
       OFF,
       { field: 'metaConfig.advantageCreative', message: META_CREATE_CONTROL_OFF_MESSAGES.advantageCreative },
     ],
+    [
+      'Advantage+ placements on while off',
+      { advantagePlacements: true },
+      OFF,
+      { field: 'metaConfig.advantagePlacements', message: META_CREATE_CONTROL_OFF_MESSAGES.advantagePlacements },
+    ],
     ['a whole spend cap', { spendCap: 500 }, ON, null],
     ['a spend cap in cents', { spendCap: 100.25 }, ON, null],
     ['a zero spend cap', { spendCap: 0 }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
@@ -145,6 +151,7 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
     expect(metaConfigKeyVariant({ AdvantageCreative: true })).toBe('metaConfig.advantageCreative');
+    expect(metaConfigKeyVariant({ AdvantagePlacements: true })).toBe('metaConfig.advantagePlacements');
   });
 });
 

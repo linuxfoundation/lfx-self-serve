@@ -4671,7 +4671,7 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
-  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  /** Why a Meta create control (`MetaCreateControlKey`) cannot be sent, or `null`/absent when clear. */
   createControlsError?: string | null;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;

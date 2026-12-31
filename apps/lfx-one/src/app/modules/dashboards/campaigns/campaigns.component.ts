@@ -1385,7 +1385,7 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaLeadFormsEnabled = signal<boolean | null>(null);
   /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
   protected readonly briefCampaignsMetaCarouselEnabled = signal<boolean | null>(null);
-  /** The Meta pixel list, spend cap, brand safety and Advantage+ creative (#7418), read and cleared together (`metaCreateCapabilities`). */
+  /** The Meta pixel list and each Meta create control (`MetaCreateControlKey`), read and cleared together (`metaCreateCapabilities`). */
   protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
   protected readonly briefCampaignsMetaVideoEnabled = signal<boolean | null>(null);

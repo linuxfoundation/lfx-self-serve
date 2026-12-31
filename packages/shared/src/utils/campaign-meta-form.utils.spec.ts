@@ -228,6 +228,12 @@ describe('metaInstagramUserIdError', () => {
   ])('available %s, Instagram %s, id %j: %j', (available, usesInstagram, id, expected) => {
     expect(metaInstagramUserIdError(available, usesInstagram, id)).toBe(expected);
   });
+
+  it('points at Advantage+ placements while Meta chooses them (#7972)', () => {
+    expect(metaInstagramUserIdError(true, true, '', true)).toBe(
+      'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.'
+    );
+  });
 });
 
 describe('metaDsaFieldError', () => {

@@ -2063,7 +2063,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
   /**
-   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * The capabilities of the Meta pixel list and of each Meta create control (`MetaCreateControlKey`), read together from
    * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
    */
   public readonly metaCreateCapabilities = input<MetaCreateCapabilities>(metaCreateCapabilities(null));
@@ -5667,7 +5667,12 @@ export class ImplementationTabComponent implements OnInit {
    * Numeric, as campaign-service's `numericIDRE` requires; trimmed first because upstream trims.
    */
   protected readonly metaInstagramUserIdError = computed<string | null>(() =>
-    metaInstagramUserIdError(this.metaInstagramDsaAvailable(), this.metaUsesInstagram(), this.metaInstagramDsaDraft().instagramUserId)
+    metaInstagramUserIdError(
+      this.metaInstagramDsaAvailable(),
+      this.metaUsesInstagram(),
+      this.metaInstagramDsaDraft().instagramUserId,
+      this.metaCreateControls().advantagePlacements
+    )
   );
 
   /**
