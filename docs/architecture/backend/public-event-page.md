@@ -26,3 +26,15 @@ The event service also answers for every other open, public Cvent event, under i
 ## Discount codes
 
 A share link may carry `?code=`. The page never shows or logs it: it only passes it to the register and sign-in links. The code is removed from the address bar before analytics load, redacted from telemetry (`credential-redaction.utils.ts`, mirrored in `otel.mjs`) and a page request that carries it is answered with `Referrer-Policy: strict-origin`. Links that carry it are masked from session replay.
+
+## Signed-in states
+
+For a signed-in visitor who is not impersonating, the browser adds (#7939):
+
+| Piece                              | Read                                                        | Flag that gates the read |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------ |
+| Ticket card, cancel and colleagues | `GET /api/events/:slug/register/setup` (`registered` state) | `event-registration`     |
+| Wallet button                      | `GET /api/events/:slug/my-pass`                             | `event-wallet-pass`      |
+| Company code row                   | `GET /api/events/company-codes/mine`                        | `event-company-codes`    |
+
+A read that does not answer leaves its piece out. An event registered on Cvent asks none of them. The server render and the signed-out page are unchanged. The code itself is never written into the page: Register does a full page load to the path the read returns. An impersonated session sees the event with no Register, cancel or code.

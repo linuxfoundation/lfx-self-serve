@@ -6,14 +6,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
-import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
+import { PublicEvent, PublicEventPageState, PublicEventViewer } from '@lfx-one/shared/interfaces';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NotFoundComponent } from '../../../not-found/not-found.component';
+import { PublicEventViewerService } from '../services/public-event-viewer.service';
 import { PublicEventService } from '../services/public-event.service';
 import { PublicEventPageComponent } from './public-event-page.component';
 
@@ -42,14 +44,26 @@ const full: PublicEvent = {
 describe('PublicEventPageComponent', () => {
   let fixture: ComponentFixture<PublicEventPageComponent>;
   let getPublicEvent: ReturnType<typeof vi.fn>;
+  let load: ReturnType<typeof vi.fn>;
+  let openDrawer: ReturnType<typeof vi.fn>;
   let replaceState: ReturnType<typeof vi.spyOn>;
   let paramMap: BehaviorSubject<ParamMap>;
   let queryParamMap: BehaviorSubject<ParamMap>;
 
   async function setup(
-    options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean; transferred?: PublicEventPageState; server?: object } = {}
+    options: {
+      response?: Observable<PublicEvent>;
+      code?: string;
+      signedIn?: boolean;
+      impersonating?: boolean;
+      viewer?: PublicEventViewer;
+      transferred?: PublicEventPageState;
+      server?: object;
+    } = {}
   ) {
     getPublicEvent = vi.fn(() => options.response ?? of(full));
+    load = vi.fn(() => of(options.viewer ?? { ticket: null, offer: null }));
+    openDrawer = vi.fn();
     paramMap = new BehaviorSubject(convertToParamMap({ slug: 'test-summit' }));
     queryParamMap = new BehaviorSubject(convertToParamMap(options.code ? { code: options.code } : {}));
     await TestBed.configureTestingModule({
@@ -67,7 +81,16 @@ describe('PublicEventPageComponent', () => {
               { provide: REQUEST_CONTEXT, useValue: options.server },
             ]
           : []),
-        { provide: UserService, useValue: { authenticated: signal(options.signedIn ?? false) } },
+        { provide: PublicEventViewerService, useValue: { load } },
+        { provide: UiDrawerService, useValue: { open: openDrawer } },
+        {
+          provide: UserService,
+          useValue: {
+            authenticated: signal(options.signedIn ?? false),
+            impersonating: signal(options.impersonating ?? false),
+            user: signal(options.signedIn ? { given_name: 'Alex', email: 'alex@example.com' } : null),
+          },
+        },
       ],
     })
       .overrideComponent(PublicEventPageComponent, { remove: { imports: [NotFoundComponent] }, add: { imports: [NotFoundStubComponent] } })
@@ -213,5 +236,98 @@ describe('PublicEventPageComponent', () => {
     await fixture.whenStable();
 
     expect(registerHrefs()).toEqual(['/events/other-summit/register', '/events/other-summit/register']);
+  });
+
+  describe('signed in (#7939)', () => {
+    const ticket = { ticketName: 'In person', canCancel: true, registerOthers: true, appleWallet: true, googleWallet: true };
+    const offer = {
+      companyName: 'Example Co',
+      discountLabel: '100% off',
+      originalPrice: 'From $10',
+      price: 'Free',
+      registerPath: '/events/test-summit/register?code=HELD',
+    };
+    const hrefs = () => [...fixture.nativeElement.querySelectorAll('a[href]')].map((link) => (link as HTMLAnchorElement).getAttribute('href'));
+
+    it('reads nothing and adds nothing for a signed-out visitor', async () => {
+      await setup({ viewer: { ticket, offer } });
+
+      expect(load).not.toHaveBeenCalled();
+      expect(find('public-event-ticket')).toBeNull();
+      expect(find('public-event-offer')).toBeNull();
+      expect(find('public-event-badge')).toBeNull();
+      expect(registerHrefs()).toEqual(['/events/test-summit/register', '/events/test-summit/register']);
+    });
+
+    it('shows a registered visitor the ticket card in place of registration', async () => {
+      await setup({ signedIn: true, viewer: { ticket, offer: null } });
+      const card = find('public-event-ticket')!;
+
+      expect(find('public-event-badge')?.textContent).toContain("You're registered");
+      expect(card.textContent).toContain("You're in, Alex");
+      expect(card.textContent).toContain('In person');
+      expect(card.textContent).toContain('A calendar invite went to alex@example.com. It updates if times change.');
+      expect(card.closest('[data-dd-privacy="mask"]')).not.toBeNull();
+      expect(hrefs()).toEqual(expect.arrayContaining(['/events/test-summit/register?for=other', '/events/test-summit/register', '/events']));
+      expect(find('public-event-registration')).toBeNull();
+      expect(find('public-event-ticket-cancel')).not.toBeNull();
+      expect(find('public-event-register-bar')?.textContent).toContain('My ticket');
+      expect(find('public-event-register-bar')?.textContent).toContain('Register a colleague');
+    });
+
+    it('leaves out the colleague, cancel and wallet actions the registration does not allow', async () => {
+      await setup({
+        signedIn: true,
+        viewer: { ticket: { canCancel: false, registerOthers: false, appleWallet: false, googleWallet: false }, offer: null },
+      });
+
+      expect(find('public-event-ticket-wallet')).toBeNull();
+      expect(find('public-event-ticket-cancel')).toBeNull();
+      expect(find('public-event-ticket-colleague')).toBeNull();
+      expect(find('public-event-register-bar')?.textContent).not.toContain('Register a colleague');
+    });
+
+    it('opens the wallet pass drawer for the event', async () => {
+      await setup({ signedIn: true, viewer: { ticket, offer: null } });
+      find('public-event-ticket-wallet')!.querySelector('button')!.click();
+
+      expect(openDrawer.mock.calls[0][1].data).toEqual({ slug: 'test-summit', eventId: '', eventName: 'Test Summit' });
+    });
+
+    it('shows the company code applied, with the code itself nowhere in the page', async () => {
+      await setup({ signedIn: true, viewer: { ticket: null, offer } });
+
+      expect(find('public-event-badge')?.textContent).toContain('Company code available');
+      expect(find('public-event-offer')?.textContent).toContain('Example Co code · 100% off');
+      expect(find('public-event-price')?.querySelector('s')?.textContent).toBe('From $10');
+      expect(find('public-event-price')?.textContent).toContain('Free');
+      expect(fixture.nativeElement.innerHTML).not.toContain('HELD');
+    });
+
+    it('takes the company code to the register page with a full page load', async () => {
+      const assign = vi.fn();
+      await setup({ signedIn: true, viewer: { ticket: null, offer } });
+      vi.spyOn(fixture.componentInstance as unknown as { navigate(path: string): void }, 'navigate').mockImplementation(assign);
+      find('public-event-register')!.querySelector('button')!.click();
+
+      expect(assign).toHaveBeenCalledWith(offer.registerPath);
+    });
+
+    it("lets a share link's code win over the company code", async () => {
+      await setup({ signedIn: true, code: 'SAVE1', viewer: { ticket: null, offer } });
+
+      expect(registerHrefs()).toEqual(['/events/test-summit/register?code=SAVE1', '/events/test-summit/register?code=SAVE1']);
+    });
+
+    it('is read-only while impersonating: no reads, no register, cancel or code', async () => {
+      await setup({ signedIn: true, impersonating: true, viewer: { ticket, offer } });
+
+      expect(load).not.toHaveBeenCalled();
+      expect(find('public-event-ticket')).toBeNull();
+      expect(find('public-event-offer')).toBeNull();
+      expect(find('public-event-register')).toBeNull();
+      expect(find('public-event-register-bar')).toBeNull();
+      expect(registerHrefs()).toEqual([]);
+    });
   });
 });

@@ -7,27 +7,33 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '@lfx-one/shared/constants';
-import { PublicEventDateRow, PublicEventPageState, ServerRequestContext } from '@lfx-one/shared/interfaces';
+import { PublicEventDateRow, PublicEventPageState, PublicEventViewer, WalletPassDrawerData, ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { takeRegisterLinkCode } from '@shared/utils/register-link-code.util';
 import { catchError, combineLatest, distinctUntilChanged, filter, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { NotFoundComponent } from '../../../not-found/not-found.component';
+import { WalletPassDrawerComponent } from '../../my-events-dashboard/components/wallet-pass-drawer/wallet-pass-drawer.component';
+import { PublicEventTicketComponent } from '../public-event-ticket/public-event-ticket.component';
+import { PublicEventViewerService } from '../services/public-event-viewer.service';
 import { PublicEventService } from '../services/public-event.service';
 
 /** Public event page (#7936): one open event, for any visitor, signed in or not. Server rendered. */
 @Component({
   selector: 'lfx-public-event-page',
-  imports: [NotFoundComponent, UiButtonComponent, UiSkeletonComponent],
+  imports: [NotFoundComponent, PublicEventTicketComponent, UiButtonComponent, UiSkeletonComponent],
   templateUrl: './public-event-page.component.html',
 })
 export class PublicEventPageComponent {
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly eventService = inject(PublicEventService);
+  private readonly viewerService = inject(PublicEventViewerService);
+  private readonly drawerService = inject(UiDrawerService);
   private readonly userService = inject(UserService);
   private readonly overlayState = inject(OverlayStateService);
   private readonly destroyRef = inject(DestroyRef);
@@ -47,6 +53,9 @@ export class PublicEventPageComponent {
   private linkCodeSlug: string | null = null;
 
   protected readonly authenticated = this.userService.authenticated;
+  /** An impersonated session sees the event and takes no action on it. */
+  protected readonly impersonating = this.userService.impersonating;
+  protected readonly user = this.userService.user;
   protected readonly state: Signal<PublicEventPageState> = this.initState();
   protected readonly event = computed(() => this.state().event);
   protected readonly date: Signal<PublicEventDateRow | null> = computed(() => {
@@ -61,6 +70,12 @@ export class PublicEventPageComponent {
   /** An event without LFX registration goes to its Cvent page, which takes no code, so the share link's is left off. */
   protected readonly registerUrl = computed(() => this.event()?.registration_url ?? `${this.pagePath()}/register${this.codeQuery()}`);
   protected readonly signInUrl = computed(() => `/login?returnTo=${encodeURIComponent(`${this.pagePath()}${this.codeQuery()}`)}`);
+
+  /** The visitor's own ticket or company code; empty while signed out, impersonating, or on the server render. */
+  protected readonly viewer: Signal<PublicEventViewer> = this.initViewer();
+  /** A share link's own code wins over the company's, so Register keeps the link's. */
+  protected readonly appliesCompanyCode = computed(() => !!this.viewer().offer && !this.linkCode());
+  protected readonly eventPagePath = computed(() => `/events/${encodeURIComponent(this.state().slug ?? '')}`);
 
   public constructor() {
     combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap])
@@ -77,6 +92,38 @@ export class PublicEventPageComponent {
         if (this.isBrowser) this.overlayState.stickyBarVisible.set(!!state.event);
       });
     this.destroyRef.onDestroy(() => this.overlayState.stickyBarVisible.set(false));
+  }
+
+  protected openPass(): void {
+    const event = this.event();
+    if (!event) return;
+    this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, {
+      width: 480,
+      describedBy: true,
+      data: { slug: event.slug, eventId: '', eventName: event.name },
+    });
+  }
+
+  protected showTicket(): void {
+    this.document.getElementById('public-event-ticket')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /** A full page load, not a link: the company code is in no `href`, and the app takes it out of the address first. */
+  protected registerWithCompanyCode(): void {
+    const path = this.viewer().offer?.registerPath;
+    if (path && this.isBrowser) this.navigate(path);
+  }
+
+  private navigate(path: string): void {
+    this.document.location.assign(path);
+  }
+
+  private initViewer(): Signal<PublicEventViewer> {
+    const empty: PublicEventViewer = { ticket: null, offer: null };
+    const readable = computed(() => (this.isBrowser && this.authenticated() && !this.impersonating() ? this.event() : null));
+    return toSignal(toObservable(readable).pipe(switchMap((event) => (event ? this.viewerService.load(event).pipe(startWith(empty)) : of(empty)))), {
+      initialValue: empty,
+    });
   }
 
   private pagePath(): string {

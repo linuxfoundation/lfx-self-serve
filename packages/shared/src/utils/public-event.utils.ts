@@ -1,7 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { PublicEvent, PublicEventDateRow } from '../interfaces/public-event.interface';
+import type { MyCompanyCode } from '../interfaces/event-company-codes.interface';
+import type { PublicEvent, PublicEventDateRow, PublicEventOffer } from '../interfaces/public-event.interface';
+import { companyCodeDiscountLabel } from './event-company-codes.utils';
 
 /**
  * The event's day (or day range) and hours in its own time zone, UTC when it has none or an unknown one. Null without a readable start.
@@ -36,6 +38,28 @@ export function formatPublicEventPrice(event: Pick<PublicEvent, 'price_from' | '
   } catch {
     return '';
   }
+}
+
+/**
+ * The first company code that applies to this event, with the page's price before and after it. None for an event registered on Cvent, which takes
+ * no code from this page, or without a price to discount.
+ */
+export function buildPublicEventOffer(codes: MyCompanyCode[], event: PublicEvent): PublicEventOffer | null {
+  const { price_from: amount, currency } = event;
+  if (event.registration_url || amount === undefined || amount <= 0) return null;
+  const originalPrice = formatPublicEventPrice(event);
+  const path = `/events/${encodeURIComponent(event.slug)}/register?`;
+  const code = codes.find(({ registerPath, discount }) => registerPath.startsWith(path) && (discount.method === 'percent' || discount.currency === currency));
+  if (!code || !originalPrice) return null;
+  const { method, value } = code.discount;
+  const discounted = Math.max(0, method === 'percent' ? Math.round(amount * (100 - value)) / 100 : amount - value);
+  return {
+    companyName: code.companyName,
+    discountLabel: method === 'percent' ? `${value}% off` : companyCodeDiscountLabel(method, value, currency),
+    originalPrice,
+    price: formatPublicEventPrice({ price_from: discounted, currency }),
+    registerPath: code.registerPath,
+  };
 }
 
 function readDate(value: string | undefined): Date | null {

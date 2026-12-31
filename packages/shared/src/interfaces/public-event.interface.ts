@@ -48,3 +48,31 @@ export interface PublicEventDateRow {
   /** The start and end times with the zone name, in the event's timezone. */
   time: string;
 }
+
+/** A company code that applies to the event shown. */
+export interface PublicEventOffer {
+  companyName: string;
+  /** "100% off", or the amount off. */
+  discountLabel: string;
+  /** The page's price before and after the code, as shown. */
+  originalPrice: string;
+  price: string;
+  /** Carries the code: used for a full page load only, never put in the page or a log. */
+  registerPath: string;
+}
+
+/** The signed-in visitor's own registration for the event shown. */
+export interface PublicEventTicket {
+  ticketName?: string;
+  canCancel: boolean;
+  registerOthers: boolean;
+  /** Which wallets the pass read offers; neither when it does not answer. */
+  appleWallet: boolean;
+  googleWallet: boolean;
+}
+
+/** What the page adds for a signed-in visitor. Each part is there only when the read behind it answered. */
+export interface PublicEventViewer {
+  ticket: PublicEventTicket | null;
+  offer: PublicEventOffer | null;
+}

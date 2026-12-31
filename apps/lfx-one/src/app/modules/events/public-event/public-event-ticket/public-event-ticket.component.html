@@ -1,0 +1,49 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- The viewer's own name and email: masked from session replay. -->
+<section
+  id="public-event-ticket"
+  class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5"
+  data-dd-privacy="mask"
+  data-testid="public-event-ticket">
+  <h2 class="break-words text-lg font-semibold">
+    @if (firstName()) {
+      You're in, {{ firstName() }}
+    } @else {
+      You're in
+    }
+  </h2>
+  @if (ticket().ticketName) {
+    <p class="text-sm font-semibold text-gray-700">{{ ticket().ticketName }}</p>
+  }
+  @if (email()) {
+    <p class="break-words text-sm text-gray-600">A calendar invite went to {{ email() }}. It updates if times change.</p>
+  }
+
+  @if (ticket().appleWallet || ticket().googleWallet) {
+    <div data-testid="public-event-ticket-wallet">
+      <lfx-ui-button icon="fa-light fa-wallet" fullWidth (click)="showPass.emit()">
+        @if (ticket().appleWallet && ticket().googleWallet) {
+          Add to Apple or Google Wallet
+        } @else if (ticket().appleWallet) {
+          Add to Apple Wallet
+        } @else {
+          Add to Google Wallet
+        }
+      </lfx-ui-button>
+    </div>
+  }
+  @if (ticket().registerOthers) {
+    <div data-testid="public-event-ticket-colleague">
+      <lfx-ui-button variant="secondary" fullWidth [href]="registerPath() + '?for=other'" target="_self">Register a colleague</lfx-ui-button>
+    </div>
+  }
+
+  <div class="flex flex-wrap justify-between gap-2 text-sm font-semibold">
+    <a href="/events" class="text-blue-600 hover:text-blue-700" data-testid="public-event-ticket-manage">Manage in My events</a>
+    @if (ticket().canCancel) {
+      <a [href]="registerPath()" class="text-gray-600 hover:text-gray-800" data-testid="public-event-ticket-cancel">Cancel registration</a>
+    }
+  </div>
+</section>
