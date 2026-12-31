@@ -5,8 +5,6 @@ import type { CampaignServiceDailyPerformance, DailyPerformanceTable } from '../
 import { countText, dayLabel, dayRangeLabel, percentText, spendText } from './campaign-linkedin-creative-performance.utils';
 import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
-// Deliberately NOT exported from the utils barrel, like its constants: import it by path.
-
 /**
  * One campaign's results per day (lfx-v2-campaign-service#1009) as the Optimize tab's daily table shows them, oldest
  * first. A figure the platform did not report reads "Not measured", never 0, and spend names the ad account's currency.

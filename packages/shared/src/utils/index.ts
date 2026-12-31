@@ -274,6 +274,7 @@ export * from './campaign-linkedin-monitor.utils';
 export * from './campaign-linkedin-creative-review.utils';
 export * from './campaign-ad-review.utils';
 export * from './campaign-reddit-ad-review.utils';
+export * from './campaign-daily-performance.utils';
 export * from './campaign-reddit-audience.utils';
 export * from './campaign-meta-audience.utils';
 export * from './campaign-google-assets.utils';

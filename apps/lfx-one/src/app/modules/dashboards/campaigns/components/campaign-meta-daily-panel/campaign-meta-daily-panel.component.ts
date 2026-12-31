@@ -3,9 +3,9 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { CAMPAIGN_META_DAILY_PANEL_IDLE } from '@lfx-one/shared/constants/campaign-daily-performance.constants';
+import { CAMPAIGN_META_DAILY_PANEL_IDLE } from '@lfx-one/shared/constants';
 import type { CampaignMetaDailyPanelState } from '@lfx-one/shared/interfaces';
-import { buildDailyPerformanceTable } from '@lfx-one/shared/utils/campaign-daily-performance.utils';
+import { buildDailyPerformanceTable } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignMetaDailyFailureMessage } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';

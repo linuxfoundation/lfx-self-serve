@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { CAMPAIGN_META_DAILY_READ_ERRORS } from '@lfx-one/shared/constants/campaign-daily-performance.constants';
+import { CAMPAIGN_META_DAILY_READ_ERRORS } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     fixture.detectChanges();
   };
 
-  it('reads nothing until asked, says why a read failed, then lists each day; on Meta only', () => {
+  it('reads nothing until asked, says why a read failed, lists each day or that there was no delivery; on Meta only', () => {
     expect(getCampaignDailyPerformance).not.toHaveBeenCalled();
 
     getCampaignDailyPerformance.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
@@ -49,6 +49,10 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     click();
     expect(el('optimization-meta-daily-row-2026-11-20')!.textContent).toContain('96.40');
     expect(el('optimization-meta-daily-error-c-1')).toBeNull();
+
+    getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-20', window_end: '2026-12-19', daily: [] }));
+    click();
+    expect(el('optimization-meta-daily-empty-c-1')!.textContent).toBe('No delivery in 20 Nov – 19 Dec 2026.');
 
     fixture.componentRef.setInput('platform', 'reddit-ads');
     fixture.detectChanges();

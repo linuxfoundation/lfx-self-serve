@@ -4,7 +4,6 @@
 import type { CampaignMetaDailyPanelState } from '../interfaces/campaign-daily-performance.interface';
 
 // A Meta campaign's results per day on the Optimize tab (#7965, lfx-v2-campaign-service#1009).
-// Deliberately NOT exported from the constants barrel, like the creative table's: import it by path.
 
 /** The daily table before the operator asks for a read. */
 export const CAMPAIGN_META_DAILY_PANEL_IDLE: CampaignMetaDailyPanelState = { status: 'idle', table: null, message: '' };

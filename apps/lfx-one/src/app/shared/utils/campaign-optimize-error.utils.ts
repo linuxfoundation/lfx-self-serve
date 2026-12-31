@@ -31,6 +31,9 @@ import {
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_ERRORS,
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_FALLBACK,
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_UNAVAILABLE_MESSAGE,
+  CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_META_DAILY_READ_ERRORS,
+  CAMPAIGN_META_DAILY_READ_FALLBACK,
 } from '@lfx-one/shared/constants';
 import {
   CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
@@ -39,11 +42,6 @@ import {
   CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
-import {
-  CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
-  CAMPAIGN_META_DAILY_READ_ERRORS,
-  CAMPAIGN_META_DAILY_READ_FALLBACK,
-} from '@lfx-one/shared/constants/campaign-daily-performance.constants';
 import type {
   CampaignAdoptFailure,
   CampaignConversionPerformancePanelState,
@@ -126,7 +124,7 @@ export function campaignAdStrengthReadErrorMessage(error: unknown): string {
 
 /**
  * What a per-campaign performance table (LinkedIn's creative and conversions-by-rule tables, Google's
- * conversions-by-action table) shows when its read fails. A deployment that does not
+ * conversions-by-action table, Meta's daily table, which keeps only the message) shows when its read fails. A deployment that does not
  * serve the read yet — the BFF's own not-served 404 for THIS read (its flag off, or a campaign-service
  * predating the route) or a 501 — is `unavailable`: a quiet note and no button, never an error. A 409's
  * and campaign-service's own 404's sentence is kept, taken only from the BFF's envelope; every other
