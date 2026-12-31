@@ -152,6 +152,15 @@ describe('UiCheckboxComponent', () => {
       expect(inputOf().className).toContain('cursor-not-allowed');
     });
 
+    it('falls back to the native disabled box when the reason is empty', async () => {
+      fixture.componentRef.setInput('disabledReason', '');
+      await fixture.whenStable();
+
+      expect(inputOf().disabled).toBe(true);
+      expect(inputOf().getAttribute('aria-disabled')).toBeNull();
+      expect(inputOf().getAttribute('aria-describedby')).toBeNull();
+    });
+
     it('ignores the reason while the checkbox is enabled', async () => {
       fixture.componentRef.setInput('disabled', false);
       await fixture.whenStable();

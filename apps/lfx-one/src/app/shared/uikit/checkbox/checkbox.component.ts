@@ -69,7 +69,7 @@ export class UiCheckboxComponent implements ControlValueAccessor {
   }
 
   protected onClick(event: Event): void {
-    if (this.isExplained()) event.preventDefault();
+    event.preventDefault();
   }
 
   protected onChange(event: Event): void {
